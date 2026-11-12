@@ -40,3 +40,4 @@ historial:
 ## Registro
 
 - 2026-11-12 — creado (PR #2 de Felipe (filipop) en el repo público, 2026-11-12).
+- 2026-11-12 — Aviso de 0.1.2 publicado en el PR (por orden explícita de Guillermo) y CI del fork aprobado (corre en GitHub, pull_request sin secretos). Espera rebase de Felipe.
