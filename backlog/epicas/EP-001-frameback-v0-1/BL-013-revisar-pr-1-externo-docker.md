@@ -5,7 +5,7 @@ tipo: chore
 via: mantenimiento
 acepta: "Guillermo"
 padre: EP-001
-estado: bloqueado-humano
+estado: validado
 creado: 2026-11-12
 actualizado: 2026-11-12
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -24,6 +24,7 @@ resultado: {senal: "ninguna: higiene", revisar: null, observado: null, experimen
 historial:
   - {estado: propuesto, fecha: 2026-11-12T13:30}
   - {estado: bloqueado-humano, fecha: 2026-11-12T13:38}
+  - {estado: validado, fecha: 2026-11-12T20:50, por: "Guillermo", forzado: "merge ordenado por Guillermo; CI verde y re-revisión limpia"}
 ---
 
 # BL-013 · Revisar PR #1 externo: Docker + webhooks opcionales
@@ -60,3 +61,4 @@ PR #1 en el repo público, de un contribuidor externo: soporte Docker (Dockerfil
 - 2026-11-12 — Seguimiento redactado (por orden de Guillermo; NO publicado: el clasificador bloqueó `gh pr comment` al agente; texto en `backlog/decisiones/PR-1-followup.md`): se aceptan Docker y webhook en el mismo PR con 2 ajustes (reviewDir relativo; aviso de FRAMEBACK_BIND fuera de contenedor). Pendiente nuestro: avisar a Felipe en el PR cuando 0.1.2 esté publicado en el repo público para que rebasee.
 - 2026-11-12 15:37 (Chile) — Felipe aplicó la primera revisión: PR #1 queda solo Docker (+112/-3) con aviso de bind no-loopback y entrypoint que espera /api/health; el webhook pasó al PR #2 (+194/-2) con caso de uso y reviewDir relativo. El seguimiento redactado (`PR-1-followup.md`) quedó OBSOLETO: no publicarlo. CI del fork sin correr (falta «Approve and run»).
 - 2026-11-12 — Aviso de 0.1.2 publicado en el PR (por orden explícita de Guillermo) y CI del fork aprobado (corre en GitHub, pull_request sin secretos). Espera rebase de Felipe.
+- 2026-11-12 — PR #1 mergeado con squash en el repo público por orden explícita de Guillermo (a3de351, autor filipop). CI verde (Node 20 y 22).
