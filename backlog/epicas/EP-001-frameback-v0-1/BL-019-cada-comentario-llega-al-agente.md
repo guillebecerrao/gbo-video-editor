@@ -47,3 +47,4 @@ historial:
 - 2026-11-12 — Integrado en release/0.1.2 (ba80b86): skill y PROTOCOL con tiempo real obligatorio, aviso de TTY en watch. 183/183, smoke, audit runtime 0. Aviso enviado a la sesión de gbo-video. Falta validar con un agente real.
 - 2026-11-12 — gbo-video-method 0.3.2 alineada (PR #5, aprobado por Guillermo según la sesión video-creation-ff): references/frameback.md atiende cada comentario al llegar con Monitor sobre watch --json, prohíbe esperar a review.submitted y --exit-on; los subagentes preparan en staging y «Procesar» integra y renderiza una vez. La skill de Frameback (release/0.1.2, ba80b86) ya dice lo mismo.
 - 2026-11-12 — Guillermo confirmó en release/0.1.2: el comentario llega al watch al enviarlo, sin «Process review». Falta V8 con un agente real (acknowledged antes del submit).
+- 2026-11-12 — Publicado en frameback@0.1.2; sigue en validación hasta V8 con agente real.

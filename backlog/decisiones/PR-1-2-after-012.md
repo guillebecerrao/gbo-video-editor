@@ -14,8 +14,8 @@
 
 ## PR #2 (webhook)
 
-> Hi Felipe, 0.1.2 is out, so could you rebase this onto `main` (ideally after #1 lands)? Before merging, the same
-> three small changes as in my earlier review:
+> Hi Felipe, 0.1.2 is out, so could you rebase this onto `main` (ideally after #1 lands)? Before merging, three small
+> changes:
 >
 > 1. **Make `reviewDir` findable:** an optional `FRAMEBACK_WEBHOOK_ROOT` (e.g. `/videos` in compose) so the payload
 >    says `client-a/review/final_v1` instead of an ambiguous `review/final_v1`. Still no absolute paths.

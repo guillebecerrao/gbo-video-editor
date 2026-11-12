@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Guillermo"
 padre: EP-001
-estado: validado
+estado: en-prod
 creado: 2026-11-12
 actualizado: 2026-11-12
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -19,8 +19,8 @@ lote: 0.1.2
 trazabilidad: {objetivo: null, origen: "pedido de Guillermo 2026-11-12: edita en un MacBook y revisa desde otro", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 2
 prs: []
-release: null
-resultado: {senal: "Guillermo revisa sus ediciones desde el otro MacBook sin pasos técnicos", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+release: 0.1.2
+resultado: {senal: "Guillermo revisa sus ediciones desde el otro MacBook sin pasos técnicos", revisar: 2026-11-19, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: propuesto, fecha: 2026-11-12T14:22}
   - {estado: aprobado, fecha: 2026-11-12T14:25, por: "Guillermo (dueño de gbo-video, antes gbo-style)"}
@@ -28,6 +28,7 @@ historial:
   - {estado: en-revision, fecha: 2026-11-12T14:31}
   - {estado: en-validacion, fecha: 2026-11-12T14:31}
   - {estado: validado, fecha: 2026-11-12T18:29, por: "Guillermo"}
+  - {estado: en-prod, fecha: 2026-11-12T18:57, por: "Guillermo"}
 ---
 
 ## Problema / intención
@@ -73,3 +74,4 @@ Las versiones sin `--share` no cambian: siguen escuchando solo en 127.0.0.1 con 
 - 2026-11-12 — Diagnóstico V3 (diag-lan): servidor y Mac A correctos (escucha en la IP de wifi actual, firewall apagado, 401 por IP y .local, .local resuelve). Causa más probable: aislamiento de clientes en la wifi u otra subred en el Mac B. Pendiente: confirmación de Guillermo desde el Mac B. Mejora propuesta: avisar de la posible causa al arrancar y detectar cambios de IP.
 - 2026-11-12 — Causa de V3 confirmada por Guillermo: Chrome en el Mac B no tenía el permiso de «Red local» de macOS (macOS 15+). No es un bug de Frameback. Tailscale no cuenta como red local, por eso funcionaba.
 - 2026-11-12 — V1 (con clic), V2 y V3 validadas por Guillermo sobre release/0.1.2.
+- 2026-11-12 — En producción: frameback@0.1.2 en npm (publicado por Guillermo) y repo público f6a7f08. Revisar resultado el 2026-11-19.
