@@ -6,7 +6,7 @@ sesion: orquestador gbo-video-editor
 
 # Punto de retorno
 
-**Se retoma cuando:** el PR #2 de guillebecerrao/frameback deja de estar en conflicto (Guillermo empujó la resolución) o Guillermo pide seguir.
+**Se retoma cuando:** el agente bl021 entrega (pasos 1–2 ya hechos: PR #2 mergeado 33d4e1e). Si la sesión murió, relanzar paso 3–4 desde la rama feat/bl-021-share-bind.
 
 ## Pasos exactos, en orden
 
@@ -22,11 +22,11 @@ sesion: orquestador gbo-video-editor
 | BL-011, BL-012, BL-015, BL-016, BL-018 | en-prod (frameback@0.1.2, 2026-11-12) | revisar resultado el 2026-11-19 |
 | BL-019 · comentarios en tiempo real | en-validacion (publicado en 0.1.2) | V8 con un agente real (gbo-video) |
 | BL-013 · PR #1 Docker | mergeado (a3de351, autor filipop) | — |
-| BL-017 · PR #2 webhook | abierto, en conflicto | paso 1–2 |
-| BL-021 · pendientes tras los PRs | propuesto | paso 4 |
+| BL-017 · PR #2 webhook | mergeado (33d4e1e, autor filipop) | — |
+| BL-021 · pendientes tras los PRs | en-curso (agente bl021, worktree ../gbo-video-editor-bl021, rama feat/bl-021-share-bind; también sincroniza public main → frameback/) | revisar entrega |
 | BL-020 · ayuda si el link de red local no abre | propuesto | 0.1.3 si Guillermo lo aprueba |
 | BL-014 · GIF del README | pospuesto | 0.1.3 |
 | BL-010 · pausas y muletillas | borrador | sesión de definición con Guillermo |
 
-- **Agentes activos:** ninguno. **Worktrees:** solo el principal.
+- **Agentes activos:** bl021. **Worktrees:** principal + ../gbo-video-editor-bl021.
 - **Regla vigente:** el orquestador no construye ni integra; delega. Comentar PRs y aprobar CI de forks lo hace el orquestador cuando Guillermo lo pide.

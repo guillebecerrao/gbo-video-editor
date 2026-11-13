@@ -5,16 +5,16 @@ tipo: chore
 via: mantenimiento
 acepta: "Guillermo"
 padre: EP-001
-estado: propuesto
+estado: en-curso
 creado: 2026-11-12
 actualizado: 2026-11-12
 valor: {estrategico: null, urgencia: null, habilita: null}
-tamano: null          # XS | S | M | L
-riesgo: null          # bajo | medio | alto
+tamano: S
+riesgo: bajo
 puntaje: null
-toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+toca: ["frameback/src/server/index.ts", "frameback/src/cli/open.ts", "frameback/README.md", "frameback/SECURITY.md", "frameback/CHANGELOG.md"]
 depende_de: []
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "bl021", worktree: "../gbo-video-editor-bl021", rama: "feat/bl-021-share-bind"}
 lote: null
 trazabilidad: {objetivo: null, origen: "re-revisión de los PR #1 y #2, 2026-11-12", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -23,15 +23,23 @@ release: null
 resultado: {senal: "ninguna: higiene", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: propuesto, fecha: 2026-11-12T20:23}
+  - {estado: aprobado, fecha: 2026-11-12T23:08, por: "Guillermo (dueño de gbo-video, antes gbo-style)"}
+  - {estado: en-curso, fecha: 2026-11-12T23:09}
 ---
 
 ## Problema / intención
+
+Tras mergear Docker (#1) y webhook (#2) quedan tres cabos de seguridad que no deben llegar sin cerrar a 0.1.3: `--share` con un `FRAMEBACK_BIND` no loopback abriría la API sin llave; quien recibe el webhook no tiene guía para verificar la firma; y SECURITY.md no avisa que con `--share` + webhook los textos de revisores remotos salen a la URL configurada.
 
 ## Resultado esperado
 
 ## Criterios de aceptación
 
-- [ ]
+- [ ] `frameback open … --share` con `FRAMEBACK_BIND` no loopback termina con código ≠ 0 y un mensaje que dice por qué y qué hacer; test que lo cubre.
+- [ ] README (sección webhook) muestra cómo verificar `X-Webhook-Signature-V2`: HMAC-SHA256 de `<ts>.<body>`, comparación en tiempo constante, ventana de timestamp (p. ej. 5 min) y deduplicación; ejemplo corto en Node.
+- [ ] SECURITY.md: nota de que con `--share` + webhook los comentarios de revisores remotos se envían a la URL configurada.
+- [ ] CHANGELOG: entrada en Unreleased y sin el `### Changed` duplicado.
+- [ ] `npm run typecheck && npm test && npm run build && npm run smoke` en verde.
 
 ## Fuera de alcance
 
