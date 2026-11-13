@@ -53,6 +53,11 @@ How it is enforced:
 - **Brute force.** 20 failed key attempts per minute from one address answer 429 for the rest of that minute.
 - Remote responses are sent with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
 
+- **Webhook.** With `--share` and a webhook configured, comments, replies and submits written by the remote reviewer
+  are human events, so their text is POSTed to the configured `FRAMEBACK_WEBHOOK_URL` like local ones.
+- **Bind.** `--share` refuses to start when `FRAMEBACK_BIND` is not loopback: its key-gated listeners cannot coexist
+  with an unauthenticated main listener reachable from other machines (e.g. inside the container).
+
 Transport: Tailscale traffic is encrypted end to end by Tailscale. Local network links are plain HTTP: anyone on the same
 wifi can read the key and the video. Use them only on a network you trust (home/office), and `--share tailscale` anywhere
 else.

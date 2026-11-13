@@ -121,6 +121,30 @@ Only events written by the **human** are sent, so an agent never triggers itself
 
 Delivery is fire and forget with 3 attempts; a dead endpoint never blocks the UI. Redirects are not followed, so the signed body is only ever sent to the URL you configured. `--webhook` only applies to the server that `frameback open` starts: attaching to a running server prints a notice and the flag does nothing.
 
+### Verifying the signature
+
+With a secret set, each request carries `X-Webhook-Timestamp` (Unix seconds), `X-Webhook-Signature-V2` (hex HMAC-SHA256
+of `<timestamp>.<raw body>`) and `X-Request-Id` (one per event, the same on every retry). Verify the **raw** body before
+parsing it, compare in constant time, reject old timestamps and drop request ids you have already handled:
+
+```js
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+const seen = new Set(); // use a store with expiry in production
+
+function verify(headers, rawBody, secret) {
+  const ts = headers["x-webhook-timestamp"], sig = headers["x-webhook-signature-v2"] ?? "";
+  if (!ts || Math.abs(Date.now() / 1000 - Number(ts)) > 300) return false; // older than 5 min
+  const expected = createHmac("sha256", secret).update(`${ts}.${rawBody}`).digest("hex");
+  const a = Buffer.from(sig, "hex"), b = Buffer.from(expected, "hex");
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return false;
+  const id = headers["x-request-id"];
+  if (seen.has(id)) return false; // a retry you already processed
+  seen.add(id);
+  return true;
+}
+```
+
 <!-- Screenshot / GIF of the review UI: add docs/media/frameback.gif and embed it here before announcing. -->
 
 ## Review from another computer

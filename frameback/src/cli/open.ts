@@ -5,7 +5,7 @@ import open from "open";
 import type { Health, RegisterReviewRequest, RegisterReviewResponse } from "../core/index.js";
 import { DEV_UI_PORT } from "../server/app.js";
 import { assertVideoFile, startServer } from "../server/index.js";
-import { shareWarning, DEFAULT_SHARE_TTL_HOURS, type ShareLink, type ShareMode } from "../server/share.js";
+import { shareBindConflict, shareWarning, DEFAULT_SHARE_TTL_HOURS, type ShareLink, type ShareMode } from "../server/share.js";
 
 export interface OpenCommandOptions {
   port: number;
@@ -115,6 +115,11 @@ async function openBrowser(url: string): Promise<void> {
 }
 
 export async function openCommand(videoArg: string, opts: OpenCommandOptions): Promise<void> {
+  if (opts.share) {
+    // refuse before touching the video or any port: see shareBindConflict
+    const conflict = shareBindConflict(process.env.FRAMEBACK_BIND);
+    if (conflict) throw new Error(conflict);
+  }
   if (opts.webhook) process.env.FRAMEBACK_WEBHOOK_URL = opts.webhook;
   const webhookOrigin = checkWebhookConfig();
   const video = await assertVideoFile(videoArg);

@@ -20,6 +20,28 @@ export const MAX_SHARE_TTL_HOURS = 24;
 export const RATE_LIMIT_FAILURES = 20;
 export const RATE_LIMIT_WINDOW_MS = 60_000;
 
+/** Bind values that keep the main (unauthenticated) listener on this machine only. */
+const LOOPBACK_BINDS = new Set(["127.0.0.1", "::1", "localhost"]);
+
+/** True when FRAMEBACK_BIND is unset/empty or a loopback address. */
+export function isLoopbackBind(bind: string | undefined): boolean {
+  const v = (bind ?? "").trim().toLowerCase();
+  return v === "" || LOOPBACK_BINDS.has(v);
+}
+
+/**
+ * `--share` opens its own key-gated listeners on private addresses; a non-loopback FRAMEBACK_BIND would expose the
+ * unauthenticated main listener next to them. Returns the error to show, or undefined when the combination is safe.
+ */
+export function shareBindConflict(bind: string | undefined): string | undefined {
+  if (isLoopbackBind(bind)) return undefined;
+  return (
+    `--share cannot be used with FRAMEBACK_BIND=${bind!.trim()}. --share opens its own listeners that require the key, ` +
+    `but FRAMEBACK_BIND makes the main listener (no authentication) reachable from other machines. ` +
+    `Unset FRAMEBACK_BIND to use --share, or do not use --share inside the container (publish its port on 127.0.0.1 instead).`
+  );
+}
+
 export interface ShareConfig {
   /** random per process; 192 bits, base64url */
   key: string;

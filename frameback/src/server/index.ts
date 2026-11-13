@@ -10,7 +10,9 @@ import {
   DEFAULT_SHARE_TTL_HOURS,
   MAX_SHARE_TTL_HOURS,
   detectNetwork,
+  isLoopbackBind,
   newShareKey,
+  shareBindConflict,
   shareLinks,
   type ShareConfig,
   type ShareLink,
@@ -78,6 +80,8 @@ export async function startServer(opts: StartServerOptions = {}): Promise<Runnin
   let shareConfig: ShareConfig | undefined;
   let net: ShareNetwork | undefined;
   if (opts.share) {
+    const conflict = shareBindConflict(BIND);
+    if (conflict) throw new Error(conflict);
     const mode: ShareMode = opts.share === true ? "lan" : opts.share;
     const ttl = Math.min(MAX_SHARE_TTL_HOURS, opts.shareTtlHours ?? DEFAULT_SHARE_TTL_HOURS);
     net = opts.shareNetwork ?? (await detectNetwork(mode));
@@ -107,7 +111,7 @@ export async function startServer(opts: StartServerOptions = {}): Promise<Runnin
 
   const main = http.createServer(app);
   servers.push(main);
-  if (!["127.0.0.1", "::1", "localhost"].includes(BIND)) {
+  if (!isLoopbackBind(BIND)) {
     console.error(
       `frameback: WARNING: listening on ${BIND}, not loopback. The API has no authentication: anyone who can reach ` +
         `this port can read your videos and act as the reviewer. Only do this inside a container whose port is published ` +

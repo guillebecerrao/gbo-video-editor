@@ -15,11 +15,22 @@ versioning follows [SemVer](https://semver.org/).
   written. Off by default. `reviewDir` in the payload is relative (`review/<stem>`, or prefixed with the path under
   `FRAMEBACK_WEBHOOK_ROOT`), never absolute. Redirects are not followed. `--webhook` on an already running server prints a notice.
 
+### Security
+
+- `frameback open --share` refuses to start (exit code 1, explanation on stderr) when `FRAMEBACK_BIND` is not loopback
+  (`127.0.0.1`, `::1`, `localhost`): the key-gated share listeners cannot coexist with an unauthenticated main listener
+  reachable from other machines. Unset `FRAMEBACK_BIND`, or do not use `--share` inside the container.
+- README: "Verifying the signature" for the webhook (`X-Webhook-Timestamp`, `X-Webhook-Signature-V2`, `X-Request-Id`),
+  with a Node example: constant-time comparison, 5-minute timestamp window, dedupe by request id.
+- SECURITY.md: with `--share` and a webhook, comments written by remote reviewers are sent to the configured webhook URL.
+
 ## [0.1.2] - 2026-11-12
 
 ### Changed
 - The `frameback-review` skill now requires handling **each comment as it arrives** (Monitor on `watch --json`: classify, queue or delegate to subagents, set `agent_status`) while the reviewer keeps going; **Process review** only closes the round (integrate, render the next version). `--exit-on review.submitted` is documented as a degraded, non-real-time fallback (SKILL, reference, PROTOCOL, README).
 - `frameback watch` on a terminal without `--json` prints a one-line stderr notice that it is a human view and agents must use `--json`. No change when stdout is piped.
+- Links point to the renamed gbo-video-method repository.
+- Validation error texts (API 400 `error`, CLI and MCP messages) use zod 4 wording, e.g. `body: Invalid input: expected string, received undefined` instead of `body: Required`. The `path: message` format and what is accepted or rejected are unchanged.
 
 ### Added
 - `frameback open <video> --share [tailscale]`: review from another computer over Tailscale or a private wifi/LAN. Whoever has the printed link can **review** (watch, comment, edit/delete comments and threads, submit, reopen) and nothing else.
@@ -33,10 +44,6 @@ versioning follows [SemVer](https://semver.org/).
   - Without `--share` nothing changes. If a server is already running without `--share` (or with another network mode, or an expired link), `open --share` asks you to restart it; otherwise it prints that server's links.
 - Video fingerprint (size, mtime, edge hash) saved when a review is opened. If the file is overwritten under the same name, the UI shows a persistent warning, `/api/reviews/:rid/video-status` reports it, and `frameback open` refuses with a `_v(N+1)` suggestion unless `--force` (recorded as `review.video_adopted`). Optional `video.fingerprint` in `review.json`; reviews without it adopt the current file silently.
 - `frameback watch` resumes where it left off: it saves a per-review cursor (`.cursors/<name>.json`, written atomically) and replays only the events after it on restart; `--cursor <name>` keeps independent cursors.
-
-### Changed
-- Links point to the renamed gbo-video-method repository.
-- Validation error texts (API 400 `error`, CLI and MCP messages) use zod 4 wording, e.g. `body: Invalid input: expected string, received undefined` instead of `body: Required`. The `path: message` format and what is accepted or rejected are unchanged.
 
 ### Security
 - Upgrade zod to v4 (4.6.7) to fix GHSA-mrhx-c7xc-m3w5. The remaining advisories (vitest/vite/esbuild) are development-only and do not ship in the package.
