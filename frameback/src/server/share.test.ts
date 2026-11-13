@@ -9,12 +9,14 @@ import { startServer, type RunningServer } from "./index.js";
 import { Registry } from "./registry.js";
 import {
   FailureLimiter,
+  isLoopbackBind,
   isPrivateAddress,
   lanAddresses,
   newShareKey,
   parseShareTtl,
   planNetwork,
   remoteAllowed,
+  shareBindConflict,
   type ShareNetwork,
 } from "./share.js";
 
@@ -361,5 +363,24 @@ describe("without --share nothing changes", () => {
   });
   it("the key is at least 128 bits", () => {
     expect(Buffer.from(newShareKey(), "base64url").length).toBeGreaterThanOrEqual(16);
+  });
+});
+
+describe("shareBindConflict (--share with FRAMEBACK_BIND)", () => {
+  it("allows an unset, empty or loopback bind", () => {
+    for (const bind of [undefined, "", "127.0.0.1", "::1", "localhost", " LOCALHOST "]) {
+      expect(isLoopbackBind(bind)).toBe(true);
+      expect(shareBindConflict(bind)).toBeUndefined();
+    }
+  });
+
+  it("refuses 0.0.0.0, :: and LAN addresses with an actionable message", () => {
+    for (const bind of ["0.0.0.0", "::", "192.168.1.20", "10.0.0.5"]) {
+      expect(isLoopbackBind(bind)).toBe(false);
+      const msg = shareBindConflict(bind);
+      expect(msg).toContain(`FRAMEBACK_BIND=${bind}`);
+      expect(msg).toMatch(/Unset FRAMEBACK_BIND/);
+      expect(msg).toMatch(/inside the container/);
+    }
   });
 });

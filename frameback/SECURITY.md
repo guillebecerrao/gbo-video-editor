@@ -8,9 +8,11 @@ Frameback is a local tool for a single reviewer.
 - It serves only the video files you registered (by opening them) and the review data next to them. Other paths are
   refused, and paths are checked against traversal.
 - Review data is plain files in `review/<stem>/` next to each video, stored with relative paths. There is no telemetry,
-  no account and no outbound network access.
+  no account and no outbound network access, except the opt-in webhook push
+  (`FRAMEBACK_WEBHOOK_URL`): when set, human events are POSTed to the URL you configured, nowhere else.
 - Anything that can write to a `review/` folder or call the local server can act as the reviewer or the agent. Do not
-  expose the port beyond localhost.
+  expose the port beyond localhost. In Docker the server listens on `0.0.0.0` inside the container; publish the port on
+  `127.0.0.1` only (the provided compose file does). Frameback warns on stderr when `FRAMEBACK_BIND` is not loopback.
 
 ## Share mode (`frameback open --share [tailscale]`)
 
@@ -50,6 +52,11 @@ How it is enforced:
   any other `Host` is rejected (DNS rebinding). `Origin` must match `Host`.
 - **Brute force.** 20 failed key attempts per minute from one address answer 429 for the rest of that minute.
 - Remote responses are sent with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
+
+- **Webhook.** With `--share` and a webhook configured, comments, replies and submits written by the remote reviewer
+  are human events, so their text is POSTed to the configured `FRAMEBACK_WEBHOOK_URL` like local ones.
+- **Bind.** `--share` refuses to start when `FRAMEBACK_BIND` is not loopback: its key-gated listeners cannot coexist
+  with an unauthenticated main listener reachable from other machines (e.g. inside the container).
 
 Transport: Tailscale traffic is encrypted end to end by Tailscale. Local network links are plain HTTP: anyone on the same
 wifi can read the key and the video. Use them only on a network you trust (home/office), and `--share tailscale` anywhere

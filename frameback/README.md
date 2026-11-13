@@ -79,6 +79,72 @@ node examples/fake-agent.mjs examples/demo/edit/final_demo_v1.mp4   # in another
 ```
 
 The URL is printed on start. To use another port: `node dist/cli/index.js open examples/demo/edit/final_demo_v1.mp4 --port 4880`.
+## Docker
+
+A `Dockerfile` and `docker-compose.yml` are included (Node 22 + ffmpeg). Point it at the folder with your videos:
+
+```sh
+FRAMEBACK_VIDEOS=/path/to/videos docker compose up -d --build
+# UI: http://localhost:4747   (open it as localhost, the Host/Origin guard rejects other names)
+```
+
+- The folder is mounted at `/videos`; review data is written next to each video, in `review/<stem>/`, so it survives
+  rebuilds. At start the container registers every video it finds in `/videos` (up to 3 levels deep).
+- The container runs as the non-root `node` user (uid 1000), so the mounted folder must be writable by it
+  (on Linux: `chown -R 1000:1000 /path/to/videos`, or set `user:` in the compose file).
+- Register a video added later: `docker exec frameback frameback open /videos/new.mp4 --no-open`.
+- Inside the container the server binds `0.0.0.0` (set by `FRAMEBACK_BIND`; the default stays `127.0.0.1`), because a
+  published port cannot reach a loopback-only listener. The compose file publishes it on `127.0.0.1` only. Keep it
+  that way: there is no authentication, and the Host/Origin guard stops DNS rebinding, not a client that sends
+  `Host: localhost` itself. Frameback prints a warning on stderr whenever the bind address is not loopback.
+- An agent on the host reads the same `review/` folder directly, or runs the CLI through `docker exec frameback frameback ...`
+  using container paths (`/videos/...`).
+
+## Webhook push (optional)
+
+By default an agent learns about new feedback by watching `events.ndjson` (`frameback watch`, MCP). If you would rather
+have Frameback call you, set a webhook; it is **off unless configured** and the only outbound request Frameback can make:
+
+| Variable | Meaning |
+|----------|---------|
+| `FRAMEBACK_WEBHOOK_URL` | `http(s)` URL to POST to. Also available as `frameback open --webhook <url>`. |
+| `FRAMEBACK_WEBHOOK_SECRET` | Optional. Signs the body: `X-Webhook-Signature-V2` = hex HMAC-SHA256 of `<X-Webhook-Timestamp>.<body>`. |
+| `FRAMEBACK_WEBHOOK_EVENTS` | Comma-separated event types. Default `review.submitted,thread.message`. |
+| `FRAMEBACK_WEBHOOK_ROOT` | Optional. Send `reviewDir` relative to this folder (e.g. `/videos` in Docker), so it reads `client-a/review/final_v1` instead of `review/final_v1`. |
+
+Only events written by the **human** are sent, so an agent never triggers itself. Body (`reviewDir` is relative to the video's folder):
+
+```json
+{ "event_type": "review.submitted", "review": "final_v1", "commentId": null, "seq": 12,
+  "actor": "human", "reviewDir": "review/final_v1", "data": { "counts": { "total": 3 }, "round": 1 } }
+```
+
+Delivery is fire and forget with 3 attempts; a dead endpoint never blocks the UI. Redirects are not followed, so the signed body is only ever sent to the URL you configured. `--webhook` only applies to the server that `frameback open` starts: attaching to a running server prints a notice and the flag does nothing.
+
+### Verifying the signature
+
+With a secret set, each request carries `X-Webhook-Timestamp` (Unix seconds), `X-Webhook-Signature-V2` (hex HMAC-SHA256
+of `<timestamp>.<raw body>`) and `X-Request-Id` (one per event, the same on every retry). Verify the **raw** body before
+parsing it, compare in constant time, reject old timestamps and drop request ids you have already handled:
+
+```js
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+const seen = new Set(); // use a store with expiry in production
+
+function verify(headers, rawBody, secret) {
+  const ts = headers["x-webhook-timestamp"], sig = headers["x-webhook-signature-v2"] ?? "";
+  if (!ts || Math.abs(Date.now() / 1000 - Number(ts)) > 300) return false; // older than 5 min
+  const expected = createHmac("sha256", secret).update(`${ts}.${rawBody}`).digest("hex");
+  const a = Buffer.from(sig, "hex"), b = Buffer.from(expected, "hex");
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return false;
+  const id = headers["x-request-id"];
+  if (seen.has(id)) return false; // a retry you already processed
+  seen.add(id);
+  return true;
+}
+```
+
 <!-- Screenshot / GIF of the review UI: add docs/media/frameback.gif and embed it here before announcing. -->
 
 ## Review from another computer
@@ -169,7 +235,7 @@ Not using Claude Code? Point any agent at [`docs/INTEGRATION.md`](docs/INTEGRATI
 ## Privacy
 
 Everything runs on your machine. The server binds to `127.0.0.1`, serves only the videos you opened, and the review
-data lives in a `review/` folder next to each video. There is no telemetry, no account, and no network access.
+data lives in a `review/` folder next to each video. There is no telemetry, no account, and no network access, unless you opt in to the webhook push (see above).
 
 ## Roadmap
 
