@@ -13,9 +13,9 @@
 |---|---|---|
 | Refinar | 1 | BL-020 · ayudar-cuando-el-link-de |
 | Listo | 1 | BL-001 · frameback-v0-1 |
-| En curso | 1 | BL-021 · despues-de-los-pr-de |
+| En curso | 0 | — |
 | Revisión | 8 | BL-002 · l1-servidor-http-cli-adaptad; BL-003 · l2-ui-web-player-regiones; BL-004 · l3-servidor-mcp-list-get; BL-005 · l4-kit-de-agente-skill; BL-006 · l5-integracion-opcional-en-g; BL-007 · revision-multi-agente-post-i; BL-008 · comentarios-traspasados-apun; BL-009 · comentarios-verificados-cola |
-| Validar | 1 | BL-019 · cada-comentario-llega-al-age |
+| Validar | 2 | BL-019 · cada-comentario-llega-al-age; BL-021 · despues-de-los-pr-de |
 | Validado | 2 | BL-013 · revisar-pr-1-externo-docker; BL-017 · revisar-pr-2-externo-webhook |
 | Prod | 5 | últimos: BL-018 · revisar-las-7-vulnerabilidad; BL-016 · actualizar-enlaces-gbo-video; BL-015 · revisar-desde-otro-computado; BL-012 · avisar-si-el-video-cambio; BL-011 · frameback-watch-reanuda-desd |
 | Ideas | 2 | ver `items/` |
