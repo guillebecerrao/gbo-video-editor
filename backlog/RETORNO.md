@@ -1,6 +1,6 @@
 ---
-fecha: 2026-11-12 22:10 (Chile)
-motivo: espera de Guillermo (push de la resolución del PR #2); posible fin de sesión
+fecha: 2026-11-14 (Chile)
+motivo: cierre de sesión pedido por Guillermo; esperando decisión sobre 0.1.3
 sesion: orquestador gbo-video-editor
 ---
 
@@ -8,7 +8,13 @@ sesion: orquestador gbo-video-editor
 
 **Se retoma cuando:** Guillermo decide si se publica 0.1.3 ya (pasos 1–3 hechos; BL-021 integrado en main 20f36dc). Revisión: backlog/revisiones/2026-11-12-frameback-0-1-3.md.
 
-## Pasos exactos, en orden
+## Estado al cerrar (2026-11-14)
+
+- PR #1 y #2 mergeados en guillebecerrao/frameback (main 33d4e1e). No hay PR abiertos.
+- `frameback/` de este repo = público 33d4e1e + BL-021 (main 20f36dc). BL-021 aún **no** está en el repo público ni en npm.
+- Para publicar 0.1.3 (si Guillermo dice A y V9 pasa): un agente copia `frameback/` a `~/code/frameback`, sube versión a 0.1.3 y cierra el CHANGELOG (Unreleased → 0.1.3), corre typecheck/test/build/smoke y commitea; Guillermo hace `git push` y `npm publish` desde `~/code/frameback`.
+
+## Pasos de la etapa anterior (1–3 hechos)
 
 1. `gh pr view 2 -R guillebecerrao/frameback --json state,headRefOid,mergeable`. Si sigue `CONFLICTING` en `60493fa`: la resolución local está en `<scratchpad de la sesión>/pr2-merge` (puede haberse perdido con la sesión). Si se perdió, rehacer: clonar, `gh pr checkout 2`, `git merge origin/main`, resolver CHANGELOG.md (una sección Unreleased con webhook + Docker) y README.md (secciones «Webhook push» y «Docker»), y que **Guillermo** haga el commit y `git push` (a los agentes y al orquestador el clasificador les bloquea escribir en el fork).
 2. Cuando el PR esté `MERGEABLE`: aprobar el CI del fork (`gh api -X POST repos/guillebecerrao/frameback/actions/runs/<id>/approve`, lo puede hacer el orquestador) y, en verde, `gh pr merge 2 --squash` (Guillermo ya ordenó los merges el 2026-11-12).

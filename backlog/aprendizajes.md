@@ -19,3 +19,9 @@
 - **Código externo:** la política de permisos bloquea ejecutar el código de un PR de terceros. → Revisarlo de forma estática y dejar la ejecución para cuando el responsable la autorice.
 - **BL-015 (share):** la primera versión pasó tests y curl pero dejaba leer cualquier archivo del disco con el link (`POST /api/reviews` + `/media`). Lo encontró la revisión de seguridad pedida antes del push, no los tests. → Al abrir un servidor a la red, partir por una allowlist de rutas remotas y probar ataques (registrar `/etc/hosts`, proxy con XFF), no solo el camino feliz.
 - **Agentes zombies:** los carriles que entregan quedan vivos (paneles tmux) hasta recibir `shutdown_request`; uno no pudo responderlo y hubo que usar TaskStop. → Cerrar cada agente al comprobar su entrega, en el mismo turno.
+
+## 2026-11-14
+
+- **Entró:** cierre de los PR de Felipe sin depender de él: él mismo rebaseó #2 tras el aviso; mergeados #1 y #2 con squash (autoría conservada). BL-021 en un carril Opus + integrador Sonnet, sin retrabajos (193 tests, smoke 7/7).
+- **Bloqueo:** el clasificador no deja a agentes ni al orquestador escribir en la rama de un fork ajeno. → Pedir al contribuidor que rebasee, o que Guillermo empuje; no insistir.
+- **Vueltas vacías:** tres vueltas seguidas sin nada que hacer esperando una decisión humana. → Detener el loop y dejar la condición de retorno, en vez de seguir sondeando.
