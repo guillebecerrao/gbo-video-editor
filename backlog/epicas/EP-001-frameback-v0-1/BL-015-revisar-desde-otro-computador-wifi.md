@@ -20,7 +20,7 @@ trazabilidad: {objetivo: null, origen: "pedido de Guillermo 2026-11-12: edita en
 retrabajos: 2
 prs: []
 release: 0.1.2
-resultado: {senal: "Guillermo revisa sus ediciones desde el otro MacBook sin pasos técnicos", revisar: 2026-11-19, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+resultado: {senal: "Guillermo revisa sus ediciones desde el otro MacBook sin pasos técnicos", revisar: 2026-11-19, observado: "2026-11-20 (Guillermo): funcionó en la red principal; falló detrás de un router secundario (ver BL-020)", experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: propuesto, fecha: 2026-11-12T14:22}
   - {estado: aprobado, fecha: 2026-11-12T14:25, por: "Guillermo (dueño de gbo-video, antes gbo-style)"}

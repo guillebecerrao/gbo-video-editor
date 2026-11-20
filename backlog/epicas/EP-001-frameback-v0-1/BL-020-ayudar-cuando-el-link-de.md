@@ -40,3 +40,4 @@ historial:
 ## Registro
 
 - 2026-11-12 — creado (validación V3 de Guillermo, 2026-11-12).
+- 2026-11-20 — evidencia nueva (Guillermo): con 0.1.2, ambos Mac conectados a un router secundario (aguas abajo del principal, red no pública) y el link de --share no abrió. Por diagnosticar: qué link abrió (Tailscale 100.x o LAN), subred de cada Mac, permiso Red local, aislamiento de clientes del router.

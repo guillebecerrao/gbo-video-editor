@@ -20,7 +20,7 @@ trazabilidad: {objetivo: null, origen: "retro de videos editados, vía sesión d
 retrabajos: 0
 prs: []
 release: 0.1.2
-resultado: {senal: "próxima revisión con reinicio del watcher: 0 comentarios perdidos o duplicados", revisar: 2026-11-19, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+resultado: {senal: "próxima revisión con reinicio del watcher: 0 comentarios perdidos o duplicados", revisar: 2026-11-19, observado: "2026-11-20 (Guillermo): no se perdieron comentarios al reiniciar watch", experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: propuesto, fecha: 2026-11-12T13:30}
   - {estado: aprobado, fecha: 2026-11-12T13:37, por: "Guillermo (dueño de gbo-video, antes gbo-style)"}
