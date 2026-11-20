@@ -5,7 +5,7 @@ tipo: chore
 via: mantenimiento
 acepta: "Guillermo"
 padre: EP-001
-estado: propuesto
+estado: en-curso
 creado: 2026-11-20
 actualizado: 2026-11-20
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -14,7 +14,7 @@ riesgo: null          # bajo | medio | alto
 puntaje: null
 toca: ["frameback/README.md", "frameback/src/core/webhook.ts", "frameback/src/core/webhook.test.ts"]              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: []
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: "1", agente: "bl022", worktree: "../gbo-video-editor-bl022", rama: "feat/bl-022-harden"}
 lote: null
 trazabilidad: {objetivo: null, origen: "verificación 0.1.3, 2026-11-20", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -23,6 +23,8 @@ release: null
 resultado: {senal: "ninguna: higiene", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: propuesto, fecha: 2026-11-20T11:32}
+  - {estado: aprobado, fecha: 2026-11-20T11:38, por: "Guillermo"}
+  - {estado: en-curso, fecha: 2026-11-20T11:38}
 ---
 
 ## Problema / intención

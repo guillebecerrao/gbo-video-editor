@@ -20,7 +20,7 @@ trazabilidad: {objetivo: null, origen: "retro de videos editados, vía sesión d
 retrabajos: 0
 prs: []
 release: 0.1.2
-resultado: {senal: "próximas revisiones: 0 casos de revisar un video que cambió sin aviso", revisar: 2026-11-19, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+resultado: {senal: "próximas revisiones: 0 casos de revisar un video que cambió sin aviso", revisar: 2026-11-19, observado: "2026-11-20 (Guillermo): sin casos de video cambiado sin aviso; ve el riel de nueva versión que bloquea comentar y ofrece reabrir", experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: propuesto, fecha: 2026-11-12T13:30}
   - {estado: aprobado, fecha: 2026-11-12T13:37, por: "Guillermo (dueño de gbo-video, antes gbo-style)"}
