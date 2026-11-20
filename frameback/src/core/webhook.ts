@@ -24,12 +24,29 @@ export function checkWebhookConfig(): string | undefined {
   try {
     url = new URL(raw);
   } catch {
-    throw new Error(`FRAMEBACK_WEBHOOK_URL is not a valid URL: ${raw}`);
+    // never echo the value: it may carry a token in the query string or userinfo
+    throw new Error("FRAMEBACK_WEBHOOK_URL is not a valid URL");
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     throw new Error(`FRAMEBACK_WEBHOOK_URL must be http(s), got ${url.protocol}`);
   }
+  if (url.protocol === "http:" && !isLoopbackHost(url.hostname)) {
+    console.error(
+      `frameback: warning: the webhook goes to ${url.origin} over plain http; payloads and signatures travel unencrypted. Use https unless the network is trusted.`,
+    );
+  }
   return url.origin;
+}
+
+/** localhost, 127.0.0.0/8 or ::1 (WHATWG URL keeps the brackets on IPv6 hostnames). */
+function isLoopbackHost(hostname: string): boolean {
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  return h === "localhost" || h === "::1" || /^127(\.\d{1,3}){3}$/.test(h);
+}
+
+/** Retry network errors and 5xx, plus 408 and 429; any other 4xx is a permanent failure. */
+function isRetryableStatus(status: number): boolean {
+  return status >= 500 || status === 408 || status === 429;
 }
 
 /**
@@ -72,6 +89,7 @@ export function fireWebhook(ev: Event, reviewDir: string): void {
         const res = await fetch(url, { method: "POST", headers, body, signal: AbortSignal.timeout(5000), redirect: "error" });
         if (res.ok) return;
         console.error(`frameback: webhook ${ev.type} -> HTTP ${res.status}`);
+        if (!isRetryableStatus(res.status)) return;
       } catch (e) {
         console.error(`frameback: webhook ${ev.type} failed: ${(e as Error).message}`);
       }

@@ -17,6 +17,9 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Security
 
+- Webhook hardening: configuration errors no longer echo the URL (it may carry a token); delivery is not retried on 4xx
+  except 408/429; a startup warning is printed for `http://` to a non-loopback host. README: Docker warning to publish
+  the port on `127.0.0.1` only.
 - `frameback open --share` refuses to start (exit code 1, explanation on stderr) when `FRAMEBACK_BIND` is not loopback
   (`127.0.0.1`, `::1`, `localhost`): the key-gated share listeners cannot coexist with an unauthenticated main listener
   reachable from other machines. Unset `FRAMEBACK_BIND`, or do not use `--share` inside the container.
