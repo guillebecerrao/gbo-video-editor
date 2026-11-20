@@ -93,6 +93,50 @@ describe("webhook push", () => {
     expect(() => checkWebhookConfig()).toThrow(/http\(s\)/);
   });
 
+  it("never puts the raw URL in a configuration error", () => {
+    process.env.FRAMEBACK_WEBHOOK_URL = "https://user:pw@";
+    let msg = "";
+    try { checkWebhookConfig(); } catch (e) { msg = (e as Error).message; }
+    expect(msg).toMatch(/valid URL/);
+    expect(msg).not.toContain("pw");
+    process.env.FRAMEBACK_WEBHOOK_URL = "ftp://user:pw@hooks.example.com/x?token=SECRETTOKEN";
+    try { checkWebhookConfig(); } catch (e) { msg = (e as Error).message; }
+    expect(msg).toMatch(/http\(s\)/);
+    for (const leak of ["SECRETTOKEN", "pw", "user", "hooks.example.com", "/x"]) expect(msg).not.toContain(leak);
+  });
+
+  it("warns once about plain http to a non-loopback host, not for https or loopback", () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const ok of ["https://hooks.example.com/x", "http://localhost:1/x", "http://127.0.0.1:1/x", "http://127.5.6.7/x", "http://[::1]:1/x"]) {
+      process.env.FRAMEBACK_WEBHOOK_URL = ok;
+      checkWebhookConfig();
+    }
+    expect(err).not.toHaveBeenCalled();
+    process.env.FRAMEBACK_WEBHOOK_URL = "http://hooks.example.com/x?token=SECRETTOKEN";
+    checkWebhookConfig();
+    expect(err).toHaveBeenCalledTimes(1);
+    const line = String(err.mock.calls[0][0]);
+    expect(line).toMatch(/unencrypted/);
+    expect(line).not.toContain("SECRETTOKEN");
+    err.mockRestore();
+  });
+
+  it("does not retry a 4xx, but retries 408, 429 and 5xx", async () => {
+    process.env.FRAMEBACK_WEBHOOK_URL = "http://127.0.0.1:9/hook";
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    fetchMock.mockResolvedValue(new Response("bad", { status: 400 }));
+    fireWebhook(ev(), "/r");
+    await new Promise((r) => setTimeout(r, 900));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    for (const status of [429, 408, 500]) {
+      fetchMock.mockReset();
+      fetchMock.mockResolvedValueOnce(new Response("x", { status })).mockResolvedValueOnce(new Response("ok"));
+      fireWebhook(ev(), "/r");
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    }
+    err.mockRestore();
+  });
+
   it("fires from the store when the reviewer submits, but not on comment.created", async () => {
     const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "fb-wh-"));
     const video = path.join(tmp, "final_v1.mp4");

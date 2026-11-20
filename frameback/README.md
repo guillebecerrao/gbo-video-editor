@@ -88,6 +88,10 @@ FRAMEBACK_VIDEOS=/path/to/videos docker compose up -d --build
 # UI: http://localhost:4747   (open it as localhost, the Host/Origin guard rejects other names)
 ```
 
+> **Warning: publish the port on `127.0.0.1` only**, as `docker-compose.yml` does (`127.0.0.1:4747:4747`).
+> `-p 4747:4747` or `docker run -p 4747:4747` exposes the API to your whole LAN **without authentication**; the
+> Host/Origin guard is not authentication. Use `-p 127.0.0.1:4747:4747`.
+
 - The folder is mounted at `/videos`; review data is written next to each video, in `review/<stem>/`, so it survives
   rebuilds. At start the container registers every video it finds in `/videos` (up to 3 levels deep).
 - The container runs as the non-root `node` user (uid 1000), so the mounted folder must be writable by it
@@ -119,7 +123,7 @@ Only events written by the **human** are sent, so an agent never triggers itself
   "actor": "human", "reviewDir": "review/final_v1", "data": { "counts": { "total": 3 }, "round": 1 } }
 ```
 
-Delivery is fire and forget with 3 attempts; a dead endpoint never blocks the UI. Redirects are not followed, so the signed body is only ever sent to the URL you configured. `--webhook` only applies to the server that `frameback open` starts: attaching to a running server prints a notice and the flag does nothing.
+Delivery is fire and forget with 3 attempts (network errors, 5xx, 408 and 429 are retried; other 4xx are not); a dead endpoint never blocks the UI. Redirects are not followed, so the signed body is only ever sent to the URL you configured. A plain `http://` URL to a non-loopback host prints a warning on stderr at start (payloads and signatures travel unencrypted). `--webhook` only applies to the server that `frameback open` starts: attaching to a running server prints a notice and the flag does nothing.
 
 ### Verifying the signature
 
