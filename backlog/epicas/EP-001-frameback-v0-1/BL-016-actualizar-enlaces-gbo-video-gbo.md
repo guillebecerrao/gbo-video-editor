@@ -20,7 +20,7 @@ trazabilidad: {objetivo: null, origen: "aviso de la sesión video-creation-ff 20
 retrabajos: 0
 prs: []
 release: 0.1.2
-resultado: {senal: "ninguna: higiene", revisar: 2026-11-19, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+resultado: {senal: "ninguna: higiene", revisar: 2026-11-19, observado: "2026-11-20: higiene; 0.1.2 en npm sin regresiones reportadas ni issues abiertos", experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: propuesto, fecha: 2026-11-12T15:10}
   - {estado: aprobado, fecha: 2026-11-12T15:30, por: "Guillermo (dueño de gbo-video, antes gbo-style)"}

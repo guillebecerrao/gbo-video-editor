@@ -20,7 +20,7 @@ trazabilidad: {objetivo: null, origen: "salida de npm ci de Guillermo, 2026-11-1
 retrabajos: 0
 prs: []
 release: 0.1.2
-resultado: {senal: "ninguna: higiene", revisar: 2026-11-19, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+resultado: {senal: "ninguna: higiene", revisar: 2026-11-19, observado: "2026-11-20: higiene; 0.1.2 en npm sin regresiones reportadas ni issues abiertos", experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: aprobado, fecha: 2026-11-12T16:59}
   - {estado: en-curso, fecha: 2026-11-12T16:59}
