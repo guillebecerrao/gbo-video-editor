@@ -1,5 +1,5 @@
 {
-  "framework_version": "2.4.1",
+  "framework_version": "2.5.0",
   "tools": [
     "claude"
   ],
@@ -57,7 +57,7 @@
     ".claude/skills/ost-facilitator/templates/ost.md": "sha256:f2bda51ed4bbd717fc29186d346af3ec381b5b746218a78e1ced468a44379b25",
     ".claude/skills/redactar-prd/SKILL.md": "sha256:c811957f89377d6daaee43fef9412b0503ce9f49067ee9c5e56917453af7c1d4",
     ".claude/skills/redactar-prd/redactar-prd.spec.md": "sha256:6abfad9930298206d5f00b53b7e7eea9b511e21d0f5233af595ee04ccb72507a",
-    "p60/_framework/VERSION": "sha256:6d850e3ac42d0dd06bfdcce9151c1e6b40f4cf5272778f63eececea27c78f0b6",
+    "p60/_framework/VERSION": "sha256:732f64d874f90788c0199b0c19bfd9b3b6436e140114e53e462832532d74c61c",
     "p60/_framework/agents/product-builder.md": "sha256:c0c794f6b26e15a173ddea15f8b1011a2f7abda32fd1d185ab4d0ce615be7e05",
     "p60/_framework/agents/product-design.md": "sha256:966aade6f6827ce7c87215f8b30987d9a85ab64f9dc6fcfd4601e579c84f9fc8",
     "p60/_framework/agents/product-management.md": "sha256:61790a760b30c6099c4626f8e2e793b7c3aad7c3c225ef58cbbf6d5801a110f9",
@@ -67,11 +67,12 @@
     "p60/_framework/docs/adr/ADR-001-interfaz-context-repo-codebase.md": "sha256:59f1a147c8258240bb4b208fc8b7e520189a42f105f496ee936fba3c7143a3a8",
     "p60/_framework/docs/adr/ADR-002-build-orquestado-y-vias-declaradas.md": "sha256:63b35b24374823d85d031ca3b54d3f58d396c32d8d97bc932b5f84600598480e",
     "p60/_framework/docs/adr/ADR-003-handoff-completo.md": "sha256:db52880d7215649c0e9f05acab9ec5b86e6b44d518e3f93a82e936183bae3444",
+    "p60/_framework/docs/adr/ADR-004-creative-board.md": "sha256:a800a178c76acea18072203fedc2cd11496b9464e8427deed14d30f8279caa92",
     "p60/_framework/docs/arranque-rapido.md": "sha256:e15d267dc187ca43065d5ea409c92c56a4142b89c6e86fb1c30cbf5607e0b1ae",
     "p60/_framework/hooks/gate-zonas.sh": "sha256:d0f13fedc96e6fb5d538c9484d0b52db29c8e084827d3ab65455f150aa84f190",
     "p60/_framework/memory/constitution.md": "sha256:e31f6cc0bed58152c7b5492da2e3bd225db36adeb4a80720b3ac8ec44037b31a",
     "p60/_framework/registry/agents.yaml": "sha256:94245be6fac929cbcaa331ad3e92de8fc5e78776deae82d4c9275f16ff74ea45",
-    "p60/_framework/skills-index.md": "sha256:fd0b93cac434ba53fff0e9d17cee58961eb3ea48e179ae267a18dfeed51bf4c2",
+    "p60/_framework/skills-index.md": "sha256:6ff0a52a64df0a31f2bf72265d7bdbe036a3190c93756260feaa36f691df4f3a",
     "p60/_framework/standards/component-spec.md": "sha256:6cd0d1d99dcc4165174d6928fd650c3962d1c243e074e485e21b69ce3a627b5d",
     "p60/_framework/templates/artifacts/es/adr.md": "sha256:ca9b4ba744af768d4b0ab0189326b6674baae0f6d66cc4260be7f928678c4f25",
     "p60/_framework/templates/artifacts/es/iteration-prd.md": "sha256:ad1c9e1336e731cfa9cd1c031708f54699a628a3dc990150d05f8d0c210ef496",

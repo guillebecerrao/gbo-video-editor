@@ -48,4 +48,4 @@ El **sistema operativo de producto** de gbo-video-editor: discovery, specs, evid
 3. **Checkpoints de juicio humanos:** elegir outcome/apuesta, validar síntesis IA, ship/no-ship.
 4. Este archivo se mantiene breve; lo que crece va a `p60/bitacora/`.
 
-*Instanciado por `p60 init` el 2026-11-09. Framework P60 v2.4.1 (ver `p60/_framework/VERSION`).*
+*Instanciado por `p60 init` el 2026-11-09. Framework P60 v2.5.0 (ver `p60/_framework/VERSION`).*
