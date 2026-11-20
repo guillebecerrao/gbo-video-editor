@@ -11,7 +11,7 @@
 <!-- tablero:inicio -->
 | Columna | N.º | Ítems |
 |---|---|---|
-| Refinar | 1 | BL-020 · ayudar-cuando-el-link-de |
+| Refinar | 2 | BL-020 · ayudar-cuando-el-link-de; BL-022 · endurecer-docker-y-webhook-a |
 | Listo | 1 | BL-001 · frameback-v0-1 |
 | En curso | 0 | — |
 | Revisión | 8 | BL-002 · l1-servidor-http-cli-adaptad; BL-003 · l2-ui-web-player-regiones; BL-004 · l3-servidor-mcp-list-get; BL-005 · l4-kit-de-agente-skill; BL-006 · l5-integracion-opcional-en-g; BL-007 · revision-multi-agente-post-i; BL-008 · comentarios-traspasados-apun; BL-009 · comentarios-verificados-cola |
@@ -20,6 +20,6 @@
 | Prod | 5 | últimos: BL-018 · revisar-las-7-vulnerabilidad; BL-016 · actualizar-enlaces-gbo-video; BL-015 · revisar-desde-otro-computado; BL-012 · avisar-si-el-video-cambio; BL-011 · frameback-watch-reanuda-desd |
 | Ideas | 2 | ver `items/` |
 
-**Por vía** (sin ideas ni descartados): evidencia 7 · mantenimiento 5 · apuesta 7.
-**Sin traza al OST** (evidencia o sin vía): 7 de 19.
+**Por vía** (sin ideas ni descartados): evidencia 7 · mantenimiento 6 · apuesta 7.
+**Sin traza al OST** (evidencia o sin vía): 7 de 20.
 <!-- tablero:fin -->
