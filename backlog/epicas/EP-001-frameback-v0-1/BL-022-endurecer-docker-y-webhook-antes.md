@@ -5,7 +5,7 @@ tipo: chore
 via: mantenimiento
 acepta: "Guillermo"
 padre: EP-001
-estado: en-curso
+estado: en-validacion
 creado: 2026-11-20
 actualizado: 2026-11-20
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,8 @@ historial:
   - {estado: propuesto, fecha: 2026-11-20T11:32}
   - {estado: aprobado, fecha: 2026-11-20T11:38, por: "Guillermo"}
   - {estado: en-curso, fecha: 2026-11-20T11:38}
+  - {estado: en-revision, fecha: 2026-11-20T11:41}
+  - {estado: en-validacion, fecha: 2026-11-20T11:41}
 ---
 
 ## Problema / intención
@@ -47,3 +49,4 @@ La verificación del candidato 0.1.3 (2026-11-20) pasó todo, pero dejó cabos b
 ## Registro
 
 - 2026-11-20 — creado (verificación 0.1.3, 2026-11-20).
+- 2026-11-20 — entregado 9a00fc0; diff revisado por el orquestador; verificación independiente: 196 tests, smoke 7/7; integrado en main 7fc1c9a. Valida Guillermo junto con la revisión 0.1.3 (o al publicar).
