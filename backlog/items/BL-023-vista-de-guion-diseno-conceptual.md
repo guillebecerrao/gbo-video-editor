@@ -61,3 +61,4 @@ Pedido de Guillermo (2026-11-21), en sus palabras resumidas:
   - **Edición:** solo lectura + comentarios.
   - **Comentarios sobre:** sección completa, fragmento de texto, animación o directriz, y decisión ya tomada (todos).
   - **Entrega:** puede esperar; quiere la épica completa (se construye por partes internas, se valida junta).
+- 2026-11-21 — borrador de spec: `backlog/epicas/EP-002-vista-de-guion/SPEC.md` (9 partes internas, 5 preguntas abiertas). Pendiente: revisión conjunta con BL-024 y BL-025.

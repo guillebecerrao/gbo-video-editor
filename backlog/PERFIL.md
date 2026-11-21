@@ -44,7 +44,7 @@ revisado: 2026-11-09
 
 ## Riesgo
 
-- **Zonas calientes:** `frameback/packages/core/src/schema.ts` (contrato compartido), `frameback/docs/PROTOCOL.md`.
+- **Zonas calientes:** `frameback/src/core/schema.ts` (contrato compartido), `frameback/docs/PROTOCOL.md`.
 - **Riesgo alto:** cualquier dato personal en `frameback/` (repo público).
 
 ## Prohibido sin orden explícita
