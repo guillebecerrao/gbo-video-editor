@@ -42,3 +42,4 @@ Relación: BL-023 (pantalla dividida guion/video) y BL-024 (thumbnails/covers) d
 ## Registro
 
 - 2026-11-21 — creado (pedido de Guillermo, 2026-11-21).
+- 2026-11-21 — auditoría mobile (Playwright: WebKit iPhone 15 / 15 Pro Max horizontal / iPad mini; Chromium Pixel 7): `backlog/epicas/EP-003-mobile/AUDITORIA.md`. Veredicto: en teléfono no se puede revisar hoy (video de 63×55 px en vertical y 0 px de alto en horizontal; el panel fijo tapa los controles; la página desborda el ancho; no se puede dibujar una región con el dedo; llevar el link al teléfono es difícil). En iPad mini sí se puede usar. Captura revisada por el orquestador (iphone15-02-playing: no se ve el video). 7 partes propuestas (M1–M7).
