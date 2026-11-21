@@ -56,3 +56,8 @@ Pedido de Guillermo (2026-11-21), en sus palabras resumidas:
   - UI: panel de comentarios de ancho fijo (392px); sin divisor vertical ni pantalla completa.
   - Riesgos: (1) mapear el guion al tiempo final tras los cortes; (2) v1→v2 (el timeline se congela por revisión; los comentarios sobre el guion deberían trasladarse por ID de sección); (3) las animaciones fuera del sidecar se desincronizan; (4) volumen (miles de palabras → virtualizar); (5) rehacer el grid de la UI; (6) no hay forma de detectar desfase entre guion y video.
   - Hipótesis del orquestador: que el agente publique un guion estructurado ya resuelto al tiempo final (secciones con ID y beats, directrices, decisiones, animaciones) y que Frameback lo muestre; evitar el alineamiento difuso guion↔audio en Frameback.
+- 2026-11-21 — definiciones de Guillermo:
+  - **Flujo real:** a veces gbo-video escribe el guion antes de grabar (con directrices de grabación y edición); otras veces Guillermo graba primero y gbo-video infiere el guion. Sale una v1, Frameback levanta la revisión y, con el feedback, **el guion evoluciona versión a versión**. Duda abierta: ¿Frameback solo hace de interfaz, o participa en las decisiones? Recomendación del orquestador: el agente (gbo-video u otro) es dueño del guion y de las decisiones; Frameback lo muestra por versión y canaliza el feedback (coherente con "gbo-video funciona sin Frameback" y con un protocolo abierto a cualquier agente).
+  - **Edición:** solo lectura + comentarios.
+  - **Comentarios sobre:** sección completa, fragmento de texto, animación o directriz, y decisión ya tomada (todos).
+  - **Entrega:** puede esperar; quiere la épica completa (se construye por partes internas, se valida junta).
