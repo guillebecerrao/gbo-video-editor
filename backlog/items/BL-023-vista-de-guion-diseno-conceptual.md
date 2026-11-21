@@ -48,3 +48,11 @@ Pedido de Guillermo (2026-11-21), en sus palabras resumidas:
 ## Registro
 
 - 2026-11-21 — creado (pedido de Guillermo desde el uso real, 2026-11-21).
+- 2026-11-21 — investigación de datos (agente de exploración, solo lectura). Hallazgos:
+  - Hoy existe en tiempo del video final: pista `words` (transcript), `cuts` con `meta.beat` (slugs que inventa el agente), `motion`, `broll`, `captions` en `<stem>.timeline.json` (lo escribe `gbo_render.py`). Las animaciones de Remotion (`props.json`, `*.cards.json`) quedan fuera del sidecar.
+  - El guion (`guion.md`) es Markdown libre sin tiempos ni IDs; no hay enlace sección↔beat. En el proyecto real no hay guion: hay "guion reverso" (`mapa_material.md`, `estrategia_guion.md`).
+  - Las decisiones no tienen registro estructurado (están dispersas en plan/reply de comentarios y en `estrategia*.md`).
+  - Protocolo: el agente no tiene un canal para publicar contenido que la UI muestre; `Anchor.time` es obligatorio (no existe ancla "sobre texto del guion").
+  - UI: panel de comentarios de ancho fijo (392px); sin divisor vertical ni pantalla completa.
+  - Riesgos: (1) mapear el guion al tiempo final tras los cortes; (2) v1→v2 (el timeline se congela por revisión; los comentarios sobre el guion deberían trasladarse por ID de sección); (3) las animaciones fuera del sidecar se desincronizan; (4) volumen (miles de palabras → virtualizar); (5) rehacer el grid de la UI; (6) no hay forma de detectar desfase entre guion y video.
+  - Hipótesis del orquestador: que el agente publique un guion estructurado ya resuelto al tiempo final (secciones con ID y beats, directrices, decisiones, animaciones) y que Frameback lo muestre; evitar el alineamiento difuso guion↔audio en Frameback.
