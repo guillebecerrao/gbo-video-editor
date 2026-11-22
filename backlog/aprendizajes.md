@@ -26,3 +26,9 @@
 - **Bloqueo:** el clasificador no deja a agentes ni al orquestador escribir en la rama de un fork ajeno. → Pedir al contribuidor que rebasee, o que Guillermo empuje; no insistir.
 - **Vueltas vacías:** tres vueltas seguidas sin nada que hacer esperando una decisión humana. → Detener el loop y dejar la condición de retorno, en vez de seguir sondeando.
 - 2026-11-22 — issue abierto en el repo de P60: https://github.com/guillebecerrao/p60/issues/1 (épicas como EPICA.md).
+
+## 2026-11-22
+
+- **`git add backlog/` del orquestador arrastró archivos a medio escribir de un agente de refinamiento** (specs e ítems entraron en commits ajenos). → Con agentes escribiendo en `backlog/`, el orquestador agrega solo las rutas que tocó (`git add <archivo>`), nunca la carpeta entera.
+- **Pruebas emuladas del teclado móvil fallaron dos veces en el iPhone real** (Chrome iOS achica el layout viewport y además el visual viewport). → Para UI móvil con teclado, simular los tres comportamientos (resize de layout, visualViewport, scroll-into-view) y pedir prueba real antes de dar por cerrado.
+- **Épicas como BL fue un error de método** (corrección de Guillermo) → `EPICA.md` + BL atómicos; issue en P60 #1.
