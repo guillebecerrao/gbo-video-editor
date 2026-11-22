@@ -65,6 +65,27 @@ async function readManifestLayout(dir: string): Promise<ProjectLayout | null> {
   return null;
 }
 
+/**
+ * Folders the manifest search never climbs above (BL-054, review I3): the real paths of the projects roots of the
+ * servers running in this process (`serve --root`). A `proyecto.json` planted above the root cannot make an outside
+ * folder the chain root, so `/next` and attachments never reach a video outside `--root`. Without a root (plain
+ * `frameback open`) the search climbs up to 8 folders as before.
+ */
+const searchCeilings = new Map<string, number>();
+
+/** Stop the manifest search at `dirReal` (a real path). Returns the function that lifts it again (server close). */
+export function addChainCeiling(dirReal: string): () => void {
+  searchCeilings.set(dirReal, (searchCeilings.get(dirReal) ?? 0) + 1);
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    const n = (searchCeilings.get(dirReal) ?? 1) - 1;
+    if (n <= 0) searchCeilings.delete(dirReal);
+    else searchCeilings.set(dirReal, n);
+  };
+}
+
 /** Project root + search folders for a video. Without a manifest the root is the video's folder (or the template parent). */
 export async function chainContext(videoAbs: string): Promise<ChainContext | null> {
   let videoDir: string;
@@ -83,11 +104,14 @@ export async function chainContext(videoAbs: string): Promise<ChainContext | nul
       layout = l;
       break;
     }
+    if (searchCeilings.has(dir)) break; // never above a projects root
     const parent = path.dirname(dir);
     if (parent === dir) break;
     dir = parent;
   }
   if (!root) root = templateRootOf(videoDir);
+  // the template guess climbs up to 3 folders by name: never past a projects root that holds the video
+  for (const ceiling of searchCeilings.keys()) if (isInside(ceiling, videoDir) && !isInside(ceiling, root)) root = videoDir;
   if (!isInside(root, videoDir)) return null;
   const ownDir = toRel(root, videoDir);
   // the piece of the name, else (a legacy name adopt moved into a piece folder) the piece folder the video sits in

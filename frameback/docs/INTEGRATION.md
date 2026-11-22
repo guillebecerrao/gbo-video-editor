@@ -147,3 +147,10 @@ Install with `npm install -g frameback` (or `npx frameback …`); to work on Fra
 
 Guidelines: never install it silently; never block delivery on it; keep emitting your usual outputs. The sidecar is
 inert if Frameback is absent.
+
+**Projects (optional).** If your tool scaffolds projects, writing the folder template and the naming convention of
+[`PROTOCOL.md` §9](PROTOCOL.md) (`proyecto.json`, `raw/`, `entregas/<piece>/`, `final/<piece>/`) lets the user browse
+them with `frameback serve --root`. Nothing breaks without it: a legacy folder is listed as "No template" and can be
+adopted later (`frameback adopt`, move-only, with undo). Frameback writes inside a project only what the user asks for
+from its UI (uploads to `raw/`, finals, `.frameback/`); keep your own files elsewhere (`edit/`) and never rely on
+Frameback to move or rename them over the network: it never does.

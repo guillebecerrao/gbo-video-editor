@@ -1,5 +1,6 @@
 /** Frameback HTTP server: lifecycle, registry and web UI location. */
-import { existsSync } from "node:fs";
+import { existsSync, promises as fs } from "node:fs";
+import { addChainCeiling } from "../core/chain.js";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
@@ -117,12 +118,15 @@ export async function startServer(opts: StartServerOptions = {}): Promise<Runnin
   }
   let port = 0;
   const cfg = shareConfig;
+  const projectsRoot = opts.root ?? (process.env.FRAMEBACK_ROOT || undefined);
+  // I3: the chain's manifest search stops at the projects root (a manifest planted above it is never used)
+  const liftCeiling = projectsRoot ? addChainCeiling(await fs.realpath(projectsRoot).catch(() => path.resolve(projectsRoot))) : () => {};
   const app = createApp({
     registry,
     webDir: opts.serveWeb === false ? undefined : findWebDir(),
     dev: opts.dev,
     share: cfg,
-    root: opts.root ?? (process.env.FRAMEBACK_ROOT || undefined),
+    root: projectsRoot,
     uploads: opts.maxUploadGb !== undefined ? { maxUploadBytes: Math.floor(parseMaxUploadGb(opts.maxUploadGb) * GIB) } : undefined,
     shareLinks: net && cfg ? (rid) => reviewerLinks(rid) : undefined,
     devices: cfg ? new DeviceStore(opts.devicesHome ?? framebackHome()) : undefined,
@@ -191,6 +195,7 @@ export async function startServer(opts: StartServerOptions = {}): Promise<Runnin
     registry,
     close: () => {
       if (expiryTimer) clearTimeout(expiryTimer);
+      liftCeiling();
       return close();
     },
   };
