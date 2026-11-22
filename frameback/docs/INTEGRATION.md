@@ -97,10 +97,16 @@ Everything is plain files under `<video dir>/review/<video stem>/`; the normativ
 |-------|-------------|--------------|
 | **Plain files** | Any agent that can read a directory | `comments/*.json`, `snapshots/*.jpg`, tail `events.ndjson` (one JSON event per line, `seq` increasing) |
 | **CLI** | Agents with a shell. Best for Claude Code (Monitor / background tasks) | `frameback watch … --json`, `list`, `show`, `update`, `reply`, `review`, `export` |
-| **MCP** | MCP clients without a long-running shell | `frameback mcp`; tools `frameback_list_reviews`, `frameback_get_review`, `frameback_get_comment` (returns the snapshot as an image), `frameback_update_comment`, `frameback_reply`, `frameback_set_review_state`, `frameback_wait_for_events`, `frameback_export` |
+| **MCP** | MCP clients without a long-running shell | `frameback mcp`; tools `frameback_list_reviews`, `frameback_get_review`, `frameback_get_comment` (returns the snapshot as an image and the script `target`), `frameback_get_script` (the script frozen for the version under review), `frameback_update_comment`, `frameback_reply`, `frameback_set_review_state`, `frameback_wait_for_events`, `frameback_export` |
 
 Write through the CLI or MCP (or `src/core/store.ts` if you are in TypeScript), never by editing JSON files by hand:
 the store provides locking, atomic writes and the event log that keeps the UI live.
+
+Script view (PROTOCOL §8): a comment may point at the script instead of (or besides) a time. `watch --text`, `list`,
+`show` and the exports print it as `§s-hook "quote"` or `decision d-001`; event summaries and `--json` carry `target`.
+`frameback script <reviewDir> [--json]` prints the script the reviewer saw, and `frameback script --check <file>`
+validates a sidecar (exit 1 with readable errors). Webhook payloads truncate `target.quote` to 280 characters; the
+script text is as sensitive as the comments, so treat the webhook endpoint accordingly.
 
 Resumable consumption: `frameback list <video> --json` returns `{ lastSeq, review, comments }`; continue with
 `frameback watch <video> --since <lastSeq>`.

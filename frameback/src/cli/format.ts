@@ -1,5 +1,5 @@
 /** Human-readable one-line renderings used by `watch --text` and `list`. */
-import { formatSpan, fromReview, isStale, type Comment, type Event } from "../core/index.js";
+import { formatSpan, formatTarget, fromReview, isStale, type Comment, type Event } from "../core/index.js";
 
 export function truncate(text: string, max = 80): string {
   const flat = text.replace(/\s+/g, " ").trim();
@@ -14,6 +14,7 @@ function commentSummary(d: Data, reviewDir: string): string {
   const parts: string[] = [];
   if (d.priority || d.category) parts.push(`[${[d.priority, d.category].filter(Boolean).join("/")}]`);
   if (d.time) parts.push(formatSpan(d.time));
+  if (d.target) parts.push(formatTarget(d.target));
   if (d.region) parts.push(`region(${d.region.shape})`);
   if (d.entity) parts.push(`entity(${d.entity.track}/${d.entity.id})`);
   if (d.body) parts.push(quote(d.body));
@@ -67,14 +68,15 @@ export function formatEventText(ev: Event, reviewDir: string): string {
 /** One row of `frameback list`. */
 export function formatCommentRow(c: Comment, reviewDir: string): string {
   const flags = [isStale(c) ? "STALE" : "", c.carriedFrom ? "carried" : "", c.human.status !== "open" ? `human=${c.human.status}` : ""].filter(Boolean);
+  const withTarget = c.anchor.time && c.anchor.target ? ` ${formatTarget(c.anchor.target)}` : "";
   const snapshot = c.snapshot ? ` snapshot=${fromReview(reviewDir, c.snapshot)}` : "";
   return [
     c.id,
-    formatSpan(c.anchor.time),
+    c.anchor.time ? formatSpan(c.anchor.time) : c.anchor.target ? formatTarget(c.anchor.target) : formatSpan(undefined),
     c.priority,
     c.action ? `${c.category}/${c.action}` : c.category,
     `agent=${c.agent.status}`,
     ...flags,
     quote(c.body),
-  ].join("  ") + snapshot;
+  ].join("  ") + withTarget + snapshot;
 }
