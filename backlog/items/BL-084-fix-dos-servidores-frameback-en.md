@@ -5,7 +5,7 @@ tipo: fix
 via: urgencia
 acepta: null
 padre: null
-estado: en-curso
+estado: en-validacion
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -24,6 +24,8 @@ resultado: {senal: null, revisar: null, observado: null, experimento: null}   # 
 historial:
   - {estado: aprobado, fecha: 2026-11-22T17:30}
   - {estado: en-curso, fecha: 2026-11-22T17:30}
+  - {estado: en-revision, fecha: 2026-11-22T17:36}
+  - {estado: en-validacion, fecha: 2026-11-22T17:36, por: "orquestador: integrado 61aca82, 911 tests, smoke, e2e de dos servidores; 4749 reiniciado con la versión"}
 ---
 
 ## Problema / intención
