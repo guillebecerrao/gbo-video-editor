@@ -7,6 +7,10 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- `frameback adopt <dir> [--json]` (EP-006 N10): prints the plan (dry-run, writes nothing) to move an in-progress project
+  into the project template: moves only (never renames, deletes or overwrites), each version with its sidecars and
+  `review/<stem>/`, `review.json` path rewrites, conflicts/untouched with reasons, and a `planHash`. Applying and undo
+  come with N11.
 - Script view in the review UI: the script frozen for the version under review next to the video (split 40/60 by
   default, video-only and script-only modes, draggable divider; a tab of the bottom sheet on phones), with sections,
   purpose, guidelines, decisions, folded recording/editing directions, animations and the transcript of each section.
