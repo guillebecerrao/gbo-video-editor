@@ -5,7 +5,7 @@ tipo: fix
 via: urgencia
 acepta: null
 padre: null
-estado: en-curso
+estado: en-validacion
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -24,6 +24,8 @@ resultado: {senal: null, revisar: null, observado: null, experimento: null}   # 
 historial:
   - {estado: aprobado, fecha: 2026-11-22T18:05}
   - {estado: en-curso, fecha: 2026-11-22T18:05}
+  - {estado: en-revision, fecha: 2026-11-22T18:24}
+  - {estado: en-validacion, fecha: 2026-11-22T18:24, por: "orquestador: integrado da51f98, 1012 tests, smoke 20/20, Playwright verdes, repros de seguridad fallan seguro; 4749 reiniciado"}
 ---
 
 ## Problema / intención
@@ -47,3 +49,4 @@ historial:
 ## Registro
 
 - 2026-11-22 — creado (revisión de seguridad 2026-11-22 (backlog/revisiones/2026-11-22-seguridad-lote-navegacion.md)).
+- 2026-11-22 — integrado. Diferidos: I3 (búsqueda de manifiesto no se detiene en --root), I4 (--share sin 'tailscale' escucha en todas las interfaces privadas), I5 (H5/H6/H8, sin límite de largo de comentario), /api/me para revisor.
