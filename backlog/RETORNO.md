@@ -4,7 +4,7 @@ Guillermo se desconectó y pidió seguir avanzando lo más posible. Sin push, si
 
 ## Estado
 - main local adelantado al remoto (~300 commits). Push solo con su visto bueno, a una rama nueva, después de BL-088 (limpiar IP del historial).
-- Servidores vivos: 4749 `serve --root video-creation --share tailscale` desde ../frameback-rc12 (main 978506e). 4748 HelloWorld desde ../frameback-estable (198071b); watch de HelloWorld usa ../frameback-rc (1126280). Builds usados por pares: NO borrar. 4747 apagado (ministra migrada).
+- Servidores vivos: 4749 `serve --root video-creation --share tailscale` desde ../frameback-rc12 (main 978506e). 4748 APAGADO (Tailscale reporta Logged out en el Mac; HelloWorld se ve por 4749); watch de HelloWorld usa ../frameback-rc (1126280). Builds usados por pares: NO borrar. 4747 apagado (ministra migrada).
 - Dispositivos emparejados (BL-065): iPhone y Mac2, 7 días desde 2026-11-22. Reiniciar servidores ya no cambia el link para Guillermo.
 - Ministra migrada a la plantilla por pieza (undo: `.frameback/adopt/20261122T221242477Z-63aba7.json`). Su sesión espera el go de Guillermo para reels nuevos.
 
@@ -20,3 +20,4 @@ Guillermo se desconectó y pidió seguir avanzando lo más posible. Sin push, si
 
 ## Condición para retomar
 Leer este archivo, `backlog.py chequeo`, `git worktree list`; reiniciar 4749 con un build nuevo cuando haya cambios visibles (avisar a sesiones pares antes si se toca 4748).
+- ⚠ 2026-11-22 noche: `Tailscale status` dice Logged out (la interfaz 100.x.y.z sigue y 4749 responde). Si Guillermo no puede entrar desde el iPhone, debe iniciar sesión en Tailscale en el Mac.
