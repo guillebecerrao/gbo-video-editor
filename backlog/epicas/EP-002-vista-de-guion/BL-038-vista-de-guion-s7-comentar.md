@@ -49,3 +49,4 @@ Parte S7 de `backlog/epicas/EP-002-vista-de-guion/SPEC.md` (spec autoritativa, i
 - 2026-11-22 — entregado 67b2e50 (343 tests, smoke, Playwright escritorio + iPhone emulado + teclado). Respeta `readOnly`. Pendiente iPhone real: long-press/callout de iOS y botón flotante. Detalle: chip "Range" recortado en el composer del teléfono.
 - 2026-11-22 — retrabajo 1: la tecla C con texto seleccionado abre el composer sin target (el botón Comment on selection sí ancla); chip Range recortado en el composer del teléfono
 - 2026-11-22 — integrado en main cd50815; BL-042 en 04032ed (347 tests, smoke; readOnly comprobado en escritorio e iPhone: 39/39).
+- 2026-11-22 — retrabajo integrado en main f8d4890: `C` comenta la selección del guion; chips del composer móvil hacen wrap; en solo lectura (v1 y Original) `C` no crea comentario sobre el guion (escritorio e iPhone).
