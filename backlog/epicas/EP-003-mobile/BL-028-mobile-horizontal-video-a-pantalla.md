@@ -5,9 +5,9 @@ tipo: historia
 via: evidencia
 acepta: "Guillermo"
 padre: EP-003
-estado: en-validacion
+estado: en-curso
 creado: 2026-11-21
-actualizado: 2026-11-21
+actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
 tamano: S          # XS | S | M | L
 riesgo: null          # bajo | medio | alto
@@ -17,7 +17,7 @@ depende_de: [BL-027]
 asignacion: {carril: null, agente: "bl028", worktree: "../gbo-video-editor-bl028", rama: "feat/bl-028-mobile-landscape"}
 lote: mobile-1
 trazabilidad: {objetivo: null, origen: "auditoría mobile + referentes, aprobado por Guillermo 2026-11-21", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
-retrabajos: 1
+retrabajos: 2
 prs: []
 release: null
 resultado: {senal: "ninguna: parte de la señal de BL-027", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
@@ -27,6 +27,7 @@ historial:
   - {estado: en-curso, fecha: 2026-11-21T22:50}
   - {estado: en-revision, fecha: 2026-11-21T22:55}
   - {estado: en-validacion, fecha: 2026-11-21T23:11}
+  - {estado: en-curso, fecha: 2026-11-22T09:36}
 ---
 
 ## Problema / intención
@@ -52,3 +53,4 @@ Ver `backlog/epicas/EP-003-mobile/AUDITORIA.md` (hallazgos y layout). Uso real: 
 - 2026-11-21 — entregado 1a73941 (203 tests, smoke 7/7; video 100% del alto en horizontal, panel 40%, controles se ocultan solos; vertical y escritorio idénticos). Pantalla completa: solo en Chromium; en iPhone no existe fullscreen de elementos (la UI ya llena la pantalla). Retrabajo menor pedido: limitar el layout horizontal a punteros táctiles (no a ventanas chicas de escritorio).
 - 2026-11-21 — retrabajo 1: layout horizontal también se activaba en ventanas chicas de escritorio; limitar a puntero táctil
 - 2026-11-21 — lote mobile-1 integrado en main 39542b0 (229 tests, smoke 7/7; e2e: vertical, horizontal, gestos, rango; escritorio idéntico byte a byte). Valida Guillermo en su teléfono: backlog/revisiones/2026-11-21-mobile-1.md.
+- 2026-11-22 — retrabajo 2: en iPhone real (Chrome iOS) al abrir el teclado el viewport queda más ancho que alto y entra el layout horizontal: el composer queda en un panel lateral angosto. La detección horizontal no debe depender del alto del viewport
