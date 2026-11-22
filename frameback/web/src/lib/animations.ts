@@ -4,6 +4,7 @@
  * Pure and DOM-free (animations.test.ts). Labels are shared with the script pane.
  */
 import type { Comment, Script, ScriptAnimation } from "@core/schema";
+import { packRows } from "./virtual";
 
 export const ANIM_KIND_LABELS: Record<string, string> = {
   card: "Card", lower_third: "Lower third", title: "Title", chapter: "Chapter", zoom: "Zoom", punch: "Punch-in",
@@ -45,4 +46,20 @@ export function readAnimRow(): boolean {
 }
 export function saveAnimRow(on: boolean): void {
   try { localStorage.setItem(ROW_KEY, on ? "1" : "0"); } catch { /* storage unavailable */ }
+}
+
+/** BL-091: sub-rows of the Animations lane. Same packing as the comments lane; beyond `cap` rows the rest hide behind "+N". */
+export function layoutAnimRows(
+  spans: { start: number; end: number }[], cap: number, expanded: boolean,
+): { rows: number[]; shown: number; total: number; hidden: number[] } {
+  const { rows, count } = packRows(spans);
+  const limit = expanded ? count : Math.min(count, Math.max(1, cap));
+  const hidden: number[] = [];
+  rows.forEach((r, i) => { if (r >= limit) hidden.push(i); });
+  return { rows, shown: Math.max(1, limit), total: count, hidden };
+}
+
+/** Animations present at time `t` (within `reach` seconds of their block), time order; for the "present now" picker. */
+export function animationsAt(animations: readonly ScriptAnimation[], t: number, reach = 0): ScriptAnimation[] {
+  return animations.filter((a) => t >= a.start - reach && t <= (animEnd(a) ?? a.start) + reach);
 }
