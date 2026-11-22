@@ -53,7 +53,7 @@ Contrato (normativo en `frameback/src/core/project.ts`, documentado en `PROTOCOL
   (sin `..`, sin absolutas) o el manifiesto es inválido.
 - **Descubrimiento:** recorrido desde la raíz, profundidad ≤ 5, presupuesto ≤ 20 000 directorios y ≤ 2 s; ignora
   dot-dirs, `node_modules`, y no desciende dentro de un proyecto encontrado (sin proyectos anidados). No sigue symlinks.
-  Proyecto = carpeta con `proyecto.json` (`template: "v1"`) o heurística `brief.md|guion.md` + (`raw/`|`RAW/`|`edit/`)
+  Proyecto = carpeta con `proyecto.json` (`template: "v1"`) o heurística: `brief.md|guion.md` + (`raw/`|`RAW/`|`edit/`), o `raw/`|`RAW/` + `edit/` (sin brief), o `edit/` que contiene `review/`
   (`template: "none"`, chip "Sin plantilla"). Presupuesto agotado → `truncated: true` + aviso.
 - **Caché:** índice en memoria invalidado por `mtime` de directorios; nunca es la verdad. Actividad reciente = máx.
   `mtime` de manifiesto, `entregas/`, `final/` y `events.ndjson` de sus revisiones.

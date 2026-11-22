@@ -145,7 +145,7 @@ Inicio (Proyectos)  ──►  Proyecto  ──►  Revisar  (Video + Guion)    
 ```
 - **Descubrimiento:** el inicio recorre `video-creation/` hasta 5 niveles buscando `proyecto.json` (ignora `node_modules`, `.git`, `raw/`, `edit/`, `entregas/`).
   Dentro del proyecto, Frameback clasifica por carpeta + patrón de nombre; el índice en `.frameback/` es caché reconstruible, nunca la verdad.
-  Proyectos sin manifiesto se detectan por heurística (`brief.md` + `raw/`|`RAW/`|`edit/`) y se muestran con chip `Sin plantilla`.
+  Proyectos sin manifiesto se detectan por heurística (`brief.md` + `raw/`|`RAW/`|`edit/`, o `raw/`|`RAW/` + `edit/`, o `edit/review/`) y se muestran con chip `Sin plantilla`.
 - **Revisiones:** pasan de `<dir>/review/<stem>/` a `<proyecto>/.frameback/revisiones/<pieza>/<stem>/` cuando hay `proyecto.json`
   (cambio de `PROTOCOL.md` §1; sin manifiesto se mantiene el comportamiento actual). Las rutas a videos se resuelven por el índice, así mover a `anteriores/` no rompe la cadena.
 - **Quién la arma:** al crear, Frameback o la skill crean `raw/` + `proyecto.json`. El resto lo crea gbo-video al operar (render a `entregas/`, mover a `anteriores/`).

@@ -578,6 +578,7 @@ export const DISCOVER_LIMITS = Object.freeze({ maxDepth: 5, maxDirs: 20_000, max
 export const DISCOVER_SKIP = new Set(["node_modules"]);
 const HEURISTIC_FILES = ["brief.md", "guion.md"];
 const HEURISTIC_DIRS = ["raw", "RAW", "edit"];
+const HEURISTIC_RAW_DIRS = ["raw", "RAW"];
 
 export interface DiscoveredProject {
   /** path relative to the discovery root, `/`-separated (never absolute) */
@@ -687,7 +688,19 @@ async function asProject(fs: DiscoverFs, abs: string, rel: string, depth: number
   const dirs = new Set(entries.filter((e) => e.isDirectory() && !e.isSymbolicLink()).map((e) => e.name));
   const folderName = rel.split("/").pop()!;
   const manifestFile = MANIFEST_FILES.find((f) => files.has(f)) ?? null;
-  const heuristic = HEURISTIC_FILES.some((f) => files.has(f)) && HEURISTIC_DIRS.some((d) => dirs.has(d));
+  // Legacy (no manifest) project, any of: (1) brief.md|guion.md + raw/|RAW/|edit/; (2) raw/|RAW/ + edit/ (no brief needed);
+  // (3) edit/ holding a review/ dir (a Frameback review lives there). A lone raw/ or edit/ is never enough (code repos).
+  let heuristic = HEURISTIC_FILES.some((f) => files.has(f)) && HEURISTIC_DIRS.some((d) => dirs.has(d));
+  if (!manifestFile && !heuristic) {
+    heuristic = dirs.has("edit") && HEURISTIC_RAW_DIRS.some((d) => dirs.has(d));
+    if (!heuristic && dirs.has("edit")) {
+      try {
+        heuristic = (await fs.readdir(path.join(abs, "edit"))).some((e) => e.isDirectory() && !e.isSymbolicLink() && e.name === "review");
+      } catch {
+        /* unreadable edit/ → not a project by this rule */
+      }
+    }
+  }
   if (!manifestFile && !heuristic) return null;
 
   let manifest: ProjectManifest | null = null;
