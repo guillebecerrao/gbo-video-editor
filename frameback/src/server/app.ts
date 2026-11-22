@@ -68,6 +68,7 @@ import {
   type ShareLink,
 } from "./share.js";
 import { mayCall, type Principal } from "./capabilities.js";
+import { mountAdoptRoutes } from "./adopt.js";
 import { mountFileRoutes } from "./files.js";
 import { mountProjectRoutes } from "./projects.js";
 import { mountUploadRoutes, type UploadOptions } from "./uploads.js";
@@ -443,6 +444,7 @@ export function createApp(opts: AppOptions): express.Express {
   const { index } = mountProjectRoutes(app, { registry, root: opts.root, summary });
   mountUploadRoutes(app, { ...opts.uploads, index });
   mountFileRoutes(app, { index, registry });
+  mountAdoptRoutes(app, { index, registry });
 
   // --------------------------------------------------------------- static UI --
 

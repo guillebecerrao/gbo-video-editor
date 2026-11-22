@@ -82,3 +82,79 @@ export function buildPreviewMadre(parent: string, folder = "2026-11-12_marca-per
 }
 
 export { symlinkSync };
+
+// ------------------------------------------------------------------------------------------------------------------
+// BL-053: in-progress layouts with REAL reviews (created through the store, ids = stems, comments, events, chain
+// fields), shaped like the two projects the owner will migrate. Synthetic: names and bytes are made up.
+
+import * as S from "../store.js";
+import { writeCursorFile } from "../presence.js";
+
+async function chain(root: string, dir: string, stems: string[], comments: number[], timelineSource?: string): Promise<void> {
+  let prev: string | null = null;
+  for (const [i, stem] of stems.entries()) {
+    const video = path.join(root, ...dir.split("/"), `${stem}.mp4`);
+    const { dir: rd } = await S.openReview(video, {
+      previous: prev,
+      timeline: timelineSource ? { timeline: { schemaVersion: 1, duration: 10, fps: 30, tracks: [] } as never, origin: "edl", sourceFile: path.join(root, ...timelineSource.split("/")) } : null,
+    });
+    for (let c = 0; c < comments[i]; c++) await S.createComment(rd, { anchor: { time: { start: c + 0.5 } }, category: "cut", body: `${stem} comment ${c + 1}` });
+    if (i < stems.length - 1) {
+      await S.submitReview(rd);
+      await S.setReviewState(rd, "delivered", { nextVideo: path.join(root, ...dir.split("/"), `${stems[i + 1]}.mp4`) });
+    }
+    prev = stem;
+  }
+}
+
+/**
+ * Shape of the project "in review with RAW/" (ministra-like): uppercase RAW/ with camera subfolders, a flat edit/ with
+ * reel_v1..v4 and their reviews (timeline frozen from edit/edl.json), covers, _reemplazados/, a thumbnail/ subfolder,
+ * a final-looking render and workshop files.
+ */
+export async function buildMinistraLike(parent: string, folder = "2026-11-05_gobierno_entrevista-ministra"): Promise<string> {
+  const root = path.join(parent, folder);
+  put(root, "brief.md", "# brief");
+  put(root, "guion.md", "# guion");
+  put(root, "RAW/A-cam/A001.mov", "a1");
+  put(root, "RAW/A-cam/A002.mov", "a2");
+  put(root, "RAW/B-cam/B001.mov", "b1");
+  put(root, "RAW/audio/zoom-001.wav", "w");
+  put(root, "RAW/.DS_Store", "ds");
+  put(root, "edit/edl.json", { ranges: [] });
+  for (const v of [1, 2, 3, 4]) put(root, `edit/reel_v${v}.mp4`, `reel video ${v}`.repeat(v));
+  put(root, "edit/reel_v3.srt", "1\n00:00:00,000 --> 00:00:01,000\nhola\n");
+  put(root, "edit/reel_v4.srt", "1\n00:00:00,000 --> 00:00:01,000\nhola!\n");
+  put(root, "edit/reel_v4.timeline.json", { tracks: [] });
+  put(root, "edit/cover_reel_v1.png", "png1");
+  put(root, "edit/cover_reel_v2.png", "png2");
+  put(root, "edit/final_reel_v4.mp4", "final");
+  put(root, "edit/_reemplazados/reel_v0.mp4", "old");
+  put(root, "edit/thumbnail/cover_A_v1.png", "t");
+  put(root, "edit/cut.py", "print()");
+  put(root, "edit/.DS_Store", "ds");
+  await chain(root, "edit", ["reel_v1", "reel_v2", "reel_v3", "reel_v4"], [2, 3, 1, 2], "edit/edl.json");
+  return root;
+}
+
+/**
+ * Shape of the project "edit/ with review/, no brief" (HelloWorld-like, BL-085): lowercase raw/, edit/ with
+ * hello-world_v1..v3 and their reviews (one with a stopped agent cursor), a subfolder of animations and workshop files.
+ */
+export async function buildHelloWorldLike(parent: string, folder = "HelloWorld-Frameback"): Promise<string> {
+  const root = path.join(parent, folder);
+  put(root, "raw/clip-001.mov", "c1");
+  put(root, "raw/clip-002.mov", "c2");
+  put(root, "edit/hello-world_v1.mp4", "hw1");
+  put(root, "edit/hello-world_v2.mp4", "hw2 longer");
+  put(root, "edit/hello-world_v3.mp4", "hw3 even longer");
+  put(root, "edit/hello-world_v3.srt", "1\n");
+  put(root, "edit/hello-world_v2.timeline.json", { tracks: [] });
+  put(root, "edit/animations/lower-third_v2.mp4", "anim");
+  put(root, "edit/transcripts/raw.json", {});
+  put(root, "edit/master.srt", "1\n");
+  await chain(root, "edit", ["hello-world_v1", "hello-world_v2", "hello-world_v3"], [1, 2, 1]);
+  const rd3 = path.join(root, "edit", "review", "hello-world_v3");
+  await writeCursorFile(rd3, "watch", { seq: 3, kind: "watch", heartbeatAt: "2026-11-01T12:00:00.000Z", ttlMs: 20_000, startedAt: "2026-11-01T11:00:00.000Z", stoppedAt: "2026-11-01T12:00:01.000Z" });
+  return root;
+}

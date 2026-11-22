@@ -12,6 +12,7 @@ import { FolderIcon, HomeIcon, PublishNavIcon, ReviewNavIcon } from "./icons";
 import { NavRail } from "./NavRail";
 import { SectionBar } from "./SectionBar";
 import { FilesView } from "./FilesView";
+import { AdoptDialog } from "./AdoptDialog";
 
 export interface NavItem {
   id: "home" | Section;
@@ -265,6 +266,7 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
         {showRail && <NavRail items={items} wide={mode === "rail-wide"} />}
         <div className="shell-main">
           <h1 className="sr-only" tabIndex={-1} ref={h1}>{title}</h1>
+          {projectPath && detail?.project.template === "none" && <AdoptBar projectPath={projectPath} />}
           {body}
         </div>
         {showBar && <SectionBar items={items.filter((i) => i.id !== "home")} />}
@@ -274,6 +276,25 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
 }
 
 // ----------------------------------------------------------------- sections ----
+
+/** BL-053: a legacy project (no template) offers the adoption plan; the page reloads after a change. */
+function AdoptBar({ projectPath }: { projectPath: string }) {
+  const [open, setOpen] = useState(false);
+  const changed = useRef(false);
+  return (
+    <div className="banner info adopt-bar">
+      <span>This project does not use the folder template yet.</span>
+      <button className="btn small" onClick={() => setOpen(true)}>Adopt template…</button>
+      {open && (
+        <AdoptDialog
+          projectPath={projectPath}
+          onChanged={() => { changed.current = true; }}
+          onClose={() => { setOpen(false); if (changed.current) location.reload(); }}
+        />
+      )}
+    </div>
+  );
+}
 
 function NotFound({ title, text }: { title: string; text?: string }) {
   return (

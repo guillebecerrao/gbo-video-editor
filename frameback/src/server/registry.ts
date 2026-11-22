@@ -28,6 +28,22 @@ export class Registry {
     return [...this.entries.values()];
   }
 
+  /**
+   * Re-point entries whose video moved (adopt apply / undo, BL-053): `moved(videoPath)` returns the new path or null.
+   * The rid stays, so open tabs keep working. Returns how many entries changed.
+   */
+  relocate(moved: (videoPath: string) => string | null): number {
+    let n = 0;
+    for (const e of this.entries.values()) {
+      const to = moved(e.videoPath);
+      if (!to || to === e.videoPath) continue;
+      e.videoPath = to;
+      e.reviewDir = reviewDirForVideo(to);
+      n++;
+    }
+    return n;
+  }
+
   /** Register (and open/create the review of) a video. Idempotent per video path. */
   register(videoPath: string, opts: PrepareOptions = {}): Promise<{ entry: RegistryEntry; prepared: PreparedReview }> {
     const run = this.queue.then(() => this.registerNow(videoPath, opts));

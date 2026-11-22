@@ -1428,3 +1428,10 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .upq-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .upq-actions button { min-height: 44px; min-width: 88px; padding: 8px 16px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--bg-3); color: var(--text); font-weight: 600; }
 .files--landscape .upq { max-height: 60vh; }
+/* BL-053: adopt the template dialog */
+.adopt { padding: 12px 16px 16px; display: grid; gap: 10px; }
+.adopt code { font-size: 12px; word-break: break-all; }
+.adopt-list { margin: 6px 0 0; padding-left: 18px; max-height: 240px; overflow: auto; font-size: 13px; }
+.adopt-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 6px; }
+.adopt-check { display: flex; gap: 8px; align-items: center; min-height: 44px; }
+.adopt-bar { margin: 0 0 8px; }
