@@ -24,3 +24,5 @@ El orquestador levanta esta versión sobre la revisión real de la ministra (pue
 | C7 | Versiones | Tras la v2 de la ministra | Selector v1/v2; v1 en solo lectura | [ ] |
 
 Decisión: ¿publicar 0.2.0 (incluye la 0.1.3), con o sin BL-039 de gbo-video?
+
+- 2026-11-22 — candidato levantado sobre HelloWorld-Frameback (`preview_madre_v3`, puerto 4748, desde una copia aparte `frameback-rc` en 1126280), coordinado con la sesión sharing-frameback-20nov. Sin guion de productor: vista con guion automático; C6 (propuestas) no aplica con este proyecto.
