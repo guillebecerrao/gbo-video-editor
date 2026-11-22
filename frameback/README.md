@@ -151,24 +151,29 @@ function verify(headers, rawBody, secret) {
 
 <!-- Screenshot / GIF of the review UI: add docs/media/frameback.gif and embed it here before announcing. -->
 
-## Review from another computer
+## Reach Frameback from your other devices
 
-Editing on one Mac and reviewing on another, over [Tailscale](https://tailscale.com) or the same home/office wifi?
+Editing on one Mac and reviewing on another computer of yours, over [Tailscale](https://tailscale.com) or the same home/office wifi?
 
 ```sh
 frameback open video.mp4 --share tailscale   # only over Tailscale (encrypted)
 frameback open video.mp4 --share             # Tailscale and your private wifi/LAN
+frameback serve --root ~/projects --share tailscale   # the projects root, without opening a video first
 ```
 
-It prints one recommended link (`http://100.x.y.z:4747/?key=…`, the Tailscale IP, or your LAN IP when Tailscale is not
-running): open that one on the other computer. It does not depend on DNS. Below it come alternative addresses for the
-same review (the `*.ts.net` name, `studio-mac.local`), to try only if the first does not open. The link marked
-"this Mac only" has no key and works only on this computer.
-The recommended link contains a private key: whoever has it can watch, comment and submit the
-review, and nothing else (they cannot open other files or change the server). If the agent wrote a script sidecar,
-they also see it (text, decisions, directions, earlier versions) and can accept the agent's script proposals. It expires after 12 hours
-(`--share-ttl <hours>`, max 24) or when you close the command. Plain wifi traffic is not encrypted: on a network you do
-not trust, use `--share tailscale`. See [SECURITY.md](SECURITY.md).
+The terminal leads with **YOUR link** (`http://100.x.y.z:4747/?key=…`, the Tailscale IP, or your LAN IP when Tailscale is not
+running): open it on your own devices, the same Mac, another computer on your network, or one far away over Tailscale.
+It sees the projects root and its files. It goes to stderr only, never to stdout, so tools and agents that pass the
+review link along do not pick it up. Below it come alternative addresses for the same link (the `*.ts.net` name,
+`studio-mac.local`), to try only if the first does not open. The link marked "this Mac only" has no key and works only on
+this computer. With `serve --share` there is no single review, so only YOUR link is printed.
+
+`open --share` then prints, labelled **Optional**, a second **reviewer link** for sharing the review with someone else: whoever
+has it can watch, comment and submit the review, and nothing else (they cannot open other files or change the server).
+If the agent wrote a script sidecar, they also see it (text, decisions, directions, earlier versions) and can accept the
+agent's script proposals. If you will never share it, add `--no-reviewer-link` and it is not printed at all.
+Both links expire after 12 hours (`--share-ttl <hours>`, max 24) or when you close the command. Plain wifi traffic is not
+encrypted: on a network you do not trust, use `--share tailscale`. See [SECURITY.md](SECURITY.md).
 
 ## Ways to anchor a comment
 
@@ -275,7 +280,7 @@ Run `frameback <command> --help` for every option. Targets (`<target>`) are a vi
 
 | Command | Purpose |
 |---------|---------|
-| `open <video> [--port] [--no-open] [--share [tailscale]] [--share-ttl <h>] [--edl] [--timeline] [--script <file> \| --no-script] [--no-carry] [--force]` | Start the UI (or register the video on a running instance) |
+| `open <video> [--port] [--no-open] [--share [tailscale]] [--share-ttl <h>] [--no-reviewer-link] [--edl] [--timeline] [--script <file> \| --no-script] [--no-carry] [--force]` | Start the UI (or register the video on a running instance) |
 | `watch <target> [--since n] [--tail] [--json\|--text] [--exit-on type]` | Stream review events, one per line |
 | `list <target> [--agent-status …] [--json]` | List comments; `--json` returns `{lastSeq, review, comments}` |
 | `show <target> <id> [--json]` | Show one comment |
@@ -287,5 +292,6 @@ Run `frameback <command> --help` for every option. Targets (`<target>`) are a vi
 | `timeline <video\|edl> [--json]` | Print the resolved timeline |
 | `script <reviewDir> [--json]` / `script --check <file>` | Print the frozen script of a review / validate a script sidecar |
 | `check-name <file>... [--json]` | Check names against the naming convention (name only, files need not exist). Exit 0 all valid, 1 some invalid (`code` + `reason` each), 2 usage error; `--json` returns `[{name, ok, parsed?, code?, reason?}]` |
+| `serve [--root dir] [--port] [--no-open] [--share [tailscale]] [--share-ttl <h>]` | Start the server over a projects root, without a video; `--share` prints only YOUR link |
 | `mcp [--root dir]` | Run the MCP server on stdio |
 | `skill install [--dest dir]` | Install the Claude Code skill |

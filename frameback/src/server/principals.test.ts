@@ -126,9 +126,12 @@ describe("AC1 · two distinct keys; the owner key never leaves the terminal", ()
     const review = formatShare(s.share!.links(rid)).join("\n");
     expect(review).not.toContain(s.share!.ownerKey);
     expect(review).toMatch(/REVIEWER link/);
+    expect(review).toMatch(/Optional/);
+    expect(review).toMatch(/SOMEONE ELSE/);
     const owner = formatOwnerShare(s.share!.ownerLinks(rid)).join("\n");
-    expect(owner).toMatch(/OWNER link/);
-    expect(owner).toMatch(/never send it to a reviewer/);
+    expect(owner).toMatch(/^YOUR link/m);
+    expect(owner).toMatch(/your own devices/);
+    expect(owner).not.toMatch(/REVIEWER/);
     expect(owner).toContain(s.share!.ownerKey);
   });
 
@@ -488,8 +491,8 @@ describe("helpers", () => {
   it("the --share warning tells the reviewer link from the owner link", () => {
     const text = shareWarning(12).join("\n");
     expect(text).toMatch(/REVIEWER link/);
-    expect(text).toMatch(/OWNER link/);
-    expect(text).toMatch(/Never send it to a reviewer/);
+    expect(text).toMatch(/YOUR link/);
+    expect(text).toMatch(/Do not send it to anyone/);
     expect(text).toMatch(/both links expire in 12 h/);
   });
 });
