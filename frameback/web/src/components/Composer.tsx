@@ -6,6 +6,7 @@ import { CATEGORY_ICON, PRIORITY_LABEL } from "../lib/comments";
 import { formatSpan, frameIndex } from "../lib/time";
 import { nudgeDraft } from "../lib/viewport";
 import { useComposeSurface } from "../hooks/useComposeSurface";
+import { useAnchoredCard } from "../hooks/useAnchoredCard";
 import { LockIcon, SendIcon } from "./icons";
 
 export interface ComposerPayload {
@@ -29,9 +30,11 @@ interface ComposerProps {
   duration?: number;
   /** called with the new start when the anchor is nudged, so the video follows */
   onNudge?: (t: number) => void;
+  /** desktop: a card anchored under the highlighted script text instead of the comments panel (never over the text) */
+  floating?: boolean;
 }
 
-export function Composer({ draft, fps, timeline, onChange, onSend, onCancel, onBody, compact = false, duration = Infinity, onNudge }: ComposerProps) {
+export function Composer({ draft, fps, timeline, onChange, onSend, onCancel, onBody, compact = false, duration = Infinity, onNudge, floating = false }: ComposerProps) {
   const [category, setCategory] = useState<Category>(() => suggestCategory(draft));
   const [touched, setTouched] = useState(false);
   const [action, setAction] = useState<Action | null>(null);
@@ -42,6 +45,8 @@ export function Composer({ draft, fps, timeline, onChange, onSend, onCancel, onB
   const area = useRef<HTMLTextAreaElement>(null);
   const surface = useRef<HTMLDivElement>(null);
   useComposeSurface(compact, surface);
+  const card = useRef<HTMLDivElement>(null);
+  useAnchoredCard(floating && !compact, card);
 
   useEffect(() => { area.current?.focus({ preventScroll: true }); }, []);
   useEffect(() => { onBody?.(body); }, [body, onBody]);
@@ -77,7 +82,7 @@ export function Composer({ draft, fps, timeline, onChange, onSend, onCancel, onB
     <form className={`composer${compact ? " compact" : ""}`} onSubmit={(e) => { e.preventDefault(); void send(); }} aria-label="New comment">
       <div className="anchor-chips">
         {target && (
-          <Chip label={targetKindLabel(target.kind)} onClear={draft.timeless ? undefined : () => onChange({ ...draft, target: null })}>
+          <Chip label={targetKindLabel(target.kind)} onClear={draft.timeless || floating ? undefined : () => onChange({ ...draft, target: null })}>
             <span className="anchor-target" data-target-chip>{targetChipText(target)}</span>
           </Chip>
         )}
@@ -156,6 +161,10 @@ export function Composer({ draft, fps, timeline, onChange, onSend, onCancel, onB
       </div>
     </form>
   );
+  if (floating && !compact) {
+    // BL-038 r2: placed by `useAnchoredCard` (below the highlighted text, scrolling the script if needed)
+    return createPortal(<div className="fb-float" ref={card} style={{ left: 12, top: 12 }} data-floating-composer>{form}</div>, document.body);
+  }
   if (!compact) return form;
   // Phone (BL-030 r2): a dedicated surface on <body>, above the sheet and the action bar, sized from the visual
   // viewport so Cancel/Send sit right above the keyboard however the browser handles it. Outside the sheet, so no

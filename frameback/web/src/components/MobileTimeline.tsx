@@ -134,7 +134,7 @@ export function MobileTimeline(p: Props) {
     <div className={`mt${open ? "" : " collapsed"}`} ref={rootRef}>
       <div className="mt-top">
         <MiniMap
-          video={video} duration={duration} width={width} pps={pps} comments={p.comments} focusId={p.focusId}
+          video={video} duration={duration} width={width} pps={pps} comments={p.comments} focusId={p.focusId} selection={p.selection}
           onSeek={p.onSeek} onFocusComment={p.onFocusComment}
         />
         <button
@@ -201,8 +201,10 @@ function RangeBar({ video, fps, duration, range, onCancel, onConfirm }: {
 
 // ---------------------------------------------------------------------- mini-map ----
 
-function MiniMap({ video, duration, width, pps, comments, focusId, onSeek, onFocusComment }: {
+function MiniMap({ video, duration, width, pps, comments, focusId, selection, onSeek, onFocusComment }: {
   video: VideoController; duration: number; width: number; pps: number; comments: Comment[]; focusId: string | null;
+  /** the range being selected or commented (script selection, composer): drawn on the rail even when the strip is folded */
+  selection: { start: number; end: number | null } | null;
   onSeek: (t: number) => void; onFocusComment: (id: string) => void;
 }) {
   const time = useTime(video.time);
@@ -229,6 +231,12 @@ function MiniMap({ video, duration, width, pps, comments, focusId, onSeek, onFoc
       >
         <div className="mm-rail"><i style={{ width: `${pct(time)}%` }} /></div>
         <span className="mm-view" style={{ left: `${view.left * 100}%`, width: `${view.width * 100}%` }} aria-hidden />
+        {selection && (
+          <i
+            className="mm-sel" data-mm-sel
+            style={{ left: `${pct(selection.start)}%`, width: `${Math.max(1, pct(selection.end != null && selection.end > selection.start ? selection.end : selection.start) - pct(selection.start))}%` }}
+          />
+        )}
         {comments.map((c) => {
           const { start, end } = spanOf(c);
           return end > start ? (
