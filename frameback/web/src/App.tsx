@@ -24,6 +24,7 @@ import { DRAWER_QUERY, MOBILE_QUERY, SPLIT_MIN_WIDTH, SPLIT_QUERY, effectiveMode
 import { usePhoneLayout } from "./hooks/usePhoneLayout";
 import { useLayoutState } from "./hooks/useLayoutState";
 import { ScriptPane } from "./components/ScriptPane";
+import { commentOnScriptSelection } from "./lib/script-selection";
 import type { ScriptFocus } from "./components/ScriptComments";
 import { resolveScriptDoc } from "./lib/script-view";
 import { SplitLayout } from "./components/SplitLayout";
@@ -400,7 +401,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
       case "m": return handled(video.toggleMute);
       case "Home": return handled(() => seek(0));
       case "End": return handled(() => seek(duration));
-      case "c": return handled(() => (editable ? startComposing() : lockedHint()));
+      case "c": return handled(() => { if (editable && commentOnScriptSelection()) return; if (editable) startComposing(); else lockedHint(); });
       case "i": return handled(() => setMark("in"));
       case "o": return handled(() => setMark("out"));
       case "x": return handled(() => setMarks(NO_MARKS));
