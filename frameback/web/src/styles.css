@@ -802,3 +802,40 @@ select { background: var(--bg); border: 1px solid var(--line-2); border-radius: 
 .mt-toggle.open svg { transform: none; }
 .mt.collapsed .mm-track, .mt.collapsed .mm-marker { height: 44px; }
 /* ---- end BL-031 ---- */
+
+/* ---- composer keyboard (BL-030 r2) ---- */
+/* Phone compose surface (Composer portals it to <body>; useComposeSurface sets top/height from visualViewport).
+   It covers sheet, action bar and timeline while composing; the card sits at its bottom, right above the keyboard. */
+html.fb-composing, html.fb-composing body { overflow: hidden; overscroll-behavior: none; }
+.fb-compose {
+  position: fixed; left: 0; right: 0; top: 0; height: 100dvh; z-index: 48;
+  display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden;
+}
+.fb-compose-backdrop { flex: 1 1 0; min-height: 0; background: rgba(4, 5, 9, 0.45); touch-action: none; }
+.fb-compose .composer.compact {
+  position: relative; left: auto; right: auto; bottom: auto; flex: 0 1 auto; min-height: 0; max-height: 100%;
+  overflow-y: auto; overscroll-behavior: contain; gap: 8px;
+  padding: 10px max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
+  border-width: 1px 0 0; border-radius: 14px 14px 0 0; box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.5);
+}
+/* Header (anchor + ±1f) on one line, then the field, then the rest; Cancel/Send stick to the bottom edge. */
+.fb-compose .anchor-chips { order: 0; flex: none; flex-wrap: nowrap; align-items: center; overflow-x: auto; scrollbar-width: none; }
+.fb-compose .anchor-chips::-webkit-scrollbar { display: none; }
+.fb-compose .anchor-chip { flex: none; white-space: nowrap; }
+.fb-compose .nudge { display: inline-flex; flex: none; gap: 4px; }
+.fb-compose .composer.compact textarea { order: 1; flex: none; height: 96px; min-height: 64px; font-size: 16px; resize: none; }
+.fb-compose .transcript { order: 2; margin: 0; max-height: 40px; overflow: hidden; font-size: 12px; }
+.fb-compose .more-toggle { order: 3; display: inline-flex; }
+.fb-compose .chip-row.compact { order: 4; }
+.fb-compose .composer.compact .composer-actions {
+  order: 5; position: sticky; bottom: 0; z-index: 2; flex: none;
+  margin: 0 calc(-1 * max(12px, env(safe-area-inset-right))) 0 calc(-1 * max(12px, env(safe-area-inset-left)));
+  padding: 8px max(12px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  border-radius: 0;
+}
+.fb-compose .composer-actions .btn { height: 44px; min-width: 88px; font-size: 15px; justify-content: center; }
+/* Keyboard up: no home-indicator gap; a short visible area tightens the card. */
+.fb-compose.kb .composer.compact .composer-actions { padding-bottom: 8px; }
+.fb-compose.short .composer.compact textarea { height: 72px; }
+.fb-compose.short .transcript { max-height: 18px; white-space: nowrap; text-overflow: ellipsis; }
+/* ---- end composer keyboard (BL-030 r2) ---- */

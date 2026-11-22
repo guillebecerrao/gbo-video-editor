@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ACTIONS, CATEGORIES, PRIORITIES, type Action, type Category, type Priority, type ReviewState, type Timeline } from "@core/schema";
 import { buildAnchor, suggestCategory, type Draft } from "../lib/anchor";
 import { CATEGORY_ICON, PRIORITY_LABEL } from "../lib/comments";
 import { formatSpan, frameIndex } from "../lib/time";
 import { nudgeDraft } from "../lib/viewport";
-import { useKeyboardInset } from "../hooks/useKeyboardInset";
+import { useComposeSurface } from "../hooks/useComposeSurface";
 import { LockIcon, SendIcon } from "./icons";
 
 export interface ComposerPayload {
@@ -23,7 +24,7 @@ interface ComposerProps {
   onCancel: () => void;
   /** current text, so the host can protect an unsent draft from Esc */
   onBody?: (text: string) => void;
-  /** phone layout: fixed sheet above the keyboard, options collapsed, frame nudge */
+  /** phone layout: own surface pinned to the visual viewport (above the keyboard), options collapsed, frame nudge */
   compact?: boolean;
   duration?: number;
   /** called with the new start when the anchor is nudged, so the video follows */
@@ -39,7 +40,8 @@ export function Composer({ draft, fps, timeline, onChange, onSend, onCancel, onB
   const [sending, setSending] = useState(false);
   const [more, setMore] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
-  useKeyboardInset(compact);
+  const surface = useRef<HTMLDivElement>(null);
+  useComposeSurface(compact, surface);
 
   useEffect(() => { area.current?.focus({ preventScroll: true }); }, []);
   useEffect(() => { onBody?.(body); }, [body, onBody]);
@@ -68,7 +70,7 @@ export function Composer({ draft, fps, timeline, onChange, onSend, onCancel, onB
     }
   };
 
-  return (
+  const form = (
     <form className={`composer${compact ? " compact" : ""}`} onSubmit={(e) => { e.preventDefault(); void send(); }} aria-label="New comment">
       <div className="anchor-chips">
         <Chip label={isRange ? "Range" : "Time"} onClear={isRange ? () => onChange({ ...draft, end: null }) : undefined}>
@@ -142,6 +144,17 @@ export function Composer({ draft, fps, timeline, onChange, onSend, onCancel, onB
         <button type="submit" className="btn primary" disabled={!canSend}><SendIcon />{sending ? "Sending…" : "Send"}</button>
       </div>
     </form>
+  );
+  if (!compact) return form;
+  // Phone (BL-030 r2): a dedicated surface on <body>, above the sheet and the action bar, sized from the visual
+  // viewport so Cancel/Send sit right above the keyboard however the browser handles it. Outside the sheet, so no
+  // ancestor's overflow, transform or re-render can hide or clip it.
+  return createPortal(
+    <div className="fb-compose" ref={surface}>
+      <div className="fb-compose-backdrop" aria-hidden onClick={() => area.current?.blur()} />
+      {form}
+    </div>,
+    document.body,
   );
 }
 
