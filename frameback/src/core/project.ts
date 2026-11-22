@@ -666,6 +666,9 @@ export async function discover(root: string, opts: DiscoverOptions = {}): Promis
         continue;
       }
       result.dirsVisited++;
+      // A git repository (`.git` dir in a checkout, file in a worktree) is code, not a project: neither a candidate nor
+      // walked, unless it carries a manifest at its own level.
+      if (entries.some((e) => e.name === ".git") && !entries.some((e) => e.isFile() && (MANIFEST_FILES as readonly string[]).includes(e.name))) continue;
       const project = await asProject(fs, abs, item.rel, item.depth, entries);
       if (project) {
         result.projects.push(project);

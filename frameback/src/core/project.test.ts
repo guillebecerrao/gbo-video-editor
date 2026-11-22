@@ -446,6 +446,19 @@ describe("discover (injected fs)", () => {
     expect(res.projects.every((p) => p.template === "none" && p.manifestFile === null)).toBe(true);
   });
 
+  it("does not descend into git repositories (.git dir or file) unless they have a manifest", async () => {
+    const fs = memFs({
+      r: {
+        repo: { ".git": {}, "brief.md": "", raw: {}, edit: {}, examples: { demo: { "brief.md": "", raw: {} , edit: {} } } },
+        wt: { ".git": "gitdir: /x", raw: {}, edit: {}, sub: { "proyecto.json": M } },
+        managed: { ".git": {}, "proyecto.json": M, sub: { "proyecto.json": M } },
+        plain: { "brief.md": "", raw: {} },
+      },
+    });
+    const res = await discover("/r", { fs });
+    expect(res.projects.map((p) => p.path)).toEqual(["managed", "plain"]);
+  });
+
   it("prefers proyecto.json over the alias", async () => {
     const fs = memFs({ r: { p: { "proyecto.json": '{"schemaVersion":1,"kind":"frameback.project","name":"main"}', "frameback.project.json": '{"schemaVersion":1,"kind":"frameback.project","name":"alias"}' } } });
     const res = await discover("/r", { fs });
