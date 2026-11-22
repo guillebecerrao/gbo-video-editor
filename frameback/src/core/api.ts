@@ -419,6 +419,8 @@ export interface UploadSession {
 export interface UploadProgress {
   offset: number;
   done: boolean;
+  /** when done: the name the file got in raw/ (may differ from UploadSession.finalName if that name was taken meanwhile) */
+  finalName?: string;
 }
 
 export interface ApproveFinalRequest {
