@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Guillermo"
 padre: EP-003
-estado: en-curso
+estado: en-revision
 creado: 2026-11-21
 actualizado: 2026-11-21
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -17,7 +17,7 @@ depende_de: [BL-027, BL-029]
 asignacion: {carril: null, agente: "bl031", worktree: "../gbo-video-editor-bl031", rama: "feat/bl-031-mobile-timeline"}
 lote: mobile-1
 trazabilidad: {objetivo: null, origen: "auditoría mobile + referentes, aprobado por Guillermo 2026-11-21", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
-retrabajos: 0
+retrabajos: 1
 prs: []
 release: null
 resultado: {senal: "Guillermo marca un rango preciso en un reel desde el teléfono sin ir al escritorio", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
@@ -25,6 +25,7 @@ historial:
   - {estado: propuesto, fecha: 2026-11-21T22:37}
   - {estado: aprobado, fecha: 2026-11-21T22:37, por: "Guillermo"}
   - {estado: en-curso, fecha: 2026-11-21T22:50}
+  - {estado: en-revision, fecha: 2026-11-21T23:01}
 ---
 
 ## Problema / intención
@@ -50,3 +51,5 @@ Ver `backlog/epicas/EP-003-mobile/AUDITORIA.md` (hallazgos y layout). Uso real: 
 
 - 2026-11-21 — creado (auditoría mobile + referentes, aprobado por Guillermo 2026-11-21).
 - 2026-11-21 — se lanza en paralelo con BL-029: el componente mobile vive en el slot `m-timeline-slot` y declara su propio `touch-action`; dependencia de BL-029 relajada.
+- 2026-11-21 — retrabajo 1: con la tira visible el reel 9:16 cae a ~38% del alto en iPhone 15 (BL-027 exige >=55%); timeline compacto por defecto y borrar MobileProgress sin uso
+- 2026-11-21 — entregado 2db4dee (220 tests, smoke; mini-mapa, tira con cabezal al centro, pellizco, 1 pista, rango, doble toque, 2x; thumbnails generados en el navegador). Retrabajo pedido (ver arriba). Riesgos: thumbnails con segundo <video> en iOS real; doble toque pasa antes por play/pausa.
