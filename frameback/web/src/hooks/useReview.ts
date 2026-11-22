@@ -19,6 +19,9 @@ export interface ReviewApi {
 }
 
 const REFRESH_DEBOUNCE_MS = 80;
+
+/** Keep the script object stable across bundle refreshes, so the script pane keeps its view and scroll. */
+const sameJson = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 const VIDEO_CHECK_MS = 10_000;
 
 export function useReview(rid: string): ReviewApi {
@@ -55,7 +58,7 @@ export function useReview(rid: string): ReviewApi {
           const b = await api.bundle(rid);
           if (!cancelled) {
             setData((d) => (d.status === "ready"
-              ? { ...d, review: b.review, comments: b.comments, bundle: { ...d.bundle, ...b, timeline: d.bundle.timeline } }
+              ? { ...d, review: b.review, comments: b.comments, bundle: { ...d.bundle, ...b, timeline: d.bundle.timeline, script: sameJson(d.bundle.script, b.script) ? d.bundle.script : b.script } }
               : d));
           }
         } catch { /* ditto */ }

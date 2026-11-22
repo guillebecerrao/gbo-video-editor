@@ -100,6 +100,7 @@ const SHORTCUTS: { group: string; items: [string, string][] }[] = [
       ["2", "Script and video side by side"],
       ["3", "Script only (the video keeps playing)"],
       ["[ / ]", "Move the divider 5 %"],
+      ["F", "Follow the playhead in the script (on / off)"],
       ["P", "Show / hide the comments panel on narrow windows"],
       ["Drag divider", "Resize; ← / → on the divider, double-click to reset"],
     ],

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReviewBundle, ReviewSummary, Waveform } from "@core/api";
 import type { Comment, CommentPatch, HumanStatus, Review, TimelineItem } from "@core/schema";
 import { api } from "./api/client";
@@ -23,6 +23,7 @@ import { DRAWER_QUERY, MOBILE_QUERY, SPLIT_MIN_WIDTH, SPLIT_QUERY, effectiveMode
 import { usePhoneLayout } from "./hooks/usePhoneLayout";
 import { useLayoutState } from "./hooks/useLayoutState";
 import { ScriptPane } from "./components/ScriptPane";
+import { resolveScriptDoc } from "./lib/script-view";
 import { SplitLayout } from "./components/SplitLayout";
 import type { SheetSnap } from "./lib/sheet";
 import { FALLBACK_FPS, frameCenter, frameIndex } from "./lib/time";
@@ -125,7 +126,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   const { landscape, keyboardOpen } = usePhoneLayout();
   const mobile = useMediaQuery(MOBILE_QUERY) || landscape;
   // Script layout (BL-036): desktop and tablet only; the phone shows the script as a Sheet tab instead.
-  const hasScript = !!review.script;
+  const hasScript = useMemo(() => !!resolveScriptDoc(bundle.script, bundle.timeline), [bundle.script, bundle.timeline]);
   const layout = useLayoutState(hasScript);
   const splitFits = useMediaQuery(SPLIT_QUERY);
   const drawerLayout = useMediaQuery(DRAWER_QUERY);
@@ -178,6 +179,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
 
   // ---- navigation
   const seek = useCallback((t: number) => video.seek(frameCenter(frameIndex(t, fps), fps)), [video, fps]);
+  const scriptProps = { script: bundle.script, status: bundle.scriptStatus, warnings: review.script?.warnings, timeline: bundle.timeline, fps, video, onSeek: seek };
 
   // ---- anchoring
   const startComposing = (patch: Partial<Draft> = {}) => {
@@ -424,7 +426,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   // Bottom-sheet panels on the phone. Adding a panel (Script, Covers…) is one more entry here.
   const sheetTabs: SheetTab[] = [
     { id: "comments", label: "Comments", badge: comments.length, render: () => commentsPanel },
-    { id: "script", label: "Script", render: () => <ScriptPane rid={rid} script={review.script ?? null} fps={fps} video={video} onSeek={seek} surface="sheet" /> },
+    { id: "script", label: "Script", render: () => <ScriptPane {...scriptProps} surface="sheet" /> },
   ];
 
   // Landscape phone: overlays hide on their own while playing and come back on any touch.
@@ -519,7 +521,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
             video={video}
             fps={fps}
             onMode={layout.setMode}
-            script={<ScriptPane rid={rid} script={review.script ?? null} fps={fps} video={video} onSeek={seek} surface="column" />}
+            script={<ScriptPane {...scriptProps} surface="column" />}
             player={player}
             comments={commentsPanel}
             commentCount={comments.length}
