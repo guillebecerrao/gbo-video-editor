@@ -17,6 +17,8 @@ If `frameback` is not on PATH, install it with `npm install -g frameback` (or ru
 | Script change proposal (point change, for the next version) | `frameback update <target> <id> --propose-target <kind:id[:field]> --propose-before "<exact current text>" --propose-after "<new text>"` (or `--proposal-file p.json`, `--clear-proposal`) |
 | Ask in the thread (a question the reviewer must answer) | `frameback reply <target> <id> --ask "<question>"` |
 | Inform in the thread ("done, I cut it"; never blocks the reviewer) | `frameback reply <target> <id> "<message>"` |
+| Deliver files (prototypes, variations) in the thread | `frameback reply <target> <id> "<message>" --attach <path> [--label "<caption>"] [--attach …] [--ask]` |
+| A message of your own with files (no comment to answer) | `frameback reply <target> --general "<message>" --attach <path> [--attach …]` |
 | Review state | `frameback review <target> --state processing\|delivered\|closed [--next-video <path>]` |
 | Carry comments to a new version | `frameback carry <fromVideo> <toVideo>` (done automatically by `open` for `_vN` files) |
 | Summary for the agent | `frameback export <target> --format md\|json` |
@@ -42,13 +44,14 @@ A plan-only `update` does not clear STALE: only a status change or `--seen-revis
 | `comment.updated` | human | Stale if `revision` > `agent.seenRevision`: re-plan, redo staging edit. |
 | `comment.deleted` | human | Undo staged edit, drop from `agent-plan.md`, then `update --status declined --reply "undone"`. |
 | `comment.human_status` | human | `reopened`: treat as new. Others: nothing. |
-| `thread.message` | human / agent | Human message: re-read comment, resume if `needs_info`. Your own: ignore. |
+| `thread.message` | human / agent | Human message: re-read comment, resume if `needs_info`; `data.about.path` = the attached file they answered about. Your own: ignore. |
 | `comment.agent_status` | agent | Echo of your own update. Ignore. |
 | `review.submitted` | human | `--state processing`, finish, render once, `applied`, `--state delivered --next-video`, open next, then stop the old watch and watch the next video. |
 | `review.state` (`reopened: true`) | human | More feedback incoming: back to triage. |
 
 Event envelope: `{"seq":12,"at":"…","type":"comment.created","review":"<stem>","commentId":"c-0007","actor":"human","data":{…}}`.
 `data` of comment events carries `scope`, `time`, `region`, `entity`, `target`, `category`, `action`, `priority`, `body`, `snapshot`, `revision`.
+`thread.message` data: `{author, text, asks?, attachments?, about?, opened?}`; attachment paths are relative to the project folder (`attachmentsRoot` in `show --json`), PROTOCOL §3.2.
 `scope: "video"` = a **general comment about the whole video** (no `time`, no `target`, no snapshot): apply it across the whole cut; `watch --text` / `list` print `whole-video` (PROTOCOL §3.1).
 
 ## Files

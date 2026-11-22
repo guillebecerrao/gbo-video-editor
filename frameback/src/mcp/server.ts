@@ -10,9 +10,9 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { Actor, AgentStatus, EventType, ProposalInput, type Comment, type Event } from "../core/schema.js";
+import { Actor, AgentStatus, AttachmentKind, EventType, ProposalInput, type Comment, type Event } from "../core/schema.js";
+import { agentReply, attachmentRoot } from "../core/attachments.js";
 import {
-  addThreadMessage,
   countComments,
   fromReview,
   insideReview,
@@ -50,6 +50,7 @@ const INSTRUCTIONS = [
   "Comments may point at the video's script (target: section, text, decision, animation...) with or without a time: call frameback_get_script to see exactly what the reviewer saw (sections, decisions, directions, animations). Record decisions in the NEXT version of your script, never in the frozen copy.",
   "General comments: scope \"video\" (compact comments, event data) means the comment is about the WHOLE video: it has no time and no target; listed first. Apply it across the whole cut, not at one moment.",
   "Script change proposals: for a POINT change (a sentence, a section title, a card label, a guideline) pass proposal {target:{kind,id,field?}, before, after} to frameback_update_comment; before must be copied exactly from the frozen script (or a part of it). The reviewer may accept it (event comment.proposal_accepted): then record it in the NEXT script version as a decision with origin {review, comment}. Big rewrites go in plan, not in a proposal.",
+  "Delivering files (prototypes, variations, a draft): frameback_reply with attachments [{path, label}] (files inside the project folder; never paths in the text). With no comment to answer, frameback_reply general: true opens a message of your own. The reviewer's answer about one file is thread.message with data.about.path.",
   "Pass actors:[\"human\",\"system\"] to frameback_wait_for_events to skip the echoes of your own updates.",
   "Starting a review (`frameback open <video>`) and carrying comments to a new version need the CLI; MCP only works on existing reviews.",
 ].join("\n");
@@ -95,6 +96,11 @@ function compactComment(c: Comment) {
     carried: c.carriedFrom != null,
     hasSnapshot: c.snapshot != null,
     threadMessages: c.thread.length,
+    /** BL-089: "agent" = you opened this message yourself (frameback_reply general) */
+    openedBy: c.openedBy ?? null,
+    /** BL-089: files delivered in the thread (paths relative to the attachment root) and the last human reference to one */
+    attachments: c.thread.flatMap((m) => m.attachments ?? []).map((a) => a.path),
+    lastAbout: [...c.thread].reverse().find((m) => m.author === "human" && m.about)?.about ?? null,
     proposal: c.agent.proposal ?? null,
     proposalAccepted: c.agent.proposal != null && c.human.acceptedProposal?.revision === c.agent.proposal.revision,
   };
@@ -198,12 +204,15 @@ export function createMcpServer(opts: McpServerOptions = {}): McpServer {
 
   tool(
     "frameback_get_comment",
-    "Full comment JSON plus the snapshot frame (with the region drawn on it) as an image. scope \"video\" = a general comment about the whole video (no time, no snapshot).",
+    "Full comment JSON plus the snapshot frame (with the region drawn on it) as an image. scope \"video\" = a general comment about the whole video (no time, no snapshot). Thread attachments and a human message's about.path are relative to attachmentsRoot.",
     { review: reviewArg, id: z.string().regex(/^c-\d{4,}$/).describe("Comment id, e.g. c-0007") },
     async ({ review, id }) => {
       const dir = await reviewDirOf(review);
       const comment = await readComment(dir, id);
-      const content: CallToolResult["content"] = [{ type: "text", text: JSON.stringify({ ...comment, scope: comment.anchor.scope ?? null, target: comment.anchor.target ?? null, stale: isStale(comment) }, null, 2) }];
+      // BL-089: attachment paths (and a human `about.path`) are relative to `attachmentsRoot`
+      const hasFiles = comment.thread.some((m) => m.attachments?.length || m.about);
+      const attachmentsRoot = hasFiles ? await attachmentRoot(dir).catch(() => null) : null;
+      const content: CallToolResult["content"] = [{ type: "text", text: JSON.stringify({ ...comment, scope: comment.anchor.scope ?? null, target: comment.anchor.target ?? null, stale: isStale(comment), ...(attachmentsRoot ? { attachmentsRoot } : {}) }, null, 2) }];
       if (comment.snapshot) {
         try {
           // review folders can come from elsewhere: never read outside <review>/snapshots, and only hand over real JPEGs
@@ -255,17 +264,29 @@ export function createMcpServer(opts: McpServerOptions = {}): McpServer {
 
   tool(
     "frameback_reply",
-    "Append an agent message to a comment's thread. Informative by default (\"done, I cut it\"): it never blocks the reviewer. Pass asks: true only for a real question that needs the reviewer's answer (usually together with status needs_info).",
+    "Append an agent message to a comment's thread. Informative by default (\"done, I cut it\"): it never blocks the reviewer. Pass asks: true only for a real question that needs the reviewer's answer (usually together with status needs_info). Deliver files (prototypes, graphic variations, a draft) with attachments: the reviewer previews them inside Frameback (phone included) and can answer about one; their answer arrives as thread.message with data.about = {path, label}. With no comment to answer, pass general: true instead of id to open a message of your own at review level.",
     {
       review: reviewArg,
-      id: z.string().regex(/^c-\d{4,}$/),
+      id: z.string().regex(/^c-\d{4,}$/).optional().describe("The comment to answer; omit it with general: true"),
+      general: z.boolean().optional().describe("true = open a new message of your own about the whole video (no id)"),
       text: z.string().min(1),
       asks: z.boolean().optional().describe("true = a question waiting for the reviewer's answer; default false = informative"),
+      attachments: z
+        .array(
+          z.object({
+            path: z.string().min(1).describe("File inside the project folder (or the video's folder for a loose video): relative to it, relative to the MCP root, or absolute"),
+            label: z.string().max(200).optional().describe("Short caption, e.g. \"B · more contrast\""),
+            kind: AttachmentKind.optional().describe("image | video | audio | text | pdf | other (default: from the extension)"),
+          }),
+        )
+        .max(12)
+        .optional()
+        .describe("Files delivered with the message (max 12). Never hidden files, review/ internals or files outside the project."),
     },
-    async ({ review, id, text: message, asks }) => {
+    async ({ review, id, general, text: message, asks, attachments }) => {
       const dir = await reviewDirOf(review);
-      const c = await addThreadMessage(dir, id, "agent", message, { asks: asks === true });
-      return text({ id: c.id, thread: c.thread });
+      const c = await agentReply(dir, { commentId: id, general: general === true, text: message, asks: asks === true, attachments: attachments ?? [], cwd: root });
+      return text({ id: c.id, openedBy: c.openedBy ?? null, thread: c.thread, attachmentsRoot: await attachmentRoot(dir).catch(() => null) });
     },
   );
 

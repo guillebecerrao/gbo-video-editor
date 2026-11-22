@@ -14,6 +14,16 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- Files in agent replies (BL-089): `frameback reply <dir> <comment> "text" --attach <path> [--label <text>] [--attach …]
+  [--ask]` and MCP `frameback_reply` with `attachments: [{path, label?, kind?}]` deliver prototypes or variations in the
+  thread. Paths live inside the project folder (or the video's folder for a loose video), are validated when written
+  (exists, regular file, inside, not hidden, no symlink escape) and again when served by the new
+  `GET /media/:rid/attachments/:comment/:message/:index` (Files content policy). The UI shows thumbnails (image, video
+  poster, text/PDF card) and a compare grid, opens each one in the Files preview over the review (Download, Save to
+  phone) and lets the reviewer answer "about this file" (`thread[].about`, sent to the agent in `thread.message`). A
+  `--share` reviewer opens only the attachments of their review, without Files access. `frameback reply --general`
+  (MCP `general: true`) opens a message of the agent's own when there is no comment to answer (`openedBy: "agent"`).
+  Additive, optional fields; PROTOCOL §3.2.
 - `open --share --no-reviewer-link`: print only YOUR link; the reviewer link is not printed anywhere.
 - `frameback serve --share [tailscale] [--share-ttl <h>]`: reach the projects root from your other devices without opening
   a video first (BL-048/049 gap). Prints only YOUR link, on stderr. It does not open plain LAN access beyond what

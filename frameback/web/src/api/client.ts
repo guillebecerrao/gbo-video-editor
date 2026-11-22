@@ -78,7 +78,8 @@ export const api = {
   patchComment: (rid: string, id: string, patch: CommentPatch) => request<Comment>("PATCH", c(rid, id), patch),
   setStatus: (rid: string, id: string, status: HumanStatus) => request<Comment>("POST", `${c(rid, id)}/status`, { status }),
   deleteComment: (rid: string, id: string) => request<Comment>("DELETE", c(rid, id)),
-  reply: (rid: string, id: string, text: string) => request<Comment>("POST", `${c(rid, id)}/thread`, { text }),
+  /** `about` (BL-089): the attachment of an agent message of this thread the reply is about */
+  reply: (rid: string, id: string, text: string, about?: { path: string }) => request<Comment>("POST", `${c(rid, id)}/thread`, about ? { text, about } : { text }),
   acceptProposal: (rid: string, id: string, revision: number) => request<Comment>("POST", `${c(rid, id)}/accept-proposal`, { revision }),
   submit: (rid: string) => request<Review>("POST", `${r(rid)}/submit`),
   /** BL-077: is an agent listening to this review, and how far it has read. */

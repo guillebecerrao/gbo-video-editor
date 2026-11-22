@@ -74,7 +74,8 @@ import {
 } from "./share.js";
 import { capabilitiesOf, mayCall, type Principal } from "./capabilities.js";
 import { mountAdoptRoutes } from "./adopt.js";
-import { mountFileRoutes } from "./files.js";
+import { mountFileRoutes, sendConfinedFile } from "./files.js";
+import { attachmentFile } from "../core/attachments.js";
 import { mountFinalRoutes, type FinalOptions } from "./finals.js";
 import { mountProjectRoutes } from "./projects.js";
 import { mountUploadRoutes, type UploadOptions } from "./uploads.js";
@@ -125,7 +126,11 @@ const RegisterBody = z.object({
   force: z.boolean().optional(),
 });
 const StatusBody = z.object({ status: HumanStatus });
-const ThreadBody = z.object({ text: z.string().min(1) });
+const ThreadBody = z.object({
+  text: z.string().min(1),
+  /** BL-089: the attachment (of an agent message of this thread) the reply is about */
+  about: z.object({ path: z.string().min(1).max(1024) }).nullable().optional(),
+});
 const AcceptProposalBody = z.object({ revision: z.number().int().positive() });
 const VideoInfoBody = VideoInfo.omit({ file: true, fingerprint: true }).partial();
 
@@ -448,8 +453,8 @@ export function createApp(opts: AppOptions): express.Express {
   }));
 
   app.post("/api/reviews/:rid/comments/:id/thread", json, route(async (req, res) => {
-    const { text } = ThreadBody.parse(req.body);
-    res.json(await addThreadMessage(entryOf(req).reviewDir, commentId(req), "human", text));
+    const { text, about } = ThreadBody.parse(req.body);
+    res.json(await addThreadMessage(entryOf(req).reviewDir, commentId(req), "human", text, { about: about ?? null }));
   }));
 
   // ------------------------------------------------------------------- media --
@@ -464,6 +469,21 @@ export function createApp(opts: AppOptions): express.Express {
     const m = /^(c-\d{4,})\.jpg$/.exec(String(req.params.file));
     if (!m) throw new HttpError(400, "invalid snapshot name");
     await sendRegisteredFile(res, p.snapshot(entry.reviewDir, m[1]));
+  }));
+
+  // BL-089: a file the agent attached to a thread message. Addressed by position (comment, message, index), never by a
+  // path from the client; the stored path is re-validated now (inside the attachment root, not hidden, no symlink
+  // escape) and served with the Files content policy. A reviewer reaches only the reviews in their scope (entryOf: 404).
+  app.get("/media/:rid/attachments/:id/:message/:index", route(async (req, res) => {
+    const entry = entryOf(req);
+    const id = commentId(req);
+    const message = Number(req.params.message), index = Number(req.params.index);
+    if (!/^\d{1,4}$/.test(String(req.params.message)) || !/^\d{1,3}$/.test(String(req.params.index))) throw new HttpError(400, "invalid attachment address");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    if (!res.getHeader("Cache-Control")) res.setHeader("Cache-Control", "private, no-cache");
+    const found = await attachmentFile(entry.reviewDir, id, message, index);
+    if (!found.ok) throw new HttpError(found.status === 400 ? 404 : found.status, found.status === 403 ? "outside the project" : "not found", found.status === 403 ? "outside_root" : "not_found");
+    await sendConfinedFile(req, res, found.root, found.abs, path.basename(found.rel));
   }));
 
   for (const direction of ["next", "previous"] as const) {

@@ -422,6 +422,8 @@ const ALLOWED: [methods: string[], path: RegExp][] = [
   // the reviewer only a stored, existing nextVideo (no name-based search, L1) and only from a review in their scope (M1)
   [["GET"], new RegExp(`^/media/${RID}/(video|next)/?$`)],
   [["GET"], new RegExp(`^/media/${RID}/snapshots/[^/]+$`)],
+  // BL-089: files the agent attached to a thread message of a review in the reviewer's scope (addressed by position)
+  [["GET"], new RegExp(`^/media/${RID}/attachments/${CID}/\\d{1,4}/\\d{1,3}$`)],
 ];
 
 /**

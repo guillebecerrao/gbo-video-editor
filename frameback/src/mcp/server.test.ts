@@ -118,6 +118,24 @@ describe("frameback MCP server", () => {
     expect(S.isUnansweredQuestion(stored)).toBe(true);
   });
 
+  it("frameback_reply delivers attachments and opens general messages (BL-089)", async () => {
+    const c = await S.createComment(dir, nc("variations"));
+    const videoDir = path.dirname(await S.videoPathOf(dir));
+    await fs.writeFile(path.join(videoDir, "var-a.png"), "a");
+    const got = (await call("frameback_reply", { review: dir, id: c.id, text: "Option A", attachments: [{ path: "var-a.png", label: "A" }] })).json();
+    expect(got.thread.at(-1)).toMatchObject({ author: "agent", attachments: [{ path: "var-a.png", label: "A", kind: "image" }] });
+    const general = (await call("frameback_reply", { review: dir, general: true, text: "Here is a draft", attachments: [{ path: path.join(videoDir, "var-a.png") }] })).json();
+    expect(general.openedBy).toBe("agent");
+    const res = await call("frameback_reply", { review: dir, id: c.id, text: "x", attachments: [{ path: "/etc/hosts" }] });
+    expect(res.res.isError).toBe(true);
+    expect(res.content[0].text).toMatch(/outside the project folder/);
+    const listed = (await call("frameback_get_comment", { review: dir, id: c.id })).json();
+    expect(listed.thread[0].attachments[0].path).toBe("var-a.png");
+    expect(listed.attachmentsRoot).toBe(await fs.realpath(videoDir));
+    const review = (await call("frameback_get_review", { review: dir })).json();
+    expect(review.comments.find((x: { id: string }) => x.id === c.id).attachments).toEqual(["var-a.png"]);
+  });
+
   it("wait_for_events leaves a presence file with the delivered seq (BL-077)", async () => {
     await S.createComment(dir, nc("a"));
     const got = (await call("frameback_wait_for_events", { review: dir, sinceSeq: 0, timeoutSec: 1 })).json();

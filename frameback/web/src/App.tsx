@@ -395,8 +395,8 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
     const c = await guard(() => api.setStatus(rid, id, status));
     if (c) store.applyComment(c);
   };
-  const reply = async (id: string, text: string) => {
-    const c = await guard(() => api.reply(rid, id, text));
+  const reply = async (id: string, text: string, about?: { path: string }) => {
+    const c = await guard(() => api.reply(rid, id, text, about));
     if (c) store.applyComment(c);
   };
   /** BL-041: the reviewer accepts a script change proposal (it lands in the next version; the frozen script stays) */

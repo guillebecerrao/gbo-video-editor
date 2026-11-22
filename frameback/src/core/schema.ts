@@ -188,10 +188,49 @@ export const Anchor = z
 
 // -------------------------------------------------------------- comment ----
 
+// ---------------------------------------------------------- attachments ----
+
+/**
+ * BL-089: files an agent message carries (prototypes, graphic variations, a draft cut…). `path` is relative to the
+ * review's ATTACHMENT ROOT: the project folder (where `proyecto.json` is, or the template parent of `entregas/`), or,
+ * for a loose video / legacy project, the video's own folder. `/`-separated, no `..`, never hidden (dot-files, `review/`,
+ * sidecars, `.part`). Validated when written (exists, regular file, inside the root, no symlink escape) and again when
+ * served (`GET /media/:rid/attachments/:commentId/:message/:index`). See docs/PROTOCOL.md §3.2.
+ */
+export const ATTACHMENT_KINDS = ["image", "video", "audio", "text", "pdf", "other"] as const;
+export const AttachmentKind = z.enum(ATTACHMENT_KINDS);
+export const ATTACHMENT_LIMITS = { perMessage: 12, path: 1024, label: 200 } as const;
+
+const AttachmentPath = z
+  .string()
+  .min(1)
+  .max(ATTACHMENT_LIMITS.path)
+  .refine((s) => !CONTROL_CHARS.test(s) && !s.includes("\\") && !s.startsWith("/") && !/^[a-zA-Z]:/.test(s) && !s.split("/").some((seg) => seg === "" || seg === "." || seg === ".."), {
+    message: "attachment path must be relative to the attachment root, '/'-separated, without '..' or empty segments",
+  });
+
+export const Attachment = z.object({
+  path: AttachmentPath,
+  /** short caption shown under the thumbnail, e.g. "B · more contrast" */
+  label: plainText(ATTACHMENT_LIMITS.label).nullable().optional(),
+  /** how the UI shows it; Frameback fills it from the extension when the agent leaves it out */
+  kind: AttachmentKind.optional(),
+});
+
+/** A human message about one attachment of the same thread ("I'll keep B, more contrast"). */
+export const AttachmentRef = z.object({
+  path: AttachmentPath,
+  label: plainText(ATTACHMENT_LIMITS.label).nullable().optional(),
+});
+
 export const ThreadMessage = z.object({
   author: z.enum(["human", "agent"]),
   at: Iso,
   text: z.string().min(1),
+  /** BL-089, agent messages only: files delivered with the message (optional; readers that predate it ignore it) */
+  attachments: z.array(Attachment).max(ATTACHMENT_LIMITS.perMessage).optional(),
+  /** BL-089, human messages only: the attachment this message is about (one of an agent message of this thread) */
+  about: AttachmentRef.optional(),
   /**
    * Agent messages only (BL-073): true = a question that waits for the human's answer; false = informative ("done, I
    * cut it"). Absent (messages written before it existed) counts as a question only while `agent.status` is
@@ -268,6 +307,12 @@ export const Comment = z.object({
   agent: AgentFields,
   thread: z.array(ThreadMessage),
   carriedFrom: CarriedFrom.nullable().optional(),
+  /**
+   * BL-089: "agent" = the agent opened this comment itself to deliver something with no comment to answer
+   * (`frameback reply --general`). Always a general comment (`anchor.scope: "video"`); `body` repeats the agent's first
+   * message so older readers still show it. Absent = opened by the human (every comment before BL-089).
+   */
+  openedBy: z.enum(["agent"]).optional(),
 });
 
 /** What a human sends to create a comment (server fills ids/timestamps/statuses). */
@@ -582,6 +627,9 @@ export type Region = z.infer<typeof Region>;
 export type EntityRef = z.infer<typeof EntityRef>;
 export type Anchor = z.infer<typeof Anchor>;
 export type ThreadMessage = z.infer<typeof ThreadMessage>;
+export type Attachment = z.infer<typeof Attachment>;
+export type AttachmentKind = z.infer<typeof AttachmentKind>;
+export type AttachmentRef = z.infer<typeof AttachmentRef>;
 export type AgentFields = z.infer<typeof AgentFields>;
 export type Comment = z.infer<typeof Comment>;
 export type NewComment = z.input<typeof NewComment>;

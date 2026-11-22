@@ -14,7 +14,8 @@ import {
   DEFAULT_PORT,
   StoreError,
   VERSION,
-  addThreadMessage,
+  agentReply,
+  attachmentRoot,
   carryComments,
   countComments,
   edlToTimeline,
@@ -107,9 +108,18 @@ function commentIdArg(value: string): string {
   return `c-${m[1].padStart(4, "0")}`;
 }
 
-/** Comments with a snapshot get its absolute path, so JSON consumers need not know the review dir layout. */
-function withSnapshotPath<C extends Comment>(c: C, dir: string): C & { snapshotPath: string | null } {
-  return { ...c, snapshotPath: c.snapshot ? fromReview(dir, c.snapshot) : null };
+/**
+ * Comments with a snapshot get its absolute path, so JSON consumers need not know the review dir layout. Comments with
+ * attachments (BL-089) get `attachmentsRoot`: the absolute folder their `path`s (and `about.path`) are relative to.
+ */
+function withSnapshotPath<C extends Comment>(c: C, dir: string, root?: string | null): C & { snapshotPath: string | null; attachmentsRoot?: string } {
+  const hasFiles = c.thread.some((m) => m.attachments?.length || m.about);
+  return { ...c, snapshotPath: c.snapshot ? fromReview(dir, c.snapshot) : null, ...(hasFiles && root ? { attachmentsRoot: root } : {}) };
+}
+
+/** The attachment root for JSON output, or null when it cannot be resolved (video gone). */
+async function rootOrNull(dir: string): Promise<string | null> {
+  return attachmentRoot(dir).catch(() => null);
 }
 
 function maxUploadArg(value: string): number {
@@ -248,7 +258,7 @@ program
         return printJson({
           lastSeq: seq,
           review,
-          comments: comments.map((c) => withSnapshotPath(c, dir)),
+          comments: await (async () => { const root = await rootOrNull(dir); return comments.map((c) => withSnapshotPath(c, dir, root)); })(),
           deleted: showDeleted ? undefined : deleted.map((c) => ({ id: c.id, body: c.body, time: c.anchor.time, agentStatus: c.agent.status })),
         });
       }
@@ -267,7 +277,7 @@ program
     action(async (target: string, id: string, o: { json?: boolean }) => {
       const dir = await existingReviewDir(target);
       const comment = await readComment(dir, commentIdArg(id));
-      if (o.json) return printJson(withSnapshotPath(comment, dir));
+      if (o.json) return printJson(withSnapshotPath(comment, dir, await rootOrNull(dir)));
       out((await renderComment(dir, comment)).join("\n"));
     }),
   );
@@ -350,14 +360,35 @@ program
 program
   .command("reply")
   .argument("<target>", "video file or review dir")
-  .argument("<commentId>")
-  .argument("<message...>", "message for the reviewer (thread)")
-  .description("append an agent message to a comment's thread (informative by default; --ask makes it a question the reviewer must answer)")
+  .argument("<commentIdOrMessage>", "the comment to answer (e.g. c-0007 or 7); with --general, the first word of the message")
+  .argument("[message...]", "message for the reviewer (thread)")
+  .description(
+    "append an agent message to a comment's thread (informative by default; --ask makes it a question the reviewer must answer). " +
+      "--attach delivers files with it (prototypes, variations): the reviewer previews them in Frameback and can answer about one. " +
+      "--general opens a message of your own at review level when there is no comment to answer",
+  )
   .option("--ask", "the message is a question that waits for the reviewer's answer (shown as pending, warned about on submit)")
+  .option(
+    "--attach <path>",
+    "a file to deliver with the message (repeat for several, up to 12). Inside the project folder (or the video's folder for a loose video): relative to it, relative to the current directory, or absolute",
+    (value: string, prev: string[] = []) => [...prev, value],
+  )
+  .option("--label <text>", "caption for the --attach at the same position (repeat in the same order), e.g. --attach a.png --label \"A · warm\"", (value: string, prev: string[] = []) => [...prev, value])
+  .option("--general", "open a message of your own about the whole video (no comment id): e.g. to deliver variations nobody asked for in a comment")
+  .option("--json", "print the comment JSON")
   .action(
-    action(async (target: string, id: string, message: string[], o: { ask?: boolean }) => {
-      await addThreadMessage(await existingReviewDir(target), commentIdArg(id), "agent", message.join(" "), { asks: o.ask === true });
-      out(`${commentIdArg(id)} ${o.ask ? "asked" : "replied"}`);
+    action(async (target: string, first: string, rest: string[], o: { ask?: boolean; attach?: string[]; label?: string[]; general?: boolean; json?: boolean }) => {
+      const dir = await existingReviewDir(target);
+      const commentId = o.general ? undefined : commentIdArg(first);
+      const words = o.general ? [first, ...rest] : rest;
+      const message = words.join(" ");
+      if (!message.trim()) throw new Error("the message is empty (frameback reply <target> <commentId> \"text\")");
+      if ((o.label?.length ?? 0) > (o.attach?.length ?? 0)) throw new Error("more --label than --attach");
+      const attachments = (o.attach ?? []).map((p, i) => ({ path: p, label: o.label?.[i] ?? null }));
+      const c = await agentReply(dir, { commentId, general: o.general === true, text: message, asks: o.ask === true, attachments, cwd: process.cwd() });
+      if (o.json) return printJson(withSnapshotPath(c, dir, await attachmentRoot(dir)));
+      const n = c.thread[c.thread.length - 1]?.attachments?.length ?? 0;
+      out(`${c.id} ${o.general ? "opened" : o.ask ? "asked" : "replied"}${n ? ` with ${n} attachment${n === 1 ? "" : "s"}` : ""}`);
     }),
   );
 

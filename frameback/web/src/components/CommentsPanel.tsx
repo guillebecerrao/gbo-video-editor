@@ -11,6 +11,8 @@ import { CheckIcon, EditIcon, RegionIcon, TrashIcon } from "./icons";
 import { Modal } from "./Modal";
 import { ProposalView } from "./ProposalView";
 import { canAcceptInState, isCurrentProposal } from "../lib/script-proposals";
+import { findAttachment, hidesBody, isAgentOpened } from "../lib/attachments";
+import { AboutChip, AttachmentViewer, ThreadAttachments, type ViewerTarget } from "./Attachments";
 
 interface PanelProps {
   rid: string;
@@ -27,7 +29,8 @@ interface PanelProps {
   onPatch: (id: string, patch: CommentPatch) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   onStatus: (id: string, status: HumanStatus) => Promise<void>;
-  onReply: (id: string, text: string) => Promise<void>;
+  /** `about` (BL-089): the attachment of this thread the reply is about */
+  onReply: (id: string, text: string, about?: { path: string }) => Promise<void>;
   /** inside the mobile sheet: the tab already names and counts the panel, so no title and no side border */
   embedded?: boolean;
   /** BL-041: the producer script under review (null = none / auto-script): decides whether a proposal is current */
@@ -174,7 +177,10 @@ function CommentCard({ comment: c, rid, fps, state, focused, onFocus, onPatch, o
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [replying, setReplying] = useState(false);
   const [zoom, setZoom] = useState(false);
-  const editable = canEdit(state);
+  /** BL-089: the attachment (or the compare grid of a message) open over the review */
+  const [viewing, setViewing] = useState<ViewerTarget | null>(null);
+  const agentOpened = isAgentOpened(c);
+  const editable = canEdit(state) && !agentOpened;
   const stale = isStale(c);
   const verify = needsVerification(c);
   const question = hasUnansweredQuestion(c);
@@ -191,7 +197,11 @@ function CommentCard({ comment: c, rid, fps, state, focused, onFocus, onPatch, o
       className={`card st-${c.agent.status}${focused ? " focused" : ""}${question ? " ask" : ""}${done ? " done" : ""}${general ? " general" : ""}`}
     >
       <header className="card-head">
-        {general ? (
+        {agentOpened ? (
+          <span className="tc-link general-tag agent-opened" title="A message the agent opened itself (no comment of yours to answer)">
+            <PinIcon /> From the agent
+          </span>
+        ) : general ? (
           <span className="tc-link general-tag" title="General comment: about the whole video, pinned at the top">
             <PinIcon /> Whole video
           </span>
@@ -200,12 +210,12 @@ function CommentCard({ comment: c, rid, fps, state, focused, onFocus, onPatch, o
             {c.anchor.time ? formatSpan(c.anchor.time.start, c.anchor.time.end, fps) : "Script"}
           </button>
         )}
-        <span className="cat" title={c.category}><span aria-hidden>{CATEGORY_ICON[c.category]}</span>{c.category}</span>
-        {c.action && <span className="muted small">{c.action}</span>}
-        <span className={`prio pr-${c.priority}`}>{PRIORITY_LABEL[c.priority]}</span>
+        {!agentOpened && <span className="cat" title={c.category}><span aria-hidden>{CATEGORY_ICON[c.category]}</span>{c.category}</span>}
+        {!agentOpened && c.action && <span className="muted small">{c.action}</span>}
+        {!agentOpened && <span className={`prio pr-${c.priority}`}>{PRIORITY_LABEL[c.priority]}</span>}
         <span className="spacer" />
         {stale && <span className="badge stale" title="You edited this after the agent worked on it. The agent will re-plan.">STALE</span>}
-        <span className={`badge agent st-${c.agent.status}`}>{AGENT_LABEL[c.agent.status]}</span>
+        {!agentOpened && <span className={`badge agent st-${c.agent.status}`}>{AGENT_LABEL[c.agent.status]}</span>}
       </header>
 
       {editing ? (
@@ -214,7 +224,7 @@ function CommentCard({ comment: c, rid, fps, state, focused, onFocus, onPatch, o
           onCancel={() => setEditing(false)}
           onSave={async (patch) => { await onPatch(c.id, patch); setEditing(false); }}
         />
-      ) : (
+      ) : hidesBody(c) ? null : (
         <p className="body">{c.body}</p>
       )}
 
@@ -293,11 +303,29 @@ function CommentCard({ comment: c, rid, fps, state, focused, onFocus, onPatch, o
       {c.human.status === "reopened" && <p className="muted small">Reopened — the agent will look again.</p>}
 
       {c.thread.length > 0 && (
-        <ul className="thread">
-          {c.thread.map((m, i) => (
-            <li key={i} className={`msg ${m.author}${m.asks ? " asks" : ""}`}><strong>{m.author === "agent" ? (m.asks ? "Agent asks" : "Agent") : "You"}</strong> {m.text}</li>
-          ))}
+        <ul className={`thread${hidesBody(c) ? " opened" : ""}`}>
+          {c.thread.map((m, i) => {
+            const aboutAt = m.about ? findAttachment(c.thread, m.about.path) : null;
+            return (
+              <li key={i} className={`msg ${m.author}${m.asks ? " asks" : ""}${m.attachments?.length ? " has-files" : ""}`}>
+                {m.about && <AboutChip label={m.about.label || m.about.path.split("/").pop() || m.about.path} onOpen={aboutAt ? () => setViewing(aboutAt) : undefined} />}
+                <strong>{m.author === "agent" ? (m.asks ? "Agent asks" : "Agent") : "You"}</strong> {m.text}
+                {m.author === "agent" && m.attachments && m.attachments.length > 0 && (
+                  <ThreadAttachments
+                    rid={rid} commentId={c.id} message={i} items={m.attachments}
+                    onOpen={(at) => setViewing(at === "compare" ? { message: i, compare: true } : at)}
+                  />
+                )}
+              </li>
+            );
+          })}
         </ul>
+      )}
+      {viewing && (
+        <AttachmentViewer
+          rid={rid} commentId={c.id} thread={c.thread} target={viewing} onTarget={setViewing} onClose={() => setViewing(null)}
+          onReplyAbout={c.human.status === "deleted" ? null : (text, a) => onReply(c.id, text, { path: a.path })}
+        />
       )}
       {answeredWaiting && !replying && !editing && <p className="muted small answered-line"><CheckIcon /> Answered, waiting for the agent.</p>}
       {(replying || question) && !editing && (
