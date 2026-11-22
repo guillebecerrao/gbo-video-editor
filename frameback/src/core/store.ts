@@ -572,6 +572,23 @@ export async function setReviewState(
   });
 }
 
+/**
+ * BL-074: re-point `nextVideo` at `target` (the file the chain resolver found after the producer moved it, e.g. into
+ * `entregas/anteriores/`). Only when the stored value is still `expectedRel` (a concurrent change wins); records
+ * `review.link_repaired`. Returns the review (unchanged when someone else already changed it).
+ */
+export async function repairNextVideo(reviewDir: string, expectedRel: string | null, target: string, actor: Actor = "system"): Promise<Review> {
+  return withLock(reviewDir, async () => {
+    const r = Review.parse(await readJson(p.review(reviewDir)));
+    if ((r.nextVideo ?? null) !== expectedRel) return r;
+    const to = relToReview(await fs.realpath(reviewDir), target);
+    if (to === r.nextVideo) return r;
+    await atomicWriteJson(p.review(reviewDir), { ...r, nextVideo: to, updatedAt: now() });
+    await appendEventLocked(reviewDir, { type: "review.link_repaired", review: r.id, actor, data: { field: "nextVideo", from: expectedRel, to } });
+    return { ...r, nextVideo: to };
+  });
+}
+
 /** Merge late-discovered video metadata (e.g. reported by the UI) without overwriting known values. */
 export async function updateVideoInfo(reviewDir: string, info: Partial<Omit<VideoInfo, "file">>): Promise<Review> {
   return withLock(reviewDir, async () => {

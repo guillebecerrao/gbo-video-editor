@@ -33,6 +33,7 @@ export const EVENT_TYPES = [
   "review.submitted",
   "review.state",
   "review.video_adopted",
+  "review.link_repaired",
 ] as const;
 
 export const Category = z.enum(CATEGORIES);

@@ -5,6 +5,14 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Version chain after `deliver.py` archives the previous version into `entregas/anteriores/` (BL-074, BL-075): a dead
+  `nextVideo` and the script-versions chain are re-resolved by name (`parseAssetName`, adjacent version) across
+  `entregas/`, `entregas/anteriores/` and the current folder, confined to the project root with `safeResolve`. The repaired
+  `nextVideo` is persisted through the store (event `review.link_repaired`); two candidates answer 409 `ambiguous` with
+  the list, never a guess. New `GET /media/:rid/previous` and `previous` in the review bundle.
+
 ### Added
 
 - Resumable upload into a project's `raw/` (EP-006 N7, server side): `POST /api/project/uploads`, `PUT|GET|DELETE

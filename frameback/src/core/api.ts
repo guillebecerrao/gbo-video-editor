@@ -32,7 +32,8 @@
  *  GET    /api/reviews/:rid/waveform?buckets=N     -> Waveform | 404 (needs ffmpeg; optional)
  *  GET    /media/:rid/video                         -> the video bytes, with HTTP Range support
  *  GET    /media/:rid/snapshots/:id.jpg             -> snapshot image
- *  GET    /media/:rid/next                           -> 302 to the UI for review.nextVideo once delivered (registers it)
+ *  GET    /media/:rid/next                           -> 302 to the UI for review.nextVideo once delivered (registers it); a dead stored path is re-resolved by name inside the project (BL-074); 409 {code:"ambiguous",candidates} when several files fit
+ *  GET    /media/:rid/previous                       -> 302 to the UI for the previous version (found by name, also in entregas/anteriores/)
  *  GET    /*                                        -> web UI (dist/web); UI route: /?r=<rid>
  *
  *  GET    /api/share?rid=                          -> { links, urls, mode, expiresAt } (share mode, trusted local clients only)
@@ -143,6 +144,8 @@ export interface ReviewBundle {
   versions: { name: string; rid: string | null; isCurrent: boolean }[];
   /** set when review.nextVideo exists */
   next: { name: string; url: string } | null;
+  /** the previous version's video, found by name (also when archived in entregas/anteriores/); null when none or ambiguous */
+  previous: { name: string; url: string } | null;
   /** has the video file changed since the review was opened? `changed: true` => comment times may not match */
   videoStatus: VideoStatus;
 }

@@ -3,9 +3,9 @@
  * chain (read-only), plus the producer's `original` (pre-recording) script when the current sidecar carries it.
  * Everything is derived from the current review: a caller can never name a path, only an id of its own chain.
  */
-import path from "node:path";
 import type { Script, ScriptStatus, Timeline } from "./schema.js";
 import type { ScriptVersionDoc, ScriptVersionInfo, ScriptVersionList } from "./api.js";
+import { resolvePreviousReviewDir } from "./chain.js";
 import { readReview, readScript, readTimeline, reviewExists } from "./store.js";
 
 /** More than this many versions is a broken (or hostile) chain; the walk stops. */
@@ -14,9 +14,12 @@ const SAFE_ID = /^[^/\\\0]{1,200}$/;
 
 interface ChainItem { reviewId: string; dir: string; isCurrent: boolean }
 
-/** The review itself, then its `previous` reviews (sibling folders), newest first. Cycles and missing reviews end it. */
+/**
+ * The review itself, then its `previous` reviews, newest first. The previous review is the sibling folder, or (BL-075)
+ * the same review archived in `entregas/anteriores/review/`, resolved by name inside the project (see chain.ts).
+ * Cycles, missing and ambiguous reviews end it.
+ */
 async function chainOf(reviewDir: string): Promise<ChainItem[]> {
-  const root = path.dirname(reviewDir);
   const out: ChainItem[] = [];
   const seen = new Set<string>();
   let dir = reviewDir;
@@ -29,7 +32,9 @@ async function chainOf(reviewDir: string): Promise<ChainItem[]> {
     out.push({ reviewId: review.id, dir, isCurrent });
     const prev = review.previous;
     if (!prev || prev === "." || prev === ".." || !SAFE_ID.test(prev)) break;
-    dir = path.join(root, prev);
+    const found = await resolvePreviousReviewDir(dir).catch(() => null);
+    if (!found) break;
+    dir = found;
     isCurrent = false;
   }
   return out;
