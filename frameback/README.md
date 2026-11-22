@@ -165,7 +165,8 @@ running): open that one on the other computer. It does not depend on DNS. Below 
 same review (the `*.ts.net` name, `studio-mac.local`), to try only if the first does not open. The link marked
 "this Mac only" has no key and works only on this computer.
 The recommended link contains a private key: whoever has it can watch, comment and submit the
-review, and nothing else (they cannot open other files or change the server). It expires after 12 hours
+review, and nothing else (they cannot open other files or change the server). If the agent wrote a script sidecar,
+they also see it (text, decisions, directions, earlier versions) and can accept the agent's script proposals. It expires after 12 hours
 (`--share-ttl <hours>`, max 24) or when you close the command. Plain wifi traffic is not encrypted: on a network you do
 not trust, use `--share tailscale`. See [SECURITY.md](SECURITY.md).
 
@@ -274,15 +275,16 @@ Run `frameback <command> --help` for every option. Targets (`<target>`) are a vi
 
 | Command | Purpose |
 |---------|---------|
-| `open <video> [--port] [--no-open] [--share [tailscale]] [--share-ttl <h>] [--edl] [--timeline] [--no-carry] [--force]` | Start the UI (or register the video on a running instance) |
+| `open <video> [--port] [--no-open] [--share [tailscale]] [--share-ttl <h>] [--edl] [--timeline] [--script <file> \| --no-script] [--no-carry] [--force]` | Start the UI (or register the video on a running instance) |
 | `watch <target> [--since n] [--tail] [--json\|--text] [--exit-on type]` | Stream review events, one per line |
 | `list <target> [--agent-status …] [--json]` | List comments; `--json` returns `{lastSeq, review, comments}` |
 | `show <target> <id> [--json]` | Show one comment |
-| `update <target> <id> --status s [--plan] [--reply] [--applied-in] [--seen-revision n] [--json]` | Set agent status, plan and reply |
+| `update <target> <id> --status s [--plan] [--reply] [--applied-in] [--seen-revision n] [--propose-target … --propose-before … --propose-after … \| --proposal-file f \| --clear-proposal] [--json]` | Set agent status, plan and reply; attach a script change proposal |
 | `reply <target> <id> "<message>"` | Add an agent message to a comment thread |
 | `review <target> --state processing\|delivered\|closed [--next-video p]` | Move the review state |
 | `carry <fromVideo> <toVideo>` | Copy comments to the next version for verification; times are remapped through source time using both versions' cuts (`carriedFrom.remap`: `exact`, `clamped` or `lost`) |
 | `export <target> [--format md\|json]` | Feedback summary for the agent |
 | `timeline <video\|edl> [--json]` | Print the resolved timeline |
+| `script <reviewDir> [--json]` / `script --check <file>` | Print the frozen script of a review / validate a script sidecar |
 | `mcp [--root dir]` | Run the MCP server on stdio |
 | `skill install [--dest dir]` | Install the Claude Code skill |

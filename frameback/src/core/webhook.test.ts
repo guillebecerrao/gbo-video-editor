@@ -151,6 +151,36 @@ describe("webhook push", () => {
     expect(JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string).event_type).toBe("review.submitted");
   });
 
+  it("BL-040: real store events truncate the script quote and a proposal's before/after to 280 characters", async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "fb-wh-"));
+    const video = path.join(tmp, "final_v1.mp4");
+    await fs.writeFile(video, "x");
+    const long = "w".repeat(4990) + " end.";
+    await fs.writeFile(path.join(tmp, "final_v1.script.json"), JSON.stringify({
+      schemaVersion: 1, kind: "frameback.script", scriptId: "wh", version: 1, source: "prewritten", video: { file: "final_v1.mp4" },
+      title: "T", sections: [{ id: "s-a", title: "A", ranges: [{ start: 0, end: 1 }], text: long }],
+    }));
+    process.env.FRAMEBACK_WEBHOOK_URL = "http://127.0.0.1:9/hook";
+    process.env.FRAMEBACK_WEBHOOK_EVENTS = "comment.created,comment.proposal_accepted";
+    const { prepareReview } = await import("../server/prepare.js");
+    const { dir } = await prepareReview(video);
+    const quote = long.slice(0, 500);
+    const c = await S.createComment(dir, { anchor: { target: { kind: "text", id: "s-a", field: "text", quote } }, category: "other", body: "b" });
+    await S.updateCommentAgent(dir, c.id, { proposal: { target: { kind: "text", id: "s-a", field: "text" }, before: long, after: "x".repeat(5000) } });
+    await S.acceptProposal(dir, c.id, 1);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    const [created, accepted] = fetchMock.mock.calls.map((call) => JSON.parse((call[1] as RequestInit).body as string));
+    expect(created.event_type).toBe("comment.created");
+    expect(Array.from(created.data.target.quote as string)).toHaveLength(280);
+    expect(accepted.event_type).toBe("comment.proposal_accepted");
+    expect(Array.from(accepted.data.before as string)).toHaveLength(280);
+    expect(Array.from(accepted.data.after as string)).toHaveLength(280);
+    expect(Array.from(accepted.data.target.quote as string).length).toBeLessThanOrEqual(280);
+    expect(JSON.stringify(accepted)).not.toContain(tmp); // never an absolute path
+    // the review keeps the full text
+    expect((await S.readComment(dir, c.id)).agent.proposal?.before).toBe(long);
+  });
+
   it("truncates target.quote to 280 characters", async () => {
     process.env.FRAMEBACK_WEBHOOK_URL = "http://127.0.0.1:9/hook";
     const quote = "q".repeat(500);

@@ -234,6 +234,7 @@ export function shareWarning(ttlHours: number): string[] {
   const ttl = ttlHours >= 1 ? `${+ttlHours.toFixed(2)} h` : ttlHours * 60 >= 1 ? `${Math.round(ttlHours * 60)} min` : `${Math.max(1, Math.round(ttlHours * 3600))} s`;
   return [
     "frameback: SHARE MODE — whoever has this link can watch the video, comment and submit the review (nothing else).",
+    "frameback: they also see the script sidecar, if any (text, decisions, directions, earlier versions) and can accept the agent's script proposals.",
     `frameback: the link expires in ${ttl} or when this process exits (Ctrl+C); a new run makes a new link.`,
   ];
 }

@@ -323,9 +323,16 @@ export function createApp(opts: AppOptions): express.Express {
 
   app.patch("/api/reviews/:rid/comments/:id", json, route(async (req, res) => {
     const entry = entryOf(req);
+    const id = commentId(req);
     const patch = CommentPatch.parse(req.body);
     if (patch.anchor) assertAnchorFits(patch.anchor, (await readReview(entry.reviewDir)).video.duration);
-    res.json(await updateCommentHuman(entry.reviewDir, commentId(req), patch));
+    // same rule as POST: a new or changed target must exist in the frozen script (an unchanged one, e.g. a carried
+    // target flagged `missing`, is kept as is)
+    const target = patch.anchor?.target;
+    if (target && JSON.stringify(target) !== JSON.stringify((await readComment(entry.reviewDir, id)).anchor.target ?? null)) {
+      await assertTargetExists(entry.reviewDir, target);
+    }
+    res.json(await updateCommentHuman(entry.reviewDir, id, patch));
   }));
 
   app.put("/api/reviews/:rid/comments/:id/snapshot", express.raw({ type: "image/jpeg", limit: JSON_LIMIT }), route(async (req, res) => {
