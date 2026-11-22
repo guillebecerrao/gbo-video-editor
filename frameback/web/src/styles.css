@@ -625,3 +625,53 @@ select { background: var(--bg); border: 1px solid var(--line-2); border-radius: 
   .cm.point::before { content: ""; position: absolute; inset: 0; background: var(--st); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
   .cm.point.resolved::before { background: var(--cm-resolved); }
 }
+
+/* ---- BL-030 mobile composer ---- */
+.nudge { display: none; }
+.more-toggle { display: none; }
+@media (max-width: 700px) {
+  .action-bar .btn { white-space: nowrap; padding: 0 10px; gap: 6px; }
+  .action-bar .btn.primary { flex: 1 1 0; }
+  .action-bar .btn:not(.primary) { flex: 0 0 auto; }
+
+  /* Fixed sheet that rides above the virtual keyboard (--kb-inset comes from useKeyboardInset). */
+  .composer.compact {
+    position: fixed; left: 0; right: 0; bottom: var(--kb-inset, 0px); z-index: 40;
+    max-height: 60dvh; overflow-y: auto; gap: 8px;
+    padding: 10px max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
+    border-width: 1px 0 0; border-radius: 14px 14px 0 0; box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.5);
+  }
+  .composer.compact .composer-actions {
+    margin: 0 calc(-1 * max(12px, env(safe-area-inset-right))) 0 calc(-1 * max(12px, env(safe-area-inset-left)));
+    padding: 8px max(12px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    bottom: 0; border-radius: 0;
+  }
+  .composer.compact .composer-actions .btn { height: 44px; min-width: 88px; font-size: 15px; }
+  .composer.compact textarea { height: 64px; min-height: 64px; resize: none; }
+  .composer.compact .transcript { margin: 0; max-height: 40px; overflow: hidden; font-size: 12px; }
+  .composer.compact .anchor-chips { align-items: center; }
+  .nudge { display: inline-flex; gap: 4px; }
+  .nudge button {
+    min-width: 44px; height: 44px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line-2);
+    background: var(--bg-4); color: var(--text); font: 600 13px var(--mono);
+  }
+  .composer.compact .chip-x { width: 44px; height: 44px; font-size: 18px; margin: -12px -4px -12px 0; }
+  .more-toggle {
+    display: inline-flex; align-items: center; align-self: flex-start; min-height: 44px; padding: 0 4px;
+    background: none; border: 0; color: var(--accent-2); font-weight: 600; font-size: 14px;
+  }
+  .composer.compact .chip-row.compact { flex-direction: column; align-items: stretch; }
+  .composer.compact .field { justify-content: space-between; }
+  .composer.compact .field select { min-height: 44px; flex: 1; max-width: 70%; }
+  .composer.compact .seg button { min-height: 44px; flex: 1; }
+
+  /* Reply / verify / card actions: touch-sized. */
+  .reply { align-items: stretch; }
+  .reply .btn, .verify .btn, .card-foot .btn { min-height: 44px; min-width: 44px; padding: 0 14px; font-size: 14px; }
+  .card-foot .link { min-height: 44px; padding: 0 8px; }
+  .card-foot .icon-btn { width: 44px; height: 44px; }
+  .reply textarea { min-height: 44px; }
+}
+@media (pointer: coarse) {
+  .field select, .composer select, .edit select { font-size: 16px; }
+}
