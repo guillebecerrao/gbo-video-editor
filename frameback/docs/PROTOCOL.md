@@ -31,6 +31,8 @@ lock with `seq = last seq + 1` (starting at 1).
              "duration": 2412.48, "fps": 24, "width": 1920, "height": 1080,   // filled when known
              "fingerprint": { "size": 81920000, "mtimeMs": 1794200000000, "hash": "<sha1 of first+last 64 KB>" } },  // optional; set on open
   "timeline": { "file": "../../final_v2.timeline.json" } ,              // optional; or null
+  "script": { "file": "script.json", "sourceFile": "../../final_v2.script.json", "sourceMtime": "…",
+              "status": "ok", "warnings": [], "scriptId": "demo-video", "version": 2 },  // optional; or null — see §8
   "state": "reviewing",                   // reviewing | submitted | processing | delivered | closed
   "round": 1,                             // incremented when a submitted review is reopened
   "previous": "final_v1",         // stem of the version this one was carried from, or null
@@ -61,7 +63,10 @@ lock with `seq = last seq + 1` (starting at 1).
       "track": "cuts", "id": "range:3", "type": "range", "label": "HOOK · cam_a 83.20–90.10"
     },
     "source": { "name": "cam_a", "time": 83.2 }, // optional; resolved from the timeline when available
-    "transcript": "what is said in that span"  // optional; words spoken in the anchored span
+    "transcript": "what is said in that span",  // optional; words spoken in the anchored span
+    "target": {                                  // optional; a script object the comment is about — see §8.6
+      "kind": "section", "id": "s-hook", "label": "Hook", "scriptVersion": 2
+    }
   },
   "category": "framing",   // cut | transition | framing | color | motion | audio | caption | broll | element | pacing | other
   "action": "change",      // remove | change | add | move | keep | question   (optional)
@@ -70,6 +75,7 @@ lock with `seq = last seq + 1` (starting at 1).
   "snapshot": "snapshots/c-0007.jpg",          // optional, relative to review dir
   "human": { "status": "open", "revision": 1 }, // status: open | resolved_by_human | deleted | verified | reopened
                                                // revision: +1 on every human content edit
+                                               // optional "acceptedProposal": { "revision": 1, "at": "…" } — see §8.7
 
   // ---- agent fields (written by the agent via CLI / MCP) ----
   "agent": {
@@ -78,7 +84,8 @@ lock with `seq = last seq + 1` (starting at 1).
     "reply": "Done in staging; will be in v3.",
     "appliedIn": null,     // stem of the version where it was applied, e.g. "final_v3"
     "seenRevision": 1,     // human.revision the agent acted on; < human.revision => STALE (human edited after)
-    "updatedAt": "…"
+    "updatedAt": "…",
+    "proposal": null       // optional; a script change proposal (reserved) — see §8.7
   },
 
   // ---- shared ----
@@ -91,6 +98,8 @@ lock with `seq = last seq + 1` (starting at 1).
 ```
 
 Rules:
+- `anchor.time` is required unless `anchor.target` is present (rule: `time || target`). `region` and `frame` require
+  `time`. Consumers must tolerate a comment without `time` when it has a `target` (see §8.6).
 - The UI never writes `agent.*`; agents never write human fields except appending to `thread`.
 - New comments start with `human.status = "open"` and `agent.status = "pending"`.
 - `deleted` comments stay on disk (soft delete) so agents can undo prepared work.
@@ -102,7 +111,7 @@ Every line: `{ "seq": 12, "at": "ISO", "type": "<type>", "review": "<stem>", "co
 | type | actor | when | data |
 |------|-------|------|------|
 | `review.opened` | system | review dir created / UI opened | `{ video }` |
-| `comment.created` | human | comment sent | summary: `{ time, region, entity, category, action, priority, body, snapshot, revision }` |
+| `comment.created` | human | comment sent | summary: `{ time, region, entity, source, transcript, target, category, action, priority, body, snapshot, revision }` (`time` absent for script-only anchors; `target` null when none) |
 | `comment.carried` | system | copied from previous version for verification (no rework!) | `{ from: {review, id, time}, agentStatus, remap: {method, status}, …summary }` |
 | `comment.updated` | human | body/anchor/category/priority edited | `{ fields: [...], …summary }` |
 | `comment.deleted` | human | soft delete | — |
@@ -232,8 +241,214 @@ source time using the two frozen timelines. The primary track is the `cuts` trac
 items that carry `source`). Output time `t` → the old cut containing `t` → `(source, srcT)` (or `anchor.source` when
 stored) → the new cut with the same source name whose source range contains `srcT` (nearest in cut order if several)
 → new output time. Spans map both ends; a partly surviving span is clamped to the surviving part.
-`carriedFrom.remap.method` is `source`, or `identity` (times kept as-is) when either timeline has no cuts with source info.
+`carriedFrom.remap.method` is `source`, or `identity` (times kept as-is) when either timeline has no cuts with source info
+or the anchor has no time, or `target` when the anchor was moved through its script target (§8.8).
 `status` is `exact`; `clamped` (part of the span was cut or reordered); or `lost` (the content was removed: `anchor.time`
 then holds the nearest surviving neighbour position and `anchor.entity` is dropped). `carriedFrom.time` keeps the original
 anchor time. `anchor.frame` is recomputed from the review's fps when known, else dropped; `region` is untouched; `entity` is
 re-pointed to the new item at the mapped time (same track and type), or dropped. Remap never changes agent fields.
+
+## 8. Script sidecar — `<video stem>.script.json` (optional)
+
+Lets the editing agent show the **script** of a version next to the video: sections with their purpose, guidelines,
+decisions, recording/editing directions, animations and the spoken words, so the reviewer can read it, jump with a
+click and comment on it. The agent owns the script; Frameback only shows the copy frozen for each version and routes
+feedback. Frameback never writes it, and a sidecar is harmless without Frameback. `src/core/script.ts` holds the
+reference helpers (`parseScript`, `scriptStatus`, `sectionWords`, `deriveRangesFromBeats`, `deriveAutoScript`,
+`resolveTargetTime`, `validateTarget`).
+
+### 8.1 Resolution and freezing
+
+When a review is created: explicit `--script <file>` → `<dir>/<stem>.script.json` → none (`--no-script` disables it).
+The resolved document (see 8.3) is **frozen** to `review/<stem>/script.json` and recorded in `review.script`:
+
+| field | meaning |
+|-------|---------|
+| `file` | frozen copy, relative to the review dir (usually `script.json`) |
+| `sourceFile`, `sourceMtime` | where it came from (relative to the review dir) and its mtime |
+| `status` | `ok` \| `stale` \| `unverified` (see 8.4) |
+| `warnings` | non-fatal problems found while resolving (e.g. `ranges derived from beats`, overlaps) |
+| `scriptId`, `version` | copied from the document, so version lists need not open every frozen file |
+
+`frameback open <video> --script <file>` on an existing review re-freezes it (advisory, like `--timeline`). A sidecar
+that is invalid or larger than 2 MB is ignored with a warning, exactly like an invalid timeline sidecar, and the
+review falls back to the auto-script (8.5). Frameback only ever reads `<stem>.script.json` or the `--script` path;
+it never opens `video.file` or any other path written inside the script.
+
+### 8.2 Document
+
+```jsonc
+// final_v2.script.json
+{
+  "schemaVersion": 1,
+  "kind": "frameback.script",
+  "scriptId": "demo-video",                  // stable for the video across versions
+  "version": 2,                              // incremented by the producer on every delivered render (>= 1)
+  "source": "prewritten",                    // prewritten | inferred   ("auto" is reserved for Frameback)
+  "producer": { "name": "my-editor", "version": "1.4.0" },          // optional
+  "createdAt": "2026-11-21T12:00:00.000Z",                           // optional
+  "video": { "file": "final_v2.mp4",         // informational only
+             "duration": 92.4,               // optional; seconds
+             "hash": "<sha1 hex of first+last 64 KB>" },              // optional; same algorithm as video.fingerprint.hash
+  "title": "Why reviews take three rounds",
+  "summary": "One-line intent of the piece",                         // optional
+  "sections": [
+    { "id": "s-hook", "title": "Hook", "purpose": "Stop the scroll",  // purpose optional
+      "ranges": [ { "start": 0, "end": 6.4 } ],                       // seconds of THIS video; see 8.3
+      "beats": ["HOOK"],                                              // optional; timeline cuts' meta.beat
+      "text": "Every review round costs you a day.",                  // optional; the written script, plain text
+      "omitted": false },                                             // optional; true = written but not in this cut
+    { "id": "s-problem", "title": "Problem", "purpose": "Name the pain",
+      "ranges": [ { "start": 6.4, "end": 30.1 }, { "start": 71.0, "end": 74.2 } ], "beats": ["PROBLEM"], "text": null },
+    { "id": "s-aside", "title": "Aside", "purpose": "Cut in v2", "ranges": [], "omitted": true, "text": "…" }
+  ],
+  "guidelines": [ { "id": "g-palette", "section": null, "text": "Two accent colors max; captions bottom third" } ],
+  "decisions": [
+    { "id": "d-001", "section": "s-hook", "text": "Open on the face, no title card",
+      "status": "active",                                             // proposed | active | superseded | rejected
+      "origin": { "review": "final_v1", "comment": "c-0003" },        // optional; the comment it came from
+      "since": 2,                                                     // optional; version that introduced it
+      "supersedes": null }                                            // optional; id of the decision it replaces
+  ],
+  "animations": [
+    { "id": "a-lt-1", "section": "s-hook", "kind": "lower_third", "label": "Name + role",
+      "text": "Host · Video editor",                                  // optional
+      "start": 1.2, "end": 4.8 }                                      // end optional/null = a point
+  ],
+  "directions": [ { "id": "r-1", "section": "s-problem", "kind": "recording", "text": "Medium shot, eyes upper third" } ],
+  "original": null                                                    // optional; pre-recording script, see 8.5
+}
+```
+
+- **Ids** match `^[a-z0-9][a-z0-9._-]{0,63}$` and are unique across the whole document (sections, guidelines,
+  decisions, animations and directions share one namespace). Producers keep them **stable between versions**:
+  carry-over (8.8) relies on them. Recommended prefixes: `s-`, `g-`, `d-`, `a-`, `r-`.
+- `guidelines`, `decisions`, `animations` and `directions` are top-level lists; `section` is optional and
+  `null`/absent means global. A `section` that does not exist is an error. The four lists may be omitted (= empty).
+- Animation `kind` is an open lowercase slug (`^[a-z0-9_-]{1,40}$`); known values: `card`, `lower_third`, `title`,
+  `chapter`, `zoom`, `punch`, `broll`, `caption`, `end_card`, `sfx`, `other` (unknown kinds get a default icon).
+  Animations are placed by time. Direction `kind`: `recording` | `editing`.
+- **Plain text only**: every string is shown as text, never as HTML or Markdown. Line breaks and tabs are allowed;
+  other control characters are rejected. Length limits: titles, labels and beat names 300 characters; purpose,
+  summary and item texts 5 000; section `text` 50 000; at most 1 000 sections, 5 000 items per list, 500 ranges and
+  50 beats per section. The whole file must be **≤ 2 MB**.
+- Unknown fields are ignored and are not kept in the frozen copy. Writers emit `null` for absent optional values;
+  readers accept omission (rule of §7).
+
+### 8.3 Placement, order and transcript
+
+- Times are seconds of the **final video**. A section may have several non-contiguous `ranges`; `end > start`.
+  `ranges: []` = not placed. `omitted: true` = written but cut from this version: its ranges are ignored.
+- `ranges` is authoritative. When it is absent or `null` and the section has `beats`, Frameback derives the ranges
+  from the union of the frozen timeline's `cuts` items whose `meta.beat` is one of them (contiguous cuts merged) and
+  records the warning `section "<id>": ranges derived from beats (…)`. The frozen copy stores the derived ranges, so
+  after freezing every section has a `ranges` array.
+- **Order**: sections are shown in the order they appear in **this** video (by the start of their first placed
+  range). A section without a placed range (omitted or unplaced) stays right after the section that preceded it in
+  the producer's array. If the producer's array is in another order, the frozen copy is reordered and the warning
+  `sections reordered to their order in the video` is recorded. Producers should emit video order.
+- Ranges of different sections should not overlap. If they do, a warning is recorded and the overlapped words
+  belong to the first section in order.
+- **The transcript is not duplicated.** A section's words are the items of the frozen timeline's `words` track
+  (else the first track with `word` items) whose **center** falls in one of its ranges (`[start, end)`), in range
+  order. Without a `words` track the sections are shown without transcript.
+
+### 8.4 Status — does the script belong to this video?
+
+`review.script.status`, computed when frozen against the review's video (`video.fingerprint.hash`, `video.duration`):
+
+- `ok`: the script's `video.hash` equals the video's hash (case-insensitive).
+- `stale`: the hashes differ; or, with no hash to compare, both durations are known and differ by more than 0.5 s.
+- `unverified`: anything else (no hash and no duration, or only the durations agree — a duration is not an identity).
+
+A `stale` script is still shown, with a persistent warning. Nothing is ever blocked.
+
+### 8.5 Without a sidecar; prior versions and the original script
+
+- **Auto-script** (Frameback without a script producer): derived from the frozen timeline on the fly, never frozen.
+  Sections are runs of consecutive `cuts` with the same `meta.beat` (cuts without a beat are grouped in blocks of
+  about 60 s; with only a `words` track, one "Transcript" section); ids `auto-1`, `auto-2`…; animations are the
+  items of the `motion` and `broll` tracks (ids `auto-a1`…); `source: "auto"`, `scriptId: "auto"`, `version: 1`.
+  Anchors to it record `scriptVersion: null`. With neither script nor timeline there is nothing to show. When a
+  producer script exists, only its `animations` are shown (timeline tracks are not mixed in).
+- **Latest by default.** The script shown is the one frozen for the version under review. **Prior versions** are not
+  embedded anywhere: each review freezes its own `script.json`, and viewers list them by walking `review.previous`
+  (v1…vN). They are read-only and cannot be commented on.
+- **Original script.** A producer that wrote the script before recording may embed it as `original`: an object with
+  `createdAt` (optional), `title`, `summary`, `sections`, `guidelines`, `decisions`, `animations`, `directions`
+  (same shapes and rules as above, own id namespace; no nested `original`). Its times are ignored, nothing can be
+  anchored to it, and it is shown read-only for comparison. It travels inside the sidecar, so it is frozen with each
+  version and counts towards the 2 MB limit.
+
+### 8.6 Anchoring a comment to the script — `anchor.target`
+
+```jsonc
+"target": {
+  "kind": "text",               // section | text | transcript | animation | decision | guideline | direction
+  "id": "s-hook",               // the object's id; for text and transcript, the id of the SECTION
+  "field": "text",              // kind=text only, required there: title | purpose | text
+  "quote": "costs you a day",   // kind=text|transcript only, required there; 1–500 characters
+  "offsets": { "start": 19, "end": 34 },   // kind=text only, optional: UTF-16 offsets in `field`, end exclusive
+  "label": "Hook",              // optional display label (≤ 200)
+  "scriptVersion": 2,           // optional; script `version` it was taken from; null for the auto-script
+  "missing": false              // optional; set by carry-over when the object no longer exists (8.8)
+}
+```
+
+- `anchor.time` is filled **whenever it can be derived**: section → its first placed range; animation → its span;
+  transcript → the span of the selected words; text, decision, guideline, direction → the first range of their
+  section. It is omitted only when there is no place in the video (global item, omitted or unplaced section).
+  `region` and `frame` are not allowed without `time`.
+- The server accepts a target only if it exists in the review's frozen script (or in the auto-script): the object
+  exists, a `text` field is non-empty and `offsets` fit inside it, a `transcript` section is placed. Otherwise
+  `400 invalid_target`.
+- No new categories: a UI may suggest `motion` (animation), `element` (guideline) and `other` (the rest).
+- `watch --text`, `list`, `show` show `§s-hook "quote"` (or `decision d-001`) instead of a timecode when there is
+  no time; Markdown export adds `- Script: <kind> <id> (<label>) · v<scriptVersion>`; comments without time sort
+  after the timed ones. Event summaries carry `target`; webhooks truncate `target.quote` to 280 characters.
+
+### 8.7 Script change proposals (reserved)
+
+The frozen script never changes during a review. To suggest a point change (a sentence, a section title, a card
+label, a guideline) the agent attaches a **proposal** to its handling of a comment, in `agent.proposal`:
+
+```jsonc
+"proposal": {
+  "revision": 1,                 // starts at 1; +1 each time the agent rewrites the proposal
+  "target": { "kind": "text", "id": "s-hook", "field": "text", "quote": "costs you a day", "scriptVersion": 2 },
+  "before": "Every review round costs you a day.",     // current text (≤ 5 000, plain text)
+  "after": "Every extra review round burns a full day.", // proposed text (≤ 5 000, plain text)
+  "at": "2026-11-22T10:00:00.000Z"
+}
+```
+
+The reviewer accepts it (recorded as `human.acceptedProposal = { revision, at }`, matching the proposal revision
+accepted) or replies in the thread. An accepted proposal reaches the script only in the next version, normally as a
+decision with `origin`. Large restructurings are not proposals: they go in `agent.plan` and the next version. These
+fields are part of the schema now; the commands that write them come with the proposals feature.
+
+### 8.8 Carry-over by target
+
+When a comment with a `target` is carried from vN to vN+1 and an object with the same `kind` and `id` exists in
+vN+1's frozen script: `carriedFrom.remap.method = "target"`, `anchor.time` is re-derived from the object in vN+1 and
+`scriptVersion` updated. For `text` the `quote` is searched again in the same field: found → `exact` with new
+offsets; not found → offsets dropped, anchored to the section, `clamped`. When the object no longer exists: the time
+is remapped through source time as in §7 (when there is a time), `target.missing = true`, and the status is `lost`
+if there is no time either. `transcript` targets use the source remap and their `id` is re-pointed to the vN+1
+section containing the new time. Targets on the auto-script are always remapped by time.
+
+### 8.9 Agent loop
+
+1. On every delivered render write `<stem>.script.json` with `version` N; `frameback open` freezes it.
+2. Comments arrive as usual (`watch --json`, `frameback_wait_for_events`) with `target` in the summary. To see exactly
+   what the reviewer saw: `frameback script <reviewDir> [--json]` or MCP `frameback_get_script`.
+   `frameback script --check <file>` validates a sidecar for any producer.
+3. Statuses, `plan`, `reply`, `needs_info` and `thread` are unchanged. A comment on a decision is a request to
+   change that decision.
+4. Record decisions **in the next version**, never by editing the frozen copy: an accepted comment that sets a
+   criterion → an `active` decision with `origin: { review, comment }`; one that reverts a decision → the old one
+   becomes `superseded` and the new one has `supersedes`; a declined one → `declined` with a reply and, optionally, a
+   `rejected` decision so it does not come back.
+
+**Privacy.** The script (decisions, directions, text) is more sensitive than the timeline: with `--share` it is visible
+to anyone with the link (it travels in the review bundle), and webhook summaries include the quoted text.

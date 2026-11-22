@@ -47,7 +47,7 @@ export function ProcessDialog({ comments, fps, onConfirm, onClose, onSeek }: {
             <ul>
               {questions.slice(0, 5).map((c) => (
                 <li key={c.id}>
-                  <button className="link mono" onClick={() => { onSeek(c.anchor.time.start); onClose(); }}>{formatTimecode(c.anchor.time.start, fps)}</button>{" "}
+                  <button className="link mono" onClick={() => { if (c.anchor.time) onSeek(c.anchor.time.start); onClose(); }}>{formatTimecode(c.anchor.time?.start ?? 0, fps)}</button>{" "}
                   {c.body.length > 70 ? `${c.body.slice(0, 70)}…` : c.body}
                 </li>
               ))}

@@ -67,14 +67,108 @@ export const EntityRef = z.object({
   label: z.string().optional(),
 });
 
-export const Anchor = z.object({
-  time: TimeSpan,
-  frame: z.number().int().nonnegative().optional(),
-  region: Region.optional(),
-  entity: EntityRef.optional(),
-  source: z.object({ name: z.string(), time: Seconds }).optional(),
-  transcript: z.string().optional(),
-});
+// ------------------------------------------------------- script basics ----
+// (the Script document itself is defined further below; anchors only need ids, limits and plain text)
+
+/** Stable id of a script object (section, guideline, decision, animation, direction) and of the script itself. */
+export const SCRIPT_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+/** Size and length limits of the script sidecar (security: bounded memory, bounded UI). */
+export const SCRIPT_LIMITS = {
+  /** whole sidecar file, in bytes */
+  maxBytes: 2 * 1024 * 1024,
+  /** titles, labels, beat names, producer fields */
+  shortText: 300,
+  /** purpose, summary, guideline/decision/direction text, animation text */
+  mediumText: 5000,
+  /** section text (the written script of one section) */
+  longText: 50000,
+  /** Anchor.target.quote */
+  quote: 500,
+  /** Anchor.target.label */
+  label: 200,
+  /** ScriptProposal.before / after */
+  proposalText: 5000,
+  sections: 1000,
+  /** guidelines, decisions, animations and directions, each */
+  items: 5000,
+  rangesPerSection: 500,
+  beatsPerSection: 50,
+} as const;
+
+/** C0/C1 control characters except TAB, LF and CR. Script strings are plain text: never HTML or Markdown. */
+const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/;
+/** A plain-text string: bounded length, no control characters (line breaks and tabs allowed). */
+export const plainText = (max: number) =>
+  z.string().max(max).refine((s) => !CONTROL_CHARS.test(s), { message: "control characters are not allowed (plain text only)" });
+export const ScriptObjectId = z.string().regex(SCRIPT_ID_PATTERN, "id must match ^[a-z0-9][a-z0-9._-]{0,63}$");
+
+export const SCRIPT_TARGET_KINDS = ["section", "text", "transcript", "animation", "decision", "guideline", "direction"] as const;
+export const SCRIPT_TEXT_FIELDS = ["title", "purpose", "text"] as const;
+export const ScriptTargetKind = z.enum(SCRIPT_TARGET_KINDS);
+export const ScriptTextField = z.enum(SCRIPT_TEXT_FIELDS);
+
+/**
+ * What a comment (or a proposal) points at inside the frozen script of its review.
+ * `id` is the object's id; for `text` and `transcript` it is the id of the SECTION.
+ */
+export const ScriptTarget = z
+  .object({
+    kind: ScriptTargetKind,
+    id: ScriptObjectId,
+    /** kind=text only (required there): which section field the fragment is in */
+    field: ScriptTextField.nullable().optional(),
+    /** kind=text|transcript only (required there): the quoted text */
+    quote: plainText(SCRIPT_LIMITS.quote).min(1).nullable().optional(),
+    /** kind=text only: UTF-16 offsets of the fragment inside `field`, end exclusive */
+    offsets: z
+      .object({ start: z.number().int().nonnegative(), end: z.number().int().nonnegative() })
+      .refine((o) => o.end > o.start, { message: "offsets.end must be greater than offsets.start" })
+      .nullable()
+      .optional(),
+    /** display label, e.g. "Hook" or "Lower third · Name + role" */
+    label: plainText(SCRIPT_LIMITS.label).nullable().optional(),
+    /** `version` of the script the target was taken from; null for the auto-derived script */
+    scriptVersion: z.number().int().positive().nullable().optional(),
+    /** set by carry-over: the object no longer exists in this version's script */
+    missing: z.boolean().optional(),
+  })
+  .superRefine((t, ctx) => {
+    const bad = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
+    if (t.kind === "text") {
+      if (t.field == null) bad("field", "kind=text requires field");
+    } else {
+      if (t.field != null) bad("field", "field is only allowed for kind=text");
+      if (t.offsets != null) bad("offsets", "offsets are only allowed for kind=text");
+    }
+    if (t.kind === "text" || t.kind === "transcript") {
+      if (t.quote == null) bad("quote", `kind=${t.kind} requires quote`);
+    } else if (t.quote != null) {
+      bad("quote", "quote is only allowed for kind=text and kind=transcript");
+    }
+  });
+
+/**
+ * A comment is anchored to a time span, to a script target, or both (rule: `time || target`).
+ * `time` is filled whenever it can be derived from the target (see docs/PROTOCOL.md §8); it is absent only for
+ * targets without a place in the video (global items, omitted sections). `region` and `frame` require `time`.
+ */
+export const Anchor = z
+  .object({
+    time: TimeSpan.optional(),
+    frame: z.number().int().nonnegative().optional(),
+    region: Region.optional(),
+    entity: EntityRef.optional(),
+    source: z.object({ name: z.string(), time: Seconds }).optional(),
+    transcript: z.string().optional(),
+    target: ScriptTarget.nullable().optional(),
+  })
+  .superRefine((a, ctx) => {
+    if (a.time == null) {
+      if (a.target == null) ctx.addIssue({ code: "custom", path: ["time"], message: "anchor needs time or target" });
+      if (a.region != null) ctx.addIssue({ code: "custom", path: ["region"], message: "region requires time" });
+      if (a.frame != null) ctx.addIssue({ code: "custom", path: ["frame"], message: "frame requires time" });
+    }
+  });
 
 // -------------------------------------------------------------- comment ----
 
@@ -84,8 +178,31 @@ export const ThreadMessage = z.object({
   text: z.string().min(1),
 });
 
+/**
+ * A point change the agent proposes for the NEXT version of the script, attached to a comment (the frozen script is
+ * never edited). Reserved for the proposals slice: no Frameback command writes it yet.
+ */
+export const ScriptProposal = z.object({
+  /** starts at 1; the agent increments it every time it rewrites the proposal */
+  revision: z.number().int().positive(),
+  target: ScriptTarget,
+  /** the current text being replaced (as shown in the frozen script) */
+  before: plainText(SCRIPT_LIMITS.proposalText),
+  /** the proposed replacement */
+  after: plainText(SCRIPT_LIMITS.proposalText),
+  at: Iso,
+});
+
+/** The reviewer accepted a proposal; `revision` ties the acceptance to the exact proposal text. Reserved, see above. */
+export const ProposalAcceptance = z.object({
+  revision: z.number().int().positive(),
+  at: Iso,
+});
+
 export const AgentFields = z.object({
   status: AgentStatus,
+  /** optional script change proposal (reserved; see ScriptProposal) */
+  proposal: ScriptProposal.nullable().optional(),
   plan: z.string().nullable().optional(),
   reply: z.string().nullable().optional(),
   appliedIn: z.string().nullable().optional(),
@@ -102,7 +219,7 @@ export const CarriedFrom = z.object({
   time: TimeSpan.optional(),
   remap: z
     .object({
-      method: z.enum(["source", "identity"]),
+      method: z.enum(["source", "identity", "target"]),
       status: z.enum(["exact", "clamped", "lost"]),
     })
     .optional(),
@@ -123,6 +240,8 @@ export const Comment = z.object({
     status: HumanStatus,
     /** increments on every human edit of body/anchor/category/action/priority (starts at 1) */
     revision: z.number().int().positive(),
+    /** the reviewer accepted `agent.proposal` (reserved; see ProposalAcceptance) */
+    acceptedProposal: ProposalAcceptance.nullable().optional(),
   }),
   agent: AgentFields,
   thread: z.array(ThreadMessage),
@@ -189,6 +308,8 @@ export const Review = z.object({
     approximate: z.boolean().optional(),          // true when derived from EDL durations
     warnings: z.array(z.string()).optional(),
   }).nullable().optional(),
+  /** frozen script sidecar inside the review dir (usually "script.json"); absent/null = no script (see PROTOCOL §8) */
+  script: z.lazy(() => ReviewScript).nullable().optional(),
   state: ReviewState,
   round: z.number().int().positive(),
   previous: z.string().nullable().optional(),
@@ -238,6 +359,171 @@ export const Timeline = z.object({
   tracks: z.array(TimelineTrack),
 });
 
+// --------------------------------------------------------------- script ----
+// Script sidecar `<stem>.script.json` (docs/PROTOCOL.md §8). Written by the editing agent, frozen per review,
+// never written by Frameback. Times are seconds of the FINAL video. Unknown fields are dropped.
+
+export const SCRIPT_KIND = "frameback.script" as const;
+/** `auto` is reserved for the script Frameback derives from the timeline; a sidecar must not use it. */
+export const SCRIPT_SOURCES = ["prewritten", "inferred", "auto"] as const;
+export const SCRIPT_STATUSES = ["ok", "stale", "unverified"] as const;
+export const DECISION_STATUSES = ["proposed", "active", "superseded", "rejected"] as const;
+export const DIRECTION_KINDS = ["recording", "editing"] as const;
+/** Known animation kinds (the field is an open slug; unknown kinds get a default icon). */
+export const ANIMATION_KINDS = [
+  "card", "lower_third", "title", "chapter", "zoom", "punch", "broll", "caption", "end_card", "sfx", "other",
+] as const;
+
+export const ScriptSource = z.enum(SCRIPT_SOURCES);
+export const ScriptStatus = z.enum(SCRIPT_STATUSES);
+export const DecisionStatus = z.enum(DECISION_STATUSES);
+export const DirectionKind = z.enum(DIRECTION_KINDS);
+
+const L = SCRIPT_LIMITS;
+const SectionRef = ScriptObjectId.nullable().optional(); // null/absent = global
+
+export const ScriptRange = z
+  .object({ start: Seconds, end: Seconds })
+  .refine((r) => r.end > r.start, { message: "range end must be greater than start" });
+
+export const ScriptSection = z.object({
+  id: ScriptObjectId,
+  title: plainText(L.shortText).min(1),
+  purpose: plainText(L.mediumText).nullable().optional(),
+  /** authoritative placement in the final video; absent/null => derived from `beats` when possible; [] => not placed */
+  ranges: z.array(ScriptRange).max(L.rangesPerSection).nullable().optional(),
+  /** beat names matching `meta.beat` of the timeline's `cuts` items (used only when `ranges` is absent) */
+  beats: z.array(plainText(L.shortText).min(1)).max(L.beatsPerSection).nullable().optional(),
+  /** the written script of the section (plain text) */
+  text: plainText(L.longText).nullable().optional(),
+  /** written but not in this cut (its ranges are ignored) */
+  omitted: z.boolean().nullable().optional(),
+});
+
+export const ScriptGuideline = z.object({
+  id: ScriptObjectId,
+  section: SectionRef,
+  text: plainText(L.mediumText).min(1),
+});
+
+export const ScriptDecision = z.object({
+  id: ScriptObjectId,
+  section: SectionRef,
+  text: plainText(L.mediumText).min(1),
+  status: DecisionStatus,
+  /** the review comment this decision came from */
+  origin: z
+    .object({ review: plainText(L.shortText).min(1), comment: z.string().regex(/^c-\d{4,}$/) })
+    .nullable()
+    .optional(),
+  /** script version that introduced it */
+  since: z.number().int().positive().nullable().optional(),
+  /** id of the decision this one replaces (may be absent from this version) */
+  supersedes: ScriptObjectId.nullable().optional(),
+});
+
+export const ScriptAnimation = z
+  .object({
+    id: ScriptObjectId,
+    section: SectionRef,
+    /** open slug; known values in ANIMATION_KINDS */
+    kind: z.string().regex(/^[a-z0-9_-]{1,40}$/, "kind must be a lowercase slug (a-z, 0-9, _ or -)"),
+    label: plainText(L.shortText).min(1),
+    text: plainText(L.mediumText).nullable().optional(),
+    start: Seconds,
+    end: Seconds.nullable().optional(),
+  })
+  .refine((a) => a.end == null || a.end >= a.start, { message: "animation end must not be before start", path: ["end"] });
+
+export const ScriptDirection = z.object({
+  id: ScriptObjectId,
+  section: SectionRef,
+  kind: DirectionKind,
+  text: plainText(L.mediumText).min(1),
+});
+
+/** The content shared by a script and its embedded `original`. */
+const scriptContentShape = {
+  title: plainText(L.shortText).min(1),
+  summary: plainText(L.mediumText).nullable().optional(),
+  /** display order = array order = order in the final video (omitted sections where they were written) */
+  sections: z.array(ScriptSection).max(L.sections),
+  guidelines: z.array(ScriptGuideline).max(L.items).default([]),
+  decisions: z.array(ScriptDecision).max(L.items).default([]),
+  animations: z.array(ScriptAnimation).max(L.items).default([]),
+  directions: z.array(ScriptDirection).max(L.items).default([]),
+};
+
+interface ScriptContentLike {
+  sections: { id: string }[];
+  guidelines: { id: string; section?: string | null }[];
+  decisions: { id: string; section?: string | null }[];
+  animations: { id: string; section?: string | null }[];
+  directions: { id: string; section?: string | null }[];
+}
+
+/** Referential integrity: ids unique across the whole document; `section` references must exist. */
+function checkScriptIntegrity(doc: ScriptContentLike, ctx: z.RefinementCtx): void {
+  const seen = new Set<string>();
+  const sections = new Set(doc.sections.map((s) => s.id));
+  const lists = { sections: doc.sections, guidelines: doc.guidelines, decisions: doc.decisions, animations: doc.animations, directions: doc.directions };
+  for (const [list, items] of Object.entries(lists)) {
+    items.forEach((item, i) => {
+      if (seen.has(item.id)) ctx.addIssue({ code: "custom", path: [list, i, "id"], message: `duplicate id "${item.id}" (ids are unique per document)` });
+      seen.add(item.id);
+      const ref = (item as { section?: string | null }).section;
+      if (list !== "sections" && ref != null && !sections.has(ref)) {
+        ctx.addIssue({ code: "custom", path: [list, i, "section"], message: `unknown section "${ref}"` });
+      }
+    });
+  }
+}
+
+/**
+ * The producer's pre-recording script, embedded read-only for comparison (version selector). Its ranges are
+ * ignored and nothing can be anchored to it.
+ */
+export const ScriptOriginal = z
+  .object({ createdAt: Iso.nullable().optional(), ...scriptContentShape })
+  .superRefine(checkScriptIntegrity);
+
+export const Script = z
+  .object({
+    schemaVersion: z.literal(SCHEMA_VERSION),
+    kind: z.literal(SCRIPT_KIND),
+    /** stable for the video across versions */
+    scriptId: ScriptObjectId,
+    /** incremented by the producer on every delivered render */
+    version: z.number().int().positive(),
+    source: ScriptSource,
+    producer: z
+      .object({ name: plainText(L.shortText).min(1), version: plainText(L.shortText).nullable().optional() })
+      .nullable()
+      .optional(),
+    createdAt: Iso.nullable().optional(),
+    /** the render this script was resolved against. `file` is informational only: Frameback never opens it. */
+    video: z.object({
+      file: plainText(L.shortText),
+      duration: Seconds.nullable().optional(),
+      /** same algorithm as VideoFingerprint.hash: sha1 hex of the first + last 64 KB */
+      hash: z.string().regex(/^[0-9a-fA-F]{40}$/, "hash must be a sha1 hex digest").nullable().optional(),
+    }),
+    ...scriptContentShape,
+    original: ScriptOriginal.nullable().optional(),
+  })
+  .superRefine(checkScriptIntegrity);
+
+/** `review.script`: the frozen copy and how it matched the video when it was frozen. */
+export const ReviewScript = z.object({
+  file: z.string(), // relative to the review dir, usually "script.json"
+  sourceFile: z.string().nullable().optional(),
+  sourceMtime: Iso.nullable().optional(),
+  status: ScriptStatus,
+  warnings: z.array(z.string()).optional(),
+  scriptId: z.string().nullable().optional(),
+  version: z.number().int().positive().nullable().optional(),
+});
+
 // ---------------------------------------------------------------- types ----
 
 export type Category = z.infer<typeof Category>;
@@ -265,3 +551,21 @@ export type Event = z.infer<typeof Event>;
 export type TimelineItem = z.infer<typeof TimelineItem>;
 export type TimelineTrack = z.infer<typeof TimelineTrack>;
 export type Timeline = z.infer<typeof Timeline>;
+export type ScriptTargetKind = z.infer<typeof ScriptTargetKind>;
+export type ScriptTextField = z.infer<typeof ScriptTextField>;
+export type ScriptTarget = z.infer<typeof ScriptTarget>;
+export type ScriptProposal = z.infer<typeof ScriptProposal>;
+export type ProposalAcceptance = z.infer<typeof ProposalAcceptance>;
+export type ScriptSource = z.infer<typeof ScriptSource>;
+export type ScriptStatus = z.infer<typeof ScriptStatus>;
+export type DecisionStatus = z.infer<typeof DecisionStatus>;
+export type DirectionKind = z.infer<typeof DirectionKind>;
+export type ScriptRange = z.infer<typeof ScriptRange>;
+export type ScriptSection = z.infer<typeof ScriptSection>;
+export type ScriptGuideline = z.infer<typeof ScriptGuideline>;
+export type ScriptDecision = z.infer<typeof ScriptDecision>;
+export type ScriptAnimation = z.infer<typeof ScriptAnimation>;
+export type ScriptDirection = z.infer<typeof ScriptDirection>;
+export type ScriptOriginal = z.infer<typeof ScriptOriginal>;
+export type Script = z.infer<typeof Script>;
+export type ReviewScript = z.infer<typeof ReviewScript>;
