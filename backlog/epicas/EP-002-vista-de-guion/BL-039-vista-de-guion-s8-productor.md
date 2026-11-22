@@ -46,3 +46,4 @@ Parte S8 de `backlog/epicas/EP-002-vista-de-guion/SPEC.md` (spec autoritativa, i
 - 2026-11-22 — creado (SPEC EP-002, decisiones de Guillermo 2026-11-22).
 - 2026-11-22 — pasa a `externo`: los cambios en gbo-video-method los hace el orquestador de ese repo. Este orquestador le entregará el contrato (tras BL-032) como pedido.
 - 2026-11-22 — Guillermo autorizó directamente a la sesión de gbo-video-method a avanzar (allá: BL-001 guion, BL-002 nombres). Este orquestador valida con `frameback script --check` y, para nombres, contra `parseAssetName` cuando BL-043 esté en main.
+- 2026-11-22 — gbo-video entregó release/0.4.0 @ 2563e6e (PR #7, la mergea Guillermo). Verificado contra main 9e50992: nombres de references/nombres.md coinciden con parseAssetName (solo difiere `_b_final`, pendiente BL-051/076); script_sidecar.py → `frameback script --check` ok; plantilla proyecto.json válida al rellenar `created`.

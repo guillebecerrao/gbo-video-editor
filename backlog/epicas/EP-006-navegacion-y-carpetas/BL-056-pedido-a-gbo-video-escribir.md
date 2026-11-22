@@ -42,3 +42,4 @@ Necesidad en el repo gbo-video-method (no se implementa aquí; regla de PERFIL 2
 ## Registro
 
 - 2026-11-22 — creado (SPEC EP-006, decisiones de Guillermo 2026-11-22).
+- 2026-11-22 — gbo-video entregó release/0.4.0 @ 2563e6e (PR #7, la mergea Guillermo). Verificado contra main 9e50992: nombres de references/nombres.md coinciden con parseAssetName (solo difiere `_b_final`, pendiente BL-051/076); script_sidecar.py → `frameback script --check` ok; plantilla proyecto.json válida al rellenar `created`.
