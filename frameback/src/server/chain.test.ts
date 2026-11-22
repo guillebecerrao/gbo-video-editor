@@ -46,7 +46,7 @@ async function deliverLayout(kind: Kind = "piece") {
   const hashed = async (v: string) => ({ ...doc.video, file: path.basename(v), hash: (await S.fingerprintVideo(v)).hash });
   await fs.writeFile(path.join(ent, NAME(1, "script.json")), JSON.stringify({ ...doc, version: 1, title: "First cut", original: undefined, video: await hashed(v1) }));
   await fs.writeFile(path.join(ent, NAME(2, "script.json")), JSON.stringify({ ...doc, video: await hashed(v2) }));
-  await post("/api/reviews", { video: v1 });
+  const r1 = ((await (await post("/api/reviews", { video: v1 })).json()) as { rid: string }).rid;
   const dir1Old = path.join(ent, "review", rid(1));
   await S.createComment(dir1Old, { anchor: { time: { start: 1 }, target: { kind: "section", id: doc.sections[0].id } }, category: "cut", body: "tighten" } as never);
   await S.setReviewState(path.join(ent, "review", rid(1)), "delivered", { nextVideo: v2, force: true });
@@ -56,7 +56,7 @@ async function deliverLayout(kind: Kind = "piece") {
   await fs.rename(path.join(ent, NAME(1, "script.json")), path.join(old, NAME(1, "script.json")));
   await fs.mkdir(path.join(old, "review"), { recursive: true });
   await fs.rename(path.join(ent, "review", rid(1)), path.join(old, "review", rid(1)));
-  return { root, ent, old, v1: path.join(old, NAME(1)), v2, r2: r2.rid, dir1: path.join(old, "review", rid(1)), dir2: path.join(ent, "review", rid(2)) };
+  return { root, ent, old, r1, v1: path.join(old, NAME(1)), v2, r2: r2.rid, dir1: path.join(old, "review", rid(1)), dir2: path.join(ent, "review", rid(2)) };
 }
 
 /** register the archived v01 (as after a server restart) */
@@ -136,6 +136,19 @@ describe.each(["piece", "piece-no-manifest", "flat"] as const)("version chain af
     expect((await api(`/media/${ra.rid}/next`)).status).toBe(302);
     expect((await S.readEvents(path.join(dir, "review", rid(1)))).some((e) => e.type === "review.link_repaired")).toBe(false);
     expect((await api(`/media/${ra.rid}/previous`)).status).toBe(404);
+  });
+});
+
+describe.each(["piece", "flat"] as const)("BL-094: a rid registered before the archive keeps working (layout: %s)", (kind) => {
+  it("/media/<old rid>/next answers 302 without going through /previous first", async () => {
+    const f = await deliverLayout(kind);
+    // the first registration of v01 (rid = stem) now holds a stale video/review path
+    const next = await api(`/media/${f.r1}/next`);
+    expect(next.status).toBe(302);
+    expect(next.headers.get("location")).toContain(encodeURIComponent(f.r2));
+    // the entry follows the moved files: its bundle and review reads work too
+    expect((await api(`/api/reviews/${f.r1}`)).status).toBe(200);
+    expect((await api(`/media/${f.r1}/next`)).status).toBe(302);
   });
 });
 
