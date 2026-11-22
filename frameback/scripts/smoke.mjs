@@ -2,16 +2,19 @@
 /**
  * End-to-end smoke test, no browser needed. Requires a built CLI (`npm run build`) and ffmpeg for the demo.
  *
- *   1. start `frameback open` on a throwaway copy of the demo video
- *   2. POST a comment (with a tiny snapshot) through the HTTP API
- *   3. `frameback watch --json --exit-on review.submitted` must see comment.created then review.submitted
+ *   1. start `frameback open` on a throwaway copy of the demo video, with its script sidecar (frozen, status ok)
+ *   2. POST a comment (with a tiny snapshot) and a comment anchored to the script (`target`) through the HTTP API
+ *   3. `frameback watch --json --exit-on review.submitted` must see both comment.created (with the target)
  *   4. `frameback update` an agent status and read it back through the API
- *   5. open a copied `_v2` file: the comment must be carried over for verification
+ *   5. the agent writes a script change proposal with the CLI; the reviewer accepts it over HTTP; watch sees
+ *      comment.proposal_accepted before review.submitted
+ *   6. open a copied `_v2` file (script v2, same ids): both comments are carried, the script one by target
  *
+ * FRAMEBACK_SMOKE_PORT picks the port (default: a free one).
  * Exits 0 on PASS, 1 on FAIL.
  */
 import { spawn, execFile } from "node:child_process";
-import { access, copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { access, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -22,6 +25,7 @@ const run = promisify(execFile);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const cli = path.join(root, "dist/cli/index.js");
 const demoVideo = path.join(root, "examples/demo/edit/final_demo_v1.mp4");
+const demoScript = demoVideo.replace(/\.mp4$/, ".script.json");
 const ONE_PIXEL_JPEG =
   "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=";
 
@@ -77,9 +81,9 @@ async function api(base, method, route, body) {
 
 async function main() {
   if (!(await exists(cli))) throw new Error("dist/cli/index.js not found: run `npm run build` first");
-  if (!(await exists(demoVideo))) {
+  if (!(await exists(demoVideo)) || !(await exists(demoScript))) {
     console.log("generating demo media...");
-    await run(process.execPath, [path.join(root, "examples/make-demo.mjs")]);
+    await run(process.execPath, [path.join(root, "examples/make-demo.mjs"), ...((await exists(demoVideo)) ? ["--force"] : [])]);
   }
 
   tmp = await mkdtemp(path.join(os.tmpdir(), "frameback-smoke-"));
@@ -89,8 +93,16 @@ async function main() {
   const v2 = path.join(editDir, "final_smoke_v2.mp4");
   await copyFile(demoVideo, v1);
   await copyFile(demoVideo, v2);
+  // script sidecars (synthetic demo content): v1 as the demo wrote it, v2 = next version with the same ids
+  const script1 = JSON.parse(await readFile(demoScript, "utf8"));
+  script1.video.file = path.basename(v1);
+  await writeFile(v1.replace(/\.mp4$/, ".script.json"), JSON.stringify(script1));
+  const script2 = { ...script1, version: 2, video: { ...script1.video, file: path.basename(v2) }, original: null };
+  await writeFile(v2.replace(/\.mp4$/, ".script.json"), JSON.stringify(script2));
+  const hook = script1.sections.find((s) => s.id === "s-hook");
+  const quote = hook.text.split(" ").slice(0, 4).join(" ");
 
-  const port = await freePort();
+  const port = Number(process.env.FRAMEBACK_SMOKE_PORT) || (await freePort());
   const base = `http://127.0.0.1:${port}`;
   const server = spawn(process.execPath, [cli, "open", v1, "--no-open", "--port", String(port)], { stdio: ["ignore", "ignore", "inherit"] });
   children.push(server);
@@ -128,9 +140,44 @@ async function main() {
   await waitFor(() => events.some((e) => e.type === "comment.created"), "comment.created on watch");
   check("watch --json received comment.created", events.find((e) => e.type === "comment.created").commentId === comment.id);
 
+  // the script: frozen with the review, served in the bundle
+  const bundle = await api(base, "GET", `/api/reviews/${rid}`);
+  check("open freezes the script sidecar (status ok, sections served)", bundle.scriptStatus === "ok" && bundle.script?.sections?.some((s) => s.id === "s-hook"), `status=${bundle.scriptStatus}`);
+  const badTarget = await fetch(`${base}/api/reviews/${rid}/comments`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ comment: { anchor: { target: { kind: "section", id: "s-nope" } }, category: "other", body: "x" } }),
+  });
+  check("a target that is not in the script is refused (400 invalid_target)", badTarget.status === 400 && (await badTarget.json()).code === "invalid_target");
+  const offset = hook.text.indexOf(quote);
+  const scriptComment = await api(base, "POST", `/api/reviews/${rid}/comments`, {
+    comment: {
+      anchor: {
+        time: { start: hook.ranges[0].start, end: hook.ranges[0].end },
+        target: { kind: "text", id: "s-hook", field: "text", quote, offsets: { start: offset, end: offset + quote.length }, label: "Hook", scriptVersion: 1 },
+      },
+      category: "other",
+      body: "Smoke test: sharper opening line.",
+    },
+  });
+  check("comment anchored to the script (target) created", scriptComment.anchor.target?.id === "s-hook");
+  await waitFor(() => events.some((e) => e.type === "comment.created" && e.commentId === scriptComment.id), "script comment on watch");
+  check("watch --json shows the target", events.find((e) => e.commentId === scriptComment.id).data.target?.quote === quote);
+
   await fb("update", v1, comment.id, "--status", "prepared", "--plan", "smoke plan", "--reply", "smoke reply");
-  const afterUpdate = await api(base, "GET", `/api/reviews/${rid}/comments`);
-  check("agent update is visible through the API", afterUpdate[0].agent.status === "prepared" && afterUpdate[0].agent.plan === "smoke plan");
+  const afterUpdate = (await api(base, "GET", `/api/reviews/${rid}/comments`)).find((c) => c.id === comment.id);
+  check("agent update is visible through the API", afterUpdate?.agent.status === "prepared" && afterUpdate.agent.plan === "smoke plan");
+
+  // the agent proposes a change to the script line; the reviewer accepts it
+  const proposed = "Here is the sharper opening line.";
+  await fb("update", v1, scriptComment.id, "--status", "prepared", "--propose-target", "text:s-hook:text", "--propose-before", quote, "--propose-after", proposed);
+  const withProposal = await api(base, "GET", `/api/reviews/${rid}/comments/${scriptComment.id}`);
+  check("agent proposal written by the CLI is visible through the API", withProposal.agent.proposal?.revision === 1 && withProposal.agent.proposal.after === proposed);
+  const accepted = await api(base, "POST", `/api/reviews/${rid}/comments/${scriptComment.id}/accept-proposal`, { revision: 1 });
+  check("reviewer accepts the proposal", accepted.human.acceptedProposal?.revision === 1);
+  await waitFor(() => events.some((e) => e.type === "comment.proposal_accepted"), "comment.proposal_accepted on watch");
+  check("watch --json shows comment.proposal_accepted", events.find((e) => e.type === "comment.proposal_accepted").data.after === proposed);
+  const frozen = await api(base, "GET", `/api/reviews/${rid}`);
+  check("the frozen script did not change", frozen.script.sections.find((s) => s.id === "s-hook").text === hook.text);
 
   await api(base, "POST", `/api/reviews/${rid}/submit`);
   const exitCode = await Promise.race([watcherDone, new Promise((r) => setTimeout(() => r("timeout"), 10_000))]);
@@ -143,9 +190,16 @@ async function main() {
   await fb("open", v2, "--no-open", "--port", String(port));
   const carried = await waitFor(async () => {
     const list = await api(base, "GET", "/api/reviews/final_smoke_v2/comments");
-    return list.length ? list : null;
+    return list.length >= 2 ? list : null;
   }, "carried comments on v2");
-  check("v2 carries the comment for verification", carried[0].carriedFrom?.id === comment.id && carried[0].human.status === "open");
+  const first = carried.find((c) => c.carriedFrom?.id === comment.id);
+  check("v2 carries the comment for verification", first?.human.status === "open");
+  const byTarget = carried.find((c) => c.carriedFrom?.id === scriptComment.id);
+  check(
+    "v2 carries the script comment by target (script v2)",
+    byTarget?.carriedFrom?.remap?.method === "target" && byTarget.anchor.target?.scriptVersion === 2 && byTarget.anchor.target?.quote === quote,
+    JSON.stringify(byTarget?.carriedFrom),
+  );
 }
 
 function cleanup() {
