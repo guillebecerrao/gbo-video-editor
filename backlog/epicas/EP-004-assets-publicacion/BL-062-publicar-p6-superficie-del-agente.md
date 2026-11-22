@@ -5,7 +5,7 @@ tipo: historia
 via: apuesta
 acepta: "Guillermo"
 padre: EP-004
-estado: en-curso
+estado: en-validacion
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,8 @@ historial:
   - {estado: propuesto, fecha: 2026-11-22T10:56}
   - {estado: aprobado, fecha: 2026-11-22T13:24, por: "Guillermo"}
   - {estado: en-curso, fecha: 2026-11-22T20:51}
+  - {estado: en-revision, fecha: 2026-11-22T20:59}
+  - {estado: en-validacion, fecha: 2026-11-22T20:59, por: "orquestador: integrado, tests y smoke verdes"}
 ---
 
 ## Problema / intención
