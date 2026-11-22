@@ -14,7 +14,7 @@ export interface CardPlacement {
   scrollBy: number;
 }
 
-const GAP = 8;
+const GAP = 22; // room for the selection handle that hangs under the last line (BL-082)
 const MARGIN = 12;
 
 export function placeCard(first: Box | null, last: Box | null, card: { w: number; h: number }, vw: number, vh: number): CardPlacement {

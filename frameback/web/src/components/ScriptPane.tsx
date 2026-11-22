@@ -12,6 +12,7 @@ import type { Comment, ScriptTarget, TimeSpan } from "@core/schema";
 import { animKindLabel, knownAnimKind } from "../lib/animations";
 import { indexScriptComments, textMarks, wordComments } from "../lib/script-comments";
 import { ObjectActions, Proposals, ScriptCommentsProvider, SelectionAffordance, buildApi, useScriptComments, useScriptFocus, type ScriptFocus } from "./ScriptComments";
+import { SelectionHandles } from "./SelectionHandles";
 import { indexProposals } from "../lib/script-proposals";
 import { getHighlightState, splitPieces, subscribeHighlight, textRangeIn, wordRangeIn } from "../lib/script-highlight";
 import { useTouchSelection } from "../hooks/useTouchSelection";
@@ -52,6 +53,8 @@ export interface ScriptPaneProps {
   editable?: boolean;
   /** BL-038: start a comment on a script object or fragment; `selection` = span of selected transcript words */
   onComment?: (target: ScriptTarget, selection?: TimeSpan | null) => void;
+  /** BL-082: an edge of the selection being commented moved (handles) */
+  onRetarget?: (target: ScriptTarget, selection?: TimeSpan | null) => void;
   /** BL-038: show a comment in the panel */
   onFocusComment?: (id: string) => void;
   /** BL-038: a comment was picked in the panel: scroll to its object and flash it */
@@ -121,7 +124,7 @@ function ScriptDoc(props: ScriptPaneProps & { versions: ScriptVersionsState }) {
 
 /** Provides the comments index to the rows; the reader itself does not know about comments except through it. */
 function ScriptCommentsHost(props: ScriptPaneProps & { view: ScriptView; versions: ScriptVersionsState }) {
-  const { comments, editable = true, readOnly = false, onComment, onFocusComment, view, onAcceptProposal, canAcceptProposals = false } = props;
+  const { comments, editable = true, readOnly = false, onComment, onRetarget, onFocusComment, view, onAcceptProposal, canAcceptProposals = false } = props;
   const index = useMemo(() => indexScriptComments(comments ?? []), [comments]);
   // BL-041: proposals belong to the script under review; an older version (readOnly) shows none
   const proposals = useMemo(
@@ -130,10 +133,10 @@ function ScriptCommentsHost(props: ScriptPaneProps & { view: ScriptView; version
   );
   const api = useMemo(
     () => (onComment ? buildApi({
-      index, editable, readOnly, onComment, onFocusComment: onFocusComment ?? (() => {}), view,
+      index, editable, readOnly, onComment, onRetarget, onFocusComment: onFocusComment ?? (() => {}), view,
       proposals, canAcceptProposals: canAcceptProposals && !readOnly, onAcceptProposal: readOnly ? undefined : onAcceptProposal,
     }) : null),
-    [index, editable, readOnly, onComment, onFocusComment, view, proposals, canAcceptProposals, onAcceptProposal],
+    [index, editable, readOnly, onComment, onRetarget, onFocusComment, view, proposals, canAcceptProposals, onAcceptProposal],
   );
   return <ScriptCommentsProvider value={api}><ScriptReader {...props} /></ScriptCommentsProvider>;
 }
@@ -462,6 +465,7 @@ function ScriptReader({ view, status, warnings, fps, video, onSeek, surface, foc
         <div style={{ height: bottom }} aria-hidden />
       </div>
       <SelectionAffordance scroller={scroller} view={view} />
+      <SelectionHandles scroller={scroller} view={view} />
       {follow && paused && (
         <button className="btn small primary sp-back" onClick={backToPlayhead}>Back to playhead</button>
       )}
@@ -639,7 +643,7 @@ const Para = memo(function Para({ idx, row, words }: { idx: number; row: Extract
 /** A text field with its commented fragments underlined (`data-cids` = the comments on that stretch). */
 function MarkedText({ text, sectionId, field }: { text: string; sectionId: string; field: string }) {
   const marks = textMarks(text, useScriptComments()?.index.byKey.get(`text:${sectionId}`), field);
-  const selKey = useSyncExternalStore(subscribeHighlight, () => (getHighlightState().phase === "locked" ? textRangeIn(getHighlightState().highlight, sectionId, field) : null)?.join("-") ?? "", () => "");
+  const selKey = useSyncExternalStore(subscribeHighlight, () => (getHighlightState().phase !== "live" ? textRangeIn(getHighlightState().highlight, sectionId, field) : null)?.join("-") ?? "", () => "");
   const sel = selKey ? (selKey.split("-").map(Number) as [number, number]) : null;
   if (!marks.length && !sel) return <>{text}</>;
   return (

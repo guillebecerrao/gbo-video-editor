@@ -24,6 +24,8 @@ export interface ScriptCommentsApi {
   readOnly?: boolean;
   /** start composing a comment on `target`; `selection` is the span of selected transcript words */
   onComment: (target: ScriptTarget, selection?: TimeSpan | null) => void;
+  /** BL-082: the selection handles moved an edge of the fragment being commented: the open draft follows (nothing else changes) */
+  onRetarget?: (target: ScriptTarget, selection?: TimeSpan | null) => void;
   /** show a comment in the panel */
   onFocusComment: (id: string) => void;
   /** target of a whole object, with its label and script version */
@@ -145,7 +147,7 @@ export function SelectionAffordance({ scroller, view }: { scroller: RefObject<HT
     const rect = rects.length ? rects[rects.length - 1] : r.range.getBoundingClientRect();
     const box = sc.getBoundingClientRect();
     if (rect.bottom < box.top || rect.top > box.bottom) { setPending(null); return; }
-    setPending({ result: r.result, touch: false, x: Math.min(Math.max(rect.right, box.left + 90), box.right - 8), y: rect.bottom + 8 });
+    setPending({ result: r.result, touch: false, x: Math.min(Math.max(rect.right, box.left + 90), box.right - 8), y: rect.bottom + 24 });
   }, [scroller, nativeResult]);
 
   useEffect(() => {
@@ -170,9 +172,10 @@ export function SelectionAffordance({ scroller, view }: { scroller: RefObject<HT
     const place = () => {
       const result = getTouchResult();
       const h = getHighlightState().highlight;
-      if (!sc || !result || !h || h.kind !== "transcript") { setPending(null); return; }
-      const last = sc.querySelector<HTMLElement>(`[data-w="${h.g1}"]`);
-      const first = sc.querySelector<HTMLElement>(`[data-w="${h.g0}"]`);
+      if (!sc || !result || !h) { setPending(null); return; }
+      let first: HTMLElement | null, last: HTMLElement | null;
+      if (h.kind === "text") { const marks = sc.querySelectorAll<HTMLElement>(".fb-sel"); first = marks[0] ?? null; last = marks[marks.length - 1] ?? null; }
+      else { last = sc.querySelector<HTMLElement>(`[data-w="${h.g1}"]`); first = sc.querySelector<HTMLElement>(`[data-w="${h.g0}"]`); }
       const box = sc.getBoundingClientRect();
       const el = last ?? first;
       if (!el) { setPending(null); return; }
