@@ -30,7 +30,8 @@ import {
   REVIEW_DIR_NAME,
   REVIEW_FILE,
 } from "../core/store.js";
-import { exportReview } from "../core/export.js";
+import { describeAsset, exportReview, formatRequest } from "../core/export.js";
+import { prepareAssetReview } from "../server/assets.js";
 import { HEARTBEAT_MS, MCP_TTL_MS, writeCursorFile } from "../core/presence.js";
 import { VERSION } from "../core/index.js";
 import { readFrozenScript } from "../core/script-read.js";
@@ -52,7 +53,8 @@ const INSTRUCTIONS = [
   "Script change proposals: for a POINT change (a sentence, a section title, a card label, a guideline) pass proposal {target:{kind,id,field?}, before, after} to frameback_update_comment; before must be copied exactly from the frozen script (or a part of it). The reviewer may accept it (event comment.proposal_accepted): then record it in the NEXT script version as a decision with origin {review, comment}. Big rewrites go in plan, not in a proposal.",
   "Delivering files (prototypes, variations, a draft): frameback_reply with attachments [{path, label}] (files inside the project folder; never paths in the text). With no comment to answer, frameback_reply general: true opens a message of your own. The reviewer's answer about one file is thread.message with data.about.path.",
   "Pass actors:[\"human\",\"system\"] to frameback_wait_for_events to skip the echoes of your own updates.",
-  "Starting a review (`frameback open <video>`) and carrying comments to a new version need the CLI; MCP only works on existing reviews.",
+  "Covers and post text (EP-004): a review of a cover/thumb image set or of a post text works like a video review, but a comment has no time. Its target is {kind:\"image\", id:<artifact, e.g. cover-9x16>, variant:<letter>} (with a region = the spot the reviewer circled) or {kind:\"copy\", id:<platform/block>, quote} for a fragment of the post text. A comment may carry request {kind:\"variants\", count, basedOn}: produce that many NEW variants (next letters) based on that one. The reviewer's pick arrives as the event choice.set (data.variant, null = cleared) and as review.choice in frameback_get_review: a choice, not an approval. Never edit files of a version under review: deliver the next round as the next vNN (cover files <piece>_cover-9x16_a_v03.jpg ... or <piece>_post_v02.md), reply with those files as attachments, frameback_set_review_state delivered (nextVideo = the first new file), then frameback_open_asset on the new version: it carries the open comments and chains previous.",
+  "Starting a video review (`frameback open <video>`, which also serves the UI to the human) and carrying video comments need the CLI; frameback_open_asset only prepares the asset review on disk: the human sees it once `frameback open <file>` is running.",
 ].join("\n");
 
 const MAX_WAIT_SEC = 300;
@@ -89,6 +91,9 @@ function compactComment(c: Comment) {
     entity: c.anchor.entity ? { track: c.anchor.entity.track, id: c.anchor.entity.id, label: c.anchor.entity.label ?? null } : null,
     transcript: c.anchor.transcript ?? null,
     target: c.anchor.target ?? null,
+    /** EP-004: what the reviewer asks you to produce, e.g. {kind:"variants", count:3, basedOn:"b"}; requestText is the same in words */
+    request: c.request ?? null,
+    requestText: c.request ? formatRequest(c.request) : null,
     humanStatus: c.human.status,
     revision: c.human.revision,
     agentStatus: c.agent.status,
@@ -158,7 +163,7 @@ export function createMcpServer(opts: McpServerOptions = {}): McpServer {
 
   tool(
     "frameback_list_reviews",
-    "Find Frameback reviews (`**/review/*/review.json`) under a directory. Returns id, dir, state, round, counts and lastSeq.",
+    "Find Frameback reviews (`**/review/*/review.json`) under a directory. Returns id, dir, state, round, counts, lastSeq and, for cover / post-text reviews, asset and choice.",
     {
       root: z.string().optional().describe("Directory to search (default: the server root)"),
       maxDepth: z.number().int().min(0).max(12).default(4).describe("How many directory levels to descend"),
@@ -168,7 +173,7 @@ export function createMcpServer(opts: McpServerOptions = {}): McpServer {
       const reviews = await Promise.all(
         dirs.sort().map(async (dir) => {
           const review = await readReview(dir);
-          return { id: review.id, dir, state: review.state, round: review.round, counts: await countComments(dir), lastSeq: await lastSeq(dir) };
+          return { id: review.id, dir, state: review.state, round: review.round, counts: await countComments(dir), lastSeq: await lastSeq(dir), asset: describeAsset(review), choice: review.choice?.variant ?? null };
         }),
       );
       return text(reviews);
@@ -176,8 +181,31 @@ export function createMcpServer(opts: McpServerOptions = {}): McpServer {
   );
 
   tool(
+    "frameback_open_asset",
+    "Open (create) the review of a publishing asset: give any file of the version, a versioned cover/thumb image (`<piece>_cover-9x16_b_v02.jpg`; jpg, png, webp) or a post text (`<piece>_post_v01.md`). Every variant of that artifact + version found by name (a, b, c...) joins the review; calling it again on the same version adds variants that appeared; a NEW version (v03) opens a new review that carries the previous version's open comments (previous chain). Returns reviewDir (use it as `review` in the other tools), what is under review, carried count and warnings. It only prepares files: the human sees the review once `frameback open <file>` runs (CLI).",
+    {
+      file: z.string().describe("A cover/thumb image or post text of the version, absolute or relative to the server root"),
+      carry: z.boolean().default(true).describe("carry the previous version's open comments into a new review"),
+      force: z.boolean().optional().describe("re-adopt variant files that changed after the review was opened (comments may no longer match; prefer delivering the next vNN)"),
+    },
+    async ({ file, carry, force }) => {
+      const prepared = await prepareAssetReview(path.resolve(root, file), { carry, force });
+      return text({
+        reviewDir: prepared.dir,
+        id: prepared.review.id,
+        created: prepared.created,
+        asset: describeAsset(prepared.review),
+        previous: prepared.review.previous ?? null,
+        carried: prepared.carried,
+        warnings: prepared.warnings,
+        next: "wait for the reviewer with frameback_wait_for_events (comment.created carries target, region and request; choice.set = their pick)",
+      });
+    },
+  );
+
+  tool(
     "frameback_get_review",
-    "Review overview: state, round, comment counts, compact comments (general comments about the whole video, scope \"video\", first; then sorted by time; script-only comments last), lastSeq and a timeline summary.",
+    "Review overview (video, cover set or post text; for assets see asset, choice and each comment's target / request): state, round, comment counts, compact comments (general comments about the whole video, scope \"video\", first; then sorted by time; script-only comments last), lastSeq and a timeline summary.",
     { review: reviewArg },
     async ({ review }) => {
       const dir = await reviewDirOf(review);
@@ -188,6 +216,11 @@ export function createMcpServer(opts: McpServerOptions = {}): McpServer {
         review: r,
         dir,
         video: fromReview(dir, r.video.file),
+        /** EP-004: null for a video review; else what is under review, e.g. "image-set cover-9x16 · variants a,b,c · choice b" */
+        asset: describeAsset(r),
+        /** EP-004: the variant the reviewer picked ("go with B"), null while none; a choice, not an approval */
+        choice: r.choice?.variant ?? null,
+        previous: r.previous ?? null,
         counts,
         lastSeq: seq,
         comments: comments.map(compactComment),
@@ -308,7 +341,7 @@ export function createMcpServer(opts: McpServerOptions = {}): McpServer {
 
   tool(
     "frameback_wait_for_events",
-    `Long-poll for new review events (seq > sinceSeq). Waits for the review to exist. Returns { events, lastSeq, timedOut, reviewExists, reviewDir }; pass lastSeq back as sinceSeq. A sinceSeq beyond the log end is clamped to the real lastSeq (reset: true). Comment events carry data.scope: "video" for a general comment about the whole video (no time, no target), null otherwise.`,
+    `Long-poll for new review events (seq > sinceSeq). Waits for the review to exist. Returns { events, lastSeq, timedOut, reviewExists, reviewDir }; pass lastSeq back as sinceSeq. A sinceSeq beyond the log end is clamped to the real lastSeq (reset: true). Asset reviews (EP-004): comment.created data carries target (image: id + variant, or copy: platform + quote), region and request; choice.set is the reviewer's pick (data.variant). Comment events carry data.scope: "video" for a general comment about the whole video (no time, no target), null otherwise.`,
     {
       review: reviewArg,
       sinceSeq: z.number().int().min(0).default(0),

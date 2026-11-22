@@ -169,6 +169,25 @@ left from Frameback (PROTOCOL §11). Frameback only writes the file; you are the
    rename), then `done` with a `note` naming the deliverable, or `declined` with the reason.
 4. Never edit or delete the request file. Read `refs` only inside the project.
 
+## 5. Covers and post text (image sets and copy)
+
+Same loop, other subject. Open one file of the version and Frameback reviews all its variants together:
+
+```bash
+frameback open entregas/reel/reel_cover-9x16_a_v02.jpg --no-open   # <piece>_<artifact>_<letter>_vNN.jpg|png|webp
+frameback open entregas/reel/reel_post_v01.md --no-open             # post text, one ## block per platform
+frameback watch entregas/reel/reel_cover-9x16_a_v02.jpg --json --actor human,system    # Monitor, as for a video
+```
+
+- Comments have no time: `target` is `cover-9x16/b` (+ `region` if circled) or `copy instagram "quote"`.
+- `request: {kind:"variants", count:3, basedOn:"b"}` = produce 3 NEW variants (next letters) based on b. Deliver them in
+  the next version `vNN+1` (never into the version under review), `reply --attach` the files, then
+  `review --state delivered --next-video <first new file>` and `frameback open <new file>` (chain `previous`, open comments carried).
+- `choice.set` (`data.variant`; `review.choice` in `list --json`) is the reviewer's pick, not an approval: take that
+  variant forward, and ask before assuming when none is set.
+- Post text: edit a new `_post_v(N+1).md`; keep the `## platform` blocks. Comments on a `quote` name the fragment to change.
+- MCP: `frameback_open_asset` + the usual tools (`frameback_get_review` shows `asset`, `choice`, `target`, `request`).
+
 ## Rules
 
 - Never edit human fields (anchor, body, category, priority, human status). Agents only write `agent.*` and thread

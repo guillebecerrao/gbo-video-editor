@@ -3,7 +3,7 @@ import { checkWebhookConfig } from "../core/webhook.js";
 import path from "node:path";
 import open from "open";
 import { devicesNotice } from "./devices.js";
-import { reviewableAssetName, type Health, type RegisterReviewRequest, type RegisterReviewResponse } from "../core/index.js";
+import { describeAsset, readReview, reviewableAssetName, type Health, type RegisterReviewRequest, type RegisterReviewResponse } from "../core/index.js";
 import { promises as fsp } from "node:fs";
 import { DEV_UI_PORT } from "../server/app.js";
 import { assertVideoFile, startServer } from "../server/index.js";
@@ -141,6 +141,20 @@ function announce(port: number, rid: string, reviewDir: string, shared = false):
   console.log(`Review dir: ${reviewDir}`);
 }
 
+/** EP-004: tell the agent what it opened (a cover set or a post text), the chain and how to follow it. Stderr only. */
+async function reportAsset(reviewDir: string): Promise<void> {
+  try {
+    const review = await readReview(reviewDir);
+    const asset = describeAsset(review);
+    if (!asset) return;
+    console.error(`frameback: asset review: ${asset}${review.previous ? ` · previous ${review.previous}` : ""}`);
+    const pick = review.subject?.kind === "image-set" ? "; choice.set = the reviewer's pick" : "";
+    console.error(`frameback: follow it with \`frameback watch <review dir> --json\` (comments carry target, region and request${pick}); deliver the next round as the next vNN and open it again`);
+  } catch {
+    /* informational only */
+  }
+}
+
 function report(carried: number | undefined, warnings: string[] | undefined): void {
   if (carried) console.error(`frameback: carried ${carried} comment(s) from the previous version for verification`);
   for (const warning of warnings ?? []) console.error(`frameback: warning: ${warning}`);
@@ -212,6 +226,7 @@ export async function openCommand(videoArg: string, opts: OpenCommandOptions): P
         const summary = await registerRemote(port, request);
         announce(port, summary.rid, summary.reviewDir, !!opts.share);
         report(summary.carried, summary.warnings);
+        await reportAsset(summary.reviewDir);
         if (opts.share) {
           if (opts.reviewerLink !== false) printShare((await remoteShare(port, summary.rid)).links);
           console.error("frameback: YOUR (owner) link was printed by the terminal that started this server (it is never handed out by the server).");
@@ -242,6 +257,7 @@ export async function openCommand(videoArg: string, opts: OpenCommandOptions): P
       if (webhookOrigin) console.error(`frameback: webhook push enabled -> ${webhookOrigin} (opt-in; human events only)`);
       announce(server.port, entry.rid, entry.reviewDir, !!opts.share);
       report(prepared.carried, prepared.warnings);
+      await reportAsset(entry.reviewDir);
       if (opts.dev) {
         console.error("frameback: dev mode — the API is served here, the UI comes from the Vite dev server");
         console.error(`frameback: dev mode accepts cross-origin requests from the Vite dev server (port ${DEV_UI_PORT}) only`);

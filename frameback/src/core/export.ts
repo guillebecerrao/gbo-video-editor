@@ -9,7 +9,7 @@ import {
   readReview,
   videoPathOf,
 } from "./store.js";
-import type { Comment, ScriptTarget } from "./schema.js";
+import type { Comment, CommentRequest, Review, ScriptTarget } from "./schema.js";
 
 /** `mm:ss.cc` (minutes keep growing past 59). */
 export function formatTimecode(seconds: number): string {
@@ -45,6 +45,22 @@ export function formatTarget(t: ScriptTarget | null | undefined, maxQuote = 80):
         ? `${t.id}/${t.variant ?? "?"}` // EP-004: `cover-9x16/b` (a region is printed by the caller)
         : `${t.kind} ${t.id}`; // copy: `copy instagram "quote"`
   return `${head}${q}${t.missing ? " (missing in this version)" : ""}`;
+}
+
+/** `variants x3 based on b` (EP-004): what the reviewer asks the agent to produce. */
+export function formatRequest(r: CommentRequest | null | undefined): string {
+  return r ? `${r.kind} x${r.count}${r.basedOn ? ` based on ${r.basedOn}` : ""}` : "";
+}
+
+/**
+ * One-line view of an asset review for agents (EP-004): `image-set cover-9x16 · variants a,b,c · choice b`, or `post text`.
+ * Null for a video review.
+ */
+export function describeAsset(review: Pick<Review, "subject" | "choice">): string | null {
+  const s = review.subject;
+  if (!s || s.kind === "video") return null;
+  if (s.kind === "post") return "post text (blocks: reviewer comments target copy <block>)";
+  return `image-set ${s.artifact} · variants ${s.variants.map((v) => v.id).join(",")} · ${review.choice ? `choice ${review.choice.variant}` : "no choice yet"}`;
 }
 
 type Group = "needs_action" | "prepared" | "applied" | "declined";
@@ -92,6 +108,8 @@ export async function exportReview(reviewDir: string, format: "md" | "json" = "m
     `- State: ${review.state} (round ${review.round})`,
     `- Comments: ${counts.total} total · ${counts.pending} pending · ${counts.prepared} prepared · ${counts.applied} applied · ${counts.reopened} reopened · ${counts.needs_info} needs info · ${counts.must} must`,
   ];
+  const asset = describeAsset(review);
+  if (asset) lines.push(`- Asset: ${asset}`);
   if (review.previous) lines.push(`- Previous version: ${review.previous}`);
   if (review.nextVideo) lines.push(`- Next version: ${fromReview(reviewDir, review.nextVideo)}`);
 
@@ -131,6 +149,7 @@ export async function renderComment(reviewDir: string, c: Comment): Promise<stri
     meta.push(`- Script: ${t.kind} ${t.id}${t.label ? ` (${t.label})` : ""}${t.scriptVersion != null ? ` · v${t.scriptVersion}` : ""}${t.missing ? " · missing in this version" : ""}`);
     if (t.quote) meta.push(`- Quote: "${t.quote.replace(/\s+/g, " ").trim()}"`);
   }
+  if (c.request) meta.push(`- Request: ${formatRequest(c.request)}${c.request.kind === "variants" ? " (deliver them as new files of this version's artifact, then reply with the files)" : ""}`);
   if (c.snapshot) meta.push(`- Snapshot: ${await snapshotPath(reviewDir, c.snapshot)}`);
   meta.push(`- Agent: ${c.agent.status}${c.agent.appliedIn ? ` (applied in ${c.agent.appliedIn})` : ""}`);
   if (c.agent.plan) meta.push(`- Plan: ${c.agent.plan}`);
