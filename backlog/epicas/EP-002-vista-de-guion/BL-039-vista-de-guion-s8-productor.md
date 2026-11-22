@@ -5,7 +5,7 @@ tipo: historia
 via: apuesta
 acepta: "Guillermo"
 padre: EP-002
-estado: aprobado
+estado: externo
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -24,6 +24,7 @@ resultado: {senal: "ninguna: parte de la señal de S6/S7", revisar: null, observ
 historial:
   - {estado: propuesto, fecha: 2026-11-22T10:04}
   - {estado: aprobado, fecha: 2026-11-22T10:33, por: "Guillermo"}
+  - {estado: externo, fecha: 2026-11-22T10:37}
 ---
 
 ## Problema / intención
@@ -43,3 +44,4 @@ Parte S8 de `backlog/epicas/EP-002-vista-de-guion/SPEC.md` (spec autoritativa, i
 ## Registro
 
 - 2026-11-22 — creado (SPEC EP-002, decisiones de Guillermo 2026-11-22).
+- 2026-11-22 — pasa a `externo`: los cambios en gbo-video-method los hace el orquestador de ese repo. Este orquestador le entregará el contrato (tras BL-032) como pedido.

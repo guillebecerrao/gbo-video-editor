@@ -25,3 +25,4 @@
 - **Entró:** cierre de los PR de Felipe sin depender de él: él mismo rebaseó #2 tras el aviso; mergeados #1 y #2 con squash (autoría conservada). BL-021 en un carril Opus + integrador Sonnet, sin retrabajos (193 tests, smoke 7/7).
 - **Bloqueo:** el clasificador no deja a agentes ni al orquestador escribir en la rama de un fork ajeno. → Pedir al contribuidor que rebasee, o que Guillermo empuje; no insistir.
 - **Vueltas vacías:** tres vueltas seguidas sin nada que hacer esperando una decisión humana. → Detener el loop y dejar la condición de retorno, en vez de seguir sondeando.
+- 2026-11-22 — issue abierto en el repo de P60: https://github.com/guillebecerrao/p60/issues/1 (épicas como EPICA.md).

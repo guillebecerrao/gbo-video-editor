@@ -12,7 +12,7 @@
 | Columna | N.º | Ítems |
 |---|---|---|
 | Refinar | 1 | BL-020 · ayudar-cuando-el-link-de |
-| Listo | 10 | BL-033 · vista-de-guion-s2-resolucion; BL-034 · vista-de-guion-s3-superficie; BL-035 · vista-de-guion-s4-carry; BL-036 · vista-de-guion-s5-layout; BL-037 · vista-de-guion-s6-panel; BL-038 · vista-de-guion-s7-comentar; BL-039 · vista-de-guion-s8-productor; BL-040 · vista-de-guion-s9-seguridad; BL-041 · vista-de-guion-s10-propuesta; BL-042 · vista-de-guion-s11-selector |
+| Listo | 9 | BL-033 · vista-de-guion-s2-resolucion; BL-034 · vista-de-guion-s3-superficie; BL-035 · vista-de-guion-s4-carry; BL-036 · vista-de-guion-s5-layout; BL-037 · vista-de-guion-s6-panel; BL-038 · vista-de-guion-s7-comentar; BL-040 · vista-de-guion-s9-seguridad; BL-041 · vista-de-guion-s10-propuesta; BL-042 · vista-de-guion-s11-selector |
 | En curso | 1 | BL-032 · vista-de-guion-s1-contrato |
 | Revisión | 8 | BL-002 · l1-servidor-http-cli-adaptad; BL-003 · l2-ui-web-player-regiones; BL-004 · l3-servidor-mcp-list-get; BL-005 · l4-kit-de-agente-skill; BL-006 · l5-integracion-opcional-en-g; BL-007 · revision-multi-agente-post-i; BL-008 · comentarios-traspasados-apun; BL-009 · comentarios-verificados-cola |
 | Validar | 8 | BL-019 · cada-comentario-llega-al-age; BL-021 · despues-de-los-pr-de; BL-022 · endurecer-docker-y-webhook-a; BL-027 · base-mobile-una-columna-en; BL-028 · mobile-horizontal-video-a-pa; BL-029 · gestos-tactiles-regiones-con; BL-030 · comentar-y-responder-en-el; BL-031 · linea-de-tiempo-mobile-mini |
