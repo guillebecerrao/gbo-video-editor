@@ -302,6 +302,14 @@ export function transcriptSelection(words: WordsLike, script: Script, auto: bool
   };
 }
 
+/**
+ * A stretch [start, end) of the text of one field (`full`) as a comment target (BL-082: the selection handles move the
+ * edges of a written-script selection). Same trimming and cap as a native selection.
+ */
+export function textSelection(script: Script, auto: boolean, id: string, field: "title" | "purpose" | "text", full: string, start: number, end: number): SelectionTarget | null {
+  return finishText({ id, field, full, start, end, label: targetLabel(script, "text", id), scriptVersion: auto ? null : script.version, clipped: false });
+}
+
 function lastWordOf(root: NodeLike): NodeLike | null {
   for (let i = root.childNodes.length - 1; i >= 0; i--) {
     const c = root.childNodes[i];

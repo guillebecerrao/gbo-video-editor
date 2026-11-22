@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Highlight } from "./anchor";
 import {
-  clearHighlights, getHighlightState, getTouchResult, hasTouchHighlight, lockHighlight, setLiveHighlight, setTouchHighlight,
+  clearHighlights, getHighlightState, getTouchResult, hasTouchHighlight, lockHighlight, retargetHighlight, getTouchOrigin, setLiveHighlight, setTouchHighlight,
   splitPieces, subscribeHighlight, textRangeIn, unlockHighlight, wordRangeIn,
 } from "./script-highlight";
 
@@ -74,5 +74,33 @@ describe("where the highlight lands", () => {
     expect(pieces.filter((p) => p.sel).map((p) => text.slice(p.start, p.end)).join("")).toBe("iew round");
     expect(pieces.find((p) => p.ids)?.ids).toEqual(["c-1"]);
     expect(splitPieces(text, [], null)).toEqual([{ start: 0, end: text.length, ids: null, sel: false }]);
+  });
+});
+
+describe("retargetHighlight (selection handles, BL-082)", () => {
+  const result = { target: { kind: "transcript", id: "s-1", quote: "x" } } as never;
+  it("takes over a mouse selection as the touch layer, marked as made by the handles", () => {
+    setLiveHighlight(tr(2, 4), { start: 1, end: 2 });
+    retargetHighlight(tr(2, 6), { start: 1, end: 3 }, result);
+    expect(getHighlightState()).toMatchObject({ highlight: tr(2, 6), span: { start: 1, end: 3 }, phase: "touch" });
+    expect(getTouchOrigin()).toBe("handles");
+    expect(getTouchResult()).toBe(result);
+    setTouchHighlight(null, null);
+    expect(getTouchOrigin()).toBe("touch");
+  });
+  it("keeps the finger as origin when the touch selection already existed", () => {
+    setTouchHighlight(tr(5, 6), null, result);
+    retargetHighlight(tr(4, 6), null, result);
+    expect(getTouchOrigin()).toBe("touch");
+  });
+  it("while composing it moves the locked layer only", () => {
+    setTouchHighlight(tr(5, 6), { start: 3, end: 4 }, result);
+    lockHighlight();
+    setTouchHighlight(null, null);
+    retargetHighlight(tr(5, 9), { start: 3, end: 6 }, result);
+    expect(getHighlightState()).toMatchObject({ highlight: tr(5, 9), span: { start: 3, end: 6 }, phase: "locked" });
+    expect(hasTouchHighlight()).toBe(false);
+    unlockHighlight();
+    expect(getHighlightState().highlight).toBeNull();
   });
 });

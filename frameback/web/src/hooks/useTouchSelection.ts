@@ -1,7 +1,7 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { resolveTargetTime } from "@core/script";
 import { transcriptSelection } from "../lib/anchor";
-import { hasTouchHighlight, setTouchHighlight, subscribeHighlight } from "../lib/script-highlight";
+import { getHighlightState, getTouchOrigin, hasTouchHighlight, setTouchHighlight, subscribeHighlight } from "../lib/script-highlight";
 import type { ScriptView } from "../lib/script-view";
 
 /** Press this long on a word, without moving, to start a selection (before that, a drag scrolls). */
@@ -28,7 +28,7 @@ export function useTouchSelection(p: { scroller: RefObject<HTMLDivElement | null
   const viewRef = useRef(view);
   viewRef.current = view;
   /** the selection being built: section + anchor and head word (display indexes) */
-  const sel = useRef<{ sid: string; a: number; h: number } | null>(null);
+  const sel = useRef<{ sid: string; a: number; h: number; mouse?: boolean } | null>(null);
   const suppressUntil = useRef(0);
 
   const apply = useRef((a: number, h: number, sid: string) => {
@@ -145,7 +145,15 @@ export function useTouchSelection(p: { scroller: RefObject<HTMLDivElement | null
   }, [scroller, enabled]);
 
   // the Comment / Cancel action (or anything else) dropped the highlight: forget the selection too
-  useEffect(() => subscribeHighlight(() => { if (sel.current && !hasTouchHighlight()) sel.current = null; }), []);
+  // BL-082: the selection handles may move the edges (or take over a mouse selection): follow them
+  useEffect(() => subscribeHighlight(() => {
+    if (sel.current && !hasTouchHighlight()) { sel.current = null; return; }
+    const st = getHighlightState();
+    if (st.phase !== "touch" || st.highlight?.kind !== "transcript") return;
+    const hh = st.highlight, s = sel.current;
+    if (!s) { if (getTouchOrigin() === "handles") sel.current = { sid: hh.id, a: hh.g0, h: hh.g1, mouse: true }; }
+    else if (Math.min(s.a, s.h) !== hh.g0 || Math.max(s.a, s.h) !== hh.g1) sel.current = { ...s, sid: hh.id, a: hh.g0, h: hh.g1 };
+  }), []);
   // leaving the pane (tab change, unmount) drops a half-built selection
   useEffect(() => () => { if (sel.current) clear.current(); }, []);
   // a new script (version switch) invalidates the word indexes
@@ -156,6 +164,7 @@ export function useTouchSelection(p: { scroller: RefObject<HTMLDivElement | null
     tap(gi: number, sid: string | null): boolean {
       const s = sel.current;
       if (!s) return false;
+      if (s.mouse) { clear.current(); return false; } // a mouse selection (moved by its handles): a click is a plain seek
       if (sid !== s.sid) { clear.current(); return false; }
       apply.current(s.a, gi, s.sid);
       return true;

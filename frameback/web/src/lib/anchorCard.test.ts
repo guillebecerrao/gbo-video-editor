@@ -8,7 +8,7 @@ describe("composer card placement", () => {
   it("goes below the selected text, leaving it and the line above untouched", () => {
     const p = placeCard(box(200, 222), box(200, 222), card, 1440, 900);
     expect(p.side).toBe("below");
-    expect(p.top).toBe(230);
+    expect(p.top).toBe(244); // 22px under the line: room for the end handle
     expect(p.top).toBeGreaterThan(222);
   });
   it("scrolls the script up when there is no room below but the text can move", () => {

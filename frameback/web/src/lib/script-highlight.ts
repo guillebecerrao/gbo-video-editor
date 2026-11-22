@@ -24,6 +24,8 @@ const EMPTY: HighlightState = { highlight: null, span: null, phase: null };
 let live: Layer | null = null;
 let touch: Layer | null = null;
 let touchResult: SelectionTarget | null = null;
+/** who built the touch layer: the finger (long-press) or the handles converting a mouse selection (BL-082) */
+let touchBy: "touch" | "handles" = "touch";
 let locked: Layer | null = null;
 let state: HighlightState = EMPTY;
 const listeners = new Set<() => void>();
@@ -43,8 +45,24 @@ export function setLiveHighlight(h: Highlight | null, span: TimeSpan | null) { l
 export function setTouchHighlight(h: Highlight | null, span: TimeSpan | null, result: SelectionTarget | null = null) {
   touch = h ? layer(h, span, "touch") : null;
   touchResult = h ? result : null;
+  if (!h) touchBy = "touch";
   recompute();
 }
+/**
+ * BL-082: the selection handles moved an edge. While composing (locked) the locked layer follows; otherwise the
+ * selection (touch or the mouse's, which the handles take over) becomes Frameback's touch layer.
+ */
+export function retargetHighlight(h: Highlight, span: TimeSpan | null, result: SelectionTarget) {
+  if (locked) locked = layer(h, span, "locked");
+  else {
+    if (!touch) touchBy = "handles";
+    touch = layer(h, span, "touch");
+    touchResult = result;
+    live = null;
+  }
+  recompute();
+}
+export const getTouchOrigin = () => touchBy;
 /** The comment target of the touch selection being built (what the floating Comment action will use). */
 export const getTouchResult = () => touchResult;
 export const hasTouchHighlight = () => touch != null;
@@ -52,7 +70,7 @@ export const hasTouchHighlight = () => touch != null;
 export function lockHighlight() { const top = touch ?? live; locked = top ? { ...top, phase: "locked" } : null; recompute(); }
 export function unlockHighlight() { if (locked) { locked = null; recompute(); } }
 export const isHighlightLocked = () => locked != null;
-export function clearHighlights() { live = touch = locked = null; touchResult = null; recompute(); }
+export function clearHighlights() { live = touch = locked = null; touchResult = null; touchBy = "touch"; recompute(); }
 
 /** Does the highlight touch transcript words [w0, w1)? Returns the clamped inclusive range or null. */
 export function wordRangeIn(h: Highlight | null, sectionId: string, w0: number, w1: number): [number, number] | null {

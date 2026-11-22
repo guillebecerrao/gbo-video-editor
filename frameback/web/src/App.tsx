@@ -324,6 +324,14 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
       region: null, entity: null, target, timeless: !span,
     });
   };
+  /** BL-082: an edge of the fragment moved while its composer is open: the draft follows, the typed text stays */
+  const retargetDraft = (target: ScriptTarget, selection?: TimeSpan | null) => {
+    const doc = resolveScriptDoc(bundle.script, bundle.timeline);
+    const span = doc ? resolveTargetTime(doc.script, target, { timeline: bundle.timeline, selection }) : null;
+    setDraft((d) => (d && isFragment(d.target) ? {
+      ...d, target, timeless: !span, start: span?.start ?? 0, end: span && span.end != null && span.end > span.start ? span.end : null,
+    } : d));
+  };
   /** A badge or a card was picked in the script: show the comment in the panel (drawer / sheet tab). */
   const showCommentFromScript = (id: string) => {
     const c = comments.find((x) => x.id === id);
@@ -341,7 +349,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   };
   const scriptProps = {
     rid, script: bundle.script, status: bundle.scriptStatus, warnings: review.script?.warnings, timeline: bundle.timeline, fps, video, onSeek: seek,
-    comments, editable, onComment: commentOnTarget, onFocusComment: showCommentFromScript, focus: scriptFocus,
+    comments, editable, onComment: commentOnTarget, onRetarget: retargetDraft, onFocusComment: showCommentFromScript, focus: scriptFocus,
     onAcceptProposal: (id: string, revision: number) => void acceptProposal(id, revision), canAcceptProposals: canAcceptInState(review.state),
   };
 
