@@ -33,7 +33,12 @@ historial:
 
 ## Criterios de aceptación
 
-- [ ]
+- [ ] Una carpeta con `edit/` que contiene `review/` (HelloWorld-Frameback) se detecta como proyecto sin plantilla.
+- [ ] Una carpeta con `raw/`|`RAW/` y `edit/` (sin brief.md/guion.md) se detecta.
+- [ ] brief.md|guion.md + raw/|RAW/|edit/ sigue detectándose (19Nov).
+- [ ] Un repo de código con solo `raw/` (o solo `edit/` sin `review/`) NO se detecta.
+- [ ] Un proyecto dentro de otro detectado no se lista (sin anidados).
+- [ ] typecheck, tests, build y smoke pasan; /api/projects sobre la carpeta real incluye HelloWorld-Frameback.
 
 ## Fuera de alcance
 

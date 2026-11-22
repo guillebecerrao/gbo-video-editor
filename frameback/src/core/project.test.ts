@@ -428,6 +428,37 @@ describe("discover (injected fs)", () => {
     expect(res.projects.every((p) => p.template === "none" && p.manifestFile === null)).toBe(true);
   });
 
+  it("detects legacy projects without brief: raw|RAW + edit, or edit/review (BL-085)", async () => {
+    const fs = memFs({
+      r: {
+        Mis: { Frameback: { HelloWorld: { edit: { review: { x: {} } }, raw: {}, "notes.md": "" } } },
+        Nov19: { "brief.md": "", raw: {}, edit: {} },
+        upper: { RAW: {}, edit: {} },
+        onlyreview: { edit: { review: {} } },
+        coderepo: { raw: {}, src: {}, "package.json": "" },
+        coderepo2: { RAW: {}, docs: {} },
+        editonly: { edit: { other: {} } },
+        nested: { raw: {}, edit: {}, inner: { raw: {}, edit: {}, "brief.md": "" } },
+      },
+    });
+    const res = await discover("/r", { fs });
+    expect(res.projects.map((p) => p.path)).toEqual(["Mis/Frameback/HelloWorld", "Nov19", "nested", "onlyreview", "upper"]);
+    expect(res.projects.every((p) => p.template === "none" && p.manifestFile === null)).toBe(true);
+  });
+
+  it("does not descend into git repositories (.git dir or file) unless they have a manifest", async () => {
+    const fs = memFs({
+      r: {
+        repo: { ".git": {}, "brief.md": "", raw: {}, edit: {}, examples: { demo: { "brief.md": "", raw: {} , edit: {} } } },
+        wt: { ".git": "gitdir: /x", raw: {}, edit: {}, sub: { "proyecto.json": M } },
+        managed: { ".git": {}, "proyecto.json": M, sub: { "proyecto.json": M } },
+        plain: { "brief.md": "", raw: {} },
+      },
+    });
+    const res = await discover("/r", { fs });
+    expect(res.projects.map((p) => p.path)).toEqual(["managed", "plain"]);
+  });
+
   it("prefers proyecto.json over the alias", async () => {
     const fs = memFs({ r: { p: { "proyecto.json": '{"schemaVersion":1,"kind":"frameback.project","name":"main"}', "frameback.project.json": '{"schemaVersion":1,"kind":"frameback.project","name":"alias"}' } } });
     const res = await discover("/r", { fs });
