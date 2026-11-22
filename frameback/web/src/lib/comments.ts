@@ -98,12 +98,19 @@ export function filterCounts(comments: Comment[]): Record<FilterId, number> {
   return out;
 }
 
+/** Comments anchored only to the script (no time) sort after all timed ones. */
 export function sortByTime(comments: Comment[]): Comment[] {
-  return [...comments].sort((a, b) => a.anchor.time.start - b.anchor.time.start || a.id.localeCompare(b.id));
+  const key = (c: Comment) => c.anchor.time?.start ?? Number.POSITIVE_INFINITY;
+  return [...comments].sort((a, b) => key(a) - key(b) || a.id.localeCompare(b.id));
+}
+
+/** Start time of a comment's anchor; 0 when it is anchored only to the script (no time). */
+export function anchorStart(c: Comment): number {
+  return c.anchor.time?.start ?? 0;
 }
 
 export function spanOf(c: Comment): { start: number; end: number } {
-  const { start, end } = c.anchor.time;
+  const { start, end } = c.anchor.time ?? { start: 0, end: null };
   return { start, end: end != null && end > start ? end : start };
 }
 

@@ -242,7 +242,7 @@ function MiniMap({ video, duration, width, pps, comments, focusId, onSeek, onFoc
           <button
             key={c.id}
             className={`mm-marker st-${c.agent.status}${isResolved(c) ? " resolved" : ""}${c.id === focusId ? " focus" : ""}`}
-            style={{ left: `${pct(c.anchor.time.start)}%` }}
+            style={{ left: `${pct(c.anchor.time?.start ?? 0)}%` }}
             aria-label={`Comment ${c.id.replace(/^c-0*/, "#")}`}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={() => onFocusComment(c.id)}

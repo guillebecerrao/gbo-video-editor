@@ -555,7 +555,9 @@ export async function listComments(reviewDir: string, opts: { includeDeleted?: b
       /* skip unreadable / half-migrated file */
     }
   }
-  return out.sort((a, b) => a.anchor.time.start - b.anchor.time.start || a.id.localeCompare(b.id));
+  // comments anchored only to the script (no time) go last
+  const key = (c: Comment) => c.anchor.time?.start ?? Number.POSITIVE_INFINITY;
+  return out.sort((a, b) => key(a) - key(b) || a.id.localeCompare(b.id));
 }
 
 export async function readComment(reviewDir: string, id: string): Promise<Comment> {
@@ -635,6 +637,7 @@ export function eventSummary(c: Comment): Record<string, unknown> {
     entity: c.anchor.entity ?? null,
     source: c.anchor.source ?? null,
     transcript: c.anchor.transcript ?? null,
+    target: c.anchor.target ?? null,
     category: c.category,
     action: c.action ?? null,
     priority: c.priority,
@@ -644,7 +647,8 @@ export function eventSummary(c: Comment): Record<string, unknown> {
   };
 }
 
-function normalizeAnchor<T extends { time: { start: number; end?: number | null } }>(a: T): T {
+function normalizeAnchor<T extends { time?: { start: number; end?: number | null } }>(a: T): T {
+  if (!a.time) return a;
   const { start, end } = a.time;
   if (end != null && end < start) return { ...a, time: { start: end, end: start } };
   if (end != null && end === start) return { ...a, time: { start, end: null } };

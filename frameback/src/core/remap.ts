@@ -178,14 +178,16 @@ export function mapSpan(oldTl: Timeline | null | undefined, newTl: Timeline | nu
 
 export interface RemappedAnchor {
   anchor: Anchor;
-  /** the span in the old version */
-  from: TimeSpan;
+  /** the span in the old version; absent when the anchor has no time (anchored only to the script) */
+  from?: TimeSpan;
   remap: RemapInfo;
 }
 
 /** Remap a whole anchor: time, frame (when `fps` is known) and entity. The region is left untouched. */
 export function remapAnchor(oldTl: Timeline | null | undefined, newTl: Timeline | null | undefined, anchor: Anchor, fps?: number | null): RemappedAnchor {
   const from = anchor.time;
+  // anchored only to the script: nothing to move in time (re-targeting by script object is the carry's job)
+  if (!from) return { anchor: { ...anchor }, remap: { method: "identity", status: "exact" } };
   const res = mapSpan(oldTl, newTl, from, anchor.source ?? null);
   const next: Anchor = { ...anchor, time: res.time.end != null ? { start: res.time.start, end: res.time.end } : { start: res.time.start } };
   const moved = Math.abs(res.time.start - from.start) > EPS;

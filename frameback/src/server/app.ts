@@ -431,7 +431,7 @@ function assertJpeg(buf: Buffer): Buffer {
 /** Reject anchors that cannot exist in the video: times past the end, regions outside the frame. */
 function assertAnchorFits(anchor: NewComment["anchor"], duration: number | null | undefined): void {
   const t = anchor.time;
-  if (duration != null && duration > 0) {
+  if (t && duration != null && duration > 0) {
     const limit = duration + 0.5;
     if (t.start > limit || (t.end != null && t.end > limit)) {
       throw new HttpError(400, `anchor time ${t.end != null ? Math.max(t.start, t.end) : t.start}s is past the end of the video (${duration.toFixed(2)}s)`);

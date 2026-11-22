@@ -243,7 +243,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   const focusComment = (c: Comment) => {
     setFocusId(c.id);
     video.pause();
-    seek(c.anchor.time.start);
+    if (c.anchor.time) seek(c.anchor.time.start);
   };
 
   // ---- mutations

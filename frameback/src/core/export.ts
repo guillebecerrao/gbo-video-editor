@@ -21,7 +21,9 @@ export function formatTimecode(seconds: number): string {
   return `${pad(m)}:${pad(s)}.${pad(cs)}`;
 }
 
+/** `--:--.--` when the anchor has no time (anchored only to the script). */
 export function formatSpan(time: Comment["anchor"]["time"]): string {
+  if (!time) return "--:--.--";
   return time.end != null ? `${formatTimecode(time.start)}–${formatTimecode(time.end)}` : formatTimecode(time.start);
 }
 

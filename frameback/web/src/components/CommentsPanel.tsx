@@ -105,7 +105,7 @@ export function CommentsPanel(p: PanelProps) {
                   onClick={() => { p.onFocus(c); setOpenRows((s) => new Set(s).add(c.id)); }}
                 >
                   <span className="mono rr-num">#{c.id.replace(/^c-0*/, "")}</span>
-                  <span className="mono rr-tc">{formatSpan(c.anchor.time.start, c.anchor.time.end, p.fps)}</span>
+                  <span className="mono rr-tc">{formatSpan(c.anchor.time?.start ?? 0, c.anchor.time?.end, p.fps)}</span>
                   <span className="rr-text">{firstLine(c.body)}</span>
                   <CheckIcon />
                 </button>
@@ -172,7 +172,7 @@ function CommentCard({ comment: c, rid, fps, state, focused, onFocus, onPatch, o
     >
       <header className="card-head">
         <button className="tc-link mono" onClick={() => onFocus(c)} title="Seek to this comment">
-          {formatSpan(c.anchor.time.start, c.anchor.time.end, fps)}
+          {formatSpan(c.anchor.time?.start ?? 0, c.anchor.time?.end, fps)}
         </button>
         <span className="cat" title={c.category}><span aria-hidden>{CATEGORY_ICON[c.category]}</span>{c.category}</span>
         {c.action && <span className="muted small">{c.action}</span>}
@@ -236,7 +236,7 @@ function CommentCard({ comment: c, rid, fps, state, focused, onFocus, onPatch, o
       {c.carriedFrom?.remap?.status === "lost" && (
         <p className="small carried-line remap-lost">This moment was cut in this version.</p>
       )}
-      {c.carriedFrom?.time && c.carriedFrom.remap?.status !== "lost" && Math.abs(c.carriedFrom.time.start - c.anchor.time.start) > 0.02 && (
+      {c.carriedFrom?.time && c.anchor.time && c.carriedFrom.remap?.status !== "lost" && Math.abs(c.carriedFrom.time.start - c.anchor.time.start) > 0.02 && (
         <p className="muted small carried-line">Moved from {formatTimecode(c.carriedFrom.time.start, fps)} in {c.carriedFrom.review.replace(/^.*_(v\d+)$/, "$1")}{c.carriedFrom.remap?.status === "clamped" ? " (part of it was cut)" : ""}.</p>
       )}
       {verify && c.carriedFrom && <p className="muted small carried-line">Was #{c.carriedFrom.id.replace(/^c-/, "")} in the previous version.</p>}

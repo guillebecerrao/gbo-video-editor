@@ -1,5 +1,5 @@
 /** Building comment anchors from what the reviewer selected, enriched from the timeline. */
-import type { Anchor, Category, EntityRef, Region, Timeline, TimelineItem, TimelineTrack } from "@core/schema";
+import type { Anchor, Category, EntityRef, Region, TimeSpan, Timeline, TimelineItem, TimelineTrack } from "@core/schema";
 import { frameIndex } from "./time";
 
 /** What the reviewer has selected so far and is about to comment on. */
@@ -73,7 +73,7 @@ export function suggestCategory(draft: Omit<Draft, "id">): Category {
   return draft.region ? "framing" : "other";
 }
 
-export function buildAnchor(draft: Omit<Draft, "id">, fps: number, timeline: Timeline | null): Anchor {
+export function buildAnchor(draft: Omit<Draft, "id">, fps: number, timeline: Timeline | null): Anchor & { time: TimeSpan } {
   const isRange = draft.end != null && draft.end > draft.start;
   const transcript = transcriptFor(timeline, draft.start, draft.end);
   const source = sourceAt(timeline, draft.start);

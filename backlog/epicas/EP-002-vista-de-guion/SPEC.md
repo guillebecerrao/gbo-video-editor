@@ -112,6 +112,36 @@ cuts, o una sola "Transcript" si solo hay `words`); IDs `auto-<n>`; animaciones 
 timeline; `source: "auto"` en la UI. Sin timeline ni guion: estado vacío con enlace a `PROTOCOL.md` §8. Con guion
 del productor, la UI muestra solo `script.animations` (no mezcla pistas del timeline).
 
+**Decisiones tomadas en S1 (BL-032, 2026-11-22)** — contrato vigente en `frameback/src/core/schema.ts` + `PROTOCOL.md` §8:
+1. **Orden de video garantizado por Frameback:** al congelar, las secciones se ordenan por el inicio de su primer rango
+   ubicado (estable); una sección omitida/no ubicada queda tras la que la precedía en el array del productor; warning
+   `sections reordered to their order in the video`. Aplica la decisión del 2026-11-22 aunque el productor se equivoque.
+2. **`ranges` ausente/null ≠ `[]`:** ausente/null → se deriva de `beats` si hay timeline; `[]` → no ubicada. La copia
+   congelada es el documento **resuelto** (rangos derivados escritos, orden de video, campos desconocidos descartados).
+3. **`scriptStatus`:** sin hash y con duraciones que coinciden → `unverified` (una duración no es identidad); solo
+   `ok` con hash igual. Hash validado como sha1 hex (40).
+4. **Integridad = error:** ids únicos en todo el documento (un solo namespace), `section` inexistente invalida el
+   guion. `supersedes` desconocido es solo warning (puede apuntar a una versión anterior). `source: "auto"` está en el
+   enum (auto-script) pero un sidecar no puede usarlo (`scriptId: "auto"`, `version: 1` en el auto-script).
+5. **Texto plano y límites:** se rechazan caracteres de control salvo `\t \n \r`; títulos/labels 300, textos medios
+   5 000, `text` de sección 50 000; máx. 1 000 secciones, 5 000 ítems por lista, 500 rangos y 50 beats por sección;
+   archivo ≤ 2 MB. `kind` de animación = slug `^[a-z0-9_-]{1,40}$`.
+6. **Opcionales extra** (no listados arriba): `createdAt`, `since`, `video.duration` y las cuatro listas (= `[]`).
+   `video.file` es informativo.
+7. **`Anchor.target`:** `field` obligatorio en `text`; `quote` obligatorio en `text`/`transcript`; `field`/`offsets`
+   solo en `text`; `region` **y `frame`** prohibidos sin `time`. Helper `validateTarget` = regla del 400
+   `invalid_target` de S2.
+8. **`time` opcional** obligó a tolerar su ausencia fuera de los archivos de S1 (sin cambiar el comportamiento con
+   tiempo): `store.ts` (ordena sin tiempo al final, `eventSummary` incluye `target`), `remap.ts` (ancla sin tiempo →
+   intacta, `identity/exact`, hasta S4), `export.ts` (`--:--.--`), `server/app.ts`, y en web `App.tsx`,
+   `CommentsPanel.tsx`, `Dialogs.tsx`, `MobileTimeline.tsx`, `lib/anchor.ts`, `lib/comments.ts`.
+9. **S11:** versiones anteriores = cadena `review.previous` (cada revisión congela su `script.json`; nada embebido).
+   Guion original = campo opcional `original` dentro del sidecar (mismo formato de contenido, namespace propio, sin
+   tiempos ni anclas): sin rutas a otros archivos (sin path traversal) y congelado con cada versión.
+   `review.script` agrega `scriptId` y `version` para listar versiones sin abrir cada archivo.
+10. **S10:** forma ya en el schema (reservada, nadie la escribe aún): `agent.proposal = {revision, target, before,
+    after, at}` y `human.acceptedProposal = {revision, at}`. S10 solo agrega escritura (p. ej. `AgentPatch`) y validación.
+
 ## 4. Extensión del ancla (`Anchor.target`)
 
 ```ts
