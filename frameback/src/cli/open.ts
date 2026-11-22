@@ -3,7 +3,8 @@ import { checkWebhookConfig } from "../core/webhook.js";
 import path from "node:path";
 import open from "open";
 import { devicesNotice } from "./devices.js";
-import type { Health, RegisterReviewRequest, RegisterReviewResponse } from "../core/index.js";
+import { reviewableAssetName, type Health, type RegisterReviewRequest, type RegisterReviewResponse } from "../core/index.js";
+import { promises as fsp } from "node:fs";
 import { DEV_UI_PORT } from "../server/app.js";
 import { assertVideoFile, startServer } from "../server/index.js";
 import { shareBindConflict, shareWarning, DEFAULT_SHARE_TTL_HOURS, type ShareLink, type ShareMode } from "../server/share.js";
@@ -153,6 +154,12 @@ async function openBrowser(url: string): Promise<void> {
   }
 }
 
+async function assertAssetFile(file: string): Promise<string> {
+  const abs = path.resolve(file);
+  if (!(await fsp.stat(abs).catch(() => null))?.isFile()) throw new Error(`asset not found: ${abs}`);
+  return abs;
+}
+
 export async function openCommand(videoArg: string, opts: OpenCommandOptions): Promise<void> {
   if (opts.share) {
     // refuse before touching the video or any port: see shareBindConflict
@@ -161,7 +168,8 @@ export async function openCommand(videoArg: string, opts: OpenCommandOptions): P
   }
   if (opts.webhook) process.env.FRAMEBACK_WEBHOOK_URL = opts.webhook;
   const webhookOrigin = checkWebhookConfig();
-  const video = await assertVideoFile(videoArg);
+  // EP-004 (BL-058): a versioned cover/thumb image or post text opens the review of its artifact + version
+  const video = reviewableAssetName(path.basename(videoArg)) ? await assertAssetFile(videoArg) : await assertVideoFile(videoArg);
   const request: RegisterReviewRequest = {
     video,
     edl: opts.edl ? path.resolve(opts.edl) : undefined,

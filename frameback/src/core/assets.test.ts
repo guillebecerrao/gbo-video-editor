@@ -16,7 +16,8 @@ import {
   subjectKindOf,
 } from "./schema.js";
 import { ARTIFACTS, parseAssetName } from "./project.js";
-import { assetReviewStem, validateAssetAnchor, validateChoice, validateCommentRequest, variantIdOf } from "./assets.js";
+import { assetReviewStem, imageSize, isReviewableAsset, reviewableAssetName, sniffImage, validateAssetAnchor, validateChoice, validateCommentRequest, variantIdOf } from "./assets.js";
+import { ASSET_ATTACK_FILES, ASSET_PIECE_DIR } from "./__fixtures__/assets/index.js";
 import { parsePost } from "./post.js";
 import { formatTarget } from "./export.js";
 import { ASSET_ATTACK_FILES, ASSET_FILES, ASSET_REVIEWS } from "./__fixtures__/assets/index.js";
@@ -282,5 +283,38 @@ describe("fixtures (P2–P7)", () => {
 
   it("the hostile manifest is schema-valid (confinement is the server's job, P2/P7)", () => {
     expect(Review.safeParse(json(ASSET_ATTACK_FILES.reviewVariantEscape)).success).toBe(true);
+  });
+});
+
+describe("BL-058 · file helpers: which files are reviewable assets, magic bytes, sizes", () => {
+  it("reviewableAssetName: versioned cover/thumb jpg|jpeg|png|webp and post .md only", () => {
+    for (const ok of ["a_b_reel_cover-9x16_b_v02.jpg", "a_b_reel_thumb-16x9_v01.jpeg", "a_b_yt_thumb-16x9_c_v03.webp", "a_b_reel_cover-4x5_v01.png", "a_b_reel_post_v02.md"]) {
+      expect(reviewableAssetName(ok), ok).not.toBeNull();
+    }
+    for (const bad of ["a_b_reel_cover-9x16_e_v02.svg", "a_b_reel_cover-9x16_final.jpg", "a_b_reel_v02.mp4", "a_b_reel_post_v02.txt", "a_b_reel_cover-9x16_v02.gif", "cover.jpg", "a_b_reel_v02.srt"]) {
+      expect(reviewableAssetName(bad), bad).toBeNull();
+    }
+  });
+
+  it("isReviewableAsset: current or previous showcase files only", () => {
+    expect(isReviewableAsset("entregas/reel-1-hook/ia_charla_reel-1-hook_cover-9x16_b_v02.jpg")).toBe(true);
+    expect(isReviewableAsset("entregas/reel-1-hook/anteriores/ia_charla_reel-1-hook_post_v01.md")).toBe(true);
+    expect(isReviewableAsset("final/reel-1-hook/ia_charla_reel-1-hook_cover-9x16_final.jpg")).toBe(false);
+    expect(isReviewableAsset("raw/ia_charla_reel-1-hook_cover-9x16_b_v02.jpg")).toBe(false);
+    expect(isReviewableAsset("entregas/reel-1-hook/review/ia_charla_reel-1-hook_cover-9x16_b_v02.jpg")).toBe(false);
+    expect(isReviewableAsset("entregas/reel-2-otro/ia_charla_reel-1-hook_cover-9x16_b_v02.jpg")).toBe(false);
+  });
+
+  it("sniffImage / imageSize: real fixtures, svg in disguise, truncated headers", () => {
+    const jpg = readFileSync(path.join(ASSET_PIECE_DIR, "ia_charla_reel-1-hook_cover-9x16_a_v02.jpg"));
+    const png = readFileSync(path.join(ASSET_PIECE_DIR, "ia_charla_reel-1-hook_cover-9x16_c_v02.png"));
+    expect([sniffImage(jpg), imageSize(jpg)]).toEqual(["jpeg", { width: 90, height: 160 }]);
+    expect([sniffImage(png), imageSize(png)]).toEqual(["png", { width: 90, height: 160 }]);
+    expect(sniffImage(readFileSync(ASSET_ATTACK_FILES.svgAsJpg))).toBeNull();
+    expect(sniffImage(readFileSync(ASSET_ATTACK_FILES.svg))).toBeNull();
+    expect(sniffImage(Buffer.from([0xff, 0xd8]))).toBeNull();
+    expect(imageSize(jpg.subarray(0, 20))).toBeNull();
+    const webp = Buffer.concat([Buffer.from("RIFF\0\0\0\0WEBPVP8X", "latin1"), Buffer.alloc(8), Buffer.from([89, 0, 0, 159, 0, 0])]);
+    expect([sniffImage(webp), imageSize(webp)]).toEqual(["webp", { width: 90, height: 160 }]);
   });
 });

@@ -180,6 +180,13 @@ describe("S1 · remote allowlist (peer with a valid key)", () => {
     expect(remoteAllowed("GET", "/api/share")).toBe(false);
     expect(remoteAllowed("HEAD", "/media/x/video")).toBe(true);
     expect(remoteAllowed("POST", "/media/x/video")).toBe(false);
+    // EP-004 (BL-058): the reviewer may choose a variant and see the variants / post text of their review
+    expect(remoteAllowed("POST", "/api/reviews/x/choice")).toBe(true);
+    expect(remoteAllowed("GET", "/media/x/asset/b")).toBe(true);
+    expect(remoteAllowed("GET", "/media/x/asset/post")).toBe(true);
+    expect(remoteAllowed("GET", "/media/x/asset/posts")).toBe(false);
+    expect(remoteAllowed("GET", "/media/x/asset/..")).toBe(false);
+    expect(remoteAllowed("DELETE", "/api/reviews/x/choice")).toBe(false);
     expect(remoteAllowed("GET", "/assets/index.js")).toBe(true);
     expect(remoteAllowed("POST", "/")).toBe(false);
   });

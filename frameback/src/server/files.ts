@@ -26,6 +26,7 @@ import {
   classify,
   listShowcaseDirs,
   isReviewableVideo,
+  isReviewableAsset,
   mediaKindOf,
   safeResolve,
   type DiscoveredProject,
@@ -250,9 +251,12 @@ async function shortcutsOf(projectAbs: string, dp: DiscoveredProject): Promise<F
 function toEntry(e: Listed, dp: DiscoveredProject, registry: Registry): FileEntry {
   const cls = classify(e.rel, { layout: dp.layout, template: dp.template });
   const media = e.dir ? "other" : mediaKindOf(e.name);
-  const reviewable = !e.dir && isReviewableVideo(e.rel, { layout: dp.layout, template: dp.template });
+  const layoutOpts = { layout: dp.layout, template: dp.template };
+  // EP-004 (BL-058): a current/previous cover, thumb or post text opens its asset review too
+  const asset = !e.dir && isReviewableAsset(e.rel, layoutOpts);
+  const reviewable = !e.dir && (isReviewableVideo(e.rel, layoutOpts) || asset);
   let rid: string | null | undefined;
-  if (!e.dir && media === "video" && (cls.class === "current" || cls.class === "previous" || reviewable)) rid = registry.byVideo(e.abs)?.rid ?? null;
+  if (!e.dir && ((media === "video" && (cls.class === "current" || cls.class === "previous")) || reviewable)) rid = registry.byVideo(e.abs)?.rid ?? null;
   return {
     name: e.name,
     path: e.rel,

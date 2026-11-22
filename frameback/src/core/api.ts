@@ -39,7 +39,9 @@
  *                                                     policy (inline only for safe media and text ≤ 1 MB, nosniff). Reviewer: only
  *                                                     reviews in their scope (404 otherwise), even without Files access.
  *
- * Publishing asset reviews (EP-004; contract fixed by BL-057 = P1, routes land in P2; PROTOCOL §10). An asset review is
+ * Publishing asset reviews (EP-004; contract fixed by BL-057 = P1, served since BL-058 = P2; PROTOCOL §10). `POST /api/reviews`
+ * and `POST /api/project/open-review` also take a versioned cover/thumb image or post text: they open (or create) the
+ * review of its artifact + version (rid = review id = the stem without the variant letter). An asset review is
  * an ordinary review whose `review.subject` is `image-set` or `post`; every review route above applies to it, minus
  * the video-only ones (timeline, waveform, video-status, video-info answer 404 / have nothing to report).
  *  POST   /api/reviews/:rid/comments  (asset review)   -> 400 `invalid_target` when the anchor does not fit the subject
@@ -503,6 +505,11 @@ export interface ReviewableVideo {
   openable: boolean;
   /** ISO; max of the video's mtime and the review's last event */
   activityAt: string | null;
+  /**
+   * EP-004 (BL-058): a publishing asset review (one row per artifact + version; `file` = its primary file: the first
+   * variant, or the post text). Absent for a video.
+   */
+  subject?: "image-set" | "post";
 }
 
 /** Fixed accesses of the Files section (EP-006 §7): Final · In review · Raw · Context, and the folded workshop. */

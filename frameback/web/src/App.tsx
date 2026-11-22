@@ -129,7 +129,29 @@ function ReviewLoader({ rid }: { rid: string }) {
   const { data } = review;
   if (data.status === "loading") return <Splash title="Loading review…" />;
   if (data.status === "error") return <Splash title="Cannot open this review" text={data.message} />;
+  // EP-004 (BL-058): the covers / post text viewer lands with P3/P4; until then a calm placeholder, never the video player
+  if (data.review.subject && data.review.subject.kind !== "video") return <AssetReviewPlaceholder bundle={data.bundle} review={data.review} comments={data.comments} />;
   return <ReviewView rid={rid} bundle={data.bundle} review={data.review} comments={data.comments} live={data.live} api={review} />;
+}
+
+/** An image-set or post review opened in a UI that does not have its viewer yet: names and counts as plain text. */
+function AssetReviewPlaceholder({ bundle, review, comments }: { bundle: ReviewBundle; review: Review; comments: Comment[] }) {
+  useEffect(() => { document.title = `${review.id} · Frameback`; }, [review.id]);
+  const asset = bundle.asset;
+  const kind = review.subject?.kind === "post" ? "post text" : "covers";
+  return (
+    <Splash title={review.id} text={`This review is about ${kind}. Its viewer is not available in this version of Frameback yet.`}>
+      {asset?.kind === "image-set" && (
+        <ul className="chooser">
+          {asset.variants.map((v) => (
+            <li key={v.id}><span className="muted">{v.id.toUpperCase()} · {v.name}{v.missing ? " · missing file" : ""}{asset.choice?.variant === v.id ? " · ★ chosen" : ""}</span></li>
+          ))}
+        </ul>
+      )}
+      {asset?.kind === "post" && <p className="muted">{asset.name}{asset.error ? ` · ${asset.error.reason}` : ` · ${asset.blocks.length} blocks`}</p>}
+      <p className="muted">{review.state} · {comments.length} comments</p>
+    </Splash>
+  );
 }
 
 // ------------------------------------------------------------------- review view ----

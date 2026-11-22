@@ -24,7 +24,8 @@ import {
   type AssetName,
   type ProjectLayout,
 } from "./project.js";
-import { fromReview, readReview, repairNextVideo, reviewExists, REVIEW_DIR_NAME } from "./store.js";
+import { fromReview, readReview, repairNextVideo, reviewDirForVideo, reviewExists, REVIEW_DIR_NAME } from "./store.js";
+import { artifactBaseOf, reviewableAssetName } from "./assets.js";
 
 export type ChainDirection = "next" | "previous";
 
@@ -158,7 +159,50 @@ async function sameBaseVideos(ctx: ChainContext, cur: AssetName): Promise<Found[
   return [...out.values()];
 }
 
+/**
+ * EP-004 (BL-058): every file of the same publishing artifact (any variant, any version; `reviewableAssetName`) in the
+ * search folders. Assets chain by their own counter per artifact (PROTOCOL §10.1), never by the video's.
+ */
+async function sameArtifactAssets(ctx: ChainContext, cur: AssetName): Promise<Found[]> {
+  const out = new Map<string, Found>();
+  const base = artifactBaseOf(cur);
+  for (const dirRel of ctx.dirs) {
+    const dir = await listDir(ctx, dirRel);
+    if (!dir) continue;
+    for (const name of dir.names.sort()) {
+      const asset = reviewableAssetName(name);
+      if (!asset || artifactBaseOf(asset) !== base) continue;
+      const rel = await realFileRel(ctx, path.join(dir.abs, name));
+      if (rel && !out.has(rel)) out.set(rel, { rel, abs: path.join(ctx.root, ...rel.split("/")), asset });
+    }
+  }
+  return [...out.values()];
+}
+
+/** Candidates of the chain: same-base videos, or (asset) same-artifact files. */
+const chainCandidates = (ctx: ChainContext, cur: AssetName): Promise<Found[]> =>
+  cur.artifact === "video" ? sameBaseVideos(ctx, cur) : sameArtifactAssets(ctx, cur);
+
+/**
+ * The variants of one asset version are one link: per folder, the primary file (lowest letter; a lone file is `a`).
+ * The same version in two folders stays ambiguous.
+ */
+function collapseVariants(hits: Found[]): Found[] {
+  const byDir = new Map<string, Found>();
+  for (const h of hits) {
+    const dir = path.posix.dirname(h.rel);
+    const known = byDir.get(dir);
+    if (!known || (h.asset.variant ?? "a") < (known.asset.variant ?? "a")) byDir.set(dir, h);
+  }
+  return [...byDir.values()];
+}
+
 function pick(direction: ChainDirection, cur: AssetName, all: Found[], storedName: string | null): Found[] {
+  if (cur.artifact !== "video") return collapseVariants(pickVersion(direction, cur, all, storedName));
+  return pickVersion(direction, cur, all, storedName);
+}
+
+function pickVersion(direction: ChainDirection, cur: AssetName, all: Found[], storedName: string | null): Found[] {
   // the name the link already carried wins; otherwise the adjacent version
   if (storedName) {
     const exact = all.filter((f) => f.asset.name === storedName);
@@ -206,7 +250,7 @@ export async function resolveChainVideo(reviewDir: string, direction: ChainDirec
   if (opts.storedOnly) return null;
   const cur = parseAssetName(path.basename(videoAbs));
   if (!cur.ok) return null;
-  const hits = pick(direction, cur.asset, await sameBaseVideos(ctx, cur.asset), storedName);
+  const hits = pick(direction, cur.asset, await chainCandidates(ctx, cur.asset), storedName);
   if (hits.length === 0) return null;
   if (hits.length > 1) throw new ChainAmbiguousError(direction, hits.map((h) => h.rel).sort());
   const hit = hits[0];
@@ -248,8 +292,7 @@ export async function resolvePreviousReviewDir(reviewDir: string, opts: { strict
     throw e;
   });
   if (!prevVideo) return null;
-  const stem = path.basename(prevVideo.abs, path.extname(prevVideo.abs));
-  const dir = path.join(path.dirname(prevVideo.abs), REVIEW_DIR_NAME, stem);
+  const dir = reviewDirForVideo(prevVideo.abs); // an asset: the review of its artifact + version (PROTOCOL §10.1)
   return (await reviewExists(dir)) ? dir : null;
 }
 
@@ -258,8 +301,8 @@ export async function findPreviousReviewByName(videoAbs: string): Promise<string
   const ctx = await chainContext(videoAbs);
   const cur = parseAssetName(path.basename(videoAbs));
   if (!ctx || !cur.ok) return null;
-  const hits = pick("previous", cur.asset, await sameBaseVideos(ctx, cur.asset), null);
+  const hits = pick("previous", cur.asset, await chainCandidates(ctx, cur.asset), null);
   if (hits.length !== 1) return null;
-  const dir = path.join(path.dirname(hits[0].abs), REVIEW_DIR_NAME, path.basename(hits[0].abs, path.extname(hits[0].abs)));
+  const dir = reviewDirForVideo(hits[0].abs);
   return (await reviewExists(dir)) ? dir : null;
 }

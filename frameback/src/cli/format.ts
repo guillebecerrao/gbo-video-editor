@@ -24,6 +24,8 @@ function commentSummary(d: Data, reviewDir: string): string {
   if (d.target) parts.push(formatTarget(d.target));
   if (d.region) parts.push(`region(${d.region.shape})`);
   if (d.entity) parts.push(`entity(${d.entity.track}/${d.entity.id})`);
+  // EP-004: `request(variants x3 from b)`
+  if (d.request?.kind) parts.push(`request(${d.request.kind} x${d.request.count}${d.request.basedOn ? ` from ${d.request.basedOn}` : ""})`);
   if (d.body) parts.push(quote(d.body));
   if (d.snapshot) parts.push(`snapshot=${fromReview(reviewDir, d.snapshot)}`);
   return parts.join(" ");
@@ -70,7 +72,11 @@ export function formatEventText(ev: Event, reviewDir: string): string {
       ].filter(Boolean).join(" ");
       break;
     case "review.opened":
-      detail = `video=${d.video}`;
+      detail = `video=${d.video}${d.subject && d.subject !== "video" ? ` subject=${d.subject}` : ""}`;
+      break;
+    case "choice.set":
+      // EP-004 (BL-058): the reviewer chose a variant ("go with B"), not an approval
+      detail = `${d.variant ? `variant=${d.variant}` : "choice cleared"}${d.previous ? ` (was ${d.previous})` : ""}`;
       break;
     case "review.submitted":
       detail = `counts=${JSON.stringify(d.counts ?? {})} round=${d.round ?? 1}`;

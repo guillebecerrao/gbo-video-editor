@@ -23,6 +23,19 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- Publishing asset reviews are served (BL-058, EP-004 P2, PROTOCOL §10): `frameback open`, `POST /api/reviews` and
+  open-review take a versioned cover/thumb image or post text and open (or create) ONE review per artifact + version
+  (`review/<stem without variant>/`; variants detected by name, a fingerprint each; `previous` and carry-over by the
+  artifact's own counter, also from `anteriores/`). `ReviewBundle.asset` carries the variants (URL, missing flag, size)
+  and the choice, or the parsed post blocks. `GET /media/:rid/asset/:variant` serves only `jpg|jpeg|png|webp` checked
+  by extension AND magic bytes (svg or disguised: 415; unknown variant: 404; > 40 MB: 413), confined to the project
+  (no symlink escape); `GET /media/:rid/asset/post` the post text as `text/plain` (nosniff, sandbox CSP, ≤ 64 KB).
+  `POST /api/reviews/:rid/choice` stores the chosen variant and emits `choice.set` (a reviewer action, allowlisted and
+  scoped). Comments must fit the subject (`400 invalid_target`, `invalid_request`); `Comment.request` is stored, editable
+  with PATCH and part of every comment event summary. The Review list shows one row per asset artifact + version; the
+  review UI shows a placeholder for asset reviews until the covers/post viewers land (P3/P4). `watch --text` prints
+  `choice.set` and `request(...)`.
+
 - Publishing asset review contract (BL-057, EP-004 P1; PROTOCOL §10): covers / thumbnails (with variants a, b, c… to
   compare) and the post text are reviewed like the video. Additive, `schemaVersion` stays 1: optional `Review.subject`
   (`video` default — absent on every older review —, `image-set` {artifact, variants[{id, file, fingerprint}]},
