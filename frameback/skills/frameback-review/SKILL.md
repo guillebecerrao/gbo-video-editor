@@ -75,7 +75,8 @@ For `comment.created`:
      choice, crop, punch-in, audio level). Do it.
    - **Needs the final render**: only visible after rendering (color, motion feel, final mix). Note it in the plan.
    - **Ambiguous**: do not guess. `frameback update <video> <id> --status needs_info` and
-     `frameback reply <video> <id> "<one short question>"`.
+     `frameback reply <video> <id> --ask "<one short question>"`. Without `--ask` a reply is informative ("done, I cut
+     it") and does not ask the reviewer anything.
 3. Update statuses as you go: `acknowledged` right away, `in_progress` when you start, then `prepared` with a short
    `--plan` ("what I changed / will change") and optional `--reply` ("Done in staging, lands in the next version").
    `declined` (with a `--reply` reason) only for requests you cannot or should not do.

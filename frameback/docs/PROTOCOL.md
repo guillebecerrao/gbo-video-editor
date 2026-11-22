@@ -14,6 +14,7 @@ For a reviewed video `<dir>/<stem>.<ext>` the review lives in:
   comments/<id>.json   # one Comment per file
   snapshots/<id>.jpg   # optional frame snapshot per comment (region drawn on it)
   events.ndjson        # append-only event log, one JSON Event per line
+  .cursors/<name>.json # agent read cursors, also their presence heartbeat (§7 "watch semantics", "Presence")
   .lock/               # transient lock directory (mkdir-based); ignore
 ```
 
@@ -90,8 +91,9 @@ lock with `seq = last seq + 1` (starting at 1).
   },
 
   // ---- shared ----
-  "thread": [ { "author": "agent", "at": "…", "text": "Do you prefer a cut or a zoom?" },
-              { "author": "human", "at": "…", "text": "A cut." } ],
+  "thread": [ { "author": "agent", "at": "…", "text": "Do you prefer a cut or a zoom?", "asks": true },
+              { "author": "human", "at": "…", "text": "A cut." },
+              { "author": "agent", "at": "…", "text": "Done, cut at 00:12.", "asks": false } ],
   "carriedFrom": null       // when carried over: { "review": "final_v1", "id": "c-0003",
                             //   "time": { "start": 25, "end": null },   // anchor time in the previous version (optional)
                             //   "remap": { "method": "source", "status": "exact" } }  // optional, see §7
@@ -102,6 +104,12 @@ Rules:
 - `anchor.time` is required unless `anchor.target` is present (rule: `time || target`). `region` and `frame` require
   `time`. Consumers must tolerate a comment without `time` when it has a `target` (see §8.6).
 - The UI never writes `agent.*`; agents never write human fields except appending to `thread`.
+- **Questions vs. informative messages** (BL-073): an agent thread message carries `asks` — `true` = a question waiting
+  for the human's answer, `false` = informative ("done, I cut it"). Human messages never carry it. A comment has an
+  **unanswered question** when its last thread message is not the human's and either `agent.status` is `needs_info` or
+  the last agent message has `asks: true`. Agent messages without `asks` (written before it existed, e.g. by 0.1.2)
+  count only through `needs_info`. Only unanswered questions are flagged on the card, counted under *Needs info* and
+  warned about by "Process review" / "Submit round"; `agent.reply` is always an informative note.
 - New comments start with `human.status = "open"` and `agent.status = "pending"`.
 - `deleted` comments stay on disk (soft delete) so agents can undo prepared work.
 
@@ -119,7 +127,7 @@ Every line: `{ "seq": 12, "at": "ISO", "type": "<type>", "review": "<stem>", "co
 | `comment.human_status` | human | verified / reopened / resolved_by_human | `{ status, body, time, agentStatus }` |
 | `comment.agent_status` | agent | status / plan / reply / proposal change | `{ status, plan, reply, appliedIn, proposal, proposalChanged? }` |
 | `comment.proposal_accepted` | human | the reviewer accepted the agent's script change proposal (§8.7) | `{ revision, target, before, after, body, time }` |
-| `thread.message` | human\|agent | message appended | `{ author, text }` |
+| `thread.message` | human\|agent | message appended | `{ author, text, asks? }` (`asks` on agent messages: true = question) |
 | `review.submitted` | human | **Process review** pressed | `{ counts: { total, open, … } }` |
 | `review.video_adopted` | human | `frameback open --force` accepted a video that changed after it was opened | `{ previous, current }` (fingerprints) |
 | `review.state` | agent\|human | processing / delivered / closed (agent); reviewing after reopen (human, `reopened: true`, `round`) | `{ state, nextVideo?, reopened?, round? }` |
@@ -134,7 +142,7 @@ frameback list  <video|reviewDir> [--agent-status pending,needs_info] [--json]
 frameback show  <reviewDir> <commentId> [--json]
 frameback update <reviewDir> <commentId> --status <agentStatus> [--plan …] [--reply …] [--applied-in <stem>] [--seen-revision <n>] [--json]
                  [--propose-target <kind:id[:field]> --propose-before <text> --propose-after <text> | --proposal-file <json|-> | --clear-proposal]   # §8.7
-frameback reply <reviewDir> <commentId> "<message>"
+frameback reply <reviewDir> <commentId> [--ask] "<message>"   # informative by default; --ask = a question (asks: true)
 frameback review <reviewDir> --state <processing|delivered|closed> [--next-video <path>]
 frameback carry <fromVideo> <toVideo>
 frameback export <reviewDir> [--format md|json]       # FEEDBACK.md-style summary for the agent
@@ -151,7 +159,8 @@ view and prints a stderr notice; agents must pass `--json`.
 ### MCP (`frameback mcp`, stdio)
 
 Tools: `frameback_list_reviews`, `frameback_get_review`, `frameback_get_comment` (includes the snapshot image),
-`frameback_update_comment` (accepts `proposal`, §8.7), `frameback_reply`, `frameback_set_review_state`, `frameback_wait_for_events` (long-poll: blocks up to
+`frameback_update_comment` (accepts `proposal`, §8.7), `frameback_reply` (`asks: true` for a question; informative by
+default), `frameback_set_review_state`, `frameback_wait_for_events` (long-poll: blocks up to
 `timeoutSec` until events after `sinceSeq` exist), `frameback_export`.
 
 ## 6. Timeline sidecar — `<video stem>.timeline.json` (optional)
@@ -230,6 +239,24 @@ version (`_v(N+1)`) instead. A review without a fingerprint adopts the current f
   `#12 comment.created c-0007 [must/framing] 00:12.48–00:15.20 region(rect) "Center the speaker…" snapshot=…/c-0007.jpg`.
 - `--exit-on <type>` exits 0 right after printing the first event of that type (e.g. `review.submitted`).
 - `list --json` returns `{ lastSeq, review, comments }` so an agent can resume with `watch --since lastSeq`.
+
+**Presence** (BL-077) — whether an agent listens, from files only (agents need no network):
+- The cursor file is also a heartbeat: `{ "seq": 12, "kind": "watch", "heartbeatAt": "ISO", "ttlMs": 20000,
+  "startedAt": "ISO", "stoppedAt"?: "ISO" }`. `watch` rewrites it (atomically) when the cursor moves and every ~5 s while
+  idle, and writes `stoppedAt` when it ends (`--exit-on`, Ctrl+C, closed stdout). The MCP long-poll
+  (`frameback_wait_for_events`) keeps `.cursors/mcp.json` (`kind: "mcp"`, `ttlMs: 120000`) with the `lastSeq` it
+  delivered, rewritten while it waits. Readers that only know `seq` (0.1.2) are unaffected.
+- A consumer is **alive** when its file has a heartbeat, no `stoppedAt`, and its mtime is within `ttlMs` (the file's
+  mtime is the clock, so writer and server need not agree on time). A file with only `{seq}` (0.1.2 watcher) has
+  unknown liveness; it counts as gone once human events after its `seq` stay unread for more than 60 s (a live watcher
+  reads them within ~250 ms).
+- `GET /api/reviews/:rid/presence` → `{ status: listening|unknown|none, listeners: [{name, kind, seq, lastSeenAt, alive,
+  stoppedAt}], readSeq, lastSeq, lastHuman, unread: {count, includesSubmit, oldestAt}, attention, at }`. `readSeq` is the
+  highest `seq` among alive consumers (else unknown ones, else any). `attention` is `unread_submit` /
+  `unread_comments` when human events after `readSeq` are older than 60 s, or `submit_not_acted` when the review is
+  `submitted`, the submit was read, nobody listens and no agent event followed it for 2 min. Read-only; the reviewer
+  link may call it. The UI shows it as "Agent listening · read up to your last comment", "No agent listening" or a
+  warning ("Agent hasn't read your submit").
 
 **Carry-over** never re-triggers work: carried comments keep their agent fields and emit `comment.carried`.
 The UI shows them as "verify" (`carriedFrom != null`, human.status `open`) until the human marks `verified` or `reopened`.

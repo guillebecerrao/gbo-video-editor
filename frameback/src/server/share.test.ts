@@ -114,6 +114,8 @@ describe("S1 · remote allowlist (peer with a valid key)", () => {
     expect((await send(`/api/reviews/${rid}`)).status).toBe(200);
     expect((await send(`/api/reviews/${rid}/timeline`)).status).toBe(200);
     expect((await send(`/api/reviews/${rid}/video-status`)).status).toBe(200);
+    expect((await send(`/api/reviews/${rid}/presence`)).status).toBe(200); // BL-077
+    expect((await send(`/api/reviews/${rid}/presence`, { method: "POST" })).status).toBe(403);
     const range = await send(`/media/${rid}/video`, { headers: { Range: "bytes=0-99" } });
     expect(range.status).toBe(206);
     expect(range.body.length).toBe(100);

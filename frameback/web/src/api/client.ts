@@ -1,7 +1,7 @@
 /** Thin typed wrapper over the HTTP contract in src/core/api.ts. */
 import type {
   FilesListResponse, FilesSort,
-  Comment, CommentPatch, CreateCommentRequest, HumanStatus, OpenReviewRequest, OpenReviewResponse, ProjectDetail, ProjectsResponse, Review, ReviewBundle, ReviewSummary, ScriptVersionDoc, ScriptVersionList, VideoInfo, VideoStatus, Waveform,
+  Comment, CommentPatch, CreateCommentRequest, HumanStatus, OpenReviewRequest, OpenReviewResponse, ProjectDetail, ProjectsResponse, Review, ReviewBundle, ReviewPresence, ReviewSummary, ScriptVersionDoc, ScriptVersionList, VideoInfo, VideoStatus, Waveform,
 } from "@core/api";
 
 import { filesListUrl } from "../lib/files";
@@ -60,6 +60,8 @@ export const api = {
   reply: (rid: string, id: string, text: string) => request<Comment>("POST", `${c(rid, id)}/thread`, { text }),
   acceptProposal: (rid: string, id: string, revision: number) => request<Comment>("POST", `${c(rid, id)}/accept-proposal`, { revision }),
   submit: (rid: string) => request<Review>("POST", `${r(rid)}/submit`),
+  /** BL-077: is an agent listening to this review, and how far it has read. */
+  presence: (rid: string) => request<ReviewPresence>("GET", `${r(rid)}/presence`),
   reopen: (rid: string) => request<Review>("POST", `${r(rid)}/reopen`),
   videoInfo: (rid: string, info: Partial<Omit<VideoInfo, "file">>) => request<Review>("POST", `${r(rid)}/video-info`, info),
   /** The waveform is optional (needs ffmpeg on the server): any failure means "no waveform". */

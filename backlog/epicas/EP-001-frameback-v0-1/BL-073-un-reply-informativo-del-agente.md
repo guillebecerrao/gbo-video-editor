@@ -36,14 +36,14 @@ preguntas reales cuentan como "pregunta sin responder" en la tarjeta, en el filt
 
 ## Criterios de aceptación
 
-- [ ] `ThreadMessage` acepta un campo opcional `asks: boolean` (aditivo: un comentario sin el campo sigue validando y un lector viejo lo ignora). PROTOCOL documenta el campo y la regla.
-- [ ] Regla única de "pregunta sin responder": el último mensaje del hilo no es del humano **y** (`agent.status = needs_info` **o** el último mensaje del agente tiene `asks: true`). Un mensaje del agente sin `asks` (escrito por 0.1.2 o antes) solo cuenta como pregunta si el estado es `needs_info`; un mensaje con `asks: false` nunca cuenta por sí solo.
-- [ ] `frameback reply <target> <id> "…"` escribe un mensaje informativo (`asks: false`); `frameback reply --ask …` escribe una pregunta (`asks: true`). `frameback update --reply` sigue siendo una nota informativa en la tarjeta y nunca cuenta como pregunta.
-- [ ] MCP `frameback_reply` acepta `asks` (por defecto `false`) y su descripción explica cuándo usarlo.
-- [ ] El evento `thread.message` del agente lleva `asks` en `data`.
-- [ ] Un reply informativo del agente sobre un comentario `prepared`/`in_progress` NO aparece como pregunta en la tarjeta, NO cuenta en *Needs info* y NO dispara el aviso "unanswered agent questions" de Process review / Submit round; una pregunta (`--ask` o `needs_info`) sí.
-- [ ] Tests unitarios de la regla (incluido el caso legado sin `asks`), del store/CLI (`--ask` vs. por defecto) y del MCP.
-- [ ] CHANGELOG (Unreleased) y PROTOCOL actualizados.
+- [x] `ThreadMessage` acepta un campo opcional `asks: boolean` (aditivo: un comentario sin el campo sigue validando y un lector viejo lo ignora). PROTOCOL documenta el campo y la regla.
+- [x] Regla única de "pregunta sin responder": el último mensaje del hilo no es del humano **y** (`agent.status = needs_info` **o** el último mensaje del agente tiene `asks: true`). Un mensaje del agente sin `asks` (escrito por 0.1.2 o antes) solo cuenta como pregunta si el estado es `needs_info`; un mensaje con `asks: false` nunca cuenta por sí solo.
+- [x] `frameback reply <target> <id> "…"` escribe un mensaje informativo (`asks: false`); `frameback reply --ask …` escribe una pregunta (`asks: true`). `frameback update --reply` sigue siendo una nota informativa en la tarjeta y nunca cuenta como pregunta.
+- [x] MCP `frameback_reply` acepta `asks` (por defecto `false`) y su descripción explica cuándo usarlo.
+- [x] El evento `thread.message` del agente lleva `asks` en `data`.
+- [x] Un reply informativo del agente sobre un comentario `prepared`/`in_progress` NO aparece como pregunta en la tarjeta, NO cuenta en *Needs info* y NO dispara el aviso "unanswered agent questions" de Process review / Submit round; una pregunta (`--ask` o `needs_info`) sí.
+- [x] Tests unitarios de la regla (incluido el caso legado sin `asks`), del store/CLI (`--ask` vs. por defecto) y del MCP.
+- [x] CHANGELOG (Unreleased) y PROTOCOL actualizados.
 
 ## Fuera de alcance
 - Bloquear duro el envío: el aviso sigue permitiendo "Send anyway" como hoy.
@@ -56,3 +56,4 @@ preguntas reales cuentan como "pregunta sin responder" en la tarjeta, en el filt
 
 - 2026-11-22 — creado (sesión sharing-frameback-20nov, uso real 2026-11-22).
 - 2026-11-22 — criterios de aceptación escritos por el builder (rama feat/bl-073-077-senales-agente).
+- 2026-11-22 — implementado en feat/bl-073-077-senales-agente: `ThreadMessage.asks`, `reply --ask`, MCP `asks`, regla única `isUnansweredQuestion` (core) / `hasUnansweredQuestion` (web); typecheck, tests, build y smoke en verde; e2e con binario: reply informativo no cuenta, `--ask` sí.

@@ -16,6 +16,7 @@ import { Timeline } from "./components/Timeline";
 import { TopBar } from "./components/TopBar";
 import { useMediaQuery } from "./hooks/useMediaQuery";
 import { useReview, type ReviewApi } from "./hooks/useReview";
+import { usePresence } from "./hooks/usePresence";
 import { useToasts } from "./hooks/useToasts";
 import { useVideo } from "./hooks/useVideo";
 import { buildAnchor, entityRef, type Draft, type Marks } from "./lib/anchor";
@@ -136,6 +137,7 @@ interface ViewProps {
 
 function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewProps) {
   const toasts = useToasts();
+  const presence = usePresence(rid, `${review.state}:${comments.length}:${comments.reduce((m, c) => (c.updatedAt > m ? c.updatedAt : m), "")}`);
   const fps = review.video.fps ?? FALLBACK_FPS;
   const video = useVideo(fps, review.video.duration ?? bundle.timeline?.duration ?? null);
   const duration = video.duration || review.video.duration || bundle.timeline?.duration || 0;
@@ -549,7 +551,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
 
   return (
     <div className={`app${mobile ? " is-mobile" : ""}${landscape ? " is-landscape" : ""}${landscape && sheetSnap !== "peek" ? " panel-open" : ""}${keyboardOpen ? " kb-open" : ""}${mobile && !landscape && sheetSnap === "full" ? " sheet-full" : ""}`} style={landscape ? ({ "--ls-panel-w": `${Math.round(Math.min(vpW * LS_PANEL_RATIO, LS_PANEL_MAX))}px`, "--ls-tl-max": `${Math.floor(vpH * LS_TIMELINE_MAX_RATIO)}px` } as React.CSSProperties) : undefined}>
-      <TopBar bundle={bundle} review={review} comments={comments} live={live} compact={mobile} onProcess={() => setShowProcess(true)} onHelp={() => setShowHelp(true)} />
+      <TopBar bundle={bundle} review={review} comments={comments} live={live} compact={mobile} presence={presence} onProcess={() => setShowProcess(true)} onHelp={() => setShowHelp(true)} />
       {bundle.videoStatus?.changed && (
         <div className="banner warn" role="alert">
           <span>
@@ -625,7 +627,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
         </>
       )}
       {floatingComposer && composer}
-      {showProcess && <ProcessDialog comments={comments} fps={fps} onConfirm={submit} onClose={() => setShowProcess(false)} onSeek={seek} />}
+      {showProcess && <ProcessDialog comments={comments} fps={fps} presence={presence} onConfirm={submit} onClose={() => setShowProcess(false)} onSeek={seek} />}
       {showHelp && <HelpOverlay onClose={() => setShowHelp(false)} />}
     </div>
   );

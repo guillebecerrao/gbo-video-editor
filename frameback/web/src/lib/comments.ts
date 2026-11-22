@@ -66,12 +66,15 @@ export function isAlive(c: Comment): boolean {
   return c.human.status !== "deleted";
 }
 
-/** The agent asked something the human has not answered yet. */
+/**
+ * The agent asked something the human has not answered yet. Same rule as `isUnansweredQuestion` in core/store (BL-073):
+ * only `needs_info` or an explicit question (`asks: true`) counts; an informative agent reply never does.
+ */
 export function hasUnansweredQuestion(c: Comment): boolean {
   const last = c.thread[c.thread.length - 1];
   if (last?.author === "human") return false;
   if (c.agent.status === "needs_info") return true;
-  return last?.author === "agent" && c.agent.status !== "applied" && c.agent.status !== "declined";
+  return last?.author === "agent" && last.asks === true;
 }
 
 /** The agent asked, the human answered, and the agent has not picked it up yet. */

@@ -861,20 +861,38 @@ export async function acceptProposal(reviewDir: string, id: string, revision: nu
   });
 }
 
-/** Append a thread message (human or agent). Allowed in any review state. */
-export async function addThreadMessage(reviewDir: string, id: string, author: "human" | "agent", text: string): Promise<Comment> {
+/**
+ * Append a thread message (human or agent). Allowed in any review state. An agent message is informative unless
+ * `opts.asks` is true (BL-073: only questions wait for the human); human messages never carry `asks`.
+ */
+export async function addThreadMessage(
+  reviewDir: string, id: string, author: "human" | "agent", text: string, opts: { asks?: boolean } = {},
+): Promise<Comment> {
   if (!text.trim()) throw new StoreError("invalid", "empty message");
   return withLock(reviewDir, async () => {
     const r = Review.parse(await readJson(p.review(reviewDir)));
     const c = await readComment(reviewDir, id);
     const at = now();
-    const next: Comment = { ...c, thread: [...c.thread, { author, at, text }], updatedAt: at };
+    const asks = author === "agent" ? { asks: opts.asks === true } : {};
+    const next: Comment = { ...c, thread: [...c.thread, { author, at, text, ...asks }], updatedAt: at };
     await atomicWriteJson(p.comment(reviewDir, id), next);
     await appendEventLocked(reviewDir, {
-      type: "thread.message", review: r.id, actor: author, commentId: id, data: { author, text },
+      type: "thread.message", review: r.id, actor: author, commentId: id, data: { author, text, ...asks },
     });
     return next;
   });
+}
+
+/**
+ * The agent asked something the human has not answered yet (BL-073). The last message is not the human's and either
+ * the agent is in `needs_info` or its last message is an explicit question (`asks: true`). Legacy agent messages
+ * without `asks` only count through `needs_info`, so an informative reply never blocks a round.
+ */
+export function isUnansweredQuestion(c: Pick<Comment, "thread" | "agent">): boolean {
+  const last = c.thread[c.thread.length - 1];
+  if (last?.author === "human") return false;
+  if (c.agent.status === "needs_info") return true;
+  return last?.author === "agent" && last.asks === true;
 }
 
 /** Helper for stale detection (human edited after the agent acted). */

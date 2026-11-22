@@ -21,6 +21,7 @@ import {
   listComments,
   p,
   readComment,
+  readPresence,
   readReview,
   checkVideo,
   readTimeline,
@@ -39,6 +40,7 @@ import {
   type CreateCommentRequest,
   type Health,
   type ReviewBundle,
+  type ReviewPresence,
   type RegisterReviewResponse,
   type ReviewSummary,
   type Waveform,
@@ -291,6 +293,12 @@ export function createApp(opts: AppOptions): express.Express {
     const doc = await readScriptVersion(entryOf(req).reviewDir, String(req.params.vid));
     if (!doc) throw new HttpError(404, "unknown script version");
     res.json(doc);
+  }));
+
+  // BL-077: is an agent listening and how far it read (from <reviewDir>/.cursors/, read-only; reviewer link included)
+  app.get("/api/reviews/:rid/presence", route(async (req, res) => {
+    const presence: ReviewPresence = await readPresence(entryOf(req).reviewDir);
+    res.json(presence);
   }));
 
   app.get("/api/reviews/:rid/timeline", route(async (req, res) => {

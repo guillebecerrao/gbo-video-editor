@@ -160,6 +160,20 @@ a.menu-item:hover { background: var(--bg-4); }
 .live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-3); }
 .live i { width: 7px; height: 7px; border-radius: 50%; background: var(--danger); }
 .live.on i { background: var(--ok); box-shadow: 0 0 0 3px rgba(76, 195, 138, 0.18); }
+/* BL-077: is an agent listening */
+.presence { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 360px; padding: 3px 9px; border-radius: 999px; font-size: 12px; color: var(--text-2); border: 1px solid var(--line-2); }
+.presence i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
+.presence-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.presence.tone-ok i { background: var(--ok); box-shadow: 0 0 0 3px rgba(76, 195, 138, 0.18); }
+.presence.tone-warn { color: #ffc9a8; background: rgba(255, 138, 76, 0.1); border-color: rgba(255, 138, 76, 0.5); }
+.presence.tone-warn i { background: var(--st-needs_info); }
+.presence.inline { display: flex; flex-wrap: wrap; max-width: none; width: 100%; border-radius: 8px; padding: 8px 10px; }
+.presence.inline .presence-text { flex: 1 1 0; min-width: 0; white-space: normal; }
+.presence-hint { flex-basis: 100%; font-size: 11px; color: var(--text-3); overflow-wrap: anywhere; }
+.presence.tone-warn .presence-hint { color: #ffc9a8; opacity: 0.85; }
+.topbar.compact .presence:not(.inline) { flex: none; padding: 2px 7px; font-size: 11px; max-width: 110px; }
+.overflow-presence { padding: 4px 0 8px; }
+.presence-box { margin: 0; }
 
 /* ------------------------------------------------------------------- banners ---- */
 
@@ -290,6 +304,7 @@ a.menu-item:hover { background: var(--bg-4); }
 .msg { font-size: 12px; overflow-wrap: anywhere; color: var(--text-2); }
 .msg strong { color: var(--text); margin-right: 4px; }
 .msg.agent strong { color: var(--st-prepared); }
+.msg.agent.asks strong { color: var(--st-needs_info); }
 .reply { display: flex; gap: 6px; align-items: flex-end; }
 .reply textarea, .edit textarea, .composer textarea {
   width: 100%; resize: vertical; padding: 7px 9px; background: var(--bg); border: 1px solid var(--line-2); border-radius: 6px; outline: none;

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import type { ReviewBundle } from "@core/api";
+import type { ReviewBundle, ReviewPresence } from "@core/api";
 import type { Comment, Review } from "@core/schema";
 import { filterCounts } from "../lib/comments";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { NO_HOVER_QUERY } from "../lib/layout";
 import { navigate, onLinkClick } from "../lib/routes";
 import { useFrame } from "./AppShell";
+import { AgentPresence } from "./AgentPresence";
 import { BackToIcon, ChevronIcon, HelpIcon, MoreIcon, SendIcon } from "./icons";
 
 interface TopBarProps {
@@ -17,6 +18,8 @@ interface TopBarProps {
   onHelp: () => void;
   /** phone layout: name + version, Live and an overflow menu (everything else lives in it) */
   compact?: boolean;
+  /** BL-077: is an agent listening (null until the first answer, or on an older server) */
+  presence?: ReviewPresence | null;
 }
 
 const STATE_LABEL: Record<Review["state"], string> = {
@@ -27,10 +30,10 @@ const STATE_LABEL: Record<Review["state"], string> = {
   closed: "Closed",
 };
 
-export function TopBar({ bundle, review, comments, live, onProcess, onHelp, compact }: TopBarProps) {
+export function TopBar({ bundle, review, comments, live, onProcess, onHelp, compact, presence = null }: TopBarProps) {
   const counts = filterCounts(comments);
   const canProcess = review.state === "reviewing";
-  if (compact) return <CompactTopBar bundle={bundle} review={review} counts={counts} live={live} onHelp={onHelp} />;
+  if (compact) return <CompactTopBar bundle={bundle} review={review} counts={counts} live={live} onHelp={onHelp} presence={presence} />;
   return (
     <header className="topbar">
       <div className="brand" aria-label="Frameback">
@@ -49,6 +52,7 @@ export function TopBar({ bundle, review, comments, live, onProcess, onHelp, comp
         {counts.needs_info > 0 && <span title="The agent asked a question" className="c-info"><b>{counts.needs_info}</b> need info</span>}
       </div>
       <span className="spacer" />
+      <AgentPresence presence={presence} />
       <span className={`live${live ? " on" : ""}`} title={live ? "Live: updates from the agent arrive instantly" : "Reconnecting to the server…"}>
         <i /> {live ? "Live" : "Offline"}
       </span>
@@ -126,12 +130,13 @@ function VersionSwitcher({ bundle }: { bundle: ReviewBundle }) {
 
 // ------------------------------------------------------------------ phone layout ----
 
-function CompactTopBar({ bundle, review, counts, live, onHelp }: {
+function CompactTopBar({ bundle, review, counts, live, onHelp, presence }: {
   bundle: ReviewBundle;
   review: Review;
   counts: ReturnType<typeof filterCounts>;
   live: boolean;
   onHelp: () => void;
+  presence: ReviewPresence | null;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -158,6 +163,7 @@ function CompactTopBar({ bundle, review, counts, live, onHelp }: {
       <span className="brand-mark" aria-label="Frameback" role="img" />
       <VersionSwitcher bundle={bundle} />
       <span className="spacer" />
+      <AgentPresence presence={presence} compact />
       <span className={`live${live ? " on" : ""}`} title={live ? "Live: updates from the agent arrive instantly" : "Reconnecting to the server…"}>
         <i /> {live ? "Live" : "Offline"}
       </span>
@@ -169,6 +175,7 @@ function CompactTopBar({ bundle, review, counts, live, onHelp }: {
               <span className={`state state-${review.state}`}>{STATE_LABEL[review.state]}</span>
               {review.round > 1 && <span className="round">Round {review.round}</span>}
             </div>
+            {presence && <div className="overflow-presence"><AgentPresence presence={presence} inline /></div>}
             <dl className="overflow-counts" aria-label="Comment counts">
               <div><dt>Comments</dt><dd>{counts.all}</dd></div>
               <div><dt>Open</dt><dd className={counts.needs_action ? "c-action" : ""}>{counts.needs_action}</dd></div>

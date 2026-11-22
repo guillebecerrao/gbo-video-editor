@@ -276,7 +276,7 @@ function CommentCard({ comment: c, rid, fps, state, focused, onFocus, onPatch, o
       {c.thread.length > 0 && (
         <ul className="thread">
           {c.thread.map((m, i) => (
-            <li key={i} className={`msg ${m.author}`}><strong>{m.author === "agent" ? "Agent" : "You"}</strong> {m.text}</li>
+            <li key={i} className={`msg ${m.author}${m.asks ? " asks" : ""}`}><strong>{m.author === "agent" ? (m.asks ? "Agent asks" : "Agent") : "You"}</strong> {m.text}</li>
           ))}
         </ul>
       )}

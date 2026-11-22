@@ -7,6 +7,16 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- Agent presence in the review (BL-077): the UI shows whether an agent is listening and how far it has read
+  ("Agent listening · read up to your last comment", "No agent listening"), and warns when the human's comments or
+  submit stay unread ("Agent hasn't read your submit") or a submit reached a listener that stopped without acting. Desktop
+  and phone top bars (sentence in the ⋯ menu on phones) and the Process review dialog, for the owner and the reviewer
+  link. File protocol only: `frameback watch` now rewrites its `.cursors/<name>.json` as a heartbeat every ~5 s
+  (`kind`, `heartbeatAt`, `ttlMs`, `startedAt`, `stoppedAt` on exit) and the MCP `frameback_wait_for_events` keeps
+  `.cursors/mcp.json`; new read-only `GET /api/reviews/:rid/presence`. Old watchers (0.1.2, `{seq}` only) degrade to
+  "can't tell if it's still running" and are treated as gone once they leave human events unread for a minute.
+- Thread messages distinguish questions from informative replies (BL-073): agent messages carry `asks`
+  (`frameback reply --ask`, MCP `frameback_reply` `asks: true`); `frameback reply` without `--ask` is informative.
 - Resumable upload into a project's `raw/` (EP-006 N7, server side): `POST /api/project/uploads`, `PUT|GET|DELETE
   /api/uploads/:id` (chunks ≤ 8 MiB with `Upload-Offset`; 409 with the real offset on a mismatch). Bytes go to a hidden
   `.part` and are hard-linked to the final name only when complete, so a file in `raw/` is never partial and an
@@ -37,6 +47,13 @@ versioning follows [SemVer](https://semver.org/).
   human feedback events (`review.submitted`, `thread.message` by default) are POSTed, HMAC-signed, as soon as they are
   written. Off by default. `reviewDir` in the payload is relative (`review/<stem>`, or prefixed with the path under
   `FRAMEBACK_WEBHOOK_ROOT`), never absolute. Redirects are not followed. `--webhook` on an already running server prints a notice.
+
+### Changed
+
+- Only real agent questions (`asks: true`, or `agent.status = needs_info`) show as pending on the card, count under
+  *Needs info* and trigger the "unanswered agent questions" warning of Process review / Submit round (BL-073). An
+  informative agent reply ("done, I cut it") no longer does. Agent messages written before `asks` existed count only
+  through `needs_info`, so reviews made with 0.1.2 keep working and their informative replies stop blocking.
 
 ### Fixed
 
