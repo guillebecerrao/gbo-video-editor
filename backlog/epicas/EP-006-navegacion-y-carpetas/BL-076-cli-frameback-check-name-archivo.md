@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: null
 padre: EP-006
-estado: aprobado
+estado: en-curso
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -14,7 +14,7 @@ riesgo: null          # bajo | medio | alto
 puntaje: null
 toca: ["frameback/src/cli", "frameback/src/core/project.ts"]              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: []
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "bl076", worktree: "../gbo-video-editor-bl076", rama: "feat/bl-076-check-name"}
 lote: null
 trazabilidad: {objetivo: null, origen: "gbo-video-method-b8 lo usará en su verificación de nombres", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -24,6 +24,7 @@ resultado: {senal: null, revisar: null, observado: null, experimento: null}   # 
 historial:
   - {estado: propuesto, fecha: 2026-11-22T15:31}
   - {estado: aprobado, fecha: 2026-11-22T16:51, por: "Guillermo 2026-11-22"}
+  - {estado: en-curso, fecha: 2026-11-22T16:51}
 ---
 
 ## Problema / intención
