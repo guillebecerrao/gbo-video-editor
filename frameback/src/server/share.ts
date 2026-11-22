@@ -59,8 +59,14 @@ export function shareBindConflict(bind: string | undefined): string | undefined 
 }
 
 export interface ShareConfig {
-  /** reviewer key: random per process; 192 bits, base64url. It is the one inside review links and `/api/share`. */
+  /**
+   * primary reviewer key: random per process; 192 bits, base64url. It is the reviewer key of the FIRST review registered
+   * on this server (for `open --share`, the video it was started with) and unlocks only that review (M1, see
+   * `ReviewerGrants`). Other reviews get their own key the first time a link is issued for them.
+   */
   key: string;
+  /** reviewer keys scoped to review ids (M1); built by `createApp` from `key` when absent */
+  grants?: ReviewerGrants;
   /**
    * owner key (EP-006 §9): random per process, distinct from `key`, same TTL. Printed only in the terminal; never in a
    * review link or `/api/share`. Absent => there is no owner principal (only reviewer and the trusted local client).
@@ -92,6 +98,106 @@ export function newShareKeys(): { key: string; ownerKey: string; cookieId: strin
   let ownerKey = newShareKey();
   while (ownerKey === key) ownerKey = newShareKey();
   return { key, ownerKey, cookieId: randomBytes(6).toString("base64url") };
+}
+
+/**
+ * Reviewer keys scoped to reviews (M1). A server holds many reviews (`serve --root`, several `open` attaching to one
+ * server), so a reviewer key must unlock only the review(s) it was issued for:
+ * - the primary key (`ShareConfig.key`) belongs to the first review registered on the server;
+ * - every other review gets its own key the first time a link is issued for it (`keyFor`: `open --share` through
+ *   `/api/share?rid=` or `RunningServer.share.links(rid)`); asking again returns the same key;
+ * - following the next version the agent delivered (`/media/:rid/next`) adds that review to the scope of the keys that
+ *   reached it (`extend`), so a reviewer keeps walking their own chain and nothing else.
+ * Each grant has its own cookie (`<shareCookieName>` for the primary, `<shareCookieName>.<id>` for the others), so one
+ * browser can hold links to several reviews of one server. The owner principal is not scoped.
+ */
+export interface ReviewerGrant {
+  /** public, random; suffix of the grant's cookie name ("" = the primary key) */
+  id: string;
+  key: string;
+  /** the review this key was issued for (undefined for the primary: the first review registered) */
+  issuedFor?: string;
+  /** reviews added by following the chain */
+  extra: Set<string>;
+}
+
+export class ReviewerGrants {
+  private readonly list: ReviewerGrant[];
+  constructor(primaryKey: string, private readonly firstRid: () => string | undefined, private readonly reserved: string[] = []) {
+    this.list = [{ id: "", key: primaryKey, extra: new Set() }];
+  }
+
+  get primary(): ReviewerGrant {
+    return this.list[0];
+  }
+
+  /** Review ids a grant unlocks. */
+  scope(g: ReviewerGrant): Set<string> {
+    const out = new Set(g.extra);
+    const own = g.id === "" ? this.firstRid() : g.issuedFor;
+    if (own !== undefined) out.add(own);
+    return out;
+  }
+
+  /** The reviewer key to put in a link for `rid` (minted on first use, then stable). */
+  keyFor(rid: string): string {
+    if (this.firstRid() === rid) return this.primary.key;
+    const known = this.list.find((g) => g.issuedFor === rid);
+    if (known) return known.key;
+    let key = newShareKey();
+    while (this.reserved.includes(key) || this.list.some((g) => g.key === key)) key = newShareKey();
+    let id = randomBytes(6).toString("base64url");
+    while (this.list.some((g) => g.id === id)) id = randomBytes(6).toString("base64url");
+    this.list.push({ id, key, issuedFor: rid, extra: new Set() });
+    return key;
+  }
+
+  /** The grant whose key is `given` (constant-time per grant; every grant is compared). */
+  byKey(given: unknown): ReviewerGrant | undefined {
+    let hit: ReviewerGrant | undefined;
+    for (const g of this.list) if (keyMatches(g.key, given) && !hit) hit = g;
+    return hit;
+  }
+
+  byId(id: string): ReviewerGrant | undefined {
+    return this.list.find((g) => g.id === id);
+  }
+
+  /** `to` joins the scope of each of `grants` that already unlocks `from`. */
+  extend(grants: ReviewerGrant[], from: string, to: string): void {
+    for (const g of grants) if (this.scope(g).has(from)) g.extra.add(to);
+  }
+}
+
+/** Cookie name of one reviewer grant: the primary keeps the plain per-server name (BL-084). */
+export const grantCookieName = (share: Pick<ShareConfig, "cookieId">, g: Pick<ReviewerGrant, "id">) =>
+  g.id === "" ? shareCookieName(share) : `${shareCookieName(share)}.${g.id}`;
+
+/** Every `name=value` of a Cookie header (first wins per name). */
+export function cookiePairs(header: string | undefined): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const part of (header ?? "").split(";")) {
+    const i = part.indexOf("=");
+    if (i <= 0) continue;
+    const name = part.slice(0, i).trim();
+    if (!out.has(name)) out.set(name, part.slice(i + 1).trim());
+  }
+  return out;
+}
+
+/** The reviewer grants whose cookie this request carries with the right key. Unknown or wrong ones are ignored. */
+export function grantsFromCookies(share: ShareConfig & { grants: ReviewerGrants }, header: string | undefined): ReviewerGrant[] {
+  const base = shareCookieName(share);
+  const out: ReviewerGrant[] = [];
+  for (const [name, value] of cookiePairs(header)) {
+    let id: string;
+    if (name === base) id = "";
+    else if (name.startsWith(`${base}.`) && name.length > base.length + 1) id = name.slice(base.length + 1);
+    else continue;
+    const g = share.grants.byId(id);
+    if (g && keyMatches(g.key, value)) out.push(g);
+  }
+  return out;
 }
 
 const digest = (v: string) => createHash("sha256").update(v, "utf8").digest();
@@ -312,12 +418,16 @@ const ALLOWED: [methods: string[], path: RegExp][] = [
   [["POST"], new RegExp(`^/api/reviews/${RID}/comments/${CID}/(status|thread|accept-proposal)/?$`)],
   [["PUT"], new RegExp(`^/api/reviews/${RID}/comments/${CID}/snapshot/?$`)],
   [["POST"], new RegExp(`^/api/reviews/${RID}/(submit|reopen)/?$`)],
-  // `next` registers review.nextVideo, a path written by the local agent in review.json, never one sent by the peer
+  // `next` registers review.nextVideo, a path written by the local agent in review.json, never one sent by the peer; for
+  // the reviewer only a stored, existing nextVideo (no name-based search, L1) and only from a review in their scope (M1)
   [["GET"], new RegExp(`^/media/${RID}/(video|next)/?$`)],
   [["GET"], new RegExp(`^/media/${RID}/snapshots/[^/]+$`)],
 ];
 
-/** What a peer with the key may call. Everything else (registering videos, `/api/share`, `video-info`, health…) is 403. */
+/**
+ * What a peer with the key may call. Everything else (registering videos, `/api/share`, `video-info`, health…) is 403.
+ * Which reviews (`RID`) a reviewer key reaches is decided by `ReviewerGrants` in the app (M1): another review is 404.
+ */
 export function remoteAllowed(method: string, path: string): boolean {
   const m = method === "HEAD" ? "GET" : method;
   // Express routes case-insensitively: `/API/health` reaches the `/api/health` handler. Classify the prefix the same

@@ -28,16 +28,18 @@ another computer on the network, another computer far away over Tailscale), so t
 
 - **YOUR link**, the owner link (printed first, on the stderr of the terminal that started the server, and nowhere
   else): for your own devices;
-- the optional **reviewer link** (stdout, also returned by `/api/share` to the local client): only for sharing a review
-  with someone else. `--no-reviewer-link` does not print it at all. `frameback serve --share` has no single review, so it
-  prints only YOUR link.
+- the optional **reviewer link** (stdout, also returned by `/api/share?rid=` to the local client): only for sharing a
+  review with someone else. It is issued **for one review** and unlocks only that review (see "Reviewer scope" below).
+  `--no-reviewer-link` does not print it at all. `frameback serve --share` has no single review, so it prints only YOUR
+  link.
 
 The server knows three principals (EP-006 §9; the matrix is `CAPABILITY_MATRIX` in `src/core/api.ts`, checked by
 `mayCall`/`can` in `src/server/capabilities.ts` before every route, default deny):
 
 | Action | trusted local client | owner link | reviewer link |
 |---|---|---|---|
-| Review (the allowlist below) | yes | yes | yes |
+| Review (the allowlist below) | yes, every review | yes, every review | only the review(s) the link was issued for |
+| Who am I (`/api/me`), previous version (`/media/:rid/previous`) | yes | yes | no |
 | Projects, files: list, preview, download; open a project video's review | yes | yes | no |
 | Upload to `raw/`, approve as final, adoption plan (read-only) | yes | yes | no |
 | Apply/undo an adoption, register arbitrary videos, `video-info`, `/api/share`, `/api/health` | yes | no | no |
@@ -50,7 +52,8 @@ may not. A route the owner is not explicitly allowed to call (including unknown 
 
 | A person with the link can | A person with the link cannot |
 |---|---|
-| Open the review(s) already open on this server and watch their video (including the "next version" the agent delivered) | Register a video or send any file path (`POST /api/reviews` is 403), so no other file on the disk can be read |
+| Open the review the link was issued for and watch its video (including the "next version" the agent delivered and stored in `review.json`) | See, list or open any other review of the server, even one open in the same process (`GET /api/reviews` lists only theirs; every other `rid` answers 404, as if it did not exist) |
+| | Register a video or send any file path (`POST /api/reviews` is 403), so no other file on the disk can be read; walk to a newer version by file name (only the agent's stored `nextVideo` is followed) |
 | See the timeline, waveform and live events | Call `video-info`, `/api/share`, `/api/health` or any route not in the allowlist (403) |
 | Add, edit and delete comments, replies and snapshots; submit and reopen the review | See absolute paths of this machine (`reviewDir` is left out, error messages are redacted) |
 | Read the script of the review (sections, text, decisions, directions, animations), the frozen scripts of earlier versions of the same video and the original script, when the agent wrote them | Point Frameback at a script file (`--script`) or re-freeze a script; read a script version outside the review's own chain (404) |
@@ -58,17 +61,38 @@ may not. A route the owner is not explicitly allowed to call (including unknown 
 | Accept the agent's script change proposal while the review is open (`reviewing`, `submitted`, `processing`) | Accept a proposal that changed meanwhile (409) or after the next version is delivered (409) |
 | | Keep access after the link expires (12 h by default) or after the process exits |
 
+**Reviewer scope (BL-087).** One server holds many reviews: `serve --root` (the owner opens reviews while browsing the
+projects of several clients) and several `frameback open` attaching to one server. A reviewer key therefore unlocks a
+set of review ids, never the whole registry:
+
+- The key created with the server (the "primary" reviewer key) belongs to the **first review registered** on it: for
+  `frameback open --share <video>` that is the video it was started with. Every other review gets **its own key** the
+  first time a link is issued for it (`frameback open --share` attaching asks `/api/share?rid=<rid>`); asking again
+  returns the same link. `/api/share` without a registered `rid` returns no link (404 for an unknown `rid`).
+- Every review route checks the `rid` against the scope of the reviewer cookies the request carries; a review outside
+  it answers `404 unknown review` (the same answer as a review that does not exist). `GET /api/reviews` is filtered; in
+  the review bundle, `versions[].rid` of reviews outside the scope is `null`, and `previous` is `null`.
+- `GET /media/:rid/next` by a reviewer follows only a `nextVideo` the local agent stored and that exists (no name-based
+  search, nothing written by the request), and only from a review in their scope; the next review then joins the scope
+  of the reviewer keys that reached it, and of no other key. Name-based repair (BL-074) stays for the local client and
+  the owner.
+- Each key has its own cookie: `frameback_key_<id>` for the primary key, `frameback_key_<id>.<grant>` for the others
+  (`<grant>` is a public random id). A browser that opens links to two reviews of one server holds both cookies and
+  reaches both reviews, and only those. A key presented in another key's cookie, or a cookie with an unknown grant id,
+  is ignored.
+- The owner and the trusted local client are not scoped.
+
 How it is enforced:
 
 - **Trusted local client.** Only a request whose socket is loopback **and** whose `Host` is `localhost`/`127.0.0.1`/`[::1]`
   **and** that carries no `X-Forwarded-For`/`Forwarded` header skips the key. Anything else, including requests relayed by
   a reverse proxy on this machine (`tailscale serve`, nginx…), is treated as remote.
-- **Reviewer key.** A random key (192 bits, regenerated on every start) is part of the link and is the only credential:
+- **Reviewer key.** A random key per review (192 bits, regenerated on every start) is part of the link and is the only credential:
   `?key=` once (answered with an HttpOnly, SameSite=Lax cookie and a redirect that removes the key from the URL), then
   the cookie. It is `Lax`, not `Strict`: a `Strict` cookie is not sent after a cross-site redirect, so a link opened from
   messaging or email would get 401. State changes (POST/PATCH/PUT/DELETE) stay protected by the foreign-`Origin` check,
   which browsers always send on cross-site writes, and the only remote GET with a side effect (`/media/:rid/next`) never
-  takes a path from the peer. Keys are compared in constant time. The key is printed only on the command's stdout; it is never written to
+  takes a path from the peer, and for a reviewer only registers the `nextVideo` the agent already stored. Keys are compared in constant time. The key is printed only on the command's stdout; it is never written to
   `review/`, events or logs.
 - **Owner key.** A second random key (192 bits, regenerated on every start, never equal to the reviewer key), with the
   same expiry. It is printed only on the stderr of the terminal that started the server (never on stdout, so tools
@@ -95,7 +119,8 @@ How it is enforced:
 - **Allowlist.** Reviewer requests may only reach the review routes listed in `src/server/share.ts` (`remoteAllowed`);
   everything else is 403. Express matches routes case-insensitively, so `/API/…` and `/Media/…` paths are classified
   as API paths too (and denied unless they match the allowlist exactly), never as a web UI GET. `GET /media/:rid/next` is allowed because it registers the path the local agent wrote in
-  `review.json`, never a path sent by the peer.
+  `review.json`, never a path sent by the peer. The allowlist says which routes; the reviewer scope above says which
+  reviews.
 - **Expiry.** Both keys stop working after 12 hours (`--share-ttl <hours>`, max 24); then remote requests get 401 and a
   notice is printed on stderr. The local UI keeps working. A new run makes new links; keys of an earlier run are worthless. The cookies' `Max-Age` matches.
 - **Interfaces.** The server listens on 127.0.0.1 plus this machine's private addresses only (RFC 1918 and
@@ -108,7 +133,19 @@ How it is enforced:
   either key, even a right one, until the minute is over.
 - **CSRF.** Writes from both principals keep the foreign-`Origin` check (403); the owner cookie is also `Strict`.
   Redirects after a key never point to another host (a path normalised to `//host` is collapsed to `/host`).
-- Remote responses are sent with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
+- Remote responses are sent with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`. Warnings returned to a
+  remote caller (`open-review`) are redacted like errors, and warnings never carry the text of a file-system error (only
+  its code, e.g. `EACCES`), since Node puts the absolute path in that text.
+- **Hidden files ignore case.** `review/`, `*.script.json`, `*.timeline.json`, `*.part` and dot-files are compared in
+  lowercase and NFC, because APFS opens `REVIEW/` or `x.SCRIPT.JSON` as the same file.
+- **File previews and parent folders.** A preview resolves the path (realpath, confined to the project), opens it with
+  `O_NOFOLLOW`, and then checks again that the path still resolves to the same place inside the project with the same
+  device and inode as what was opened (on Linux also the descriptor's own path). Someone who can write inside the
+  project and swaps a parent folder for a symlink and back again inside that short window is not detected (Node has no
+  `openat`); uploads re-check that `raw/` is a plain folder before each chunk and before the final `link`/`rename`, with
+  the same residual window. Both need local write access to the project (same family as H5).
+- **Upload free space** counts every open upload on the same disk: at least 2 GiB must stay free after this upload and
+  what the other open ones still have to write.
 
 - **Webhook.** With `--share` and a webhook configured, comments, replies and submits written by the remote reviewer
   are human events, so their text is POSTed to the configured `FRAMEBACK_WEBHOOK_URL` like local ones. That includes

@@ -512,6 +512,20 @@ describe("AC3 · size, disk space and session limits", () => {
     expect(await rawNames()).not.toContain("y.mp4");
   });
 
+  it("BL-087 L5: the free-space check counts what other open uploads still have to write", async () => {
+    // 2 GiB + 1500 free: one 1000-byte upload fits alone, a second one only after the first finished
+    const free = 2 * GIB + 1500;
+    const a = api((await local({ freeBytes: async () => free })).port);
+    const first = await a.create(file("one.mp4", 1000));
+    expect(first.status).toBe(201);
+    const second = await a.create(file("two.mp4", 1000));
+    expect(second.status).toBe(507);
+    expect(second.json.code).toBe("no_space");
+    // the session itself is not counted twice when it writes its own chunks
+    expect((await a.put(first.json.uploadId, 0, Buffer.alloc(1000))).status).toBe(200);
+    expect((await a.create(file("two.mp4", 1000))).status).toBe(201);
+  });
+
   it("> 4 open sessions per principal → 429; finishing or cancelling frees a slot", async () => {
     const a = api((await local()).port);
     const ids: string[] = [];

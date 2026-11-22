@@ -96,8 +96,10 @@ describe("routeAction / mayCall — the route check before every route (BL-045)"
     ["POST", "/api/project/adopt/plan", "adopt.plan"],
     ["POST", "/api/project/adopt/apply", "adopt.apply"],
     ["POST", "/api/project/adopt/undo", "adopt.undo"],
+    // I1 (BL-087): owner and local; the reviewer's allowlist does not include them
+    ["GET", "/api/me", "review"],
+    ["GET", "/media/r1/previous", "review"],
     // unmapped: denied to remote principals
-    ["GET", "/api/me", undefined],
     ["GET", "/api/anything", undefined],
     ["DELETE", "/api/project", undefined],
     ["POST", "/api/project/move", undefined],

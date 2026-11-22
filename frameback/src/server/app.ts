@@ -47,14 +47,15 @@ import {
   type RegisterReviewResponse,
   type ReviewSummary,
   type Waveform,
+  type WhoAmI,
 } from "../core/index.js";
 import { InvalidVideoError, VideoChangedError, VIDEO_EXTENSIONS, splitVersion } from "./prepare.js";
+import { redactPaths, redactWarnings } from "./redact.js";
 import type { Registry, RegistryEntry } from "./registry.js";
 import {
   EXPIRED_PAGE,
   FailureLimiter,
   ownerCookieName,
-  shareCookieName,
   TOO_MANY_PAGE,
   UNAUTHORIZED_PAGE,
   cookieValue,
@@ -63,11 +64,15 @@ import {
   keyMatches,
   ownerLandingPage,
   plainAddress,
+  ReviewerGrants,
+  grantCookieName,
+  grantsFromCookies,
+  type ReviewerGrant,
   redirectPathWithoutKey,
   type ShareConfig,
   type ShareLink,
 } from "./share.js";
-import { mayCall, type Principal } from "./capabilities.js";
+import { capabilitiesOf, mayCall, type Principal } from "./capabilities.js";
 import { mountAdoptRoutes } from "./adopt.js";
 import { mountFileRoutes } from "./files.js";
 import { mountProjectRoutes } from "./projects.js";
@@ -149,7 +154,9 @@ export function createApp(opts: AppOptions): express.Express {
   if (share) {
     const limiter = opts.limiter ?? new FailureLimiter();
     const ownerName = ownerCookieName(share);
-    const shareName = shareCookieName(share);
+    // M1: reviewer keys are scoped to reviews (share.ts `ReviewerGrants`)
+    share.grants ??= new ReviewerGrants(share.key, () => registry.list()[0]?.rid, share.ownerKey ? [share.ownerKey] : []);
+    const scoped = share as ShareConfig & { grants: ReviewerGrants };
     const clearOwner = `${ownerName}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`;
     app.use((req, res, next) => {
       // S3: only the addresses we chose to listen on (a socket on any other interface is refused)
@@ -181,16 +188,22 @@ export function createApp(opts: AppOptions): express.Express {
           res.append("Set-Cookie", clearOwner);
         }
       }
-      if (!principal && keyMatches(share.key, cookieValue(req.headers.cookie, shareName))) principal = "reviewer";
-      if (!principal) {
-        if (req.method === "GET" && keyMatches(share.key, req.query.key)) {
-          res.append("Set-Cookie", `${shareName}=${share.key}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge()}`);
+      const held = principal ? [] : grantsFromCookies(scoped, req.headers.cookie);
+      if (!principal && held.length) principal = "reviewer";
+      if (principal !== "owner" && req.method === "GET" && req.query.key !== undefined) {
+        // a reviewer link: adds its grant to this browser (one cookie per grant, so links to several reviews coexist)
+        const grant = scoped.grants.byKey(req.query.key);
+        if (grant) {
+          res.append("Set-Cookie", `${grantCookieName(share, grant)}=${grant.key}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge()}`);
           return res.redirect(302, redirectPathWithoutKey(req.originalUrl));
         }
+      }
+      if (!principal) {
         if (ownerCookie === undefined) limiter.fail(peer); // a bad owner cookie was already counted
         return res.status(401).type("html").send(UNAUTHORIZED_PAGE);
       }
       res.locals.principal = principal;
+      if (principal === "reviewer") res.locals.reviewerGrants = held;
       next();
     });
   }
@@ -209,9 +222,19 @@ export function createApp(opts: AppOptions): express.Express {
     next();
   });
 
+  /** Review ids the request may reach: undefined = every registered review (local, owner); a set for a reviewer (M1). */
+  const scopeOf = (res: Response): Set<string> | undefined => {
+    if (res.locals.principal !== "reviewer") return undefined;
+    const out = new Set<string>();
+    for (const g of (res.locals.reviewerGrants ?? []) as ReviewerGrant[]) for (const rid of share!.grants!.scope(g)) out.add(rid);
+    return out;
+  };
+  /** The registered review of `:rid`, if this principal may reach it. Out of a reviewer's scope = unknown (404, no oracle). */
   const entryOf = (req: Request): RegistryEntry => {
-    const entry = registry.get(String(req.params.rid));
-    if (!entry) throw new HttpError(404, `unknown review '${req.params.rid}'`);
+    const rid = String(req.params.rid);
+    const entry = registry.get(rid);
+    const scope = req.res ? scopeOf(req.res) : new Set<string>();
+    if (!entry || (scope && !scope.has(rid))) throw new HttpError(404, `unknown review '${rid}'`);
     return entry;
   };
   const commentId = (req: Request): string => {
@@ -240,16 +263,26 @@ export function createApp(opts: AppOptions): express.Express {
     res.json(health);
   });
 
+  // I1: who is calling (owner and local; a reviewer's allowlist does not include it, so it answers 403 to them)
+  app.get("/api/me", (_req, res) => {
+    const principal = res.locals.principal as Principal;
+    const me: WhoAmI = { principal, capabilities: capabilitiesOf(principal), root: !!opts.root };
+    res.json(me);
+  });
+
   // Links for a later `frameback open --share` that attaches to this server. Trusted local clients only.
   app.get("/api/share", (req, res) => {
     if (!share || !isTrustedLocal(req)) throw new HttpError(404, "not found");
-    const rid = typeof req.query.rid === "string" ? req.query.rid : undefined;
-    const links = opts.shareLinks?.(rid) ?? [];
+    // a reviewer link is issued for one registered review (M1); without `rid` there is no link, only mode and expiry
+    const rid = typeof req.query.rid === "string" && req.query.rid !== "" ? req.query.rid : undefined;
+    if (rid !== undefined && !registry.get(rid)) throw new HttpError(404, `unknown review '${rid}'`);
+    const links = rid === undefined ? [] : opts.shareLinks?.(rid) ?? [];
     res.json({ links, urls: links.map((l) => l.url), mode: share.mode, expiresAt: new Date(share.expiresAt).toISOString() });
   });
 
   app.get("/api/reviews", route(async (_req, res) => {
-    const list = await Promise.all(registry.list().map(summary));
+    const scope = scopeOf(res);
+    const list = await Promise.all(registry.list().filter((e) => !scope || scope.has(e.rid)).map(summary));
     // remote peers never see absolute paths of this machine
     res.json(res.locals.remote ? list.map(({ reviewDir: _dir, ...rest }) => rest) : list);
   }));
@@ -257,12 +290,13 @@ export function createApp(opts: AppOptions): express.Express {
   app.post("/api/reviews", json, route(async (req, res) => {
     const body = RegisterBody.parse(req.body);
     const { entry, prepared } = await registry.register(body.video, { edlPath: body.edl, timelinePath: body.timeline, scriptPath: body.script, noScript: body.noScript, carry: body.carry, force: body.force });
-    const response: RegisterReviewResponse = { ...(await summary(entry)), carried: prepared.carried, warnings: prepared.warnings };
+    const response: RegisterReviewResponse = { ...(await summary(entry)), carried: prepared.carried, warnings: redactWarnings(prepared.warnings, !!res.locals.remote) };
     res.json(response);
   }));
 
   app.get("/api/reviews/:rid", route(async (req, res) => {
     const entry = entryOf(req);
+    const scope = scopeOf(res);
     const [review, timeline, script, comments, seq] = await Promise.all([
       readReview(entry.reviewDir),
       readTimeline(entry.reviewDir),
@@ -280,9 +314,10 @@ export function createApp(opts: AppOptions): express.Express {
       scriptStatus: script ? review.script?.status ?? null : null,
       comments,
       lastSeq: seq,
-      versions: await listVersions(entry, registry),
-      next: await chainLink(entry, "next"),
-      previous: await chainLink(entry, "previous"),
+      // a reviewer sees only rids in their scope, only the `next` the agent stored (L1) and no `previous` (not theirs)
+      versions: (await listVersions(entry, registry)).map((v) => (scope && v.rid !== null && !scope.has(v.rid) ? { ...v, rid: null } : v)),
+      next: await chainLink(entry, "next", !!scope),
+      previous: scope ? null : await chainLink(entry, "previous"),
       videoStatus: await checkVideo(entry.reviewDir),
     };
     res.json(bundle);
@@ -431,10 +466,14 @@ export function createApp(opts: AppOptions): express.Express {
   for (const direction of ["next", "previous"] as const) {
     app.get(`/media/:rid/${direction}`, route(async (req, res) => {
       const entry = entryOf(req);
-      // BL-074: a dead stored link is re-resolved by name inside the project (and persisted for `next`)
-      const found = await resolveChainVideo(entry.reviewDir, direction);
+      const reviewer = res.locals.principal === "reviewer";
+      // BL-074: a dead stored link is re-resolved by name inside the project (and persisted for `next`), for the local
+      // client and the owner. A reviewer only follows the `nextVideo` the agent stored (L1): never a name-based guess.
+      const found = await resolveChainVideo(entry.reviewDir, direction, { storedOnly: reviewer });
       if (!found) throw new HttpError(404, `no ${direction} version yet`);
       const { entry: other } = await registry.register(found.abs, { carryFrom: direction === "next" ? entry.reviewDir : undefined });
+      // M1: the delivered next version joins the scope of the reviewer keys that reached this review, nothing else
+      if (reviewer) share!.grants!.extend(res.locals.reviewerGrants ?? [], entry.rid, other.rid);
       res.redirect(302, `/?r=${encodeURIComponent(other.rid)}`);
     }));
   }
@@ -507,12 +546,7 @@ function toHttpError(err: unknown): { status: number; body: { error: string; cod
   return { status: 500, body: { error: "internal error" } };
 }
 
-const ABSOLUTE_PATH = /(?:[A-Za-z]:)?[\\/](?:[^\s'"`\\/]+[\\/])+[^\s'"`]*/g;
-
-/** Error messages for remote peers: absolute paths of this machine become `<path>`. */
-export function redactPaths(message: string): string {
-  return message.replace(ABSOLUTE_PATH, "<path>");
-}
+export { redactPaths };
 
 function decodeSnapshot(dataUrl: string | null | undefined): Buffer | null {
   if (dataUrl == null || dataUrl === "") return null;
@@ -564,9 +598,9 @@ async function sendRegisteredFile(res: Response, file: string): Promise<void> {
   });
 }
 
-async function chainLink(entry: RegistryEntry, direction: "next" | "previous"): Promise<{ name: string; url: string } | null> {
+async function chainLink(entry: RegistryEntry, direction: "next" | "previous", storedOnly = false): Promise<{ name: string; url: string } | null> {
   try {
-    const found = await resolveChainVideo(entry.reviewDir, direction);
+    const found = await resolveChainVideo(entry.reviewDir, direction, { storedOnly });
     return found ? { name: path.basename(found.abs), url: `/media/${entry.rid}/${direction}` } : null;
   } catch {
     return null; // ambiguous or outside the project: the media route answers with the reason

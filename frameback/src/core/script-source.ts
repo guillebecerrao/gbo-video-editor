@@ -63,7 +63,8 @@ export async function resolveScript(videoPath: string, opts: ResolveScriptOption
   try {
     bytes = await fs.readFile(file);
   } catch (e) {
-    return { frozen: null, warnings: [`ignored ${name}: ${(e as Error).message}`] };
+    // the error code only: Node's fs messages carry the absolute path (L3)
+    return { frozen: null, warnings: [`ignored ${name}: ${(e as NodeJS.ErrnoException).code ?? "unreadable"}`] };
   }
   const parsed = parseScript(bytes, { timeline: opts.timeline ?? null, videoDuration: opts.videoDuration ?? null });
   if (!parsed.ok) {

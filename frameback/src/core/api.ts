@@ -6,7 +6,7 @@
  * if two videos share a stem, the server suffixes `-2`, `-3`… in its registry (the review dir is unaffected).
  *
  *  GET    /api/health                              -> Health
- *  GET    /api/reviews                             -> ReviewSummary[]            (registered reviews)
+ *  GET    /api/reviews                             -> ReviewSummary[]            (registered reviews; a reviewer key sees only the review(s) it was issued for)
  *  POST   /api/reviews        RegisterReviewRequest -> RegisterReviewResponse            (register another video; used by a 2nd `frameback open`)
  *  GET    /api/reviews/:rid                        -> ReviewBundle
  *  GET    /api/reviews/:rid/video-status           -> VideoStatus                (has the file changed since it was opened?)
@@ -33,15 +33,15 @@
  *  GET    /api/reviews/:rid/presence               -> ReviewPresence (BL-077: is an agent listening, how far it read)
  *  GET    /media/:rid/video                         -> the video bytes, with HTTP Range support
  *  GET    /media/:rid/snapshots/:id.jpg             -> snapshot image
- *  GET    /media/:rid/next                           -> 302 to the UI for review.nextVideo once delivered (registers it); a dead stored path is re-resolved by name inside the project (BL-074); 409 {code:"ambiguous",candidates} when several files fit
+ *  GET    /media/:rid/next                           -> 302 to the UI for review.nextVideo once delivered (registers it); a dead stored path is re-resolved by name inside the project (BL-074), except for a reviewer (stored, existing nextVideo only; BL-087); 409 {code:"ambiguous",candidates} when several files fit
  *  GET    /media/:rid/previous                       -> 302 to the UI for the previous version (found by name, also in entregas/anteriores/)
  *  GET    /*                                        -> web UI (dist/web); UI route: /?r=<rid>
  *
- *  GET    /api/share?rid=                          -> { links, urls, mode, expiresAt } (share mode, trusted local clients only)
+ *  GET    /api/share?rid=                          -> { links, urls, mode, expiresAt } (share mode, trusted local clients only; the key is scoped to `rid`, a registered review (404 otherwise); no `rid` = no links)
  *
  * Projects (EP-006; contract fixed by N1, routes land in N2/N6/N7/N9/N10/N11; types below). `path` = project path
  * relative to the projects root (`frameback serve --root`), never absolute; file paths are relative to the project.
- *  GET    /api/me                                  -> WhoAmI                     (every principal; proposed for N3)
+ *  GET    /api/me                                  -> WhoAmI                     (owner and local; 403 to the reviewer, whose allowlist does not include it)
  *  GET    /api/projects?q=&cursor=                 -> ProjectsResponse           (N2; owner/local: projects.read)
  *  GET    /api/project?path=                       -> ProjectDetail              (N2; projects.read)
  *  POST   /api/project/open-review  OpenReviewRequest -> OpenReviewResponse      (N2; review.open; isReviewableVideo; no reviewDir)
