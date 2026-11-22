@@ -55,3 +55,4 @@ Renombrar archivos.
 ## Registro
 
 - 2026-11-22 — creado (gbo-video-method-b8 lo usará en su verificación de nombres).
+- 2026-11-22 — gbo-video confirmó en su entorno (main 06edd3b + su 0.4.0 a769e17): pasa de punta a punta con deliver.py real.

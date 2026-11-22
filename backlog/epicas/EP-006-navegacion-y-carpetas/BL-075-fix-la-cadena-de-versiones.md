@@ -53,3 +53,4 @@ Cambiar dónde guarda gbo-video las revisiones.
 ## Registro
 
 - 2026-11-22 — creado (gbo-video-method-b8 (prueba de deliver.py, BL-003 de gbo-video)).
+- 2026-11-22 — gbo-video confirmó en su entorno (main 06edd3b + su 0.4.0 a769e17): pasa de punta a punta con deliver.py real.
