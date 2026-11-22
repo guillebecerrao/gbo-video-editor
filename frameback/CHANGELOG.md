@@ -24,6 +24,12 @@ versioning follows [SemVer](https://semver.org/).
   `--share` reviewer opens only the attachments of their review, without Files access. `frameback reply --general`
   (MCP `general: true`) opens a message of the agent's own when there is no comment to answer (`openedBy: "agent"`).
   Additive, optional fields; PROTOCOL §3.2.
+- Paired devices (BL-065, EP-005 R1): `frameback devices pair` prints a one-time pairing link (stderr only, 10 min);
+  opening it on your phone or other computer sets the `frameback_device` cookie (HttpOnly, SameSite=Strict, 7 days,
+  `--days` / `FRAMEBACK_DEVICE_TTL_DAYS`). The device is the owner on every Frameback server of this Mac and after
+  restarts, with no new link. `frameback devices list | revoke <id> | revoke --all` (applies on the next request); up to
+  20 devices (409 beyond). Registry: `$FRAMEBACK_HOME/devices.json` (default `~/.frameback/`, 0600, SHA-256 only).
+  `serve/open --share` say how many paired devices can enter.
 - `open --share --no-reviewer-link`: print only YOUR link; the reviewer link is not printed anywhere.
 - `frameback serve --share [tailscale] [--share-ttl <h>]`: reach the projects root from your other devices without opening
   a video first (BL-048/049 gap). Prints only YOUR link, on stderr. It does not open plain LAN access beyond what

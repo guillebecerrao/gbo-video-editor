@@ -399,6 +399,11 @@ export function shareWarning(ttlHours: number, reviewerLink = true, kind: "revie
   return out;
 }
 
+/** Pairing links (BL-065): same hosts as the other links, `/pair?code=`. Terminal (stderr) only, like owner links. */
+export function pairingLinks(links: ShareNetwork["links"], port: number, code: string): ShareLink[] {
+  return links.map(({ host, kind }) => ({ url: `http://${host}:${port}/pair?code=${encodeURIComponent(code)}`, kind }));
+}
+
 /** Owner links: same hosts as the review links, with the owner key. Print them only in the terminal. */
 export function ownerLinks(links: ShareNetwork["links"], port: number, ownerKey: string, rid?: string): ShareLink[] {
   return shareLinks(links, port, ownerKey, rid);
@@ -492,6 +497,25 @@ export function ownerLandingPage(target: string): string {
     `<meta http-equiv="refresh" content="0;url=${t}"><title>Frameback</title>` +
     `<body style="font:16px system-ui;max-width:36rem;margin:4rem auto;padding:0 1rem"><h1>Frameback</h1>` +
     `<p>Signed in as the owner on this device. <a href="${t}">Continue</a></p>`
+  );
+}
+export const DEVICE_REMOVED_PAGE = page(
+  "<p>This device was removed or its access expired; pair again. On your Mac run <code>frameback devices pair</code> and open the new link here.</p>",
+);
+export const PAIRING_INVALID_PAGE = page(
+  "<p>This pairing link was already used or has expired (links work once, for 10 minutes). On your Mac run <code>frameback devices pair</code> and open the new link here.</p>",
+);
+export const TOO_MANY_DEVICES_PAGE = page(
+  "<p>There are already 20 paired devices. On your Mac remove one (<code>frameback devices list</code>, then <code>frameback devices revoke &lt;id&gt;</code>) and open this link again.</p>",
+);
+
+/** Answer to a redeemed pairing link: same-origin refresh (the device cookie is SameSite=Strict, see ownerLandingPage). */
+export function deviceLandingPage(name: string, days: number): string {
+  return (
+    "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width\">" +
+    `<meta http-equiv="refresh" content="2;url=/"><title>Frameback</title>` +
+    `<body style="font:16px system-ui;max-width:36rem;margin:4rem auto;padding:0 1rem"><h1>Frameback</h1>` +
+    `<p>This device (${escapeHtml(name)}) is paired: it opens Frameback as the owner for ${+days.toFixed(2)} days, also after the server restarts, on every Frameback server of that Mac. Use this same address from now on. <a href="/">Continue</a></p>`
   );
 }
 export const TOO_MANY_PAGE = page("<p>Too many attempts with a wrong link. Wait a minute and open the full link again.</p>");

@@ -105,8 +105,35 @@ How it is enforced:
   `Strict` cookie is not sent on a redirect chain that started on another site (a link tapped in a chat app), so a
   redirect would loop into 401; the page's own refresh is a same-site navigation. An owner link also upgrades a browser
   that holds a reviewer cookie. The owner is still a remote peer: no absolute paths, `no-store`, redacted errors, and a
-  request relayed by a local proxy with the owner cookie is the owner, never the trusted local client. EP-005 replaces
-  this per-process key with paired, revocable devices.
+  request relayed by a local proxy with the owner cookie is the owner, never the trusted local client. For your own
+  devices, prefer paired devices (below): they survive restarts and are revocable.
+- **Paired devices (BL-065).** `frameback devices pair` runs on this Mac and writes this user's file, so only someone
+  logged in here can create a pairing; no HTTP route creates one. It prints a pairing link `/pair?code=…` (code: 256
+  bits, **single use, 10 minutes**) on **stderr only**, like the owner link. Opening it answers a small page (same
+  reason as the owner link: no 302) that sets `frameback_device` (device token, 256 bits, **HttpOnly, SameSite=Strict,
+  Path=/**, `Max-Age` = 7 days; `devices pair --days <n>` or `FRAMEBACK_DEVICE_TTL_DAYS`, max 90; no sliding renewal:
+  after the lifetime, pair again). A paired device is the **owner** principal (EP-006 §9), checked before the
+  per-process keys, so it keeps working after the share links expire and on every Frameback server of this Mac (any
+  port, any restart). That is why its cookie name is one stable name and not per server (BL-084): every server accepts
+  the same token, so servers writing it never conflict. Reviewer links and their scope (BL-087) are unchanged; the
+  owner link still works.
+  - The registry is `$FRAMEBACK_HOME/devices.json` (default `~/.frameback/`, file **0600**, folder 0700), shared by all
+    servers of this user. It holds only the **SHA-256** of each device token and pending pairing code, plus name,
+    created, last seen and expiry; never a token. It is replaced atomically under a lock file; a code is consumed under
+    the lock, so two servers cannot both redeem it. A malformed file means no device is paired (fail closed).
+  - `frameback devices list | revoke <id> | revoke --all`. Servers re-check the file (one `stat`) on every request,
+    so a revoked device gets 401 on its **next request**, without a restart; its page says "This device was removed;
+    pair again" and the cookie is cleared. `revoke --all` also voids unused pairing links.
+  - A used, expired or unknown pairing link answers a clear 410 page; at **20 devices** pairing answers **409** (and
+    `devices pair` refuses) until one is revoked.
+  - Wrong device cookies and wrong pairing codes count as failed attempts for the existing rate limit (20/min per
+    address → 429); token and code lookups compare SHA-256 digests in constant time over every entry.
+  - **No `Secure` flag**: Frameback serves plain HTTP on the Tailscale/LAN address, and browsers drop `Secure` cookies
+    on `http://`. Over Tailscale the transport is encrypted by Tailscale; on a plain LAN the token travels in clear
+    like the keys do, so pair devices over `--share tailscale`. The cookie belongs to the address you paired with
+    (Tailscale IP or `*.ts.net` name): keep using that one.
+  - Losing a device = revoke it. Anyone who copies the cookie is the owner until it expires or is revoked (bearer
+    credential, like the keys).
 - **Cookie names are per server (BL-084).** Cookies ignore ports, so the names carry a random per-process id:
   `frameback_key_<id>` (reviewer) and `frameback_owner_<id>` (owner). Two servers on one host (`:4748`, `:4749`) keep
   separate cookies and no longer overwrite each other. A cookie with another name (another server, or an earlier run of
@@ -128,7 +155,7 @@ How it is enforced:
   local address. `--share tailscale` listens only on loopback and the Tailscale addresses.
 - **Host and Origin.** The `Host` guard accepts loopback plus this machine's own names/addresses for the selected mode;
   any other `Host` is rejected (DNS rebinding). `Origin` must match `Host`.
-- **Brute force.** 20 failed key attempts per minute from one address answer 429 for the rest of that minute. Wrong
+- **Brute force.** 20 failed key attempts (keys, device cookies, pairing codes) per minute from one address answer 429 for the rest of that minute. Wrong
   owner keys (in the link or in the cookie) count the same as wrong reviewer keys, and a limited address cannot use
   either key, even a right one, until the minute is over.
 - **CSRF.** Writes from both principals keep the foreign-`Origin` check (403); the owner cookie is also `Strict`.
