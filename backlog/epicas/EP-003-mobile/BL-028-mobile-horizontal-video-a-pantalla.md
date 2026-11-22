@@ -1,0 +1,48 @@
+---
+id: BL-028
+titulo: "Mobile horizontal: video a pantalla completa con panel lateral"
+tipo: historia
+via: evidencia
+acepta: "Guillermo"
+padre: EP-003
+estado: aprobado
+creado: 2026-11-21
+actualizado: 2026-11-21
+valor: {estrategico: null, urgencia: null, habilita: null}
+tamano: S          # XS | S | M | L
+riesgo: null          # bajo | medio | alto
+puntaje: null
+toca: ["frameback/web/src/styles.css", "frameback/web/src/App.tsx", "frameback/web/src/components/Player.tsx", "frameback/web/src/components/Sheet.tsx"]              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+depende_de: [BL-027]
+asignacion: {carril: null, agente: null, worktree: null, rama: null}
+lote: mobile-1
+trazabilidad: {objetivo: null, origen: "auditoría mobile + referentes, aprobado por Guillermo 2026-11-21", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
+retrabajos: 0
+prs: []
+release: null
+resultado: {senal: "ninguna: parte de la señal de BL-027", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+historial:
+  - {estado: propuesto, fecha: 2026-11-21T22:37}
+  - {estado: aprobado, fecha: 2026-11-21T22:37, por: "Guillermo"}
+---
+
+## Problema / intención
+Ver `backlog/epicas/EP-003-mobile/AUDITORIA.md` (hallazgos y layout). Uso real: reels 9:16 y entrevistas, teléfono en vertical.
+
+## Resultado esperado
+
+## Criterios de aceptación
+
+- [ ] En 932×430 (WebKit) y 915×412 (Chromium): el video ocupa ≥ 90 % del alto; controles superpuestos que se ocultan solos y vuelven al tocar.
+- [ ] Botón "Comentarios" abre la hoja como panel lateral derecho (~40 % del ancho) en ≤ 1 toque; se cierra con un toque o deslizando.
+- [ ] Safe areas aplicadas a controles y panel (isla/notch).
+- [ ] Botón de pantalla completa del contenedor del reproductor (no del `<video>`), conservando las capas de región.
+- [ ] typecheck, test, build y smoke en verde; capturas en el informe.
+
+## Fuera de alcance
+
+## Preguntas abiertas
+
+## Registro
+
+- 2026-11-21 — creado (auditoría mobile + referentes, aprobado por Guillermo 2026-11-21).

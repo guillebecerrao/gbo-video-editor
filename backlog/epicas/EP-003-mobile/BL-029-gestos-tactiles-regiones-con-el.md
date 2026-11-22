@@ -1,0 +1,49 @@
+---
+id: BL-029
+titulo: "Gestos táctiles: regiones con el dedo y áreas de toque de 44 px"
+tipo: historia
+via: evidencia
+acepta: "Guillermo"
+padre: EP-003
+estado: aprobado
+creado: 2026-11-21
+actualizado: 2026-11-21
+valor: {estrategico: null, urgencia: null, habilita: null}
+tamano: S          # XS | S | M | L
+riesgo: null          # bajo | medio | alto
+puntaje: null
+toca: ["frameback/web/src/styles.css", "frameback/web/src/components/Player.tsx", "frameback/web/src/components/Timeline.tsx"]              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+depende_de: [BL-027]
+asignacion: {carril: null, agente: null, worktree: null, rama: null}
+lote: mobile-1
+trazabilidad: {objetivo: null, origen: "auditoría mobile + referentes, aprobado por Guillermo 2026-11-21", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
+retrabajos: 0
+prs: []
+release: null
+resultado: {senal: "ninguna: parte de la señal de BL-027", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+historial:
+  - {estado: propuesto, fecha: 2026-11-21T22:37}
+  - {estado: aprobado, fecha: 2026-11-21T22:37, por: "Guillermo"}
+---
+
+## Problema / intención
+Ver `backlog/epicas/EP-003-mobile/AUDITORIA.md` (hallazgos y layout). Uso real: reels 9:16 y entrevistas, teléfono en vertical.
+
+## Resultado esperado
+
+## Criterios de aceptación
+
+- [ ] Arrastre táctil (CDP `Input.dispatchTouchEvent`) sobre la capa de dibujo crea una región rectangular sin `pointercancel`; un toque crea un pin.
+- [ ] `touch-action: none` en capa de dibujo, rectángulo en borrador, handles y divisores táctiles.
+- [ ] Handles de región, marcadores de comentarios y botones de icono con área táctil ≥ 44×44 px (pseudo-elemento) en `pointer: coarse`.
+- [ ] En `pointer: coarse`, tocar un bloque del timeline o un marcador salta a ese tiempo y lo resalta; nunca abre el composer.
+- [ ] Escritorio con mouse sin cambios de comportamiento (tests existentes verdes).
+- [ ] typecheck, test, build y smoke en verde.
+
+## Fuera de alcance
+
+## Preguntas abiertas
+
+## Registro
+
+- 2026-11-21 — creado (auditoría mobile + referentes, aprobado por Guillermo 2026-11-21).

@@ -1,0 +1,49 @@
+---
+id: BL-030
+titulo: "Comentar y responder en el teléfono: sin zoom iOS, composer sobre el teclado"
+tipo: historia
+via: evidencia
+acepta: "Guillermo"
+padre: EP-003
+estado: aprobado
+creado: 2026-11-21
+actualizado: 2026-11-21
+valor: {estrategico: null, urgencia: null, habilita: null}
+tamano: S          # XS | S | M | L
+riesgo: null          # bajo | medio | alto
+puntaje: null
+toca: ["frameback/web/src/components/Composer.tsx", "frameback/web/src/components/CommentsPanel.tsx", "frameback/web/src/styles.css"]              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+depende_de: [BL-027]
+asignacion: {carril: null, agente: null, worktree: null, rama: null}
+lote: mobile-1
+trazabilidad: {objetivo: null, origen: "auditoría mobile + referentes, aprobado por Guillermo 2026-11-21", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
+retrabajos: 0
+prs: []
+release: null
+resultado: {senal: "ninguna: parte de la señal de BL-027", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+historial:
+  - {estado: propuesto, fecha: 2026-11-21T22:37}
+  - {estado: aprobado, fecha: 2026-11-21T22:37, por: "Guillermo"}
+---
+
+## Problema / intención
+Ver `backlog/epicas/EP-003-mobile/AUDITORIA.md` (hallazgos y layout). Uso real: reels 9:16 y entrevistas, teléfono en vertical.
+
+## Resultado esperado
+
+## Criterios de aceptación
+
+- [ ] En `pointer: coarse`, `font-size` computado ≥ 16 px en textarea, input y select (sin zoom de iOS).
+- [ ] "Comentar aquí" pausa y abre el composer como hoja fija que sigue a `visualViewport` (queda sobre el teclado); el video sigue visible arriba.
+- [ ] En mobile solo el texto es obligatorio; categoría, acción y prioridad van en "Más opciones" plegado; ajuste del tiempo ±1 frame con botones.
+- [ ] Responder y verificar comentarios con botones ≥ 44 px.
+- [ ] Prueba manual en iOS real anotada como pendiente de Guillermo (teclado virtual).
+- [ ] typecheck, test, build y smoke en verde.
+
+## Fuera de alcance
+
+## Preguntas abiertas
+
+## Registro
+
+- 2026-11-21 — creado (auditoría mobile + referentes, aprobado por Guillermo 2026-11-21).
