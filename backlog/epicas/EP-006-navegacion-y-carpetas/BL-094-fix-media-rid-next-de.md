@@ -5,7 +5,7 @@ tipo: fix
 via: mantenimiento
 acepta: null
 padre: EP-006
-estado: en-curso
+estado: en-validacion
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -24,6 +24,8 @@ resultado: {senal: null, revisar: null, observado: null, experimento: null}   # 
 historial:
   - {estado: aprobado, fecha: 2026-11-22T20:19}
   - {estado: en-curso, fecha: 2026-11-22T20:19}
+  - {estado: en-revision, fecha: 2026-11-22T20:23}
+  - {estado: en-validacion, fecha: 2026-11-22T20:23, por: "orquestador: integrado, tests y smoke verdes"}
 ---
 
 ## Problema / intención
