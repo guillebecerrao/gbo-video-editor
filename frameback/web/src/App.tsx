@@ -371,6 +371,9 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
         onSend={sendComment}
         onCancel={cancelComposing}
         onBody={setBody}
+        compact={mobile}
+        duration={duration || undefined}
+        onNudge={seek}
       />
     );
 

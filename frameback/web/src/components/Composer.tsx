@@ -3,6 +3,8 @@ import { ACTIONS, CATEGORIES, PRIORITIES, type Action, type Category, type Prior
 import { buildAnchor, suggestCategory, type Draft } from "../lib/anchor";
 import { CATEGORY_ICON, PRIORITY_LABEL } from "../lib/comments";
 import { formatSpan, frameIndex } from "../lib/time";
+import { nudgeDraft } from "../lib/viewport";
+import { useKeyboardInset } from "../hooks/useKeyboardInset";
 import { LockIcon, SendIcon } from "./icons";
 
 export interface ComposerPayload {
@@ -21,16 +23,23 @@ interface ComposerProps {
   onCancel: () => void;
   /** current text, so the host can protect an unsent draft from Esc */
   onBody?: (text: string) => void;
+  /** phone layout: fixed sheet above the keyboard, options collapsed, frame nudge */
+  compact?: boolean;
+  duration?: number;
+  /** called with the new start when the anchor is nudged, so the video follows */
+  onNudge?: (t: number) => void;
 }
 
-export function Composer({ draft, fps, timeline, onChange, onSend, onCancel, onBody }: ComposerProps) {
+export function Composer({ draft, fps, timeline, onChange, onSend, onCancel, onBody, compact = false, duration = Infinity, onNudge }: ComposerProps) {
   const [category, setCategory] = useState<Category>(() => suggestCategory(draft));
   const [touched, setTouched] = useState(false);
   const [action, setAction] = useState<Action | null>(null);
   const [priority, setPriority] = useState<Priority>("should");
   const [body, setBody] = useState("");
   const [sending, setSending] = useState(false);
+  const [more, setMore] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
+  useKeyboardInset(compact);
 
   useEffect(() => { area.current?.focus({ preventScroll: true }); }, []);
   useEffect(() => { onBody?.(body); }, [body, onBody]);
@@ -41,6 +50,13 @@ export function Composer({ draft, fps, timeline, onChange, onSend, onCancel, onB
   const anchor = buildAnchor(draft, fps, timeline);
   const isRange = anchor.time.end != null;
   const canSend = body.trim().length > 0 && !sending;
+
+  const nudge = (delta: number) => {
+    const next = nudgeDraft(draft, delta, fps, duration);
+    if (next === draft) return;
+    onChange(next);
+    onNudge?.(next.start);
+  };
 
   const send = async () => {
     if (!canSend) return;
@@ -53,12 +69,18 @@ export function Composer({ draft, fps, timeline, onChange, onSend, onCancel, onB
   };
 
   return (
-    <form className="composer" onSubmit={(e) => { e.preventDefault(); void send(); }} aria-label="New comment">
+    <form className={`composer${compact ? " compact" : ""}`} onSubmit={(e) => { e.preventDefault(); void send(); }} aria-label="New comment">
       <div className="anchor-chips">
         <Chip label={isRange ? "Range" : "Time"} onClear={isRange ? () => onChange({ ...draft, end: null }) : undefined}>
           <span className="mono">{formatSpan(draft.start, anchor.time.end, fps)}</span>
           <span className="muted"> · f{frameIndex(draft.start, fps)}</span>
         </Chip>
+        {compact && (
+          <span className="nudge" role="group" aria-label="Adjust time">
+            <button type="button" onClick={() => nudge(-1)} aria-label="Back one frame">−1f</button>
+            <button type="button" onClick={() => nudge(1)} aria-label="Forward one frame">+1f</button>
+          </span>
+        )}
         {draft.region && (
           <Chip label="Region" onClear={() => onChange({ ...draft, region: null })}>
             {draft.region.shape === "rect"
@@ -75,7 +97,12 @@ export function Composer({ draft, fps, timeline, onChange, onSend, onCancel, onB
       </div>
       {anchor.transcript && <blockquote className="transcript">“{anchor.transcript}”</blockquote>}
 
-      <div className="chip-row compact">
+      {compact && (
+        <button type="button" className="more-toggle" aria-expanded={more} onClick={() => setMore((v) => !v)}>
+          {more ? "Fewer options" : "More options"}
+        </button>
+      )}
+      <div className="chip-row compact" hidden={compact && !more}>
         <label className="field">
           <span className="row-label">Category</span>
           <select value={category} onChange={(e) => { setCategory(e.target.value as Category); setTouched(true); }} aria-label="Category">
