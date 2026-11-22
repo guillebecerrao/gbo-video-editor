@@ -5,7 +5,7 @@ tipo: historia
 via: apuesta
 acepta: "Guillermo"
 padre: EP-004
-estado: aprobado
+estado: en-curso
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -14,7 +14,7 @@ riesgo: null          # bajo | medio | alto
 puntaje: null
 toca: ["frameback/web/src/components/PublishView.tsx", "frameback/web/src/components/CoverReview.tsx", "frameback/web/src/lib/feedPreview.ts", "frameback/web/src/lib/feedPreview.test.ts", "frameback/web/src/lib/anchor.ts", "frameback/web/src/components/Composer.tsx", "frameback/web/src/styles.css"]              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: [BL-058, BL-046]
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "bl059", worktree: "../gbo-video-editor-bl059", rama: "feat/bl-059-covers-ui"}
 lote: publicar-1
 trazabilidad: {objetivo: null, origen: "SPEC EP-004, decisiones de Guillermo 2026-11-22", evidencia: [], spec: "backlog/epicas/EP-004-assets-publicacion/SPEC.md"}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -24,6 +24,7 @@ resultado: {senal: "Guillermo comenta una región de la variante B de un cover 9
 historial:
   - {estado: propuesto, fecha: 2026-11-22T10:56}
   - {estado: aprobado, fecha: 2026-11-22T13:24, por: "Guillermo"}
+  - {estado: en-curso, fecha: 2026-11-22T20:39}
 ---
 
 ## Problema / intención
