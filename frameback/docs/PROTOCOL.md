@@ -626,3 +626,24 @@ absolute paths, `..` (also URL-encoded), NUL and control characters, `\` and emp
 and the real path (`realpath`) must stay inside the real root — a symlink that leaves it is refused (403). Error
 messages never contain absolute paths. Who may call what is the capability matrix in `src/core/api.ts`
 (`CAPABILITY_MATRIX`, enforced by `can(principal, action)` in `src/server/capabilities.ts`; default deny).
+
+### 9.7 Project routes (N2)
+
+Served only when a root is configured (`frameback serve --root <dir>` or `FRAMEBACK_ROOT`); capability `projects.read`
+(`review.open` for the POST), local and owner only. Responses never contain absolute paths; errors are
+`{ error, code }` (`no_root`, `not_found`, `invalid_path`, `outside_root`, `forbidden`).
+
+- `GET /api/projects?q=&cursor=` → `ProjectsResponse`. Without a root: `{ root: { configured: false }, projects: [], … }`
+  (the other routes behave as before). Projects are sorted by recent activity (max mtime of the manifest, `entregas/`,
+  `final/`, their files and the `events.ndjson` of the project's reviews), 200 per page (`cursor`), `truncated` when the
+  discovery budget ran out. `q` filters by name and path (case and accent insensitive). The discovery result is cached
+  in memory and re-walked when the mtime of a directory it read changes; activity is recomputed on every call.
+- `GET /api/project?path=` → `ProjectDetail`: pieces → artifacts → current / previous versions + final pointer, files
+  outside the naming convention (`unclassified`) and the reviews found next to the videos (`reviews`, with `rid` when
+  registered). A `path` that is not an indexed project is 404; a lexically unsafe one is 400; a symlink out of the root
+  is 403. Symlinks inside the showcase folders and `review/` directories that leave the project are never followed or
+  listed.
+- `POST /api/project/open-review { path, file }` → `OpenReviewResponse` (the review summary without `reviewDir`).
+  Registers only videos classified `current` or `previous` (not sidecars, covers, `_final`, raw, workshop); anything
+  else is 400, a file that resolves outside the project is 403.
+

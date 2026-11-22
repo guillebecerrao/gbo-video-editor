@@ -13,6 +13,11 @@ import { startServer, type RunningServer } from "./index.js";
 import { Registry } from "./registry.js";
 import { FailureLimiter, OWNER_COOKIE, SHARE_COOKIE, keyMatches, newShareKey, newShareKeys, ownerLandingPage, redirectPathWithoutKey, shareWarning, type ShareNetwork } from "./share.js";
 import { formatOwnerShare, formatShare } from "../cli/open.js";
+import { fileURLToPath } from "node:url";
+import { cpSync } from "node:fs";
+
+const FIXTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), "../core/__fixtures__/projects/root");
+const TEMPLATE = "clientes/2026-11-20_ia_entrevista-calle";
 
 const TS_NAME = "review-mac.example.ts.net";
 const NET: ShareNetwork = { links: [{ host: TS_NAME, kind: "tailscale" }, { host: "100.100.1.2", kind: "tailscale" }], accepted: [TS_NAME], listen: [] };
@@ -304,7 +309,7 @@ describe("AC4 · owner cookie HttpOnly + SameSite=Strict; key attacks", () => {
     expect(res.status).toBe(200);
     expect(String(res.headers["set-cookie"])).toMatch(new RegExp(`^${OWNER_COOKIE}=`));
     // both cookies: the owner wins
-    expect((await as(s, `${reviewerCookie(s)}; ${ownerCookie(s)}`)("/api/projects")).status).toBe(404);
+    expect((await as(s, `${reviewerCookie(s)}; ${ownerCookie(s)}`)("/api/projects")).status).toBe(200);
   });
 
   it("keys are not interchangeable between cookies", async () => {
@@ -388,7 +393,7 @@ describe("owner key expiry and reuse", () => {
   it("after the TTL the owner cookie and the owner link get 401; localhost keeps working", async () => {
     const s = await start({ shareTtlHours: 0.3 / 3600 });
     expect((await raw(s.port, `/?key=${s.share!.ownerKey}`, { Host: TS_NAME })).status).toBe(200);
-    expect((await as(s, ownerCookie(s))("/api/projects")).status).toBe(404);
+    expect((await as(s, ownerCookie(s))("/api/projects")).status).toBe(200);
     await new Promise((r) => setTimeout(r, 400));
     const res = await as(s, ownerCookie(s))("/api/projects");
     expect(res.status).toBe(401);
@@ -403,6 +408,44 @@ describe("owner key expiry and reuse", () => {
     expect((await as(b, ownerCookie(a))("/api/projects")).status).toBe(401);
     expect((await raw(b.port, `/?key=${a.share!.ownerKey}`, { Host: TS_NAME })).status).toBe(401);
     expect((await as(b, reviewerCookie(a))("/api/reviews")).status).toBe(401);
+  });
+});
+
+// ------------------------------------------------- with a real projects root (BL-044) --
+
+describe("real project routes (BL-044) under the share principals", () => {
+  let s: RunningServer;
+  beforeAll(async () => {
+    const root = path.join(tmp, "root");
+    cpSync(FIXTURE, root, { recursive: true });
+    s = await start({ root });
+  });
+
+  it("owner lists projects and reads a project; nothing absolute leaks", async () => {
+    const owner = as(s, ownerCookie(s));
+    const list = await owner("/api/projects");
+    expect(list.status).toBe(200);
+    const body = JSON.parse(list.body) as { root: { configured: boolean }; projects: { path: string }[] };
+    expect(body.root.configured).toBe(true);
+    expect(body.projects.map((p) => p.path)).toContain(TEMPLATE);
+    expect(list.body).not.toContain(tmp);
+    const detail = await owner(`/api/project?path=${encodeURIComponent(TEMPLATE)}`);
+    expect(detail.status).toBe(200);
+    expect(detail.body).not.toContain(tmp);
+  });
+
+  it("reviewer: 403 on /api/projects, /api/project and /api/project/open-review, with no project data", async () => {
+    const reviewer = as(s, reviewerCookie(s));
+    for (const [m, p] of [["GET", "/api/projects"], ["GET", `/api/project?path=${encodeURIComponent(TEMPLATE)}`], ["POST", "/api/project/open-review"]]) {
+      const res = await reviewer(p, { method: m, json: m === "POST" ? { path: TEMPLATE, file: "x.mp4" } : undefined });
+      expect(res.status, p).toBe(403);
+      expect(res.body).not.toContain("entrevista");
+    }
+  });
+
+  it("no key at all: 401; local client: 200", async () => {
+    expect((await as(s, undefined)("/api/projects")).status).toBe(401);
+    expect((await raw(s.port, "/api/projects", local(s))).status).toBe(200);
   });
 });
 

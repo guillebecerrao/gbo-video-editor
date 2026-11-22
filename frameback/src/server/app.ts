@@ -63,6 +63,7 @@ import {
   type ShareLink,
 } from "./share.js";
 import { mayCall, type Principal } from "./capabilities.js";
+import { mountProjectRoutes } from "./projects.js";
 import { streamEvents } from "./sse.js";
 
 export interface AppOptions {
@@ -77,6 +78,8 @@ export interface AppOptions {
   shareLinks?: (rid?: string) => ShareLink[];
   /** override the share-mode failure limiter (tests) */
   limiter?: FailureLimiter;
+  /** projects root (`frameback serve --root`); without it GET /api/projects answers `root.configured: false` */
+  root?: string;
 }
 
 const COMMENT_ID = /^c-\d{4,}$/;
@@ -182,7 +185,8 @@ export function createApp(opts: AppOptions): express.Express {
   // EP-006 §9: one capability check before every route. Without --share every client is the trusted local one.
   app.use((req, res, next) => {
     const principal: Principal = res.locals.principal ?? "local";
-    if (!mayCall(principal, req.method, req.path)) return next(new HttpError(403, "not available from another computer"));
+    res.locals.principal = principal; // route handlers (projects.ts) authorize with the same principal
+    if (!mayCall(principal, req.method, req.path)) return next(new HttpError(403, "not available from another computer", "forbidden"));
     next();
   });
   app.use((_req, res, next) => {
@@ -412,6 +416,10 @@ export function createApp(opts: AppOptions): express.Express {
     const { entry: next } = await registry.register(fromReview(entry.reviewDir, review.nextVideo), { carryFrom: entry.reviewDir });
     res.redirect(302, `/?r=${encodeURIComponent(next.rid)}`);
   }));
+
+  // ---------------------------------------------------------------- projects --
+
+  mountProjectRoutes(app, { registry, root: opts.root, summary });
 
   // --------------------------------------------------------------- static UI --
 
