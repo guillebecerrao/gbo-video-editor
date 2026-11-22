@@ -6,6 +6,7 @@ import type { Comment, EntityRef, Review, Timeline as TimelineData, TimelineItem
 import { useTime, type TimeStore } from "../hooks/useVideo";
 import { isResolved, spanOf } from "../lib/comments";
 import { clamp, formatClock, formatSpan } from "../lib/time";
+import { isCoarsePointer } from "../lib/touch";
 import {
   indexTrack, itemEnd, mergeRuns, packRows, tickStep, visibleItems, visibleWindow, type IndexedTrack,
 } from "../lib/virtual";
@@ -50,6 +51,13 @@ export function Timeline(p: TimelineProps) {
   const [warningsOpen, setWarningsOpen] = useState(false);
   const pendingScroll = useRef<number | null>(null);
   const interacting = useRef(false);
+  // Finger: tapping a block only seeks and highlights it; commenting is the explicit Comment action.
+  const [touchPick, setTouchPick] = useState<{ track: string; id: string } | null>(null);
+  const pick = (trackId: string, item: TimelineItem) => {
+    if (!isCoarsePointer()) { p.onPickEntity(trackId, item); return; }
+    setTouchPick({ track: trackId, id: item.id });
+    p.onSeek(item.start);
+  };
 
   const fit = Math.max(0.5, (view.width - GUTTER - 24) / Math.max(duration, 1));
   const pps = clamp(userPps ?? fit, fit, MAX_PPS);
@@ -188,8 +196,8 @@ export function Timeline(p: TimelineProps) {
           {p.waveform && <WaveformLane wave={p.waveform} duration={duration} pps={pps} view={view} timeAt={timeAt} onSeek={p.onSeek} />}
           {indexed.map((idx) => (
             <TrackLane
-              key={idx.track.id} idx={idx} pps={pps} t0={t0} t1={t1} fps={p.fps} entity={p.entity}
-              timeAt={timeAt} onSeek={p.onSeek} onPick={p.onPickEntity}
+              key={idx.track.id} idx={idx} pps={pps} t0={t0} t1={t1} fps={p.fps} entity={p.entity} touchPick={touchPick}
+              timeAt={timeAt} onSeek={p.onSeek} onPick={pick}
             />
           ))}
           {p.selection && <SelectionOverlay start={p.selection.start} end={p.selection.end} pps={pps} />}
@@ -378,13 +386,13 @@ function WaveformLane({ wave, duration, pps, view, timeAt, onSeek }: {
 const hueOf = (s: string) => [...s].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 7);
 
 interface TrackLaneProps {
-  idx: IndexedTrack; pps: number; t0: number; t1: number; fps: number; entity: EntityRef | null;
+  idx: IndexedTrack; pps: number; t0: number; t1: number; fps: number; entity: EntityRef | null; touchPick: { track: string; id: string } | null;
   timeAt: (clientX: number) => number;
   onSeek: (t: number) => void;
   onPick: (trackId: string, item: TimelineItem) => void;
 }
 
-const TrackLane = memo(function TrackLane({ idx, pps, t0, t1, fps, entity, timeAt, onSeek, onPick }: TrackLaneProps) {
+const TrackLane = memo(function TrackLane({ idx, pps, t0, t1, fps, entity, touchPick, timeAt, onSeek, onPick }: TrackLaneProps) {
   const { track } = idx;
   const items = visibleItems(idx, t0, t1);
   const isWords = track.id === "words";
@@ -410,7 +418,7 @@ const TrackLane = memo(function TrackLane({ idx, pps, t0, t1, fps, entity, timeA
       <div className="lane-label" title={track.label}>{track.label}<span className="lane-count">{track.items.length}</span></div>
       <div className="lane-track" style={{ left: GUTTER }} onClick={(e) => onSeek(timeAt(e.clientX))}>
         {items.map((it) => {
-          const selected = entity?.track === track.id && entity.id === it.id;
+          const selected = (entity?.track === track.id && entity.id === it.id) || (touchPick?.track === track.id && touchPick.id === it.id);
           const tip = `${it.label ?? it.id} · ${formatSpan(it.start, itemEnd(it), fps)}`;
           if (track.kind === "markers") {
             const speakerChange = it.meta?.speakerChange === true;

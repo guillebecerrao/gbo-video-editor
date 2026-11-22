@@ -595,3 +595,33 @@ select { background: var(--bg); border: 1px solid var(--line-2); border-radius: 
   .toasts { left: 12px; right: 12px; max-width: none; bottom: calc(var(--toast-lift, 76px) + env(safe-area-inset-bottom)); }
   .modal-backdrop { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 }
+
+/* ---- BL-029 touch gestures ---- */
+/* The browser must not claim these gestures (scroll/zoom) or it cancels the pointer stream (`pointercancel`). */
+.frame-layer.drawing, .region-rect.draft, .region-rect.live, .region-point.draft, .handle, .tl-grip, .ruler-track {
+  touch-action: none;
+}
+.frame-layer.drawing { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+
+/* Finger: every small control gets an invisible >= 44x44 hit area centred on it. */
+@media (pointer: coarse) {
+  .icon-btn, .chip-x { position: relative; }
+  .icon-btn::after, .chip-x::after, .handle::after {
+    content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%);
+  }
+
+  .tl-grip { top: -16px; height: 32px; }
+
+  /* timeline markers: 44 px wide, lane-height-plus tall; the glyph keeps its size */
+  .marker { width: 44px; margin-left: -22px; top: -11px; bottom: -11px; }
+  .marker::before { left: 21.5px; top: 15px; bottom: 15px; }
+  .marker::after { left: 18.5px; top: 14px; }
+  .marker.speaker-change::before { left: 21px; top: 13px; bottom: 13px; }
+  .marker-label { left: 34px; top: 16px; }
+
+  /* comment markers: a visible glyph plus a larger invisible hit area (clip-path would cut it, so the diamond is drawn by ::before) */
+  .cm::after { content: ""; position: absolute; inset: -16px -17px; }
+  .cm.point { clip-path: none; background: none; }
+  .cm.point::before { content: ""; position: absolute; inset: 0; background: var(--st); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+  .cm.point.resolved::before { background: var(--cm-resolved); }
+}
