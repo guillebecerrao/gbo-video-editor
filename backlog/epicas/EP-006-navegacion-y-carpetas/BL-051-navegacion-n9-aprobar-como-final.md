@@ -46,3 +46,4 @@ Parte N9 de `backlog/epicas/EP-006-navegacion-y-carpetas/SPEC.md` (§8.2 y N9 de
 ## Registro
 
 - 2026-11-22 — creado (SPEC EP-006, decisiones de Guillermo 2026-11-22).
+- 2026-11-22 — criterio adicional (decisión de Guillermo): al aprobar una variante como final, el nombre en `final/` no lleva la letra de la variante.

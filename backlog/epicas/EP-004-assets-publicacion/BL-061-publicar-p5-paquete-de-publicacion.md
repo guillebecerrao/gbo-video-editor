@@ -44,3 +44,4 @@ Parte P5 de `backlog/epicas/EP-004-assets-publicacion/SPEC.md` (§4, §6 y P5 de
 ## Registro
 
 - 2026-11-22 — creado (SPEC EP-004, decisiones de Guillermo 2026-11-22).
+- 2026-11-22 — criterio adicional (decisión de Guillermo): al aprobar una variante como final, el nombre en `final/` no lleva la letra de la variante.
