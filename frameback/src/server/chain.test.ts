@@ -1,4 +1,7 @@
-/** BL-074 / BL-075: the version chain survives deliver.py archiving the previous version into entregas/anteriores/. */
+/**
+ * BL-074 / BL-075: the version chain survives deliver.py archiving the previous version into
+ * entregas/<piece>/anteriores/ (BL-090), and into the flat entregas/anteriores/ of the pre-piece template.
+ */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { promises as fs } from "node:fs";
 import os from "node:os";
@@ -30,12 +33,13 @@ const rid = (v: number) => NAME(v, "mp4").replace(/\.mp4$/, "");
  * deliver.py layout: v01 archived in entregas/anteriores/ (video, sidecar, review/<stem>/), v02 current in entregas/
  * with its review. v01's nextVideo is still `../../<v02>` (it resolved before archiving) and v02.previous = v01's id.
  */
-async function deliverLayout() {
+type Kind = "piece" | "piece-no-manifest" | "flat";
+async function deliverLayout(kind: Kind = "piece") {
   const doc = JSON.parse(await fs.readFile(path.join(FIX, "prewritten.script.json"), "utf8"));
   const root = path.join(tmp, `2026-11-22_ia_entrevista-calle${++n}`);
-  const ent = path.join(root, "entregas"), old = path.join(ent, "anteriores");
+  const ent = kind === "flat" ? path.join(root, "entregas") : path.join(root, "entregas", "reel"), old = path.join(ent, "anteriores");
   await fs.mkdir(old, { recursive: true });
-  await fs.writeFile(path.join(root, "proyecto.json"), JSON.stringify({ schemaVersion: 1, kind: "frameback.project" }));
+  if (kind !== "piece-no-manifest") await fs.writeFile(path.join(root, "proyecto.json"), JSON.stringify({ schemaVersion: 1, kind: "frameback.project" }));
   const v1 = path.join(ent, NAME(1)), v2 = path.join(ent, NAME(2));
   await fs.writeFile(v1, Buffer.alloc(2000, 5));
   await fs.writeFile(v2, Buffer.alloc(2000, 6));
@@ -60,9 +64,9 @@ async function openArchived(f: { v1: string }) {
   return ((await (await post("/api/reviews", { video: f.v1 })).json()) as { rid: string }).rid;
 }
 
-describe("version chain after deliver.py archives the previous version (BL-074)", () => {
+describe.each(["piece", "piece-no-manifest", "flat"] as const)("version chain after deliver.py archives the previous version (BL-074, layout: %s)", (kind) => {
   it("next and previous resolve by name; the repaired path persists and is logged once", async () => {
-    const f = await deliverLayout();
+    const f = await deliverLayout(kind);
     expect((await S.readReview(f.dir1)).nextVideo).toBe(`../../${NAME(2)}`);
     const a = await openArchived(f);
     const next = await api(`/media/${a}/next`);
@@ -84,7 +88,7 @@ describe("version chain after deliver.py archives the previous version (BL-074)"
   });
 
   it("ambiguity answers 409 with the candidates and changes nothing", async () => {
-    const f = await deliverLayout();
+    const f = await deliverLayout(kind);
     const a = await openArchived(f);
     // the stored path is dead and two files are the next version (v02.mp4 and v02.mov): never guess
     await fs.writeFile(path.join(f.dir1, "review.json"), JSON.stringify({ ...(await S.readReview(f.dir1)), nextVideo: "../../gone.mp4" }));
@@ -93,7 +97,8 @@ describe("version chain after deliver.py archives the previous version (BL-074)"
     expect(res.status).toBe(409);
     const body = (await res.json()) as { code: string; candidates: string[] };
     expect(body.code).toBe("ambiguous");
-    expect(body.candidates).toEqual([`entregas/${NAME(2, "mov")}`, `entregas/${NAME(2)}`]);
+    const at = kind === "flat" ? "entregas" : "entregas/reel";
+    expect(body.candidates).toEqual([`${at}/${NAME(2, "mov")}`, `${at}/${NAME(2)}`]);
     expect(JSON.stringify(body)).not.toContain(tmp);
     expect((await S.readReview(f.dir1)).nextVideo).toBe("../../gone.mp4");
     expect((await S.readEvents(f.dir1)).some((e) => e.type === "review.link_repaired")).toBe(false);
@@ -134,9 +139,9 @@ describe("version chain after deliver.py archives the previous version (BL-074)"
   });
 });
 
-describe("script versions with an archived previous review (BL-075)", () => {
+describe.each(["piece", "flat"] as const)("script versions with an archived previous review (BL-075, layout: %s)", (kind) => {
   it("lists the archived v01 and fetches it", async () => {
-    const f = await deliverLayout();
+    const f = await deliverLayout(kind);
     const list = (await (await api(`/api/reviews/${f.r2}/script-versions`)).json()) as { versions: { id: string; label: string; isCurrent: boolean }[] };
     expect(list.versions.map((v) => [v.id, v.label, v.isCurrent])).toEqual([[rid(1), "v1", false], [rid(2), "v2", true], ["original", "Original", false]]);
     const doc = (await (await api(`/api/reviews/${f.r2}/script-versions/${rid(1)}`)).json()) as { script: { title: string } };
@@ -144,7 +149,7 @@ describe("script versions with an archived previous review (BL-075)", () => {
   });
 
   it("a v02 first opened after archiving carries its comments by target from the archived review", async () => {
-    const f = await deliverLayout();
+    const f = await deliverLayout(kind);
     await fs.rm(f.dir2, { recursive: true });
     await post("/api/reviews", { video: f.v2 });
     const carried = (await S.listComments(f.dir2)).filter((c) => c.carriedFrom);

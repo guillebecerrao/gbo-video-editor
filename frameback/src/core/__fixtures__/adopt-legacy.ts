@@ -139,22 +139,22 @@ export async function buildMinistraLike(parent: string, folder = "2026-11-05_gob
 
 /**
  * Shape of the project "edit/ with review/, no brief" (HelloWorld-like, BL-085): lowercase raw/, edit/ with
- * hello-world_v1..v3 and their reviews (one with a stopped agent cursor), a subfolder of animations and workshop files.
+ * yt_hello-world_v1..v3 and their reviews (one with a stopped agent cursor), a subfolder of animations and workshop files.
  */
 export async function buildHelloWorldLike(parent: string, folder = "HelloWorld-Frameback"): Promise<string> {
   const root = path.join(parent, folder);
   put(root, "raw/clip-001.mov", "c1");
   put(root, "raw/clip-002.mov", "c2");
-  put(root, "edit/hello-world_v1.mp4", "hw1");
-  put(root, "edit/hello-world_v2.mp4", "hw2 longer");
-  put(root, "edit/hello-world_v3.mp4", "hw3 even longer");
-  put(root, "edit/hello-world_v3.srt", "1\n");
-  put(root, "edit/hello-world_v2.timeline.json", { tracks: [] });
+  put(root, "edit/yt_hello-world_v1.mp4", "hw1");
+  put(root, "edit/yt_hello-world_v2.mp4", "hw2 longer");
+  put(root, "edit/yt_hello-world_v3.mp4", "hw3 even longer");
+  put(root, "edit/yt_hello-world_v3.srt", "1\n");
+  put(root, "edit/yt_hello-world_v2.timeline.json", { tracks: [] });
   put(root, "edit/animations/lower-third_v2.mp4", "anim");
   put(root, "edit/transcripts/raw.json", {});
   put(root, "edit/master.srt", "1\n");
-  await chain(root, "edit", ["hello-world_v1", "hello-world_v2", "hello-world_v3"], [1, 2, 1]);
-  const rd3 = path.join(root, "edit", "review", "hello-world_v3");
+  await chain(root, "edit", ["yt_hello-world_v1", "yt_hello-world_v2", "yt_hello-world_v3"], [1, 2, 1]);
+  const rd3 = path.join(root, "edit", "review", "yt_hello-world_v3");
   await writeCursorFile(rd3, "watch", { seq: 3, kind: "watch", heartbeatAt: "2026-11-01T12:00:00.000Z", ttlMs: 20_000, startedAt: "2026-11-01T11:00:00.000Z", stoppedAt: "2026-11-01T12:00:01.000Z" });
   return root;
 }

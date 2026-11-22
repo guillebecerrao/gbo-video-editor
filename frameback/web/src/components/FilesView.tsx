@@ -24,6 +24,7 @@ import {
   formatDate,
   formatSize,
   mainShortcuts,
+  pieceChips,
   mimeOf,
   offersSaveToPhone,
   parentDir,
@@ -214,6 +215,16 @@ export function FilesView({ projectPath, principal, dir: dirProp, onDirChange, o
             Unclassified{project ? ` (${project.unclassified.length})` : ""}
           </button>
         </nav>
+
+        {!inUnclassified && pieceChips(dir, shortcuts).length > 0 && (
+          <nav className="files-shortcuts files-pieces" aria-label="Pieces">
+            {pieceChips(dir, shortcuts).map((p) => (
+              <button key={p.dir} type="button" className="files-chip files-chip--piece" aria-current={p.current ? "page" : undefined} onClick={() => go(p.dir)} title={`${p.dir}/`}>
+                {p.id}
+              </button>
+            ))}
+          </nav>
+        )}
 
         <nav className="files-crumbs" aria-label="Folder">
           {crumbs.map((c, i) => (

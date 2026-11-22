@@ -506,6 +506,68 @@ describe("legacy projects (BL-086)", () => {
   });
 });
 
+describe("piece folders (BL-090)", () => {
+  const MULTI = "2026-11-22_ia_charla-larga";
+  const at = (...p: string[]) => path.join(root, MULTI, ...p);
+  const mk = (rel: string) => {
+    mkdirSync(path.dirname(at(...rel.split("/"))), { recursive: true });
+    video(MULTI, ...rel.split("/"));
+  };
+  beforeAll(() => {
+    mkdirSync(at("raw"), { recursive: true });
+    writeFileSync(at("proyecto.json"), JSON.stringify({ schemaVersion: 1, kind: "frameback.project", pieces: [{ id: "yt" }, { id: "reel-1-hook" }, { id: "reel-2-consejo" }] }));
+    for (const f of [
+      "entregas/yt/ia_charla-larga_yt_v03.mp4",
+      "entregas/yt/ia_charla-larga_yt_thumb-16x9_v02.jpg",
+      "entregas/yt/anteriores/ia_charla-larga_yt_v02.mp4",
+      "entregas/reel-1-hook/ia_charla-larga_reel-1-hook_v02.mp4",
+      "entregas/reel-1-hook/anteriores/ia_charla-larga_reel-1-hook_v01.mp4",
+      "entregas/reel-2-consejo/ia_charla-larga_reel-2-consejo_v01.mp4",
+      "entregas/reel-2-consejo/ia_charla-larga_yt_v09.mp4", // wrong piece folder
+      "entregas/muestras/01_graficos.mp4", // not a piece folder
+      "final/reel-1-hook/ia_charla-larga_reel-1-hook_final.mp4",
+    ])
+      mk(f);
+  });
+
+  it("the detail buckets every piece from its folder; finals per piece; misplaced files are unclassified", async () => {
+    const d = await detail(MULTI);
+    expect(d.pieces.map((p) => p.id)).toEqual(["yt", "reel-1-hook", "reel-2-consejo"]);
+    const video = (id: string) => d.pieces.find((p) => p.id === id)!.artifacts.find((a) => a.artifact === "video")!;
+    expect(video("yt").current.map((f) => f.path)).toEqual(["entregas/yt/ia_charla-larga_yt_v03.mp4"]);
+    expect(video("yt").previous.map((f) => f.path)).toEqual(["entregas/yt/anteriores/ia_charla-larga_yt_v02.mp4"]);
+    expect(video("reel-1-hook").final?.file).toBe("final/reel-1-hook/ia_charla-larga_reel-1-hook_final.mp4");
+    expect(d.unclassified.map((f) => f.path).sort()).toEqual(["entregas/muestras", "entregas/reel-2-consejo/ia_charla-larga_yt_v09.mp4"]);
+    expect(d.project.currentVersion).toBe(3); // main piece = the first declared (yt)
+  });
+
+  it("reviewables list the piece folders (current + anteriores) with their piece; reviews inside piece folders are found", async () => {
+    expect((await openReview(MULTI, "entregas/reel-1-hook/ia_charla-larga_reel-1-hook_v02.mp4")).status).toBe(200);
+    expect((await openReview(MULTI, "entregas/yt/anteriores/ia_charla-larga_yt_v02.mp4")).status).toBe(200);
+    expect((await openReview(MULTI, "entregas/muestras/01_graficos.mp4")).status).toBe(400);
+    expect((await openReview(MULTI, "final/reel-1-hook/ia_charla-larga_reel-1-hook_final.mp4")).status).toBe(400);
+    const d = await detail(MULTI);
+    const rows = Object.fromEntries(d.reviewables.map((r) => [r.file, r]));
+    expect(Object.keys(rows).sort()).toEqual([
+      "entregas/reel-1-hook/anteriores/ia_charla-larga_reel-1-hook_v01.mp4",
+      "entregas/reel-1-hook/ia_charla-larga_reel-1-hook_v02.mp4",
+      "entregas/reel-2-consejo/ia_charla-larga_reel-2-consejo_v01.mp4",
+      "entregas/yt/anteriores/ia_charla-larga_yt_v02.mp4",
+      "entregas/yt/ia_charla-larga_yt_v03.mp4",
+    ]);
+    expect(rows["entregas/reel-1-hook/ia_charla-larga_reel-1-hook_v02.mp4"]).toMatchObject({ piece: "reel-1-hook", review: { state: "reviewing" } });
+    expect(rows["entregas/yt/anteriores/ia_charla-larga_yt_v02.mp4"]).toMatchObject({ piece: "yt", dir: "entregas/yt/anteriores", review: { state: "reviewing" } });
+    expect(d.reviews.map((r) => r.file).sort()).toEqual(["entregas/reel-1-hook/ia_charla-larga_reel-1-hook_v02.mp4", "entregas/yt/anteriores/ia_charla-larga_yt_v02.mp4"]);
+  });
+
+  it("an adopted legacy name in a piece folder is reviewable and takes the folder's piece", async () => {
+    mk("entregas/reel-2-consejo/anteriores/reel_v6.mp4");
+    expect((await openReview(MULTI, "entregas/reel-2-consejo/anteriores/reel_v6.mp4")).status).toBe(200);
+    const row = (await detail(MULTI)).reviewables.find((r) => r.file === "entregas/reel-2-consejo/anteriores/reel_v6.mp4");
+    expect(row).toMatchObject({ piece: "reel-2-consejo", version: 6, openable: true });
+  });
+});
+
 describe("capabilities", () => {
   it("a reviewer principal is denied (403) on every project route", async () => {
     const outer = express();

@@ -16,7 +16,7 @@ interface ChainItem { reviewId: string; dir: string; isCurrent: boolean }
 
 /**
  * The review itself, then its `previous` reviews, newest first. The previous review is the sibling folder, or (BL-075)
- * the same review archived in `entregas/anteriores/review/`, resolved by name inside the project (see chain.ts).
+ * the same review archived in `entregas/<piece>/anteriores/review/` (or the flat `entregas/anteriores/review/`), resolved by name inside the project (see chain.ts).
  * Cycles, missing and ambiguous reviews end it.
  */
 async function chainOf(reviewDir: string): Promise<ChainItem[]> {

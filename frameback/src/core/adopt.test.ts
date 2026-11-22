@@ -110,7 +110,7 @@ describe("planAdopt: dry-run writes nothing", () => {
     const text = run();
     expect(text.status).toBe(0);
     expect(text.stdout).toMatch(/status: ready +planHash: [0-9a-f]{64}/);
-    expect(text.stdout).toContain("edit/reel_v3.mp4  ->  entregas/reel_v3.mp4");
+    expect(text.stdout).toContain("edit/reel_v3.mp4  ->  entregas/reel/reel_v3.mp4");
     expect(text.stdout).toContain("Nothing was written.");
     const json = run("--json");
     expect(json.status).toBe(0);
@@ -127,26 +127,26 @@ describe("planAdopt: dry-run writes nothing", () => {
 });
 
 describe("layout A: flat edit/ with reel_vN, review/<stem>/ and _reemplazados/", () => {
-  it("latest to entregas/, the rest to entregas/anteriores/, each with sidecars and review", async () => {
+  it("latest to entregas/reel/, the rest to entregas/reel/anteriores/, each with sidecars and review", async () => {
     const root = buildFlatReel(tmp);
     const p = await planAdopt(root);
     expect(p.status).toBe("ready");
     assertInvariants(root, p);
     const m = moves(p);
     expect(m).toEqual([
-      "edit/reel_v3.mp4 -> entregas/reel_v3.mp4",
-      "edit/reel_v3.srt -> entregas/reel_v3.srt",
-      "edit/reel_v3.timeline.json -> entregas/reel_v3.timeline.json",
-      "edit/review/reel_v3 -> entregas/review/reel_v3",
-      "edit/reel_v2.mp4 -> entregas/anteriores/reel_v2.mp4",
-      "edit/reel_v2.srt -> entregas/anteriores/reel_v2.srt",
-      "edit/review/reel_v2 -> entregas/anteriores/review/reel_v2",
-      "edit/reel_v1.mp4 -> entregas/anteriores/reel_v1.mp4",
-      "edit/review/reel_v1 -> entregas/anteriores/review/reel_v1",
+      "edit/reel_v3.mp4 -> entregas/reel/reel_v3.mp4",
+      "edit/reel_v3.srt -> entregas/reel/reel_v3.srt",
+      "edit/reel_v3.timeline.json -> entregas/reel/reel_v3.timeline.json",
+      "edit/review/reel_v3 -> entregas/reel/review/reel_v3",
+      "edit/reel_v2.mp4 -> entregas/reel/anteriores/reel_v2.mp4",
+      "edit/reel_v2.srt -> entregas/reel/anteriores/reel_v2.srt",
+      "edit/review/reel_v2 -> entregas/reel/anteriores/review/reel_v2",
+      "edit/reel_v1.mp4 -> entregas/reel/anteriores/reel_v1.mp4",
+      "edit/review/reel_v1 -> entregas/reel/anteriores/review/reel_v1",
     ]);
     // dirs created: template + the review parents
     expect(p.ops.filter((o) => o.op === "mkdir").map((o) => o.to)).toEqual(
-      expect.arrayContaining(["contexto", "entregas", "final", "entregas/anteriores", "entregas/review", "entregas/anteriores/review"]),
+      expect.arrayContaining(["contexto", "entregas", "final", "entregas/reel", "entregas/reel/anteriores", "entregas/reel/review", "entregas/reel/anteriores/review"]),
     );
     // ambiguous things are untouched with a reason, nothing silently dropped
     const un = Object.fromEntries(p.untouched.map((u) => [u.path, u.reason]));
@@ -165,12 +165,12 @@ describe("layout A: flat edit/ with reel_vN, review/<stem>/ and _reemplazados/",
     const root = buildFlatReel(tmp);
     const p = await planAdopt(root);
     const rw = Object.fromEntries(p.ops.filter((o) => o.op === "rewrite-review").map((o) => [o.to, o]));
-    expect(rw["entregas/anteriores/review/reel_v2/review.json"].edits).toEqual([
+    expect(rw["entregas/reel/anteriores/review/reel_v2/review.json"].edits).toEqual([
       { field: "nextVideo", from: "../../reel_v3.mp4", to: "../../../reel_v3.mp4" },
-      { field: "timeline.sourceFile", from: "../../edl.json", to: "../../../../edit/edl.json" },
+      { field: "timeline.sourceFile", from: "../../edl.json", to: "../../../../../edit/edl.json" },
     ]);
-    expect(rw["entregas/anteriores/review/reel_v2/review.json"].backup).toBe("entregas/anteriores/review/reel_v2/review.json.bak");
-    expect(rw["entregas/review/reel_v3/review.json"].edits).toEqual([{ field: "timeline.sourceFile", from: "../../edl.json", to: "../../../edit/edl.json" }]);
+    expect(rw["entregas/reel/anteriores/review/reel_v2/review.json"].backup).toBe("entregas/reel/anteriores/review/reel_v2/review.json.bak");
+    expect(rw["entregas/reel/review/reel_v3/review.json"].edits).toEqual([{ field: "timeline.sourceFile", from: "../../edl.json", to: "../../../../edit/edl.json" }]);
     expect(Object.keys(rw)).toHaveLength(3); // video.file stays valid (video and review move together)
   });
 
@@ -193,8 +193,8 @@ describe("layout A: flat edit/ with reel_vN, review/<stem>/ and _reemplazados/",
       .concat("proyecto.json")
       .sort();
     expect(after.sort()).toEqual(expected);
-    // `frameback open entregas/anteriores/reel_v2.mp4` finds its review and its comments
-    const rd = reviewDirForVideo(path.join(root, "entregas/anteriores/reel_v2.mp4"));
+    // `frameback open entregas/reel/anteriores/reel_v2.mp4` finds its review and its comments
+    const rd = reviewDirForVideo(path.join(root, "entregas/reel/anteriores/reel_v2.mp4"));
     expect(existsSync(path.join(rd, "review.json"))).toBe(true);
     expect(readdirSync(path.join(rd, "comments")).sort()).toEqual(["c1.json", "c2.json"]);
     const r = JSON.parse(readFileSync(path.join(rd, "review.json"), "utf8"));
@@ -207,26 +207,118 @@ describe("layout A: flat edit/ with reel_vN, review/<stem>/ and _reemplazados/",
 });
 
 describe("layout B: preview_madre_v3 + edl/timeline sidecars", () => {
-  it("moves each base's latest with sidecars and review; covers likewise; leaves the workshop", async () => {
+  it("BL-090: no piece can be inferred (preview_madre, cover_charla): held back with a warning, nothing moves", async () => {
     const root = buildPreviewMadre(tmp);
     const p = await planAdopt(root);
     assertInvariants(root, p);
-    expect(moves(p)).toEqual([
-      "edit/cover_charla_v2.png -> entregas/cover_charla_v2.png",
-      "edit/cover_charla_v2.json -> entregas/cover_charla_v2.json",
-      "edit/preview_madre_v3.mp4 -> entregas/preview_madre_v3.mp4",
-      "edit/preview_madre_v3.srt -> entregas/preview_madre_v3.srt",
-      "edit/preview_madre_v3.timeline.json -> entregas/preview_madre_v3.timeline.json",
-      "edit/review/preview_madre_v3 -> entregas/review/preview_madre_v3",
-      "edit/preview_madre_v2.mp4 -> entregas/anteriores/preview_madre_v2.mp4",
-    ]);
-    expect(p.ops.filter((o) => o.op === "rewrite-review").map((o) => o.to)).toEqual(["entregas/review/preview_madre_v3/review.json"]);
-    // edl.json, edl/, transcript.json, scripts stay (not moved, not listed as moves)
-    expect(moves(p).join()).not.toMatch(/edl|transcript|check_frames/);
-    expect(p.warnings.some((w) => w.code === "no_piece")).toBe(true);
+    expect(moves(p)).toEqual([]);
+    expect(p.ops.filter((o) => o.op === "rewrite-review")).toEqual([]);
+    expect(p.warnings.filter((w) => w.code === "no_piece").map((w) => w.path)).toEqual(["edit/cover_charla_v2.png", "edit/preview_madre_v3.mp4"]);
+    const un = Object.fromEntries(p.untouched.map((u) => [u.path, u.reason]));
+    expect(un["edit/preview_madre_v2.mp4"]).toMatch(/no piece/);
+    expect(un["edit/preview_madre_v3.mp4"]).toMatch(/no piece/);
+    expect(p.summary.held).toBe(2);
     // BL-053 decision 3: a final-looking render is held back with a warning
     expect(p.untouched.find((u) => u.path === "edit/final_charla_v4.mp4")?.reason).toMatch(/looks final/);
     expect(p.warnings.find((w) => w.path === "edit/final_charla_v4.mp4")?.code).toBe("final_candidate");
+  });
+
+  it("BL-090: with a piece prefix (reel_madre_vN → reel) it moves to entregas/reel/ with sidecars and review; the cover follows the only piece", async () => {
+    const root = buildPreviewMadre(tmp);
+    for (const f of ["preview_madre_v2.mp4", "preview_madre_v3.mp4", "preview_madre_v3.srt", "preview_madre_v3.timeline.json"]) renameSync(path.join(root, "edit", f), path.join(root, "edit", f.replace("preview_", "reel_")));
+    renameSync(path.join(root, "edit/review/preview_madre_v3"), path.join(root, "edit/review/reel_madre_v3"));
+    const p = await planAdopt(root);
+    assertInvariants(root, p);
+    expect(moves(p)).toEqual([
+      "edit/cover_charla_v2.png -> entregas/reel/cover_charla_v2.png",
+      "edit/cover_charla_v2.json -> entregas/reel/cover_charla_v2.json",
+      "edit/reel_madre_v3.mp4 -> entregas/reel/reel_madre_v3.mp4",
+      "edit/reel_madre_v3.srt -> entregas/reel/reel_madre_v3.srt",
+      "edit/reel_madre_v3.timeline.json -> entregas/reel/reel_madre_v3.timeline.json",
+      "edit/review/reel_madre_v3 -> entregas/reel/review/reel_madre_v3",
+      "edit/reel_madre_v2.mp4 -> entregas/reel/anteriores/reel_madre_v2.mp4",
+    ]);
+    expect(moves(p).join()).not.toMatch(/edl|transcript|check_frames/);
+    expect(p.warnings.some((w) => w.code === "no_piece")).toBe(false);
+    expect((p.ops.find((o) => o.op === "write-manifest")!.content as { pieces: unknown }).pieces).toEqual([{ id: "reel" }]);
+  });
+});
+
+describe("BL-090: pieces, non-piece folders, flat projects", () => {
+  it("two video bases on one piece (reel_vN + reel_madre_vN) are ambiguous: both held back, nothing guessed", async () => {
+    const root = buildFlatReel(tmp);
+    put(root, "edit/reel_madre_v1.mp4");
+    put(root, "edit/reel_madre_v2.mp4");
+    const p = await planAdopt(root);
+    expect(moves(p).filter((m) => !m.startsWith("RAW/"))).toEqual([]);
+    expect(p.warnings.filter((w) => w.code === "ambiguous_piece").map((w) => w.path)).toEqual(["edit/reel_madre_v2.mp4", "edit/reel_v3.mp4"]);
+    expect(p.untouched.filter((u) => /ambiguous/.test(u.reason)).map((u) => u.path)).toEqual(["edit/reel_madre_v1.mp4", "edit/reel_madre_v2.mp4", "edit/reel_v1.mp4", "edit/reel_v2.mp4", "edit/reel_v3.mp4"]);
+  });
+
+  it("several pieces with the convention go each to its folder; a cover of no piece is held when there are several", async () => {
+    const root = path.join(tmp, "2026-11-20_ia_charla");
+    put(root, "brief.md");
+    put(root, "edit/ia_charla_yt_v01.mp4");
+    put(root, "edit/ia_charla_yt_v02.mp4");
+    put(root, "edit/ia_charla_reel-1-hook_v01.mp4");
+    put(root, "edit/ia_charla_reel-2-consejo_v03.mp4");
+    put(root, "edit/ia_charla_yt_thumb-16x9_v01.jpg");
+    put(root, "edit/cover_A_v1.png");
+    const p = await planAdopt(root);
+    assertInvariants(root, p);
+    expect(moves(p).sort()).toEqual([
+      "edit/ia_charla_reel-1-hook_v01.mp4 -> entregas/reel-1-hook/ia_charla_reel-1-hook_v01.mp4",
+      "edit/ia_charla_reel-2-consejo_v03.mp4 -> entregas/reel-2-consejo/ia_charla_reel-2-consejo_v03.mp4",
+      "edit/ia_charla_yt_thumb-16x9_v01.jpg -> entregas/yt/ia_charla_yt_thumb-16x9_v01.jpg",
+      "edit/ia_charla_yt_v01.mp4 -> entregas/yt/anteriores/ia_charla_yt_v01.mp4",
+      "edit/ia_charla_yt_v02.mp4 -> entregas/yt/ia_charla_yt_v02.mp4",
+    ]);
+    // the conventional thumb goes with its piece; a free-named cover cannot pick one of three pieces
+    expect(p.warnings.find((w) => w.path === "edit/cover_A_v1.png")).toMatchObject({ code: "no_piece" });
+  });
+
+  it("entregas/muestras (not a piece folder) is untouched, never a target, and does not collide", async () => {
+    const root = buildFlatReel(tmp);
+    put(root, "entregas/muestras/01_graficos.mp4");
+    put(root, "entregas/muestras/LEEME.md");
+    const before = snapshot(path.join(root, "entregas/muestras"));
+    const p = await planAdopt(root);
+    expect(p.status).toBe("ready");
+    expect(p.untouched.find((u) => u.path === "entregas/muestras")?.reason).toMatch(/not a piece folder/);
+    for (const o of p.ops) for (const r of [o.from, o.to]) expect((r ?? "").startsWith("entregas/muestras")).toBe(false);
+    applyForTest(root, p);
+    expect(snapshot(path.join(root, "entregas/muestras"))).toEqual(before);
+  });
+
+  it("a final/reel/ made by hand (names outside the convention) is untouched, not registered, reported as a warning", async () => {
+    const root = buildFlatReel(tmp);
+    for (const f of ["final_reels_v11.mp4", "final_reels_v11.srt", "portada_reel_final.jpg", "final_reels_v11_solo-voz.mp4"]) put(root, `final/reel/${f}`, f);
+    const before = snapshot(path.join(root, "final"));
+    const p = await planAdopt(root);
+    expect(p.status).toBe("ready");
+    expect(p.conflicts).toEqual([]);
+    const w = p.warnings.find((x) => x.code === "final_by_hand")!;
+    expect(w.path).toBe("final/reel");
+    expect(w.message).toMatch(/4 file\(s\).*final_reels_v11\.mp4.*does not register|leaves them exactly as they are/);
+    expect(w.message).toMatch(/Approve as final/);
+    for (const o of p.ops) for (const r of [o.from, o.to]) expect((r ?? "").startsWith("final/")).toBe(false);
+    expect(p.ops.some((o) => o.op === "mkdir" && o.to === "final")).toBe(false);
+    expect((p.ops.find((o) => o.op === "write-manifest")!.content as { finals: unknown }).finals).toEqual({});
+    applyForTest(root, p);
+    expect(snapshot(path.join(root, "final"))).toEqual(before);
+  });
+
+  it("an adopted project with the flat layout: already_adopted + a flat_layout warning (still read, not migrated)", async () => {
+    const root = path.join(tmp, "2026-11-20_ia_plano");
+    put(root, "proyecto.json", { schemaVersion: 1, kind: "frameback.project" });
+    put(root, "entregas/ia_plano_reel_v02.mp4");
+    put(root, "entregas/anteriores/ia_plano_reel_v01.mp4");
+    put(root, "final/ia_plano_reel_final.mp4");
+    const p = await planAdopt(root);
+    expect(p.status).toBe("already_adopted");
+    expect(p.ops).toEqual([]);
+    expect(p.warnings.map((w) => `${w.code}:${w.path}`)).toEqual(["flat_layout:entregas", "flat_layout:entregas/anteriores", "flat_layout:final"]);
+    expect(p.warnings[0].message).toMatch(/entregas\/<piece>\//);
   });
 });
 
@@ -242,13 +334,15 @@ describe("naming convention files", () => {
     expect(p.warnings).toEqual([]);
     const mf = p.ops.find((o) => o.op === "write-manifest")!;
     expect((mf.content as { pieces: { id: string }[] }).pieces.map((x) => x.id)).toEqual(["reel-1-hook", "reel-2-backstage", "yt"]);
+    expect(moves(p)).toContain("edit/ia_entrevista_reel-1-hook_v01.mp4 -> entregas/reel-1-hook/anteriores/ia_entrevista_reel-1-hook_v01.mp4");
+    expect(moves(p)).toContain("edit/ia_entrevista_yt_v03.mp4 -> entregas/yt/ia_entrevista_yt_v03.mp4");
   });
 });
 
 describe("conflicts and ambiguity are flagged, never guessed", () => {
   it("collision: an existing target holds the whole base back (nothing half-moved)", async () => {
     const root = buildFlatReel(tmp);
-    put(root, "entregas/reel_v3.mp4", "other");
+    put(root, "entregas/reel/reel_v3.mp4", "other");
     const p = await planAdopt(root);
     expect(p.status).toBe("partial");
     expect(p.conflicts.map((c) => [c.path, c.code])).toEqual([["edit/reel_v3.mp4", "collision"]]);
@@ -322,7 +416,7 @@ describe("conflicts and ambiguity are flagged, never guessed", () => {
     put(root, "edit/reel_v3.wav");
     const p = await planAdopt(root);
     expect(p.untouched.find((u) => u.path === "edit/reel_v3.wav")?.reason).toMatch(/not a recognised sidecar/);
-    expect(moves(p)).not.toContain("edit/reel_v3.wav -> entregas/reel_v3.wav");
+    expect(moves(p)).not.toContain("edit/reel_v3.wav -> entregas/reel/reel_v3.wav");
   });
 
   it("an orphan review is untouched; an unreadable review.json warns but still travels", async () => {
@@ -332,7 +426,7 @@ describe("conflicts and ambiguity are flagged, never guessed", () => {
     const p = await planAdopt(root);
     expect(p.untouched.find((u) => u.path === "edit/review/ghost_v9")?.reason).toMatch(/review without a video/);
     expect(p.warnings.some((w) => w.code === "review_unreadable")).toBe(true);
-    expect(moves(p)).toContain("edit/review/reel_v3 -> entregas/review/reel_v3");
+    expect(moves(p)).toContain("edit/review/reel_v3 -> entregas/reel/review/reel_v3");
   });
 
   it("an existing valid manifest = nothing to adopt; an invalid one blocks", async () => {

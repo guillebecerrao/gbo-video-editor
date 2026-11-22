@@ -5,10 +5,16 @@
  * human-reviewable plan to move an in-progress project into the v1 template (PROTOCOL §9.2):
  *
  *  - Move-only: never renames, deletes or overwrites. Names are kept as they are (a legacy `reel_v2.mp4` lands in
- *    `entregas/` unchanged and is reported as `legacy_name`).
+ *    `entregas/reel/` unchanged and is reported as `legacy_name`).
  *  - `RAW/` → `raw/` file by file; loose `<base>_vN.<video>` in `edit/` or the project root → the highest N of each base
- *    to `entregas/`, the rest to `entregas/anteriores/`; versioned covers/thumbs likewise. Every unit travels together:
- *    video + its sidecars (`<stem>.srt|vtt|ass|json|timeline.json|script.json`) + its `review/<stem>/` directory.
+ *    to `entregas/<piece>/`, the rest to `entregas/<piece>/anteriores/` (BL-090: every piece has its own folder, also a
+ *    single one); versioned covers/thumbs likewise. Every unit travels together: video + its sidecars
+ *    (`<stem>.srt|vtt|ass|json|timeline.json|script.json`) + its `review/<stem>/` directory.
+ *  - The piece: the one of a conventional name (`parseAssetName`); for a legacy name, the base when it is a piece id
+ *    (`reel_v6` → `reel`) or its first `_` word (`reel_madre_v2` → `reel`). Two video bases that land on one piece are
+ *    `ambiguous_piece`, a video base without a piece is `no_piece`: both held back (with sidecars and review). A cover
+ *    without a piece goes to the only video piece of the plan, else it is held back too. Sub-folders of `entregas/`
+ *    that are not piece folders (`entregas/muestras/`) are never touched.
  *  - A base whose units have ANY conflict is held back as a whole (never half-moved).
  *  - Anything ambiguous is `untouched` with a reason; symlinks, collisions, volume crossings, locked reviews and bad
  *    targets are `conflicts` with a stable `code`.
@@ -34,6 +40,9 @@ import {
   PIECE_RE,
   ProjectManifest,
   classify,
+  flatDirs,
+  pieceDirs,
+  resolveLayout,
   mediaKindOf,
   parseAssetName,
   parseManifest,
@@ -77,7 +86,7 @@ export interface AdoptConflict {
 
 export interface AdoptWarning {
   path: string;
-  code: "legacy_name" | "no_piece" | "folder_name" | "review_unreadable" | "review_path_outside" | "final_candidate";
+  code: "legacy_name" | "no_piece" | "ambiguous_piece" | "flat_layout" | "final_by_hand" | "folder_name" | "review_unreadable" | "review_path_outside" | "final_candidate";
   message: string;
 }
 
@@ -238,7 +247,17 @@ export async function planAdopt(dirArg: string, opts: AdoptOptions = {}): Promis
     }
     sources.push([manifestEnt.name, manifestEnt.mtimeMs, manifestEnt.size]);
     if (verdict) conflicts.push({ path: manifestEnt.name, code: "invalid_manifest", reason: `${verdict}; fix or remove it by hand, adopt will not touch it` });
-    else untouched.push({ path: manifestEnt.name, reason: "the project already has a valid manifest (template v1): nothing to adopt" });
+    else {
+      untouched.push({ path: manifestEnt.name, reason: "the project already has a valid manifest (template v1): nothing to adopt" });
+      // BL-090: an adopted project with the flat pre-piece layout stays readable; adopt does not migrate it, it says so
+      const parsed = parseManifest(await fsp.readFile(path.join(root, manifestEnt.name)));
+      const flat = flatDirs(parsed.ok ? resolveLayout(parsed.manifest) : DEFAULT_LAYOUT);
+      for (const d of [flat.deliveries, flat.previous, flat.final]) {
+        const files = ((await list(d)) ?? []).filter((e) => e.kind === "file" && parseAssetName(e.name).ok && !e.name.startsWith("."));
+        if (files.length)
+          warnings.push({ path: d, code: "flat_layout", message: `${files.length} file(s) directly in ${d}/ (flat layout, before piece folders): still read, but each piece now has its own folder (${pieceDirs(parsed.ok ? resolveLayout(parsed.manifest) : DEFAULT_LAYOUT, "<piece>")[d === flat.final ? "final" : d === flat.previous ? "previous" : "deliveries"]}/); adopt does not migrate an adopted project, move them by hand` });
+      }
+    }
     return finish(verdict ? "blocked" : "already_adopted");
   }
 
@@ -397,7 +416,7 @@ export async function planAdopt(dirArg: string, opts: AdoptOptions = {}): Promis
       if (found.length)
         untouched.push({
           path: join(d, e.name),
-          reason: `subfolder with ${found.length} versioned media file(s) (e.g. ${found.slice(0, 2).join(", ")}); not moved automatically, decide by hand (older versions could go to ${layout.previous}/)`,
+          reason: `subfolder with ${found.length} versioned media file(s) (e.g. ${found.slice(0, 2).join(", ")}); not moved automatically, decide by hand (older versions could go to ${layout.deliveries}/<piece>/${layout.previous}/)`,
         });
     }
   }
@@ -411,12 +430,62 @@ export async function planAdopt(dirArg: string, opts: AdoptOptions = {}): Promis
     }
   }
 
+  // sub-folders of entregas/ that are not piece folders (`entregas/muestras/`): never touched, said once
+  for (const e of (await list(layout.deliveries)) ?? []) {
+    if (e.kind === "dir" && !e.name.startsWith(".") && e.name !== REVIEW_DIR_NAME && !PIECE_RE.test(e.name))
+      untouched.push({ path: join(layout.deliveries, e.name), reason: `not a piece folder; adopt leaves it as it is (pieces go to ${layout.deliveries}/<piece>/)` });
+  }
+
+  // files already under final/ (put there by hand before adopting): never touched, never registered in `finals`
+  // (a manifest pointer is written only by "Approve as final"); said once per folder, as a warning, not a conflict
+  const finalDirs: string[] = [];
+  const finalTop = (await list(layout.final)) ?? [];
+  if (finalTop.some((e) => e.kind !== "dir" && !e.name.startsWith("."))) finalDirs.push(layout.final);
+  for (const e of finalTop) if (e.kind === "dir" && !e.name.startsWith(".")) finalDirs.push(join(layout.final, e.name));
+  for (const d of finalDirs) {
+    const names = ((await list(d)) ?? []).filter((e) => e.kind !== "dir" && !e.name.startsWith(".")).map((e) => e.name);
+    if (!names.length) continue;
+    const outside = names.filter((n) => classify(join(d, n), { layout }).class !== "final");
+    const shown = (xs: string[]) => xs.slice(0, 4).join(", ") + (xs.length > 4 ? `, … (${xs.length} in all)` : "");
+    const piece = d === layout.final ? "<piece>" : d.slice(layout.final.length + 1);
+    warnings.push({
+      path: d,
+      code: "final_by_hand",
+      message:
+        `${d}/ already holds ${names.length} file(s) put there by hand (${shown(names)}); adopt leaves them exactly as they are and does not register them in proyecto.json \`finals\`` +
+        (outside.length ? `; ${outside.length} do not follow the naming convention and will show as unclassified` : "") +
+        `. To register a final later: once that version is in ${layout.deliveries}/${piece}/ with a conventional name (…_${piece}_vNN.<ext>; a legacy name such as reel_v11.mp4 cannot be approved), "Approve as final" it in Frameback (a file already under the final name is moved to ${layout.final}/${piece}/.previous/, never overwritten); or rename the file by hand to the convention (…_${piece}_final.<ext>) — it then shows as the final, still without a pointer`,
+    });
+  }
+
   // group by (type, base)
   const groups = new Map<string, Cand[]>();
   for (const c of cands) {
     const k = `${c.type}:${c.base}`;
     (groups.get(k) ?? groups.set(k, []).get(k)!).push(c);
   }
+  const hasDupVersions = (members: Cand[]) => new Set(members.map((c) => c.n)).size !== members.length;
+  // BL-090: the piece of each group, decided before planning so that two bases on one piece are seen
+  const pieceOfName = (c: Cand): string | null => {
+    const parsed = parseAssetName(c.name);
+    if (parsed.ok) return parsed.asset.piece;
+    if (PIECE_RE.test(c.base)) return c.base;
+    const first = c.base.split("_")[0];
+    return PIECE_RE.test(first) ? first : null;
+  };
+  const groupPiece = new Map<string, string | null>();
+  const videoBasesByPiece = new Map<string, string[]>();
+  for (const [key, members] of groups) {
+    const p = pieceOfName(members[0]);
+    groupPiece.set(key, p);
+    if (p && members[0].type === "video" && !hasDupVersions(members)) (videoBasesByPiece.get(p) ?? videoBasesByPiece.set(p, []).get(p)!).push(members[0].base);
+  }
+  const ambiguousPieces = new Set([...videoBasesByPiece].filter(([, bases]) => bases.length > 1).map(([p]) => p));
+  const videoPieces = [...videoBasesByPiece.keys()].filter((p) => !ambiguousPieces.has(p));
+  for (const [key, members] of groups) {
+    if (members[0].type === "cover" && !groupPiece.get(key) && videoPieces.length === 1) groupPiece.set(key, videoPieces[0]);
+  }
+
   for (const key of [...groups.keys()].sort(cmp)) {
     const members = groups.get(key)!;
     const seen = new Map<number, Cand>();
@@ -424,6 +493,21 @@ export async function planAdopt(dirArg: string, opts: AdoptOptions = {}): Promis
     for (const c of members) {
       if (seen.has(c.n)) dups.push(c, seen.get(c.n)!);
       else seen.set(c.n, c);
+    }
+    const piece = groupPiece.get(key) ?? null;
+    if (!dups.length && (!piece || (members[0].type === "video" && ambiguousPieces.has(piece)))) {
+      held++;
+      const first = [...members].sort((a, b) => b.n - a.n)[0];
+      if (!piece) {
+        const hint = members[0].type === "video" ? "" : videoPieces.length > 1 ? ` (the plan has several pieces: ${videoPieces.join(", ")})` : " (the plan has no video piece)";
+        warnings.push({ path: first.rel, code: "no_piece", message: `could not infer a piece (reel|yt|feed or <format>-<N>-<slug>) from '${first.base}'${hint}; held back with its sidecars and review: rename it to the convention or move it to ${layout.deliveries}/<piece>/ by hand` });
+      } else {
+        const bases = videoBasesByPiece.get(piece)!.slice().sort(cmp);
+        warnings.push({ path: first.rel, code: "ambiguous_piece", message: `'${first.base}' and ${bases.filter((b) => b !== first.base).map((b) => `'${b}'`).join(", ")} would all be piece '${piece}'; held back: rename them to the convention (several pieces of one format are <format>-<N>-<slug>) or move them by hand` });
+      }
+      for (const c of members.sort((a, b) => cmp(a.rel, b.rel)))
+        untouched.push({ path: c.rel, reason: piece ? `held back: piece '${piece}' is ambiguous (see warnings)` : "held back: no piece could be inferred from the name (see warnings)" });
+      continue;
     }
     if (dups.length) {
       held++;
@@ -436,8 +520,9 @@ export async function planAdopt(dirArg: string, opts: AdoptOptions = {}): Promis
     const built: { c: Cand; tdir: string; role: "current" | "previous"; items: Item[] }[] = [];
     const gConflicts: AdoptConflict[] = [];
     const gUntouched: { path: string; reason: string }[] = [];
+    const dirs = pieceDirs(layout, piece!);
     for (const [i, c] of members.entries()) {
-      const tdir = i === 0 ? layout.deliveries : layout.previous;
+      const tdir = i === 0 ? dirs.deliveries : dirs.previous;
       const u = await buildUnit(c, tdir);
       built.push({ c, tdir, role: i === 0 ? "current" : "previous", items: u.items });
       gConflicts.push(...u.extraConflicts);
@@ -466,15 +551,12 @@ export async function planAdopt(dirArg: string, opts: AdoptOptions = {}): Promis
       for (const it of b.items) claims.set(it.to.toLowerCase(), it.from);
       accepted.push({ group: `${gname}/${b.role}`, items: b.items });
       const parsed = parseAssetName(b.c.name);
-      if (parsed.ok) pieces.add(parsed.asset.piece);
-      else {
+      if (b.c.type === "video") pieces.add(piece!);
+      if (!parsed.ok) {
         const cl = classify(join(b.tdir, b.c.name));
         warnings.push({ path: b.c.rel, code: "legacy_name", message: `'${b.c.name}' does not follow the naming convention (${parsed.reason}); adopt never renames, so it will show as ${cl.class} in ${b.tdir}/ until renamed` });
-        if (b.c.type === "video" && PIECE_RE.test(b.c.base)) pieces.add(b.c.base);
       }
     }
-    if (members.every((m) => !pieces.has(m.base)) && members[0].type === "video" && !parseAssetName(members[0].name).ok)
-      warnings.push({ path: members[0].rel, code: "no_piece", message: `could not infer a piece (reel|yt|feed) from base '${members[0].base}'; declare it in proyecto.json by hand if it is one` });
   }
 
   // ---- build ops ----
@@ -482,14 +564,14 @@ export async function planAdopt(dirArg: string, opts: AdoptOptions = {}): Promis
   for (const a of accepted) for (const it of a.items) allMoves.push({ group: a.group, item: it });
 
   // mkdirs: layout dirs + parents of every target, minus what exists
-  const wantDirs = [layout.raw, layout.context, layout.deliveries, layout.previous, layout.final];
+  const wantDirs = [layout.raw, layout.context, layout.deliveries, layout.final];
   for (const d of wantDirs) mkdirWanted.add(d);
   for (const { item } of allMoves) {
     const parts = item.to.split("/").slice(0, -1);
     for (let i = 1; i <= parts.length; i++) mkdirWanted.add(parts.slice(0, i).join("/"));
   }
   for (const d of mkdirWanted) {
-    // layout parents (`entregas` of `entregas/anteriores`) are implied
+    // parents (`entregas` of `entregas/reel/anteriores`) are implied
     const parts = d.split("/");
     for (let i = 1; i < parts.length; i++) mkdirWanted.add(parts.slice(0, i).join("/"));
   }
@@ -515,8 +597,8 @@ export async function planAdopt(dirArg: string, opts: AdoptOptions = {}): Promis
         ? "RAW/ → raw/ (file by file)"
         : item.role === "asset"
           ? group.endsWith("/current")
-            ? `latest version of '${group.split(":")[1].split("/")[0]}' → ${layout.deliveries}/`
-            : `older version of '${group.split(":")[1].split("/")[0]}' → ${layout.previous}/`
+            ? `latest version of '${group.split(":")[1].split("/")[0]}' → ${path.posix.dirname(item.to)}/`
+            : `older version of '${group.split(":")[1].split("/")[0]}' → ${path.posix.dirname(item.to)}/`
           : item.role === "sidecar"
             ? "sidecar travels with its video"
             : "review (comments, state) travels with its video";

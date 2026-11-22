@@ -1,6 +1,6 @@
 /**
  * "Approve as final" (EP-006 N9, SPEC §8.2, PROTOCOL §9.9). The human declares a versioned file final; Frameback
- * COPIES it into the project's `final/` folder. Security-critical (reachable by the owner over the network): every rule
+ * COPIES it into the piece's final folder, `final/<piece>/` (BL-090). Security-critical (reachable by the owner over the network): every rule
  * below is tested in finals.test.ts.
  *
  *  POST /api/project/final {path, file, acknowledgeOpen?, dryRun?}
@@ -15,18 +15,19 @@
  * - Name: `finalNameOf` — the version becomes `final` and the variant letter is dropped. The `.srt` with the same stem
  *   is copied alongside as `<final stem>.srt`.
  * - Never overwrites, never deletes: whatever already sits under the final name (and the file the manifest pointer
- *   named, if different) is MOVED to `final/.previous/<iso>/` (`:` → `-` in the folder name) before the new copy is
- *   linked in. The source is never touched.
- * - Atomic: bytes are copied into hidden temp files in `final/` (O_EXCL|O_NOFOLLOW, fsync) BEFORE the lock; the commit
+ *   named, if different; and a pre BL-090 flat `final/<name>` of the same artifact) is MOVED to
+ *   `final/<piece>/.previous/<iso>/` (`:` → `-` in the folder name) before the new copy is linked in. The source is
+ *   never touched.
+ * - Atomic: bytes are copied into hidden temp files in `final/<piece>/` (O_EXCL|O_NOFOLLOW, fsync) BEFORE the lock; the commit
  *   (move previous → link temp to the final name → manifest → log) runs under the project lock
  *   (`.frameback/.lock`, the store's mkdir lock) plus an in-process mutex, so it lasts milliseconds and two approvals
  *   are serialized. `link()` fails on an existing name; without hard links: lstat + rename.
  * - No space: free space is checked first (507 `no_space`); an ENOSPC at any step rolls back (temps removed, moved
  *   finals restored, manifest bytes restored): no partial effects.
  * - Confinement: paths go through `safeResolve`; source, sidecar and manifest must be regular files (not symlinks);
- *   `final/`, `final/.previous/` and `.frameback/` must be plain directories inside the project with no symlink on any
+ *   `final/`, `final/<piece>/`, `final/<piece>/.previous/` and `.frameback/` must be plain directories inside the project with no symlink on any
  *   segment (403), re-checked right before the commit.
- * - Temp copies left by a crash mid-copy (`final/.<name>.<16 hex>.tmp`) are swept on the next approval once older
+ * - Temp copies left by a crash mid-copy (`final/<piece>/.<name>.<16 hex>.tmp`) are swept on the next approval once older
  *   than 24 h.
  * - Log: one line per approval in `.frameback/project.log.ndjson`
  *   `{at, actor:"human", principal, action:"final", from, to, srt, replaced, moved}`.
@@ -44,7 +45,9 @@ import {
   classify,
   finalNameOf,
   listComments,
+  locateShowcaseDir,
   parseManifest,
+  pieceDirs,
   safeResolve,
   withLock,
   REVIEW_DIR_NAME,
@@ -156,10 +159,13 @@ interface Plan {
   finalDirRel: string;
   toRel: string;
   srtRel: string | null;
-  /** names directly in final/ that the commit moves to .previous (current final, its .srt, the old pointer's files) */
-  displaced: string[];
+  /**
+   * project-relative files the commit moves to `<finalDir>/.previous/<iso>/<as>` (current final, its .srt, the old
+   * pointer's files, a flat legacy final of the same artifact)
+   */
+  displaced: { rel: string; as: string }[];
   /** the main file among `displaced` (for `replaced`) */
-  replacesName: string | null;
+  replaces: { rel: string; as: string } | null;
   openComments: number;
 }
 
@@ -193,28 +199,41 @@ async function makePlan(projectAbs: string, dp: DiscoveredProject, file: string)
 
   const finalName = finalNameOf(asset);
   const finalStem = finalName.slice(0, finalName.length - asset.ext.length - 1);
-  const finalDirRel = layout.final;
+  const finalDirRel = pieceDirs(layout, asset.piece).final;
   const toRel = `${finalDirRel}/${finalName}`;
   const srtRel = hasSrt ? `${finalDirRel}/${finalStem}.srt` : null;
 
-  // what currently occupies the final names, and what the manifest pointer named
-  const finalDir = await plainDir(projectReal, finalDirRel, false);
-  const displaced = new Set<string>();
-  let replacesName: string | null = null;
+  // what currently occupies the final names, what the manifest pointer named, and a flat (pre BL-090) final of the
+  // same artifact: a file directly in `final/<piece>/` or in the flat `final/`, nothing else
+  const displaced: { rel: string; as: string }[] = [];
+  let replaces: { rel: string; as: string } | null = null;
   const pointer = (dp.manifest?.finals?.[asset.piece] as Record<string, FinalPointer | undefined> | undefined)?.[asset.artifact];
-  const inFinal = (rel: string | undefined) => (rel && rel.startsWith(`${finalDirRel}/`) && !rel.slice(finalDirRel.length + 1).includes("/") ? rel.slice(finalDirRel.length + 1) : null);
-  if (finalDir) {
-    const consider = async (name: string | null, main: boolean) => {
-      if (!name || name.startsWith(".")) return;
-      const s = await lstatOrNull(path.join(finalDir, name));
+  const inFinal = (rel: string | undefined): string | null => {
+    if (!rel || !checkRelPath(rel).ok) return null;
+    const dir = rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "";
+    const loc = locateShowcaseDir(dir, layout);
+    return loc && loc.area === "final" && (loc.piece === null || loc.piece === asset.piece) ? rel : null;
+  };
+  if (await plainDir(projectReal, layout.final, false)) {
+    const consider = async (rel: string | null, main: boolean) => {
+      if (!rel || path.posix.basename(rel).startsWith(".") || displaced.some((d) => d.rel === rel)) return;
+      const parent = rel.slice(0, rel.lastIndexOf("/"));
+      if (!(await plainDir(projectReal, parent, false))) return;
+      const s = await lstatOrNull(path.join(projectReal, ...rel.split("/")));
       if (!s || s.isDirectory()) return;
-      displaced.add(name);
-      if (main && !replacesName) replacesName = name;
+      // two displaced files may share a name (flat `final/x` and `final/<piece>/x`): never let one rename replace another
+      let as = path.posix.basename(rel);
+      while (displaced.some((d) => d.as === as)) as = `legacy-${as}`;
+      const d = { rel, as };
+      displaced.push(d);
+      if (main && !replaces) replaces = d;
     };
-    await consider(finalName, true);
+    await consider(toRel, true);
     await consider(inFinal(pointer?.file), true);
-    await consider(`${finalStem}.srt`, false);
+    await consider(`${layout.final}/${finalName}`, true);
+    await consider(`${finalDirRel}/${finalStem}.srt`, false);
     await consider(inFinal(pointer?.srt), false);
+    await consider(`${layout.final}/${finalStem}.srt`, false);
   }
 
   let openComments = 0;
@@ -245,8 +264,8 @@ async function makePlan(projectAbs: string, dp: DiscoveredProject, file: string)
     finalDirRel,
     toRel,
     srtRel,
-    displaced: [...displaced],
-    replacesName,
+    displaced,
+    replaces,
     openComments,
   };
 }
@@ -393,7 +412,7 @@ export async function approveFinal(projectAbs: string, dp: DiscoveredProject, in
       from: plan0.fromRel,
       to: plan0.toRel,
       srt: plan0.srtRel,
-      replaces: plan0.replacesName ? `${plan0.finalDirRel}/${plan0.replacesName}` : null,
+      replaces: plan0.replaces?.rel ?? null,
       openComments: plan0.openComments,
     };
   }
@@ -452,9 +471,10 @@ export async function approveFinal(projectAbs: string, dp: DiscoveredProject, in
               }
             }
             if (!prevDirAbs) throw new FinalError(409, "conflict", "cannot create a folder in final/.previous");
-            for (const name of plan.displaced) {
-              const from = path.join(finalDir, name);
-              const to = path.join(prevDirAbs, name);
+            for (const d of plan.displaced) {
+              const from = path.join(projectReal, ...d.rel.split("/"));
+              const to = path.join(prevDirAbs, d.as);
+              if (await lstatOrNull(to)) throw new FinalError(409, "conflict", "cannot move the previous final aside; try again");
               await fsp.rename(from, to);
               moved.push({ from, to });
             }
@@ -481,7 +501,7 @@ export async function approveFinal(projectAbs: string, dp: DiscoveredProject, in
           manifestWritten = true;
 
           // 4. the project log
-          const replaced = plan.replacesName && prevDirAbs ? POSIX(path.relative(projectReal, path.join(prevDirAbs, plan.replacesName))) : null;
+          const replaced = plan.replaces && prevDirAbs ? POSIX(path.relative(projectReal, path.join(prevDirAbs, plan.replaces.as))) : null;
           const line = {
             at: pointer.at,
             actor: "human",

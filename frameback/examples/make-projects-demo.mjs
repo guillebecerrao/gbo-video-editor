@@ -5,7 +5,7 @@
  * video/image placeholders with tiny synthetic media (test patterns) so they preview and play.
  *
  *   examples/projects-demo/
- *     clientes/2026-11-20_ia_entrevista-calle/   template v1: proyecto.json, raw/, contexto/, entregas/ (+ anteriores/),
+ *     clientes/2026-11-20_ia_entrevista-calle/   template v1 with the flat pre-piece layout (still read, BL-090): proyecto.json, raw/, contexto/, entregas/ (+ anteriores/),
  *                                                final/, edit/; includes unclassified names ("Video Final.mp4", reel-2)
  *     clientes/2026-11-01_ia_taller-mixto/       manifest alias frameback.project.json, custom layout + stray entregas/
  *     2026-10-03_marca-personal_charla/          legacy: brief.md + RAW/ + a chaotic edit/ pool (no manifest)

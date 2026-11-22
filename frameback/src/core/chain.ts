@@ -1,14 +1,29 @@
 /**
  * Version chain resolver (BL-074 / BL-075). A review stores `nextVideo` (a relative path) and `previous` (the id of
- * the previous review). The producer may later archive the previous version into `entregas/anteriores/` together with
- * its sidecars and its `review/<stem>/` dir, which breaks both links. This module re-resolves them BY NAME
- * (`parseAssetName`: same base = topic/situation/piece/artifact/variant, adjacent version) across the project's
- * deliveries, previous and current folders. Rules: everything goes through `safeResolve` against the project root,
+ * the previous review). The producer may later archive the previous version into `entregas/<piece>/anteriores/`
+ * together with its sidecars and its `review/<stem>/` dir, which breaks both links. This module re-resolves them BY NAME
+ * (`parseAssetName`: same base = topic/situation/piece/artifact/variant, adjacent version) across the piece's folders
+ * (`entregas/<piece>/`, `entregas/<piece>/anteriores/`, BL-090), the flat legacy ones (`entregas/`,
+ * `entregas/anteriores/`) and the video's own folder. Rules: everything goes through `safeResolve` against the project root,
  * Frameback never moves or renames, and an ambiguous match is never guessed (`ChainAmbiguousError` -> 409).
  */
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { DEFAULT_LAYOUT, MANIFEST_FILES, MAX_MANIFEST_BYTES, parseAssetName, parseManifest, resolveLayout, safeResolve, type AssetName, type ProjectLayout } from "./project.js";
+import {
+  DEFAULT_LAYOUT,
+  MANIFEST_FILES,
+  MAX_MANIFEST_BYTES,
+  PIECE_RE,
+  flatDirs,
+  locateShowcaseDir,
+  parseAssetName,
+  parseManifest,
+  pieceDirs,
+  resolveLayout,
+  safeResolve,
+  type AssetName,
+  type ProjectLayout,
+} from "./project.js";
 import { fromReview, readReview, repairNextVideo, reviewExists, REVIEW_DIR_NAME } from "./store.js";
 
 export type ChainDirection = "next" | "previous";
@@ -72,18 +87,32 @@ export async function chainContext(videoAbs: string): Promise<ChainContext | nul
     if (parent === dir) break;
     dir = parent;
   }
-  if (!root) {
-    // no manifest: the template layout, rooted where `entregas/` or `entregas/anteriores/` hangs from
-    const rel = DEFAULT_LAYOUT.previous.split("/");
-    const tail = videoDir.split(path.sep).slice(-rel.length).join("/");
-    if (tail === DEFAULT_LAYOUT.previous) root = path.resolve(videoDir, ...rel.map(() => ".."));
-    else if (path.basename(videoDir) === DEFAULT_LAYOUT.deliveries) root = path.dirname(videoDir);
-    else root = videoDir;
-  }
+  if (!root) root = templateRootOf(videoDir);
   if (!isInside(root, videoDir)) return null;
   const ownDir = toRel(root, videoDir);
-  const dirs = [...new Set([ownDir, layout.deliveries, layout.previous])];
+  // the piece of the name, else (a legacy name adopt moved into a piece folder) the piece folder the video sits in
+  const parsed = parseAssetName(path.basename(videoAbs));
+  const piece = parsed.ok ? parsed.asset.piece : locateShowcaseDir(ownDir, layout)?.piece ?? null;
+  const flat = flatDirs(layout);
+  const own = piece ? pieceDirs(layout, piece) : null;
+  const dirs = [...new Set([ownDir, ...(own ? [own.deliveries, own.previous] : []), flat.deliveries, flat.previous])];
   return { root, dirs, ownDir };
+}
+
+/**
+ * Without a manifest: the template layout rooted where the showcase hangs from — `entregas/<piece>/anteriores/`,
+ * `entregas/<piece>/`, `entregas/anteriores/` (flat legacy) or `entregas/`; else the video's own folder.
+ */
+function templateRootOf(videoDir: string): string {
+  const segs = videoDir.split(path.sep);
+  const n = segs.length;
+  const d = DEFAULT_LAYOUT;
+  const up = (k: number) => path.resolve(videoDir, ...Array(k).fill(".."));
+  if (n >= 3 && segs[n - 1] === d.previous && PIECE_RE.test(segs[n - 2]) && segs[n - 3] === d.deliveries) return up(3);
+  if (n >= 2 && PIECE_RE.test(segs[n - 1]) && segs[n - 2] === d.deliveries) return up(2);
+  if (n >= 2 && segs[n - 1] === d.previous && segs[n - 2] === d.deliveries) return up(2);
+  if (segs[n - 1] === d.deliveries) return up(1);
+  return videoDir;
 }
 
 async function listDir(ctx: ChainContext, rel: string): Promise<{ abs: string; names: string[] } | null> {

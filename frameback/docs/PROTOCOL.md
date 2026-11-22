@@ -586,7 +586,7 @@ A project is a folder with a manifest, `proyecto.json` (alias `frameback.project
   "created": "2026-11-22",               // optional recording date, YYYY-MM-DD (a real date)
   "layout": {                            // optional; these are the defaults
     "raw": "raw", "context": "contexto", "deliveries": "entregas",
-    "previous": "entregas/anteriores", "final": "final", "workshop": "edit"
+    "previous": "anteriores", "final": "final", "workshop": "edit"   // previous: inside each piece folder
   },
   "pieces": [                            // optional; otherwise deduced from file names
     { "id": "reel", "platforms": ["instagram", "tiktok"] },
@@ -594,9 +594,9 @@ A project is a folder with a manifest, `proyecto.json` (alias `frameback.project
   ],
   "finals": {                            // written by Frameback on "Approve as final"; producers must not write it
     "reel": {
-      "video": { "file": "final/ia_street-interviews_reel_final.mp4",
-                 "from": "entregas/ia_street-interviews_reel_v07.mp4",
-                 "at": "2026-11-22T18:30:00.000Z", "srt": "final/ia_street-interviews_reel_final.srt" }
+      "video": { "file": "final/reel/ia_street-interviews_reel_final.mp4",
+                 "from": "entregas/reel/ia_street-interviews_reel_v07.mp4",
+                 "at": "2026-11-22T18:30:00.000Z", "srt": "final/reel/ia_street-interviews_reel_final.srt" }
     }
   }
 }
@@ -604,8 +604,9 @@ A project is a folder with a manifest, `proyecto.json` (alias `frameback.project
 
 Rules:
 - `layout` values, `finals.*.file|from|srt` are paths **inside the project**: relative, `/`-separated, no `..`, no
-  absolute paths, no empty, `.` or dot-prefixed segments, no `\`, NUL or control characters; two layout keys may not
-  share a folder. `pieces[].id` and the keys of `finals` are piece ids (§9.3); `finals.<piece>` keys are artifact
+  absolute paths, no empty, `.` or dot-prefixed segments, no `\`, NUL or control characters; two project-level layout
+  keys may not share a folder. `previous` is relative to each piece folder (§9.2) and may not be a piece id or
+  `review`; a pre BL-090 value `"<deliveries>/<x>"` (e.g. `"entregas/anteriores"`) is still valid and read as `"<x>"`. `pieces[].id` and the keys of `finals` are piece ids (§9.3); `finals.<piece>` keys are artifact
   keys: `video`, `cover-9x16`, `cover-4x5`, `thumb-16x9`, `post`. Piece ids are unique.
 - Unknown top-level keys are preserved (forward compatible).
 - A manifest larger than **256 KB**, not JSON, or failing these rules is **invalid**: the project is still listed,
@@ -618,16 +619,40 @@ YYYY-MM-DD_<topic>_<situation>/   recording date; broad topic
   proyecto.json   brief.md   guion.md
   raw/                  originals; uploads from the phone (names kept as they come)
   contexto/             notes, links, voice notes, PDFs, agent requests (EP-005)
-  entregas/             the current version of every artifact (+ its variants) and their review/ dirs
-  entregas/anteriores/  previous versions, each with its sidecars and its review/<stem>/ dir
-  final/                approved copies, ready to download (written only by Frameback)
+  entregas/<piece>/             the current version of that piece and its assets (covers, thumbs, post text, variants,
+                                sidecars) and their review/<stem>/ dirs
+  entregas/<piece>/anteriores/  previous versions of that piece, each with its sidecars and its review/<stem>/ dir
+  final/<piece>/                approved copies of that piece, ready to download (written only by Frameback)
   edit/                 the agent's workshop: EDL, transcripts, scripts, audio, frames, checks, proxies, logs
   .frameback/           Frameback's logs and locks (never listed; producers do not write here)
 ```
 
+`<piece>` is the piece part of the name (§9.3): `reel`, `yt`, `feed` or `<format>-<N>-<slug>`. **Every piece always has
+its own folder, also when the project has a single piece** (`entregas/reel/`), so one long form with several reels
+reads as `entregas/yt/`, `entregas/reel-1-hook/`, `entregas/reel-2-consejo/` and the user finds what to download at a
+glance. Resolve these folders with `pieceDirs(layout, piece)` (`src/core/project.ts`), never by hand.
+
 Only `raw/` is required when creating a project. Reviews stay next to their videos (§1): a delivery in
-`entregas/` has its review in `entregas/review/<stem>/`. When a producer delivers vNN+1 it moves vNN, its sidecars
-**and its `review/<stem>/` dir** to `entregas/anteriores/` together, so the `previous` chain keeps working.
+`entregas/reel/` has its review in `entregas/reel/review/<stem>/`. When a producer delivers vNN+1 it moves vNN, its
+sidecars **and its `review/<stem>/` dir** to `entregas/<piece>/anteriores/` together, so the `previous` chain keeps
+working (Frameback also re-resolves a broken link by name across the piece's folders, BL-074). Other sub-folders of
+`entregas/` (`entregas/muestras/`) are not piece folders: shown as unclassified, never touched.
+
+Example — one long form, two reels:
+
+```
+2026-11-22_ia_charla/
+  entregas/yt/ia_charla_yt_v03.mp4  ia_charla_yt_v03.srt  ia_charla_yt_thumb-16x9_v02.jpg  review/ia_charla_yt_v03/
+  entregas/yt/anteriores/ia_charla_yt_v02.mp4  review/ia_charla_yt_v02/
+  entregas/reel-1-hook/ia_charla_reel-1-hook_v02.mp4  ia_charla_reel-1-hook_cover-9x16_b_v01.jpg  ia_charla_reel-1-hook_post_v01.md
+  entregas/reel-2-consejo/ia_charla_reel-2-consejo_v01.mp4
+  final/reel-1-hook/ia_charla_reel-1-hook_final.mp4  ia_charla_reel-1-hook_final.srt
+```
+
+**Flat layout (before BL-090).** A project adopted with the flat folders (`entregas/<file>`,
+`entregas/anteriores/<file>`, `final/<file>`) is still read: those files classify as before (legacy of the template),
+approving one copies it into `final/<piece>/`, and `frameback adopt` reports `already_adopted` with a `flat_layout`
+warning. Nothing migrates it automatically; move each piece's files into its folder by hand.
 
 ### 9.3 File names
 
@@ -670,13 +695,15 @@ By folder and name (`classify(path, {layout})`, path relative to the project):
 
 | Where | Class |
 |---|---|
-| a `_vNN` name directly in `entregas/` | `current` |
-| a `_vNN` name directly in `entregas/anteriores/` | `previous` |
-| a `_final` name directly in `final/` | `final` |
-| anything else in those three folders (bad name, `_final` outside `final/`, sub-folders) | `unclassified` (listed under "Unclassified", never hidden) |
+| a `_vNN` name of piece P directly in `entregas/P/` | `current` |
+| a `_vNN` name of piece P directly in `entregas/P/anteriores/` | `previous` |
+| a `_final` name of piece P directly in `final/P/` | `final` |
+| the piece folders themselves (`entregas/P`, `entregas/P/anteriores`, `final/P`) | `other` (navigation) |
+| flat (pre BL-090): a `_vNN` name directly in `entregas/` / `entregas/anteriores/`, a `_final` directly in `final/` | `current` / `previous` / `final` |
+| anything else under `entregas/` or `final/` (bad name, a name of another piece, `_final` outside `final/`, non-piece sub-folders such as `entregas/muestras/`, deeper folders) | `unclassified` (listed under "Unclassified", never hidden, with the reason) |
 | under `edit/` | `workshop` (folded in the UI) |
 | under `raw/` (and `RAW/` in projects without template) / `contexto/` | `raw` / `context` |
-| dot-files and dot-dirs (`.frameback/`, `final/.previous/`), `*.part`, `review/` dirs, `.timeline.json`, `.script.json` | `hidden` |
+| dot-files and dot-dirs (`.frameback/`, `final/<piece>/.previous/`), `*.part`, `review/` dirs, `.timeline.json`, `.script.json` | `hidden` |
 | anything else (`brief.md`, `guion.md`, the manifest, loose files) | `other` |
 
 ### 9.5 Discovery
@@ -710,16 +737,18 @@ Served only when a root is configured (`frameback serve --root <dir>` or `FRAMEB
 - `GET /api/project?path=` → `ProjectDetail`: pieces → artifacts → current / previous versions + final pointer, files
   outside the naming convention (`unclassified`), the reviews found next to the videos (`reviews`, with `rid` when
   registered; every `review/<stem>/` of the project, legacy names included) and `reviewables` (BL-086): what the Review
-  section lists, most recent first — every existing review (state, round, counts, `missing` when its video is gone)
+  section lists (grouped by `piece` in the UI, BL-090; a free name in a piece folder takes that folder's piece), most recent first — every existing review (state, round, counts, `missing` when its video is gone)
   plus the videos open-review accepts that have no review yet. A `path` that is not an indexed project is 404; a lexically unsafe one is 400; a symlink out of the root
   is 403. Symlinks inside the showcase folders and `review/` directories that leave the project are never followed or
   listed.
 - `POST /api/project/open-review { path, file }` → `OpenReviewResponse` (the review summary without `reviewDir`).
-  Registers only videos classified `current` or `previous` (not sidecars, covers, `_final`, raw, workshop) and, in a
-  project without template (legacy, BL-086), also videos with a free name directly in the project root, `edit/` or the
-  deliveries — never `raw/`/`RAW/`, context, `final/`, `review/`, dot-files, sub-folders, sidecars, non-video extensions
+  Registers only videos classified `current` or `previous` (not sidecars, covers, `_final`, raw, workshop), a video with
+  a free versioned name (`reel_v6.mp4`, what `adopt` moved without renaming) directly in a piece folder
+  (`entregas/<piece>/` or its `anteriores/`, BL-090) and, in a project without template (legacy, BL-086), also videos with a free name directly in the project root, `edit/` or the
+  deliveries (also the piece folders) — never `raw/`/`RAW/`, context, `final/`, `review/`, dot-files, sub-folders, sidecars, non-video extensions
   or a path with a symlink anywhere in it. Anything else is 400, a file that resolves outside the project is 403.
-  `GET /api/project/files` marks those videos with `reviewable: true` ("Open in review").
+  `GET /api/project/files` marks those videos with `reviewable: true` ("Open in review"); its `shortcuts` for `final`
+  and `deliveries` carry `pieces: [{id, dir}]`, the piece folders that exist (BL-090, the piece chips of Files).
 
 ### 9.8 Upload to `raw/` (N7)
 
@@ -752,16 +781,17 @@ acknowledgeOpen?, dryRun?}` → `ApproveFinalResponse {piece, artifact, final, r
 - `file` must be classified `current` or `previous` with a `_vNN` name and not be a sidecar (400 `not_versioned`). When
   the review next to it (`<dir>/review/<stem>/`) has open or reopened comments → 409 `open_comments` with `open`, unless
   `acknowledgeOpen: true`.
-- Frameback **copies** the file to `final/<topic>_<situation>_<piece>[_<artifact>]_final.<ext>` — the variant letter is
+- Frameback **copies** the file to `final/<piece>/<topic>_<situation>_<piece>[_<artifact>]_final.<ext>` (BL-090) — the variant letter is
   dropped (`finalNameOf`) — and the `.srt` with the same stem to `<final stem>.srt`. The source is never touched.
-- Nothing is overwritten or deleted: whatever sits under the final names, and the file the old pointer named, is moved
-  to `final/.previous/<iso>/` (`:` written as `-`; a second folder in the same instant gets `-2`) before the new copy
-  is linked in. `final/.previous/` is hidden (dot-dir).
+- Nothing is overwritten or deleted: whatever sits under the final names, the file the old pointer named and a flat
+  (pre BL-090) `final/<name>` of the same artifact are moved to `final/<piece>/.previous/<iso>/` (`:` written as `-`; a
+  second folder in the same instant gets `-2`; two displaced files with one name: the flat one gets a `legacy-` prefix)
+  before the new copy is linked in. `.previous/` is hidden (dot-dir).
 - Then `finals.<piece>.<artifact> = {file, from, at, srt?}` is written to the manifest (other keys kept) and one line is
   appended to `.frameback/project.log.ndjson`: `{at, actor: "human", principal, action: "final", from, to, srt,
   replaced, moved}`.
-- Atomic: the bytes go to hidden temp files in `final/` (fsynced; a crash leftover is swept by the next approval after 24 h) before the commit; the commit (move, link, manifest,
+- Atomic: the bytes go to hidden temp files in `final/<piece>/` (fsynced; a crash leftover is swept by the next approval after 24 h) before the commit; the commit (move, link, manifest,
   log) runs under the project lock `.frameback/.lock` (the store's mkdir lock), so two approvals are serialized. Free
   space is checked first and any failure (507 `no_space` on ENOSPC) rolls everything back.
-- `final/`, `final/.previous/` and `.frameback/` must be plain folders inside the project (a symlink → 403); the source,
+- `final/`, `final/<piece>/`, `final/<piece>/.previous/` and `.frameback/` must be plain folders inside the project (a symlink → 403); the source,
   its `.srt` and the manifest must be regular files. Errors `{error, code}` never contain absolute paths.

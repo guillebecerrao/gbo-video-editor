@@ -64,7 +64,7 @@ describe("adopt over HTTP", () => {
       expect((await who("/api/project/adopt/apply", { path: PROJECT, planHash: plan.planHash })).status).toBe(403);
       expect((await who("/api/project/adopt/undo", { path: PROJECT, log: "20261122T000000000Z-abcdef" })).status).toBe(403);
     }
-    await fs.access(path.join(root, PROJECT, "edit/hello-world_v3.mp4"));
+    await fs.access(path.join(root, PROJECT, "edit/yt_hello-world_v3.mp4"));
     await expect(fs.access(path.join(root, PROJECT, ".frameback"))).rejects.toThrow();
   });
 
@@ -77,8 +77,8 @@ describe("adopt over HTTP", () => {
   });
 
   it("local apply → the open review follows its video; local undo → back", async () => {
-    // register a legacy video in this server (like `frameback open edit/hello-world_v3.mp4` did)
-    const reg = await local("/api/reviews", { video: path.join(root, PROJECT, "edit/hello-world_v3.mp4") });
+    // register a legacy video in this server (like `frameback open edit/yt_hello-world_v3.mp4` did)
+    const reg = await local("/api/reviews", { video: path.join(root, PROJECT, "edit/yt_hello-world_v3.mp4") });
     expect(reg.status).toBe(200);
     const rid = JSON.parse(reg.body).rid as string;
     // the fixture's reviews were just written: the server refuses (busy) by its default quiet window
@@ -113,7 +113,7 @@ describe("adopt over HTTP", () => {
     const undone = await local("/api/project/adopt/undo", { path: PROJECT, log: r.log });
     expect(undone.status).toBe(200);
     expect(JSON.parse(undone.body).state).toBe("undone");
-    await fs.access(path.join(root, PROJECT, "edit/hello-world_v3.mp4"));
+    await fs.access(path.join(root, PROJECT, "edit/yt_hello-world_v3.mp4"));
     expect((await local(`/media/${rid}/video`, undefined, "GET")).status).toBe(200);
     expect((await local("/api/project/adopt/undo", { path: PROJECT, log: "../../etc/passwd" })).status).toBe(400);
   });
