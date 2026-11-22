@@ -5,9 +5,9 @@ tipo: epica
 via: apuesta
 acepta: "Guillermo"
 padre: null
-estado: aprobado
+estado: descartado
 creado: 2026-11-09
-actualizado: 2026-11-09
+actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
 tamano: null          # XS | S | M | L
 riesgo: null          # bajo | medio | alto
@@ -23,6 +23,7 @@ release: null
 resultado: {senal: "en el próximo long form revisado con Frameback: menos rondas hasta aprobar y tiempo de espera del agente ≈ 0 durante la revisión (vs. feedback por chat)", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: aprobado, fecha: 2026-11-09T01:30}
+  - {estado: descartado, fecha: 2026-11-22T10:32, por: "Guillermo (dueño de gbo-video, antes gbo-style)"}
 ---
 
 ## Problema / intención
@@ -40,3 +41,4 @@ historial:
 ## Registro
 
 - 2026-11-09 — creado (pedido 2026-11-09).
+- 2026-11-22 — convertido en documento de épica: `backlog/epicas/EP-001-frameback-v0-1/EPICA.md` (EP-001). Este BL queda descartado; la épica vive allí.

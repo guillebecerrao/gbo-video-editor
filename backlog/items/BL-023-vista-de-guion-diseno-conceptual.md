@@ -5,9 +5,9 @@ tipo: epica
 via: apuesta
 acepta: "Guillermo"
 padre: null
-estado: aclarando
+estado: descartado
 creado: 2026-11-21
-actualizado: 2026-11-21
+actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
 tamano: null          # XS | S | M | L
 riesgo: null          # bajo | medio | alto
@@ -23,6 +23,7 @@ release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: aclarando, fecha: 2026-11-21T10:52}
+  - {estado: descartado, fecha: 2026-11-22T10:32, por: "Guillermo (dueño de gbo-video, antes gbo-style)"}
 ---
 
 ## Problema / intención
@@ -64,3 +65,4 @@ Pedido de Guillermo (2026-11-21), en sus palabras resumidas:
 - 2026-11-21 — borrador de spec: `backlog/epicas/EP-002-vista-de-guion/SPEC.md` (9 partes internas, 5 preguntas abiertas). Pendiente: revisión conjunta con BL-024 y BL-025.
 - 2026-11-22 — Guillermo respondió §11 de la spec: 1, 4 y 5 según recomendación; 2 propone que el agente muestre una propuesta de cómo quedaría el guion sin editarlo (pendiente de confirmar alcance); 3 pidió más contexto.
 - 2026-11-22 — épica cortada en 11 ítems (BL-032..BL-042, lote guion-1) desde la spec v0.3. Propuestos; esperan aprobación de Guillermo.
+- 2026-11-22 — convertido en documento de épica: `backlog/epicas/EP-002-vista-de-guion/EPICA.md` (EP-002). Este BL queda descartado; la épica vive allí.

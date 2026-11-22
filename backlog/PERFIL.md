@@ -1,7 +1,7 @@
 ---
 proyecto: frameback (gbo-video-editor)
 contexto: .
-revisado: 2026-11-09
+revisado: 2026-11-22
 ---
 
 # Perfil de orquestación
@@ -79,4 +79,4 @@ revisado: 2026-11-09
 | 2026-11-12 | **Ninguna versión publicada con brechas de seguridad.** Todo lo que abra Frameback a la red pasa una revisión de seguridad (allowlist de rutas, quién confía en quién) y se prueba con ataques antes de cualquier push; si hubo un commit vulnerable sin publicar, se reescribe la historia local antes de empujar | Pedido del responsable |
 | 2026-11-12 | **El orquestador no construye ni integra.** Planifica, registra, decide y revisa informes; verificaciones (tests, curl, navegador), merges, limpieza de historia y push se delegan a agentes cortos. La sesión principal queda libre para el backlog y las preguntas del responsable | Corrección del responsable: el orquestador estaba haciendo verificación e integración a mano |
 | 2026-11-12 | Comentar PRs del repo público y aprobar el CI de forks (`pull_request`, sin secretos) lo hace el orquestador desde la sesión principal cuando Guillermo lo pide; a los agentes el clasificador se lo bloquea | Pedido del responsable; el bloqueo a subagentes ocurrió dos veces |
-
+| 2026-11-22 | **Épicas como documento, no como BL.** Una épica vive en `backlog/epicas/EP-NNN-slug/EPICA.md` (intención, alcance, preguntas, decisiones, spec si la hay). Los BL son atómicos, llevan `padre: EP-NNN` y se generan solo cuando la épica está clara. No usar `backlog.py nuevo --tipo epica` | Corrección del responsable: las épicas pedidas se habían registrado como BL |

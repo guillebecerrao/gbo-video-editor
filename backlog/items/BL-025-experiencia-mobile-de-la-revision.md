@@ -5,9 +5,9 @@ tipo: epica
 via: apuesta
 acepta: "Guillermo"
 padre: null
-estado: aclarando
+estado: descartado
 creado: 2026-11-21
-actualizado: 2026-11-21
+actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
 tamano: null          # XS | S | M | L
 riesgo: null          # bajo | medio | alto
@@ -23,6 +23,7 @@ release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: aclarando, fecha: 2026-11-21T11:04}
+  - {estado: descartado, fecha: 2026-11-22T10:32, por: "Guillermo (dueño de gbo-video, antes gbo-style)"}
 ---
 
 ## Problema / intención
@@ -48,3 +49,4 @@ Relación: BL-023 (pantalla dividida guion/video) y BL-024 (thumbnails/covers) d
   - **Formato:** teléfono en vertical, revisando 9:16 y 16:9 (con un 9:16 el video ocupa casi toda la pantalla).
   - **Link:** sin QR (el Mac queda en la oficina; el acceso es por Tailscale). Por ahora copia la URL desde remote control de Claude Code. El acceso estable desde el teléfono pasa a una épica propia (BL-026). M5 (QR) sale de esta épica.
   - **Timeline mobile:** investigar cómo lo resuelven CapCut, Descript y similares antes de decidir.
+- 2026-11-22 — convertido en documento de épica: `backlog/epicas/EP-003-mobile/EPICA.md` (EP-003). Este BL queda descartado; la épica vive allí.
