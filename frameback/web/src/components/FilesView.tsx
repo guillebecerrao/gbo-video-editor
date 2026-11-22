@@ -48,6 +48,8 @@ export interface FilesViewProps {
   onDirChange?: (dir: string) => void;
   /** "‹ Projects" back link (the frame or the temporary entry decides where it goes) */
   onBack?: () => void;
+  /** BL-086: "Open in review" on a reviewable video (`entry.reviewable`); the frame opens it and goes to the editor */
+  onOpenReview?: (file: string, rid: string | null) => Promise<void>;
 }
 
 interface Listing {
@@ -72,7 +74,7 @@ function errorText(e: unknown): string {
   return (e as Error)?.message ?? "Something went wrong.";
 }
 
-export function FilesView({ projectPath, principal, dir: dirProp, onDirChange, onBack }: FilesViewProps) {
+export function FilesView({ projectPath, principal, dir: dirProp, onDirChange, onBack, onOpenReview }: FilesViewProps) {
   const [dirState, setDirState] = useState(dirProp ?? "");
   const dir = dirProp ?? dirState;
   /** the "Unclassified" access: files in the showcase folders whose names break the convention (not a folder) */
@@ -271,6 +273,7 @@ export function FilesView({ projectPath, principal, dir: dirProp, onDirChange, o
           landscape={phone && landscape}
           env={env}
           onClose={() => setSelected(null)}
+          onOpenReview={onOpenReview}
           onPrev={selIndex > 0 ? () => setSelected(files[selIndex - 1]) : undefined}
           onNext={selIndex >= 0 && selIndex < files.length - 1 ? () => setSelected(files[selIndex + 1]) : undefined}
         />
@@ -357,15 +360,26 @@ interface PreviewProps {
   landscape: boolean;
   env: { coarse: boolean; canShareFiles: boolean };
   onClose: () => void;
+  onOpenReview?: (file: string, rid: string | null) => Promise<void>;
   onPrev?: () => void;
   onNext?: () => void;
 }
 
-function Preview({ projectPath, entry, phone, landscape, env, onClose, onPrev, onNext }: PreviewProps) {
+function Preview({ projectPath, entry, phone, landscape, env, onClose, onOpenReview, onPrev, onNext }: PreviewProps) {
   const kind = previewKind(entry);
   const src = fileUrl(projectPath, entry.path);
   const download = fileUrl(projectPath, entry.path, { download: true });
   const closeRef = useRef<HTMLButtonElement>(null);
+  const [reviewState, setReviewState] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
+  const canReview = !!onOpenReview && entry.type === "file" && !!entry.reviewable;
+  const openInReview = () => {
+    if (!onOpenReview || reviewState.busy) return;
+    setReviewState({ busy: true, error: null });
+    onOpenReview(entry.path, entry.rid ?? null).then(
+      () => setReviewState({ busy: false, error: null }),
+      (e) => setReviewState({ busy: false, error: errorText(e) }),
+    );
+  };
 
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
@@ -412,10 +426,16 @@ function Preview({ projectPath, entry, phone, landscape, env, onClose, onPrev, o
           {entry.reason && <div><dt>Name</dt><dd className="files-reason">{entry.reason}</dd></div>}
         </dl>
         <div className="files-actions">
+          {canReview && (
+            <button type="button" className="files-btn files-btn--primary" onClick={openInReview} disabled={reviewState.busy} aria-busy={reviewState.busy || undefined}>
+              <span className="files-btn-label">{reviewState.busy ? "Opening…" : "Open in review"}</span>
+            </button>
+          )}
           {offersSaveToPhone(entry, env) && <SaveToPhone projectPath={projectPath} entry={entry} env={env} downloadUrl={download} />}
-          <a className={offersSaveToPhone(entry, env) ? "files-btn" : "files-btn files-btn--primary"} href={download} download={entry.name}>
+          <a className={offersSaveToPhone(entry, env) || canReview ? "files-btn" : "files-btn files-btn--primary"} href={download} download={entry.name}>
             Download
           </a>
+          {reviewState.error && <span className="files-hint files-hint--error" role="alert">{reviewState.error}</span>}
         </div>
       </div>
     </aside>

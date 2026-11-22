@@ -10,6 +10,8 @@ import {
   checkRelPath,
   classify,
   discover,
+  isReviewableVideo,
+  legacyVersionOf,
   parseAssetName,
   parseManifest,
   parseProjectFolderName,
@@ -505,5 +507,31 @@ describe("PROTOCOL §9 stays in sync", () => {
     expect(line).toBeDefined();
     const P = "[a-z0-9]+(?:-[a-z0-9]+)*";
     expect(line!.replaceAll("P)", `${P})`).replace("-P)?", `-${P})?`)).toBe(ASSET_NAME_RE.source);
+  });
+});
+
+describe("isReviewableVideo (BL-086)", () => {
+  const legacy = { layout: { ...DEFAULT_LAYOUT }, template: "none" as const };
+  const v1 = { layout: { ...DEFAULT_LAYOUT }, template: "v1" as const };
+  it("legacy: free-named videos directly in the root, edit/ or the deliveries", () => {
+    for (const f of ["edit/reel_v6.mp4", "edit/preview_madre_v3.MOV", "Video final.mp4", "edit/reel_v6_voz.mp4", "entregas/Corte final.mp4", "entregas/anteriores/viejo.webm", "edit/ia_x_reel_v01.mp4"])
+      expect(isReviewableVideo(f, legacy), f).toBe(true);
+  });
+  it("legacy: never raw, context, final, review/, dot-files, sub-folders, sidecars or non-videos", () => {
+    for (const f of ["raw/a.mp4", "RAW/a.mp4", "contexto/a.mp4", "final/a.mp4", "edit/review/a.mp4", "edit/review/x/a.mp4", "review/a.mp4", "edit/.a.mp4", ".a.mp4", "edit/_reemplazados/reel_v0.mp4", "edit/work_preview/seg_1.mp4", "edit/a.srt", "edit/a.timeline.json", "edit/a.script.json", "edit/a.wav", "edit/a.mp4.part", "edit/a", "", "edit", "../x/a.mp4", "edit/../raw/a.mp4", "/abs/a.mp4", "edit\\a.mp4", "edit/%2e%2e/a.mp4", "entregas/ia_x_reel_final.mp4"])
+      expect(isReviewableVideo(f, legacy), f).toBe(false);
+  });
+  it("template: only current or previous versions by name", () => {
+    expect(isReviewableVideo("entregas/ia_x_reel_v01.mp4", v1)).toBe(true);
+    expect(isReviewableVideo("entregas/anteriores/ia_x_reel_v00.mp4", v1)).toBe(true);
+    for (const f of ["edit/reel_v6.mp4", "Video final.mp4", "entregas/Video Final.mp4", "final/ia_x_reel_final.mp4", "entregas/ia_x_reel_v01.srt", "entregas/ia_x_reel_cover-9x16_v01.jpg"])
+      expect(isReviewableVideo(f, v1), f).toBe(false);
+  });
+  it("legacyVersionOf", () => {
+    expect(legacyVersionOf("reel_v6.mp4")).toBe(6);
+    expect(legacyVersionOf("preview_madre_v3.mp4")).toBe(3);
+    expect(legacyVersionOf("corte v12.mov")).toBe(12);
+    expect(legacyVersionOf("reel_v6_voz.mp4")).toBeNull();
+    expect(legacyVersionOf("Video final.mp4")).toBeNull();
   });
 });

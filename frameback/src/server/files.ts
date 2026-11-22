@@ -23,6 +23,7 @@ import type { Express, Request, RequestHandler, Response } from "express";
 import {
   checkRelPath,
   classify,
+  isReviewableVideo,
   mediaKindOf,
   safeResolve,
   type DiscoveredProject,
@@ -220,8 +221,9 @@ async function shortcutsOf(projectAbs: string, dp: DiscoveredProject): Promise<F
 function toEntry(e: Listed, dp: DiscoveredProject, registry: Registry): FileEntry {
   const cls = classify(e.rel, { layout: dp.layout, template: dp.template });
   const media = e.dir ? "other" : mediaKindOf(e.name);
+  const reviewable = !e.dir && isReviewableVideo(e.rel, { layout: dp.layout, template: dp.template });
   let rid: string | null | undefined;
-  if (!e.dir && media === "video" && (cls.class === "current" || cls.class === "previous")) rid = registry.byVideo(e.abs)?.rid ?? null;
+  if (!e.dir && media === "video" && (cls.class === "current" || cls.class === "previous" || reviewable)) rid = registry.byVideo(e.abs)?.rid ?? null;
   return {
     name: e.name,
     path: e.rel,
@@ -233,6 +235,7 @@ function toEntry(e: Listed, dp: DiscoveredProject, registry: Registry): FileEntr
     ...(cls.asset ? { asset: cls.asset } : {}),
     ...(cls.reason ? { reason: cls.reason } : {}),
     ...(rid !== undefined ? { rid } : {}),
+    ...(reviewable ? { reviewable } : {}),
   };
 }
 

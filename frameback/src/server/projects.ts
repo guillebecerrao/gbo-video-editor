@@ -13,6 +13,8 @@ import {
   ARTIFACT_KEYS,
   DEFAULT_LAYOUT,
   classify,
+  isReviewableVideo,
+  legacyVersionOf,
   mediaKindOf,
   nodeDiscoverFs,
   discover,
@@ -39,11 +41,11 @@ import {
   type ProjectSummary,
   type ProjectsResponse,
   type ReviewSummary,
+  type ReviewableVideo,
   type ArtifactState,
 } from "../core/index.js";
 import { can } from "./capabilities.js";
 import type { Principal } from "./capabilities.js";
-import { VIDEO_EXTENSIONS } from "./prepare.js";
 import type { Registry, RegistryEntry } from "./registry.js";
 import { isTrustedLocal } from "./share.js";
 
@@ -256,6 +258,9 @@ interface ReviewFacts {
   total: number;
   open: number;
   state: ReviewInfoState;
+  round: number;
+  /** base name of the video the review points at (`review.json` → video.file) */
+  videoName: string;
 }
 type ReviewInfoState = ProjectReviewInfo["state"];
 
@@ -276,7 +281,7 @@ class ReviewFactsCache {
     let facts: ReviewFacts | null = null;
     try {
       const [review, comments] = await Promise.all([readReview(reviewDir), listComments(reviewDir)]);
-      facts = { state: review.state, total: comments.length, open: comments.filter((c) => c.human.status === "open" || c.human.status === "reopened").length };
+      facts = { state: review.state, round: review.round, videoName: path.posix.basename(review.video.file.split("\\").join("/")), total: comments.length, open: comments.filter((c) => c.human.status === "open" || c.human.status === "reopened").length };
     } catch {
       facts = null;
     }
@@ -371,6 +376,106 @@ function toEntry(f: ScanFile, registry: Registry, projectAbs: string): FileEntry
   };
 }
 
+/** A regular file (not a symlink) directly inside the project at `rel`, or null. */
+async function plainFile(projectAbs: string, rel: string): Promise<{ size: number; mtimeMs: number } | null> {
+  const r = await safeResolve(projectAbs, rel);
+  if (!r.ok || toPosixRel(projectAbs, r.abs) !== rel) return null; // a symlink somewhere in the path
+  try {
+    const st = await fsp.lstat(r.abs);
+    return st.isFile() ? { size: st.size, mtimeMs: st.mtimeMs } : null;
+  } catch {
+    return null;
+  }
+}
+
+const toPosixRel = (rootAbs: string, abs: string) => path.relative(rootAbs, abs).split(path.sep).join("/");
+
+/**
+ * BL-086: the rows of the Review section. Existing reviews come from every `review/<stem>/` the project has (their
+ * video is `<dir>/<stem>.<ext>`, the extension taken from `review.json`); videos without review are the ones
+ * `isReviewableVideo` accepts: the showcase (current/previous) and, in a legacy project, the free names directly in the
+ * root and the workshop. Never recursive, never `raw/`. Most recent first.
+ */
+async function listReviewables(
+  projectAbs: string,
+  dp: DiscoveredProject,
+  scan: Awaited<ReturnType<typeof scanProject>>,
+  registry: Registry,
+  facts: ReviewFactsCache,
+): Promise<ReviewableVideo[]> {
+  const opts = { layout: dp.layout, template: dp.template };
+  const rows = new Map<string, { size: number | null; mtimeMs: number | null; reviewDir: string | null; missing: boolean }>();
+  for (const f of scan.files) {
+    if (f.type === "file" && isReviewableVideo(f.rel, opts)) rows.set(f.rel, { size: f.size, mtimeMs: f.mtimeMs, reviewDir: null, missing: false });
+  }
+  if (dp.template === "none") {
+    for (const dirRel of new Set(["", dp.layout.workshop])) {
+      const abs = dirRel ? await safeDir(projectAbs, dirRel) : projectAbs;
+      if (!abs || (dirRel && toPosixRel(projectAbs, abs) !== dirRel)) continue;
+      let entries: DirEntryLike[];
+      try {
+        entries = await nodeDiscoverFs.readdir(abs);
+      } catch {
+        continue;
+      }
+      for (const e of entries) {
+        if (!e.isFile() || e.isSymbolicLink() || e.name.startsWith(".")) continue;
+        const rel = dirRel ? `${dirRel}/${e.name}` : e.name;
+        if (rows.has(rel) || !isReviewableVideo(rel, opts)) continue;
+        try {
+          const st = await fsp.lstat(path.join(abs, e.name));
+          rows.set(rel, { size: st.size, mtimeMs: st.mtimeMs, reviewDir: null, missing: false });
+        } catch {
+          /* vanished */
+        }
+      }
+    }
+  }
+  // existing reviews, wherever their video is (a review next to a non-reviewable video still shows; it opens by rid)
+  for (const d of scan.reviewDirs) {
+    const info = await facts.get(d.abs);
+    if (!info) continue;
+    const ext = path.posix.extname(info.videoName);
+    if (!ext || info.videoName !== `${d.stem}${ext}`) continue; // review.json does not name this folder's video
+    const rel = d.parentRel ? `${d.parentRel}/${info.videoName}` : info.videoName;
+    const known = rows.get(rel);
+    if (known) {
+      known.reviewDir = d.abs;
+      continue;
+    }
+    const st = await plainFile(projectAbs, rel);
+    rows.set(rel, { size: st?.size ?? null, mtimeMs: st?.mtimeMs ?? null, reviewDir: d.abs, missing: !st });
+  }
+
+  const out: (ReviewableVideo & { sortMs: number })[] = [];
+  for (const [rel, r] of rows) {
+    const name = rel.slice(rel.lastIndexOf("/") + 1);
+    const dir = rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "";
+    const asset = classify(rel, opts).asset;
+    const info = r.reviewDir ? await facts.get(r.reviewDir) : null;
+    const rid = r.missing ? null : registry.byVideo(path.join(projectAbs, ...rel.split("/")))?.rid ?? null;
+    const eventsMs = r.reviewDir ? await mtimeOf(path.join(r.reviewDir, EVENTS_FILE)) : null;
+    const sortMs = Math.max(r.mtimeMs ?? 0, eventsMs ?? 0);
+    out.push({
+      file: rel,
+      name,
+      dir,
+      size: r.size,
+      mtime: iso(r.mtimeMs),
+      version: asset && !asset.sidecar ? asset.version : legacyVersionOf(name),
+      piece: asset?.piece ?? null,
+      rid,
+      review: info ? { state: info.state, round: info.round, counts: { total: info.total, open: info.open } } : null,
+      missing: r.missing,
+      openable: !r.missing && (rid !== null || isReviewableVideo(rel, opts)),
+      activityAt: iso(sortMs || null),
+      sortMs,
+    });
+  }
+  out.sort((a, b) => b.sortMs - a.sortMs || (b.version ?? -1) - (a.version ?? -1) || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
+  return out.map(({ sortMs: _s, ...row }) => row);
+}
+
 async function detail(
   projectAbs: string,
   dp: DiscoveredProject,
@@ -450,22 +555,12 @@ async function detail(
     };
   });
 
-  const reviews: ProjectReviewInfo[] = [];
-  for (const f of scan.files) {
-    if ((f.cls.class !== "current" && f.cls.class !== "previous") || !isVideoAsset(f)) continue;
-    const dir = reviewDirOfVideo(scan.reviewDirs, f.rel);
-    if (!dir) continue;
-    const info = await facts.get(dir);
-    if (!info) continue;
-    reviews.push({
-      file: f.rel,
-      rid: registry.byVideo(path.join(projectAbs, ...f.rel.split("/")))?.rid ?? null,
-      state: info.state,
-      counts: { total: info.total, open: info.open },
-    });
-  }
+  const reviewables = await listReviewables(projectAbs, dp, scan, registry, facts);
+  const reviews: ProjectReviewInfo[] = reviewables
+    .filter((r) => r.review && !r.missing)
+    .map((r) => ({ file: r.file, rid: r.rid, state: r.review!.state, counts: r.review!.counts }));
 
-  return { project, layout: dp.layout ?? DEFAULT_LAYOUT, manifest: dp.manifest, pieces, unclassified, reviews };
+  return { project, layout: dp.layout ?? DEFAULT_LAYOUT, manifest: dp.manifest, pieces, unclassified, reviews, reviewables };
 }
 
 // ------------------------------------------------------------------ routes ----
@@ -619,18 +714,13 @@ export function mountProjectRoutes(app: Express, opts: ProjectRoutesOptions): { 
         const code = file.code === "outside_root" ? "outside_root" : file.status === 404 ? "not_found" : "invalid_path";
         return sendError(res, file.status, code, file.reason);
       }
-      // the registry takes only videos of the project that are current or previous versions (classified by name + folder)
-      const cls = classify(lex.rel, { layout: found.dp.layout, template: found.dp.template });
-      const asset = cls.asset;
-      const ok =
-        (cls.class === "current" || cls.class === "previous") &&
-        !!asset &&
-        !asset.sidecar &&
-        asset.artifact === "video" &&
-        !asset.final &&
-        (VIDEO_EXTENSIONS as readonly string[]).includes(path.extname(lex.rel).toLowerCase());
-      if (!ok) return sendError(res, 400, "invalid_path", "only a current or previous video of the project can be opened for review");
-      const st = await fsp.stat(file.abs);
+      // the registry takes only videos the project may review (BL-044 / BL-086, `isReviewableVideo`): current or previous
+      // versions by name, plus — in a legacy project — free-named videos directly in the root, edit/ or the deliveries.
+      // No symlink anywhere in the path (its real location must be the very path asked for).
+      if (!isReviewableVideo(lex.rel, { layout: found.dp.layout, template: found.dp.template }) || toPosixRel(found.abs, file.abs) !== lex.rel) {
+        return sendError(res, 400, "invalid_path", "only a video of the project that can be reviewed (a current or previous version, or in a project without template a video in its root, edit/ or deliveries) can be opened for review");
+      }
+      const st = await fsp.lstat(file.abs);
       if (!st.isFile()) return sendError(res, 400, "invalid_path", "not a file");
       const { entry, prepared } = await registry.register(file.abs);
       const { reviewDir: _dir, ...summary } = await opts.summary(entry);

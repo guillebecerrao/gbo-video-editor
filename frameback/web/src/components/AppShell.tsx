@@ -3,7 +3,7 @@
  * sections. The review view itself is NOT changed: it is rendered by `renderReview` inside the frame.
  */
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
-import type { ProjectDetail, ProjectSummary, ProjectsResponse } from "@core/api";
+import type { ProjectDetail, ProjectSummary, ProjectsResponse, ReviewableVideo } from "@core/api";
 import { api } from "../api/client";
 import { usePhoneLayout } from "../hooks/usePhoneLayout";
 import { navMode, type NavMode } from "../lib/layout";
@@ -60,19 +60,26 @@ async function findRidProject(rid: string, data: ProjectsResponse): Promise<{ pr
   return null;
 }
 
-function useProjectDetail(path: string | null) {
+/** The project detail; `refresh` re-fetches it (the previous one stays until the new one arrives). */
+function useProjectDetail(path: string | null, refresh: string) {
   const [state, setState] = useState<{ path: string; detail: ProjectDetail | null; error: string | null } | null>(null);
   useEffect(() => {
     if (!path) return;
     let cancelled = false;
     api.project(path).then(
       (detail) => { if (!cancelled) setState({ path, detail, error: null }); },
-      (e: Error) => { if (!cancelled) setState({ path, detail: null, error: e.message }); },
+      (e: Error) => { if (!cancelled) setState((s) => (s && s.path === path && s.detail ? s : { path, detail: null, error: e.message })); },
     );
     return () => { cancelled = true; };
-  }, [path]);
+  }, [path, refresh]);
   return state && state.path === path ? state : null;
 }
+
+/** BL-086: a review that is still going on (not superseded by a new version, not closed) and can be opened. */
+const isLive = (r: ReviewableVideo) => !!r.review && !r.missing && r.openable && r.review.state !== "delivered" && r.review.state !== "closed";
+
+/** `/p/<project>/review?list=1`: the list of the Review section, even when a single live review would open directly. */
+export const reviewListHref = (project: string) => `${formatRoute(project, "review")}?list=1`;
 
 // ---------------------------------------------------------------- the frame ----
 
@@ -135,10 +142,11 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
   const { landscape, w } = usePhoneLayout();
   const mode = navMode({ landscape, width: w });
   const projectPath = route.kind === "project" ? route.project : null;
-  const detailState = useProjectDetail(projectPath);
+  const rid = search.get("r");
+  // re-read the project when the section or the open review changes, so the Review list shows reviews just opened
+  const detailState = useProjectDetail(projectPath, route.kind === "project" ? `${route.section}|${rid ?? ""}` : "");
   const detail = detailState?.detail ?? null;
   const summary = projectPath ? data.projects.find((p) => p.path === projectPath) ?? detail?.project ?? null : null;
-  const rid = search.get("r");
 
   // the piece of the section: the URL's, or the one the review `rid` belongs to
   const urlPiece = route.kind === "project" && route.section !== "files" ? route.rest[0] ?? null : null;
@@ -154,16 +162,18 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
     if (projectPath) {
       const secs: [Section, string, ComponentType][] = [["review", "Review", ReviewNavIcon], ["publish", "Publish", PublishNavIcon], ["files", "Files", FolderIcon]];
       for (const [id, label, icon] of secs) {
+        // inside a review, "Review" (and the crumb) go back to the list of the section (BL-086)
+        const inReview = id === "review" && route.kind === "project" && route.section === "review" && !!rid;
         out.push({
           id, label, icon,
-          href: formatRoute(projectPath, id, id !== "files" && navPiece ? [navPiece] : []),
+          href: inReview ? reviewListHref(projectPath) : formatRoute(projectPath, id, id !== "files" && navPiece ? [navPiece] : []),
           current: route.kind === "project" && route.section === id,
           pending: id === "review" && (summary?.openComments ?? 0) > 0,
         });
       }
     }
     return out;
-  }, [route, projectPath, navPiece, summary?.openComments]);
+  }, [route, projectPath, navPiece, summary?.openComments, rid]);
 
   const pieces = useMemo(
     () => reviewablePieces(detail).map((p) => ({ id: p.id, label: p.label ?? p.id, href: formatRoute(projectPath ?? "", "review", [p.id]) })),
@@ -222,7 +232,7 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
       />
     );
   } else if (route.section === "review") {
-    body = <ReviewSection project={route.project} piece={urlPiece} rid={rid} v={search.get("v")} detail={detail} loadError={detailState?.error ?? null} renderReview={renderReview} />;
+    body = <ReviewSection project={route.project} piece={urlPiece} rid={rid} v={search.get("v")} list={search.get("list") === "1"} detail={detail} loadError={detailState?.error ?? null} renderReview={renderReview} />;
   } else if (route.section === "files") {
     // BL-048: the Files section; the sub-path after /files/ is the folder (the reviewer never gets the frame)
     const project = route.project;
@@ -232,6 +242,10 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
         dir={route.rest.join("/")}
         onDirChange={(d) => navigate(formatRoute(project, "files", d ? d.split("/") : []))}
         onBack={mode === "bottom" ? () => navigate(HOME) : undefined}
+        onOpenReview={async (file, known) => {
+          const id = known ?? (await api.openReview({ path: project, file })).rid;
+          navigate(`${formatRoute(project, "review")}?r=${encodeURIComponent(id)}`);
+        }}
       />
     );
   } else {
@@ -310,40 +324,53 @@ interface ReviewSectionProps {
   piece: string | null;
   rid: string | null;
   v: string | null;
+  /** `?list=1`: show the list even when a single live review would open directly */
+  list: boolean;
   detail: ProjectDetail | null;
   loadError: string | null;
   renderReview: (rid: string) => ReactNode;
 }
 
-/** Review: the existing review view for `?r=`, or the review of the piece (opened on demand). */
-function ReviewSection({ project, piece, rid, v, detail, loadError, renderReview }: ReviewSectionProps) {
+/**
+ * Review: the existing review view for `?r=`; the review of a piece (`/review/<piece>`, opened on demand); otherwise
+ * the list of what can be reviewed (BL-086) — or, when the project has a single live review, that review directly.
+ */
+function ReviewSection({ project, piece, rid, v, list, detail, loadError, renderReview }: ReviewSectionProps) {
   const [error, setError] = useState<string | null>(null);
+  const [opening, setOpening] = useState<string | null>(null);
   const wanted = useMemo(() => {
-    if (!detail || rid) return null;
-    const pieces = reviewablePieces(detail);
-    const p = piece ? detail.pieces.find((x) => x.id === piece) : pieces[0];
+    if (!detail || rid || !piece) return null;
+    const p = detail.pieces.find((x) => x.id === piece);
     const video = p?.artifacts.find((a) => a.artifact === "video");
     if (!p || !video) return { piece: p?.id ?? piece, file: null as string | null };
     const all = [...video.current, ...video.previous];
     const file = (v ? all.find((f) => f.asset?.version === Number(v)) : null) ?? video.current[0] ?? video.previous[0];
     return { piece: p.id, file: file?.path ?? null };
   }, [detail, rid, piece, v]);
+  const rows = detail?.reviewables ?? [];
+  const live = rows.filter(isLive);
+  const direct = !rid && !piece && !list && live.length === 1 ? live[0] : null;
+
+  /** opens `file` (its rid, or open-review) and goes to its review; `replace` for the automatic openings */
+  const open = async (file: string, known: string | null, replace: boolean, isCancelled: () => boolean = () => false) => {
+    try {
+      const id = known ?? (await api.openReview({ path: project, file })).rid;
+      if (isCancelled()) return;
+      const p = detail ? pieceOfFile(detail, file) : null;
+      navigate(`${formatRoute(project, "review", p ? [p] : [])}?r=${encodeURIComponent(id)}`, { replace });
+    } catch (e) {
+      if (!isCancelled()) setError((e as Error).message);
+    }
+  };
 
   useEffect(() => {
-    if (!detail || !wanted?.file) return;
-    const file = wanted.file;
+    if (!detail) return;
+    const target = wanted?.file ? { file: wanted.file, rid: detail.reviews.find((r) => r.file === wanted.file)?.rid ?? null } : direct ? { file: direct.file, rid: direct.rid } : null;
+    if (!target) return;
     let cancelled = false;
-    void (async () => {
-      try {
-        const known = detail.reviews.find((r) => r.file === file)?.rid;
-        const id = known ?? (await api.openReview({ path: project, file })).rid;
-        if (!cancelled) navigate(`${formatRoute(project, "review", wanted.piece ? [wanted.piece] : [])}?r=${encodeURIComponent(id)}`, { replace: true });
-      } catch (e) {
-        if (!cancelled) setError((e as Error).message);
-      }
-    })();
+    void open(target.file, target.rid, true, () => cancelled);
     return () => { cancelled = true; };
-  }, [detail, wanted, project]);
+  }, [detail, wanted, direct?.file, project]);
 
   // the URL names a review but not its piece (or a stale one): make the URL canonical
   useEffect(() => {
@@ -358,5 +385,73 @@ function ReviewSection({ project, piece, rid, v, detail, loadError, renderReview
   if (error) return <NotFound title="Cannot open this video" text={error} />;
   if (!detail) return <div className="page"><p className="muted">Loading…</p></div>;
   if (wanted && !wanted.file) return <div className="page"><h2>Review</h2><p className="muted">{piece && !wanted.piece ? `There is no piece “${piece}” in this project.` : "There is no video to review in this project yet."}</p></div>;
-  return <div className="page"><p className="muted">Opening the review…</p></div>;
+  if (wanted || direct) return <div className="page"><p className="muted">Opening the review…</p></div>;
+  return (
+    <ReviewList
+      rows={rows}
+      opening={opening}
+      onOpen={(r) => {
+        setOpening(r.file);
+        void open(r.file, r.rid, false).finally(() => setOpening(null));
+      }}
+    />
+  );
+}
+
+const STATE_TEXT: Record<NonNullable<ReviewableVideo["review"]>["state"], string> = {
+  reviewing: "In review",
+  submitted: "Sent to the agent",
+  processing: "Agent working",
+  delivered: "New version delivered",
+  closed: "Closed",
+};
+
+function when(iso: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleString(undefined, { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }), hour: "2-digit", minute: "2-digit" });
+}
+
+/** BL-086: the videos of the project that can be reviewed, most recent first. A row opens the editor. */
+function ReviewList({ rows, opening, onOpen }: { rows: ReviewableVideo[]; opening: string | null; onOpen: (r: ReviewableVideo) => void }) {
+  return (
+    <div className="page review-list">
+      <h2>Review</h2>
+      {rows.length === 0 ? (
+        <p className="muted">There is no video to review in this project yet. Videos in the project folder, in <code>edit/</code> or in the deliveries show up here.</p>
+      ) : (
+        <p className="muted review-list-hint">Pick a video to open it in the editor. A video without a review gets one when you open it.</p>
+      )}
+      <ul className="project-list review-rows">
+        {rows.map((r) => {
+          const meta = [r.dir ? `${r.dir}/` : "project folder", r.version != null ? `v${r.version}` : null, when(r.activityAt)].filter(Boolean).join(" · ");
+          const busy = opening === r.file;
+          return (
+            <li key={r.file}>
+              <button type="button" className="review-row" disabled={!r.openable || opening !== null} onClick={() => onOpen(r)} aria-busy={busy || undefined} title={r.missing ? "The video of this review is no longer in the project" : r.file}>
+                <span className="review-row-main">
+                  <strong className="review-row-name">{r.name}</strong>
+                  <span className="muted review-row-meta">{meta}</span>
+                </span>
+                <span className="review-row-tags">
+                  {r.missing ? (
+                    <span className="review-chip review-chip--off">Video missing</span>
+                  ) : r.review ? (
+                    <>
+                      <span className={`review-chip review-chip--${r.review.state}`}>{STATE_TEXT[r.review.state]}</span>
+                      {r.review.counts.open > 0 ? <span className="review-chip review-chip--open">{r.review.counts.open} open</span> : <span className="muted review-row-count">{r.review.counts.total} comments</span>}
+                    </>
+                  ) : (
+                    <span className="review-chip review-chip--new">Not reviewed yet</span>
+                  )}
+                  {busy && <span className="muted">Opening…</span>}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
 }
