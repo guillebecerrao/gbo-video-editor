@@ -19,8 +19,11 @@ import { useVideo } from "./hooks/useVideo";
 import { buildAnchor, entityRef, type Draft, type Marks } from "./lib/anchor";
 import { canEdit, isResolved } from "./lib/comments";
 import { captureSnapshot } from "./lib/snapshot";
-import { MOBILE_QUERY } from "./lib/layout";
+import { DRAWER_QUERY, MOBILE_QUERY, SPLIT_MIN_WIDTH, SPLIT_QUERY, effectiveMode, layoutKey } from "./lib/layout";
 import { usePhoneLayout } from "./hooks/usePhoneLayout";
+import { useLayoutState } from "./hooks/useLayoutState";
+import { ScriptPane } from "./components/ScriptPane";
+import { SplitLayout } from "./components/SplitLayout";
 import type { SheetSnap } from "./lib/sheet";
 import { FALLBACK_FPS, frameCenter, frameIndex } from "./lib/time";
 
@@ -121,6 +124,14 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   const editable = canEdit(review.state);
   const { landscape, keyboardOpen } = usePhoneLayout();
   const mobile = useMediaQuery(MOBILE_QUERY) || landscape;
+  // Script layout (BL-036): desktop and tablet only; the phone shows the script as a Sheet tab instead.
+  const hasScript = !!review.script;
+  const layout = useLayoutState(hasScript);
+  const splitFits = useMediaQuery(SPLIT_QUERY);
+  const drawerLayout = useMediaQuery(DRAWER_QUERY);
+  const mode = effectiveMode(layout.mode, splitFits ? SPLIT_MIN_WIDTH : 0);
+  const drawer = drawerLayout && mode !== "video";
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
   const [draft, setDraft] = useState<Draft | null>(null);
   const [marks, setMarks] = useState<Marks>(NO_MARKS);
@@ -175,6 +186,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
     // On the phone the composer lives in the Comments tab of the sheet: bring it into view.
     setSheetTab("comments");
     setSheetSnap((s) => (s === "peek" ? "half" : s));
+    setDrawerOpen(true);
     setDraft((d) => {
       if (d) return { ...d, ...patch };
       const now = video.time.get();
@@ -327,13 +339,22 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
       if (draft || regionTool || marks.in != null || marks.out != null) {
         cancelComposing();
         e.preventDefault();
+      } else if (drawer && drawerOpen) {
+        setDrawerOpen(false);
+        e.preventDefault();
       }
       return;
     }
     if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (target.getAttribute("role") === "separator") return; // the divider owns the arrow keys
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     const handled = (fn: () => void) => { e.preventDefault(); fn(); };
     if (key === " " && target.matches("button, a")) target.blur();
+    if (!mobile) {
+      const next = layoutKey(key, { mode: layout.mode, ratio: layout.ratio });
+      if (next) return handled(() => layout.apply(next));
+      if (key === "p") return handled(() => setDrawerOpen((o) => !o));
+    }
     switch (key) {
       case " ": case "k": return handled(video.toggle);
       case "ArrowLeft": return handled(() => (e.shiftKey ? video.nudge(-1) : video.step(-1)));
@@ -403,6 +424,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   // Bottom-sheet panels on the phone. Adding a panel (Script, Covers…) is one more entry here.
   const sheetTabs: SheetTab[] = [
     { id: "comments", label: "Comments", badge: comments.length, render: () => commentsPanel },
+    { id: "script", label: "Script", render: () => <ScriptPane rid={rid} script={review.script ?? null} fps={fps} video={video} onSeek={seek} surface="sheet" /> },
   ];
 
   // Landscape phone: overlays hide on their own while playing and come back on any touch.
@@ -484,10 +506,23 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
         </>
       ) : (
         <>
-          <main className="main">
-            {player}
-            {commentsPanel}
-          </main>
+          <SplitLayout
+            mode={mode}
+            ratio={layout.ratio}
+            onRatio={layout.setRatio}
+            onResetRatio={layout.resetRatio}
+            drawer={drawer}
+            drawerOpen={drawer && drawerOpen}
+            onDrawer={setDrawerOpen}
+            video={video}
+            fps={fps}
+            onMode={layout.setMode}
+            script={<ScriptPane rid={rid} script={review.script ?? null} fps={fps} video={video} onSeek={seek} surface="column" />}
+            player={player}
+            comments={commentsPanel}
+            commentCount={comments.length}
+          />
+          <div className="tl-wrap" hidden={mode === "script"}>
           <Timeline
             timeline={bundle.timeline}
             timelineInfo={review.timeline}
@@ -506,6 +541,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
             onRange={onRange}
             onFocusComment={focusById}
           />
+          </div>
         </>
       )}
       {showProcess && <ProcessDialog comments={comments} fps={fps} onConfirm={submit} onClose={() => setShowProcess(false)} onSeek={seek} />}
