@@ -35,6 +35,7 @@ import {
   workshopShortcut,
   type ShareNavigator,
 } from "../lib/files";
+import { UploadQueue } from "./UploadQueue";
 import { ChevronIcon, CloseIcon, FrameNextIcon, FramePrevIcon } from "./icons";
 
 export interface FilesViewProps {
@@ -99,6 +100,8 @@ export function FilesView({ projectPath, principal, dir: dirProp, onDirChange, o
   const [selected, setSelected] = useState<FileEntry | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const firstDir = useRef(true);
+  /** bumped when an upload finishes: the listing reloads (BL-050) */
+  const [reload, setReload] = useState(0);
 
   // project facts: display name and the unclassified files (for the "Unclassified" access)
   useEffect(() => {
@@ -135,7 +138,7 @@ export function FilesView({ projectPath, principal, dir: dirProp, onDirChange, o
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectPath, dir, sort, principal]);
+  }, [projectPath, dir, sort, principal, reload]);
 
   // focus the heading when the folder changes (not on first load: the frame owns the section focus)
   useEffect(() => {
@@ -221,6 +224,8 @@ export function FilesView({ projectPath, principal, dir: dirProp, onDirChange, o
             </span>
           ))}
         </nav>
+
+        <UploadQueue projectPath={projectPath} principal={principal} onUploaded={() => setReload((n) => n + 1)} />
 
         <div className="files-scroll">
           {error && (
