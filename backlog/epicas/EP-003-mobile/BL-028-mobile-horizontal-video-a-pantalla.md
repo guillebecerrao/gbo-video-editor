@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Guillermo"
 padre: EP-003
-estado: en-validacion
+estado: en-curso
 creado: 2026-11-21
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -14,10 +14,10 @@ riesgo: null          # bajo | medio | alto
 puntaje: null
 toca: ["frameback/web/src/styles.css", "frameback/web/src/App.tsx", "frameback/web/src/components/Player.tsx", "frameback/web/src/components/Sheet.tsx"]              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: [BL-027]
-asignacion: {carril: null, agente: "bl028", worktree: "../gbo-video-editor-bl028", rama: "feat/bl-028-mobile-landscape"}
+asignacion: {carril: null, agente: "mobr3", worktree: "../gbo-video-editor-mobr3", rama: "feat/bl-028-029-r-horizontal-region"}
 lote: mobile-1
 trazabilidad: {objetivo: null, origen: "auditoría mobile + referentes, aprobado por Guillermo 2026-11-21", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
-retrabajos: 2
+retrabajos: 3
 prs: []
 release: null
 resultado: {senal: "ninguna: parte de la señal de BL-027", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
@@ -29,6 +29,7 @@ historial:
   - {estado: en-validacion, fecha: 2026-11-21T23:11}
   - {estado: en-curso, fecha: 2026-11-22T09:36}
   - {estado: en-validacion, fecha: 2026-11-22T09:44, forzado: "retrabajo integrado"}
+  - {estado: en-curso, fecha: 2026-11-22T16:12}
 ---
 
 ## Problema / intención
@@ -56,3 +57,4 @@ Ver `backlog/epicas/EP-003-mobile/AUDITORIA.md` (hallazgos y layout). Uso real: 
 - 2026-11-21 — lote mobile-1 integrado en main 39542b0 (229 tests, smoke 7/7; e2e: vertical, horizontal, gestos, rango; escritorio idéntico byte a byte). Valida Guillermo en su teléfono: backlog/revisiones/2026-11-21-mobile-1.md.
 - 2026-11-22 — retrabajo 2: en iPhone real (Chrome iOS) al abrir el teclado el viewport queda más ancho que alto y entra el layout horizontal: el composer queda en un panel lateral angosto. La detección horizontal no debe depender del alto del viewport
 - 2026-11-22 — retrabajo del teclado integrado en main 683e5e5 (horizontal por orientación del dispositivo; composer a todo el ancho sobre el teclado; 239 tests, smoke). Servidor de la ministra (4747) reiniciado con esta versión para que Guillermo lo pruebe.
+- 2026-11-22 — retrabajo 3: Video del iPhone real (Chrome iOS) 2026-11-22, prueba 0.2.0 en horizontal: (1) al girar con la línea de tiempo expandida, las pistas tapan todo el video (opaco, no se ve el video); (2) después quedan como overlay semitransparente sobre casi todo el cuadro; (3) colapsada, el video se ve recortado arriba y abajo (parece cover) y los controles quedan encima del borde inferior; (4) el panel Script abre como hoja lateral que tapa un tercio del video y el botón 'Back to playhead' tapa el texto del transcript. Esperado: en horizontal el video completo (contain) es lo principal; la línea de tiempo entra colapsada por defecto y al expandirse no tapa más que una franja inferior; el guion lateral reduce el video en vez de taparlo; los botones flotantes no tapan texto.
