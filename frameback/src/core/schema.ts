@@ -34,6 +34,8 @@ export const EVENT_TYPES = [
   "review.state",
   "review.video_adopted",
   "review.link_repaired",
+  /** EP-004 (BL-057): the reviewer chose (or cleared) the variant of an image-set review (PROTOCOL §10.5) */
+  "choice.set",
 ] as const;
 
 export const Category = z.enum(CATEGORIES);
@@ -98,30 +100,54 @@ export const SCRIPT_LIMITS = {
 } as const;
 
 /** C0/C1 control characters except TAB, LF and CR. Script strings are plain text: never HTML or Markdown. */
-const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/;
+export const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/;
 /** A plain-text string: bounded length, no control characters (line breaks and tabs allowed). */
 export const plainText = (max: number) =>
   z.string().max(max).refine((s) => !CONTROL_CHARS.test(s), { message: "control characters are not allowed (plain text only)" });
 export const ScriptObjectId = z.string().regex(SCRIPT_ID_PATTERN, "id must match ^[a-z0-9][a-z0-9._-]{0,63}$");
 
+/** Target kinds inside the frozen script of a video review (EP-002). Proposals (§8.7) only ever use these. */
 export const SCRIPT_TARGET_KINDS = ["section", "text", "transcript", "animation", "decision", "guideline", "direction"] as const;
+/**
+ * EP-004 (BL-057, PROTOCOL §10.3): target kinds inside a publishing asset review. `image` = one variant of an image-set
+ * (optionally with `anchor.region`, the only case where a region needs no time); `copy` = a fragment of one platform
+ * block of the post text.
+ */
+export const ASSET_TARGET_KINDS = ["image", "copy"] as const;
+/** Every kind `Anchor.target` accepts: one target type for the script and for publishing assets (no second anchor type). */
+export const TARGET_KINDS = [...SCRIPT_TARGET_KINDS, ...ASSET_TARGET_KINDS] as const;
 export const SCRIPT_TEXT_FIELDS = ["title", "purpose", "text"] as const;
 export const ScriptTargetKind = z.enum(SCRIPT_TARGET_KINDS);
+export const AssetTargetKind = z.enum(ASSET_TARGET_KINDS);
+export const TargetKind = z.enum(TARGET_KINDS);
 export const ScriptTextField = z.enum(SCRIPT_TEXT_FIELDS);
 
+/** Image artifacts of a piece (the `ARTIFACTS` of project.ts minus `post`; kept here so schema.ts imports nothing). */
+export const IMAGE_ARTIFACTS = ["cover-9x16", "cover-4x5", "thumb-16x9"] as const;
+export const ImageArtifact = z.enum(IMAGE_ARTIFACTS);
+/** A variant of an image-set: the one letter of the file name (`…_cover-9x16_b_v02.jpg` → `b`). */
+export const VARIANT_ID_PATTERN = /^[a-z]$/;
+export const VariantId = z.string().regex(VARIANT_ID_PATTERN, "variant must be one lowercase letter a-z");
+/** Id of a platform block of the post text (`## Instagram` → `instagram`, PROTOCOL §10.4); a subset of script ids. */
+export const POST_BLOCK_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
 /**
- * What a comment (or a proposal) points at inside the frozen script of its review.
- * `id` is the object's id; for `text` and `transcript` it is the id of the SECTION.
+ * What a comment (or a proposal) points at inside the frozen script of its review — or, in a publishing asset review
+ * (EP-004, PROTOCOL §10.3), inside its images or post text.
+ * `id` is the object's id; for `text` and `transcript` it is the id of the SECTION; for `image` the artifact
+ * (`cover-9x16`, `cover-4x5`, `thumb-16x9`); for `copy` the platform block of the post (`instagram`, `youtube-title`…).
  */
 export const ScriptTarget = z
   .object({
-    kind: ScriptTargetKind,
+    kind: TargetKind,
     id: ScriptObjectId,
+    /** kind=image only (required there): the variant letter the comment is about */
+    variant: VariantId.nullable().optional(),
     /** kind=text only (required there): which section field the fragment is in */
     field: ScriptTextField.nullable().optional(),
-    /** kind=text|transcript only (required there): the quoted text */
+    /** kind=text|transcript|copy only (required there): the quoted text */
     quote: plainText(SCRIPT_LIMITS.quote).min(1).nullable().optional(),
-    /** kind=text only: UTF-16 offsets of the fragment inside `field`, end exclusive */
+    /** kind=text|copy only: UTF-16 offsets of the fragment inside `field` (text) or the block text (copy), end exclusive */
     offsets: z
       .object({ start: z.number().int().nonnegative(), end: z.number().int().nonnegative() })
       .refine((o) => o.end > o.start, { message: "offsets.end must be greater than offsets.start" })
@@ -129,7 +155,7 @@ export const ScriptTarget = z
       .optional(),
     /** display label, e.g. "Hook" or "Lower third · Name + role" */
     label: plainText(SCRIPT_LIMITS.label).nullable().optional(),
-    /** `version` of the script the target was taken from; null for the auto-derived script */
+    /** `version` of the script the target was taken from; null for the auto-derived script; never on image/copy */
     scriptVersion: z.number().int().positive().nullable().optional(),
     /** set by carry-over: the object no longer exists in this version's script */
     missing: z.boolean().optional(),
@@ -140,13 +166,21 @@ export const ScriptTarget = z
       if (t.field == null) bad("field", "kind=text requires field");
     } else {
       if (t.field != null) bad("field", "field is only allowed for kind=text");
-      if (t.offsets != null) bad("offsets", "offsets are only allowed for kind=text");
+      if (t.offsets != null && t.kind !== "copy") bad("offsets", "offsets are only allowed for kind=text and kind=copy");
     }
-    if (t.kind === "text" || t.kind === "transcript") {
+    if (t.kind === "text" || t.kind === "transcript" || t.kind === "copy") {
       if (t.quote == null) bad("quote", `kind=${t.kind} requires quote`);
     } else if (t.quote != null) {
-      bad("quote", "quote is only allowed for kind=text and kind=transcript");
+      bad("quote", "quote is only allowed for kind=text, kind=transcript and kind=copy");
     }
+    if (t.kind === "image") {
+      if (t.variant == null) bad("variant", "kind=image requires variant");
+      if (!(IMAGE_ARTIFACTS as readonly string[]).includes(t.id)) bad("id", `kind=image requires id to be an image artifact (${IMAGE_ARTIFACTS.join(", ")})`);
+    } else if (t.variant != null) {
+      bad("variant", "variant is only allowed for kind=image");
+    }
+    if (t.kind === "copy" && !POST_BLOCK_ID_PATTERN.test(t.id)) bad("id", "kind=copy requires id to be a post block id (^[a-z0-9][a-z0-9-]{0,39}$)");
+    if ((t.kind === "image" || t.kind === "copy") && t.scriptVersion != null) bad("scriptVersion", `scriptVersion is not allowed for kind=${t.kind} (not a script target)`);
   });
 
 /** Anchor scopes (BL-080). `video`: a general comment about the whole video, with no time and no script target. */
@@ -157,8 +191,11 @@ export const AnchorScope = z.enum(ANCHOR_SCOPES);
  * A comment is anchored to a time span, to a script target, or both (rule: `time || target || scope`).
  * `time` is filled whenever it can be derived from the target (see docs/PROTOCOL.md §8); it is absent only for
  * targets without a place in the video (global items, omitted sections). `region` and `frame` require `time`.
- * `scope: "video"` (BL-080, PROTOCOL §8.8) is a general comment about the whole video: it carries nothing else
- * (no time, frame, region, entity, source, transcript or target).
+ * `scope: "video"` (BL-080, PROTOCOL §3.1) is a general comment about the whole video: it carries nothing else
+ * (no time, frame, region, entity, source, transcript or target). In a publishing asset review it is about the whole
+ * subject (every variant of the set, the whole post text; PROTOCOL §10.3).
+ * EP-004: an `image` or `copy` target has no place in a video, so it carries no time, frame, entity, source or
+ * transcript; an `image` target may carry `region` (on that variant) — the only region without time.
  */
 export const Anchor = z
   .object({
@@ -177,6 +214,14 @@ export const Anchor = z
       for (const k of ["time", "frame", "region", "entity", "source", "transcript", "target"] as const) {
         if (a[k] != null) ctx.addIssue({ code: "custom", path: [k], message: `${k} is not allowed with scope "video" (a general comment has no place in the video)` });
       }
+      return;
+    }
+    const assetKind = a.target?.kind === "image" || a.target?.kind === "copy" ? a.target.kind : null;
+    if (assetKind) {
+      for (const k of ["time", "frame", "entity", "source", "transcript"] as const) {
+        if (a[k] != null) ctx.addIssue({ code: "custom", path: [k], message: `${k} is not allowed with a ${assetKind} target (an asset has no place in the video)` });
+      }
+      if (assetKind === "copy" && a.region != null) ctx.addIssue({ code: "custom", path: ["region"], message: "region is only allowed with an image target or a time" });
       return;
     }
     if (a.time == null) {
@@ -286,6 +331,26 @@ export const CarriedFrom = z.object({
     .optional(),
 });
 
+// --------------------------------------------------------- requests (EP-004) ----
+
+/** Bounds of `Comment.request` (EP-004, PROTOCOL §10.5). */
+export const REQUEST_LIMITS = { variantsMin: 1, variantsMax: 6 } as const;
+export const REQUEST_KINDS = ["variants"] as const;
+
+/**
+ * BL-057: what the reviewer asks the agent to produce, attached to a comment. `variants` = "give me `count` more
+ * variants" of the image-set under review, optionally based on one of its variants. Only in image-set reviews (checked
+ * by `validateAssetComment`, src/core/assets.ts). The agent sees it in the `comment.created` summary like any field.
+ */
+export const CommentRequest = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("variants"),
+    count: z.number().int().min(REQUEST_LIMITS.variantsMin).max(REQUEST_LIMITS.variantsMax),
+    /** the variant the new ones should start from; absent/null = the agent decides (the comment's target, if any) */
+    basedOn: VariantId.nullable().optional(),
+  }),
+]);
+
 export const Comment = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   id: z.string().regex(/^c-\d{4,}$/),
@@ -313,6 +378,8 @@ export const Comment = z.object({
    * message so older readers still show it. Absent = opened by the human (every comment before BL-089).
    */
   openedBy: z.enum(["agent"]).optional(),
+  /** EP-004 (BL-057): a request to the agent (e.g. more variants); absent/null = a plain comment. Human field. */
+  request: CommentRequest.nullable().optional(),
 });
 
 /** What a human sends to create a comment (server fills ids/timestamps/statuses). */
@@ -322,6 +389,8 @@ export const NewComment = z.object({
   action: Action.nullable().optional(),
   priority: Priority.default("should"),
   body: z.string().trim().min(1),
+  /** EP-004: optional request to the agent (image-set reviews only) */
+  request: CommentRequest.nullable().optional(),
 });
 
 /** Human-editable fields. */
@@ -331,6 +400,8 @@ export const CommentPatch = z.object({
   action: Action.nullable().optional(),
   priority: Priority.optional(),
   body: z.string().trim().min(1).optional(),
+  /** EP-004: set, change or (null) remove the request; counts as a content edit */
+  request: CommentRequest.nullable().optional(),
 });
 
 /**
@@ -383,10 +454,69 @@ export const VideoInfo = z.object({
   height: z.number().int().positive().nullable().optional(),
 });
 
+// ------------------------------------------------------ subject (EP-004) ----
+
+export const REVIEW_SUBJECT_KINDS = ["video", "image-set", "post"] as const;
+export const ReviewSubjectKind = z.enum(REVIEW_SUBJECT_KINDS);
+/** At most one variant per letter. */
+export const MAX_VARIANTS = 26;
+
+/** One variant of an image-set review: `file` relative to the review dir, like `video.file`. */
+export const ImageVariant = z.object({
+  id: VariantId,
+  file: z.string().min(1),
+  /** same algorithm as VideoFingerprint; null when the file was missing when the review was opened */
+  fingerprint: VideoFingerprint.nullable().optional(),
+  width: z.number().int().positive().nullable().optional(),
+  height: z.number().int().positive().nullable().optional(),
+});
+
+/**
+ * BL-057: what a review is about (PROTOCOL §10.2). Absent = `{kind: "video"}` (every review before EP-004).
+ * One asset review per artifact + version, with all its variants.
+ */
+export const ReviewSubject = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("video") }),
+  z.object({
+    kind: z.literal("image-set"),
+    artifact: ImageArtifact,
+    variants: z
+      .array(ImageVariant)
+      .min(1)
+      .max(MAX_VARIANTS)
+      .superRefine((vs, ctx) => {
+        const ids = new Set<string>();
+        const files = new Set<string>();
+        vs.forEach((v, i) => {
+          if (ids.has(v.id)) ctx.addIssue({ code: "custom", path: [i, "id"], message: `duplicate variant "${v.id}"` });
+          if (files.has(v.file)) ctx.addIssue({ code: "custom", path: [i, "file"], message: `variant "${v.id}" repeats a file` });
+          ids.add(v.id);
+          files.add(v.file);
+        });
+      }),
+  }),
+  z.object({
+    kind: z.literal("post"),
+    file: z.string().min(1),
+    fingerprint: VideoFingerprint.nullable().optional(),
+  }),
+]);
+
+/** BL-057: the variant the reviewer chose in an image-set review (one per review; not a final, see PROTOCOL §10.5). */
+export const ReviewChoice = z.object({ variant: VariantId, at: Iso });
+
 export const Review = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   id: z.string(),
+  /**
+   * The reviewed file. For a publishing asset review (EP-004) it mirrors the subject's primary file (the first variant,
+   * or the post file) so readers that predate `subject` still parse the manifest; read `subject` when present.
+   */
   video: VideoInfo,
+  /** EP-004 (BL-057): what is reviewed; absent = a video (compatible with every older review) */
+  subject: ReviewSubject.optional(),
+  /** EP-004: the chosen variant of an image-set review; absent/null = none chosen */
+  choice: ReviewChoice.nullable().optional(),
   /** frozen resolved timeline inside the review dir (usually "timeline.json"), plus where it came from */
   timeline: z.object({
     file: z.string(),
@@ -405,7 +535,26 @@ export const Review = z.object({
   createdAt: Iso,
   submittedAt: Iso.nullable().optional(),
   updatedAt: Iso,
+}).superRefine((r, ctx) => {
+  const bad = (path: (string | number)[], message: string) => ctx.addIssue({ code: "custom", path, message });
+  const subject = r.subject;
+  if (!subject || subject.kind === "video") {
+    if (r.choice != null) bad(["choice"], "choice is only allowed in an image-set review");
+    return;
+  }
+  if (r.timeline != null) bad(["timeline"], `a ${subject.kind} review has no timeline`);
+  if (r.script != null) bad(["script"], `a ${subject.kind} review has no script`);
+  if (subject.kind === "image-set") {
+    if (!subject.variants.some((v) => v.file === r.video.file)) bad(["video", "file"], "video.file must be the file of one of the variants (the primary file)");
+    if (r.choice != null && !subject.variants.some((v) => v.id === r.choice!.variant)) bad(["choice", "variant"], `unknown variant "${r.choice.variant}"`);
+  } else {
+    if (r.video.file !== subject.file) bad(["video", "file"], "video.file must be the post file (the primary file)");
+    if (r.choice != null) bad(["choice"], "choice is only allowed in an image-set review");
+  }
 });
+
+/** What a review is about; a review without `subject` is a video review. */
+export const subjectKindOf = (r: Pick<Review, "subject">): ReviewSubjectKind => r.subject?.kind ?? "video";
 
 // ---------------------------------------------------------------- event ----
 
@@ -643,6 +792,14 @@ export type TimelineItem = z.infer<typeof TimelineItem>;
 export type TimelineTrack = z.infer<typeof TimelineTrack>;
 export type Timeline = z.infer<typeof Timeline>;
 export type ScriptTargetKind = z.infer<typeof ScriptTargetKind>;
+export type AssetTargetKind = z.infer<typeof AssetTargetKind>;
+export type TargetKind = z.infer<typeof TargetKind>;
+export type ImageArtifact = z.infer<typeof ImageArtifact>;
+export type CommentRequest = z.infer<typeof CommentRequest>;
+export type ReviewSubjectKind = z.infer<typeof ReviewSubjectKind>;
+export type ImageVariant = z.infer<typeof ImageVariant>;
+export type ReviewSubject = z.infer<typeof ReviewSubject>;
+export type ReviewChoice = z.infer<typeof ReviewChoice>;
 export type ScriptTextField = z.infer<typeof ScriptTextField>;
 export type ScriptTarget = z.infer<typeof ScriptTarget>;
 export type ScriptProposal = z.infer<typeof ScriptProposal>;

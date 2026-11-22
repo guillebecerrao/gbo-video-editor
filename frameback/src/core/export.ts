@@ -32,13 +32,18 @@ export const WHOLE_VIDEO = "whole-video";
 
 /**
  * Short readable form of a script target: `§s-hook "costs you a day"` for sections / text / transcript, and
- * `decision d-001` for the other kinds. `missing` is flagged (the object is gone in this version's script).
+ * `decision d-001` for the other kinds; EP-004: `cover-9x16/b` (image) and `copy instagram "quote"`. `missing` is flagged (the object is gone in this version's script).
  */
 export function formatTarget(t: ScriptTarget | null | undefined, maxQuote = 80): string {
   if (!t) return "";
   const flat = t.quote ? t.quote.replace(/\s+/g, " ").trim() : "";
   const q = flat ? ` "${flat.length > maxQuote ? `${flat.slice(0, maxQuote - 1)}…` : flat}"` : "";
-  const head = t.kind === "section" || t.kind === "text" || t.kind === "transcript" ? `§${t.id}` : `${t.kind} ${t.id}`;
+  const head =
+    t.kind === "section" || t.kind === "text" || t.kind === "transcript"
+      ? `§${t.id}`
+      : t.kind === "image"
+        ? `${t.id}/${t.variant ?? "?"}` // EP-004: `cover-9x16/b` (a region is printed by the caller)
+        : `${t.kind} ${t.id}`; // copy: `copy instagram "quote"`
   return `${head}${q}${t.missing ? " (missing in this version)" : ""}`;
 }
 
