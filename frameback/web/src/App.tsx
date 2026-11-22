@@ -32,6 +32,7 @@ import { resolveScriptDoc } from "./lib/script-view";
 import { SplitLayout } from "./components/SplitLayout";
 import type { SheetSnap } from "./lib/sheet";
 import { FALLBACK_FPS, frameCenter, frameIndex } from "./lib/time";
+import { FilesEntry } from "./components/FilesView";
 
 const NO_MARKS: Marks = { in: null, out: null };
 const TL_HEIGHT_KEY = "frameback.timelineHeight";
@@ -54,7 +55,10 @@ function readStoredHeight(): number | null {
 }
 
 export function App() {
-  const rid = new URLSearchParams(location.search).get("r");
+  const params = new URLSearchParams(location.search);
+  const rid = params.get("r");
+  // BL-048: temporary entry to Files (`/?files=<project path>`) until the BL-046 frame mounts it in the rail
+  if (!rid && params.has("files")) return <FilesEntry />;
   return rid ? <ReviewLoader rid={rid} /> : <ReviewChooser />;
 }
 

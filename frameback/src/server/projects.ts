@@ -480,13 +480,32 @@ export interface ProjectRoutesOptions {
 
 type ProjectErrorBody = { error: string; code: string };
 
-function sendError(res: Response, status: number, code: string, error: string): void {
+export function sendError(res: Response, status: number, code: string, error: string): void {
   const body: ProjectErrorBody = { error, code };
   res.status(status).json(body);
 }
 
+/**
+ * `path` of a request → the indexed project and its real directory, or an error response (returns null). Shared by the
+ * project routes and the file routes (files.ts).
+ */
+export async function resolveProject(index: ProjectIndex | null, res: Response, rel: unknown): Promise<{ dp: DiscoveredProject; abs: string } | null> {
+  if (!index) return void sendError(res, 404, "no_root", "no projects root is configured (start with `frameback serve --root <dir>`)"), null;
+  if (typeof rel !== "string" || rel === "") return void sendError(res, 400, "invalid_path", "path is required"), null;
+  const lex = checkRelPath(rel);
+  if (!lex.ok) return void sendError(res, 400, "invalid_path", lex.reason), null;
+  const r = await safeResolve(index.root, rel);
+  if (!r.ok) {
+    const code = r.code === "outside_root" ? "outside_root" : r.status === 404 ? "not_found" : "invalid_path";
+    return void sendError(res, r.status, code, r.reason), null;
+  }
+  const dp = await index.find(lex.rel);
+  if (!dp) return void sendError(res, 404, "not_found", "not a project"), null;
+  return { dp, abs: r.abs };
+}
+
 /** Who is asking. N3 (principals) sets `res.locals.principal`; until then: loopback client = local, else reviewer. */
-function principalOf(req: Request, res: Response): Principal {
+export function principalOf(req: Request, res: Response): Principal {
   const p = res.locals.principal as Principal | undefined;
   return p ?? (isTrustedLocal(req) ? "local" : "reviewer");
 }
@@ -511,21 +530,7 @@ export function mountProjectRoutes(app: Express, opts: ProjectRoutesOptions): { 
       fn(req, res).catch(next);
     };
 
-  /** `path` of the request → the indexed project and its real directory, or an error response (returns null). */
-  const projectOf = async (res: Response, rel: unknown): Promise<{ dp: DiscoveredProject; abs: string } | null> => {
-    if (!index) return void sendError(res, 404, "no_root", "no projects root is configured (start with `frameback serve --root <dir>`)"), null;
-    if (typeof rel !== "string" || rel === "") return void sendError(res, 400, "invalid_path", "path is required"), null;
-    const lex = checkRelPath(rel);
-    if (!lex.ok) return void sendError(res, 400, "invalid_path", lex.reason), null;
-    const r = await safeResolve(index.root, rel);
-    if (!r.ok) {
-      const code = r.code === "outside_root" ? "outside_root" : r.status === 404 ? "not_found" : "invalid_path";
-      return void sendError(res, r.status, code, r.reason), null;
-    }
-    const dp = await index.find(lex.rel);
-    if (!dp) return void sendError(res, 404, "not_found", "not a project"), null;
-    return { dp, abs: r.abs };
-  };
+  const projectOf = (res: Response, rel: unknown) => resolveProject(index, res, rel);
 
   app.get(
     "/api/projects",

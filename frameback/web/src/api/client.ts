@@ -1,7 +1,10 @@
 /** Thin typed wrapper over the HTTP contract in src/core/api.ts. */
 import type {
+  FilesListResponse, FilesSort, ProjectDetail, ProjectsResponse,
   Comment, CommentPatch, CreateCommentRequest, HumanStatus, Review, ReviewBundle, ReviewSummary, ScriptVersionDoc, ScriptVersionList, VideoInfo, VideoStatus, Waveform,
 } from "@core/api";
+
+import { filesListUrl } from "../lib/files";
 
 export class ApiError extends Error {
   constructor(message: string, public status: number, public code?: string) {
@@ -37,6 +40,11 @@ const r = (rid: string) => `/api/reviews/${encodeURIComponent(rid)}`;
 const c = (rid: string, id: string) => `${r(rid)}/comments/${id}`;
 
 export const api = {
+  // projects and files (EP-006 N2/N6; owner and local only)
+  projects: (q = "") => request<ProjectsResponse>("GET", `/api/projects${q ? `?q=${encodeURIComponent(q)}` : ""}`),
+  project: (path: string) => request<ProjectDetail>("GET", `/api/project?path=${encodeURIComponent(path)}`),
+  projectFiles: (path: string, dir: string, opts: { cursor?: string | null; sort?: FilesSort } = {}) =>
+    request<FilesListResponse>("GET", filesListUrl(path, dir, opts)),
   listReviews: () => request<ReviewSummary[]>("GET", "/api/reviews"),
   bundle: (rid: string) => request<ReviewBundle>("GET", r(rid)),
   scriptVersions: (rid: string) => request<ScriptVersionList>("GET", `${r(rid)}/script-versions`),

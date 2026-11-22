@@ -63,6 +63,7 @@ import {
   type ShareLink,
 } from "./share.js";
 import { mayCall, type Principal } from "./capabilities.js";
+import { mountFileRoutes } from "./files.js";
 import { mountProjectRoutes } from "./projects.js";
 import { streamEvents } from "./sse.js";
 
@@ -419,7 +420,8 @@ export function createApp(opts: AppOptions): express.Express {
 
   // ---------------------------------------------------------------- projects --
 
-  mountProjectRoutes(app, { registry, root: opts.root, summary });
+  const { index: projectIndex } = mountProjectRoutes(app, { registry, root: opts.root, summary });
+  mountFileRoutes(app, { index: projectIndex, registry });
 
   // --------------------------------------------------------------- static UI --
 
