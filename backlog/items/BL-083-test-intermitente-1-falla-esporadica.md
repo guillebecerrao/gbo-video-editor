@@ -40,3 +40,4 @@ historial:
 ## Registro
 
 - 2026-11-22 — creado (orquestador).
+- 2026-11-22 — pista: el agente de BL-081 vio fallar una vez `src/server/uploads.test.ts` (aserción offset > 0) en corrida completa; pasa sola. Probable carrera de tiempo en el test de interrupción.
