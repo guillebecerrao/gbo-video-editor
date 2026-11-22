@@ -17,7 +17,7 @@ depende_de: [BL-027]
 asignacion: {carril: null, agente: "bl028", worktree: "../gbo-video-editor-bl028", rama: "feat/bl-028-mobile-landscape"}
 lote: mobile-1
 trazabilidad: {objetivo: null, origen: "auditoría mobile + referentes, aprobado por Guillermo 2026-11-21", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
-retrabajos: 0
+retrabajos: 1
 prs: []
 release: null
 resultado: {senal: "ninguna: parte de la señal de BL-027", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
@@ -49,3 +49,4 @@ Ver `backlog/epicas/EP-003-mobile/AUDITORIA.md` (hallazgos y layout). Uso real: 
 
 - 2026-11-21 — creado (auditoría mobile + referentes, aprobado por Guillermo 2026-11-21).
 - 2026-11-21 — entregado 1a73941 (203 tests, smoke 7/7; video 100% del alto en horizontal, panel 40%, controles se ocultan solos; vertical y escritorio idénticos). Pantalla completa: solo en Chromium; en iPhone no existe fullscreen de elementos (la UI ya llena la pantalla). Retrabajo menor pedido: limitar el layout horizontal a punteros táctiles (no a ventanas chicas de escritorio).
+- 2026-11-21 — retrabajo 1: layout horizontal también se activaba en ventanas chicas de escritorio; limitar a puntero táctil
