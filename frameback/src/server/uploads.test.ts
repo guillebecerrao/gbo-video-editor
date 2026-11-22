@@ -241,10 +241,21 @@ describe("AC1 · session → chunks ≤ 8 MiB with Upload-Offset → atomic rena
       req.on("error", () => resolve());
       req.write(data.subarray(0, MIB), () => setTimeout(() => {
         req.destroy();
-        setTimeout(resolve, 150);
+        resolve();
       }, 100));
     });
-    const g = await a.get(id);
+    // The server persists the bytes asynchronously after the client aborts; under load that can lag
+    // well beyond any fixed sleep. Wait until the offset is > 0 and has stopped moving (stable
+    // across consecutive reads) instead of guessing a delay.
+    let g = await a.get(id);
+    let stable = 0;
+    const deadline = Date.now() + 15_000;
+    while (stable < 3 && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 50));
+      const next = await a.get(id);
+      stable = next.json.offset > 0 && next.json.offset === g.json.offset ? stable + 1 : 0;
+      g = next;
+    }
     expect(g.status).toBe(200);
     const offset = g.json.offset as number;
     expect(offset).toBeGreaterThan(0);
