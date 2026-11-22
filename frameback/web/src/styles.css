@@ -1054,3 +1054,7 @@ mark.cm, .sp-para span[data-w].cm { background: rgba(107, 140, 255, 0.16); color
   .sp-viewing .btn { min-height: 40px; }
 }
 /* ---- end BL-042 ---- */
+
+/* ---- BL-038 r1 fixes ---- */
+.fb-compose .anchor-chips { flex-wrap: wrap; overflow: visible; row-gap: 4px; }
+.fb-compose .anchor-chip { flex: 0 0 auto; max-width: 100%; }

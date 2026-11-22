@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import type { ScriptTarget, TimeSpan } from "@core/schema";
+import { registerSelectionComment } from "../lib/script-selection";
 import { objectTarget, selectionTarget, type RangeLike, type SelectionTarget } from "../lib/anchor";
 import { targetKey, type ScriptCommentIndex } from "../lib/script-comments";
 import type { ScriptView } from "../lib/script-view";
@@ -114,18 +115,21 @@ export function SelectionAffordance({ scroller, view }: { scroller: RefObject<HT
     ctx.onComment(p.result.target, p.result.selection ?? null);
   }, [ctx]);
 
-  // C comments on the selection (the same key comments at the playhead when nothing is selected)
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() !== "c" || e.metaKey || e.ctrlKey || e.altKey || !ref.current || ctx?.readOnly) return;
-      const t = e.target as HTMLElement;
-      if (t.matches?.("input, textarea, select, [contenteditable='true']") || document.querySelector('[aria-modal="true"]')) return;
-      e.preventDefault();
-      act();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [act, ctx?.readOnly]);
+  // C comments on the selection (App's key handler asks here first; with nothing selected it comments at the playhead)
+  useEffect(() => registerSelectionComment(() => {
+    if (ctx?.readOnly) return false;
+    const sc = scroller.current;
+    const sel = window.getSelection();
+    if (!sc || !ctx || !sel || sel.rangeCount === 0 || sel.isCollapsed || sc.clientHeight === 0) return false;
+    const range = sel.getRangeAt(0);
+    if (!sc.contains(range.commonAncestorContainer) && !sc.contains(range.startContainer)) return false;
+    const result = selectionTarget(range as unknown as RangeLike, view.words, view.script, view.auto);
+    if (!result) return false;
+    sel.removeAllRanges();
+    setPending(null);
+    ctx.onComment(result.target, result.selection ?? null);
+    return true;
+  }), [ctx, scroller, view]);
 
   if (!pending || !ctx || ctx.readOnly) return null;
   const { result, x, y } = pending;
