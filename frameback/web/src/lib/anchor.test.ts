@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Comment, Timeline } from "@core/schema";
-import { buildAnchor, sourceAt, suggestCategory, transcriptFor } from "./anchor";
+import { buildAnchor, objectTarget, selectionTarget, sourceAt, suggestCategory, targetChipText, textOffsetIn, transcriptFor, type NodeLike } from "./anchor";
+import type { Script } from "@core/schema";
 import { FILTERS, filterCounts, hasUnansweredQuestion, isStale, matchesFilter, needsVerification, upsertComment } from "./comments";
 
 const timeline: Timeline = {
@@ -44,7 +45,7 @@ describe("anchors", () => {
     expect(a.region).toEqual({ shape: "point", x: 0.5, y: 0.5 });
   });
   it("treats an empty or inverted end as a point", () => {
-    expect(buildAnchor({ start: 2, end: 2, region: null, entity: null }, 24, null).time.end).toBeNull();
+    expect(buildAnchor({ start: 2, end: 2, region: null, entity: null }, 24, null).time?.end).toBeNull();
   });
   it("suggests categories from the entity", () => {
     const base = { start: 0, end: null, region: null };
@@ -91,5 +92,70 @@ describe("comment helpers", () => {
     const list = upsertComment([], a);
     expect(upsertComment(list, { ...a, body: "y" })[0].body).toBe("y");
     expect(upsertComment(list, { ...a, human: { status: "deleted", revision: 1 } })).toEqual([]);
+  });
+});
+
+// ---- script targets (BL-038): plain-object DOM doubles ----
+let uid = 0;
+function text(t: string): NodeLike { return { nodeType: 3, textContent: t, parentNode: null, childNodes: [], dataset: undefined, __id: ++uid } as NodeLike; }
+function el(dataset: Record<string, string>, kids: NodeLike[]): NodeLike {
+  const n: NodeLike = { nodeType: 1, dataset, parentNode: null, childNodes: kids, get textContent() { return kids.map((k) => k.textContent ?? "").join(""); } } as NodeLike;
+  kids.forEach((k, i) => { k.parentNode = n; k.previousSibling = kids[i - 1] ?? null; k.nextSibling = kids[i + 1] ?? null; });
+  return n;
+}
+const script = {
+  version: 3, title: "T",
+  sections: [{ id: "s-hook", title: "Hook" }, { id: "s-b", title: "B" }],
+  animations: [{ id: "a-1", kind: "lower_third", label: "Name + role" }],
+  decisions: [{ id: "d-1", text: "Open on the face" }], guidelines: [], directions: [],
+} as unknown as Script;
+
+describe("script targets", () => {
+  const written = text("Every review round costs you a day.");
+  const field = el({ targetKind: "text", targetId: "s-hook", targetField: "text" }, [written]);
+  const other = el({ targetKind: "text", targetId: "s-hook", targetField: "purpose" }, [text("Stop the scroll")]);
+  const W = { text: ["Every", "review", "round", "costs"], start: [0, 0.5, 1, 1.5], end: [0.4, 0.9, 1.4, 1.9] };
+
+  it("computes UTF-16 offsets across marks", () => {
+    const a = text("Every "), m = text("review"), z = text(" round");
+    const f = el({}, [a, el({}, [m]), z]);
+    expect(textOffsetIn(f, m, 2)).toBe(8);
+    expect(textOffsetIn(f, z, 3)).toBe(15);
+  });
+  it("text fragment: field, quote and offsets, trimmed", () => {
+    const r = selectionTarget({ startContainer: written, startOffset: 5, endContainer: written, endOffset: 18 }, W, script, false)!;
+    expect(r.target).toEqual({ kind: "text", id: "s-hook", field: "text", quote: "review round", offsets: { start: 6, end: 18 }, label: "Hook", scriptVersion: 3 });
+    expect(r.clipped).toBe(false);
+  });
+  it("clips a selection that crosses fields to where it started", () => {
+    const r = selectionTarget({ startContainer: written, startOffset: 29, endContainer: other.childNodes[0], endOffset: 4 }, W, script, true)!;
+    expect(r.target).toMatchObject({ quote: "a day.", offsets: { start: 29, end: 35 }, scriptVersion: null });
+    expect(r.clipped).toBe(true);
+  });
+  it("ignores selections outside commentable text and whitespace-only ones", () => {
+    const deco = el({ targetKind: "decision", targetId: "d-1" }, [text("Open")]);
+    expect(selectionTarget({ startContainer: deco.childNodes[0], startOffset: 0, endContainer: deco.childNodes[0], endOffset: 4 }, W, script, false)).toBeNull();
+    expect(selectionTarget({ startContainer: written, startOffset: 5, endContainer: written, endOffset: 6 }, W, script, false)).toBeNull();
+  });
+  it("transcript: whole words, quote and time span", () => {
+    const spans = W.text.map((t, i) => el({ w: String(i) }, [text(t)]));
+    const kids: NodeLike[] = []; spans.forEach((sp, i) => { kids.push(sp); if (i < 3) kids.push(text(" ")); });
+    const para = el({ targetKind: "transcript", targetId: "s-hook" }, kids);
+    const r = selectionTarget({ startContainer: spans[1].childNodes[0], startOffset: 2, endContainer: spans[2].childNodes[0], endOffset: 3 }, W, script, false)!;
+    expect(r.target).toEqual({ kind: "transcript", id: "s-hook", quote: "review round", label: "Hook", scriptVersion: 3 });
+    expect(r.selection).toEqual({ start: 0.5, end: 1.4 });
+    // boundary on the paragraph itself (between words)
+    const r2 = selectionTarget({ startContainer: para, startOffset: 2, endContainer: para, endOffset: 5 }, W, script, false)!;
+    expect(r2.target.quote).toBe("review round");
+  });
+  it("object targets carry label and chip text", () => {
+    expect(objectTarget(script, "animation", "a-1", false).label).toBe("Lower third · Name + role");
+    expect(objectTarget(script, "decision", "d-1", true)).toMatchObject({ scriptVersion: null, label: "Open on the face" });
+    expect(targetChipText({ kind: "text", id: "s-hook", label: "Hook", quote: "a day" })).toBe("§ Hook · “a day”");
+    expect(targetChipText(objectTarget(script, "section", "s-hook", false))).toBe("§ Hook");
+  });
+  it("derives no time and no frame for a timeless draft", () => {
+    const a = buildAnchor({ start: 0, end: null, region: null, entity: null, timeless: true, target: { kind: "decision", id: "d-1" } }, 24, null);
+    expect(a).toEqual({ target: { kind: "decision", id: "d-1" } });
   });
 });

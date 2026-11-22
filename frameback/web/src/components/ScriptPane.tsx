@@ -8,6 +8,9 @@ import {
 } from "../lib/script-view";
 import { formatSpan, formatTimecode } from "../lib/time";
 import { HeightIndex, windowRows } from "../lib/virtual";
+import type { Comment, ScriptTarget, TimeSpan } from "@core/schema";
+import { indexScriptComments, textMarks, wordComments } from "../lib/script-comments";
+import { ObjectActions, ScriptCommentsProvider, SelectionAffordance, buildApi, useScriptComments, useScriptFocus, type ScriptFocus } from "./ScriptComments";
 
 /**
  * Script view (BL-037): the script of THIS version of the video, read next to it, with the transcript of the final
@@ -32,6 +35,18 @@ export interface ScriptPaneProps {
   onSeek: (t: number) => void;
   /** "column": desktop/tablet pane beside or instead of the video. "sheet": a tab of the phone bottom sheet. */
   surface: "column" | "sheet";
+  /** BL-038: the comments of the review (script-anchored ones are badged and underlined here) */
+  comments?: readonly Comment[];
+  /** BL-042: an older script version or the Original is shown; BL-038: no script comment can be started */
+  readOnly?: boolean;
+  /** BL-038: false = review locked (the comment buttons stay and explain why when pressed) */
+  editable?: boolean;
+  /** BL-038: start a comment on a script object or fragment; `selection` = span of selected transcript words */
+  onComment?: (target: ScriptTarget, selection?: TimeSpan | null) => void;
+  /** BL-038: show a comment in the panel */
+  onFocusComment?: (id: string) => void;
+  /** BL-038: a comment was picked in the panel: scroll to its object and flash it */
+  focus?: ScriptFocus | null;
 }
 
 /** A manual scroll pauses following for at least this long. */
@@ -59,7 +74,18 @@ export function ScriptPane(props: ScriptPaneProps) {
       </div>
     );
   }
-  return <ScriptReader {...props} view={view} />;
+  return <ScriptCommentsHost {...props} view={view} />;
+}
+
+/** Provides the comments index to the rows; the reader itself does not know about comments except through it. */
+function ScriptCommentsHost(props: ScriptPaneProps & { view: ScriptView }) {
+  const { comments, editable = true, readOnly = false, onComment, onFocusComment, view } = props;
+  const index = useMemo(() => indexScriptComments(comments ?? []), [comments]);
+  const api = useMemo(
+    () => (onComment ? buildApi({ index, editable, readOnly, onComment, onFocusComment: onFocusComment ?? (() => {}), view }) : null),
+    [index, editable, readOnly, onComment, onFocusComment, view],
+  );
+  return <ScriptCommentsProvider value={api}><ScriptReader {...props} /></ScriptCommentsProvider>;
 }
 
 // --------------------------------------------------------------------------- reader ----
@@ -79,7 +105,7 @@ function prefersReducedMotion(): boolean {
   try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; }
 }
 
-function ScriptReader({ view, status, warnings, fps, video, onSeek, surface }: ScriptPaneProps & { view: ScriptView }) {
+function ScriptReader({ view, status, warnings, fps, video, onSeek, surface, focus }: ScriptPaneProps & { view: ScriptView }) {
   const { rows, words } = view;
   const scroller = useRef<HTMLDivElement>(null);
   const width = useRef(480);
@@ -252,6 +278,15 @@ function ScriptReader({ view, status, warnings, fps, video, onSeek, surface }: S
     if (on) requestAnimationFrame(() => reveal(true));
   }, [reveal]);
 
+  // BL-038: a comment picked in the panel brings its object into view (and holds the follow so the seek that comes
+  // with it does not scroll the pane away again)
+  const hold = useCallback(() => {
+    live.current.lastManual = performance.now();
+    flags.current.paused = true;
+    if (flags.current.follow) setPaused(true);
+  }, []);
+  useScriptFocus({ focus, view, scroller, heights, scrollToY, hold });
+
   // F toggles following (same guards as the app's shortcuts)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -366,6 +401,7 @@ function ScriptReader({ view, status, warnings, fps, video, onSeek, surface }: S
         {groups}
         <div style={{ height: bottom }} aria-hidden />
       </div>
+      <SelectionAffordance scroller={scroller} view={view} />
       {follow && paused && (
         <button className="btn small primary sp-back" onClick={backToPlayhead}>Back to playhead</button>
       )}
@@ -390,13 +426,28 @@ const kindLabel = (k: string) => KIND_LABELS[k] ?? k.replace(/[_-]+/g, " ").repl
 const knownKind = (k: string) => (k in KIND_LABELS ? k : "other");
 
 function AnimChip({ anim, fps }: { anim: ScriptAnimation; fps: number }) {
+  const n = useScriptComments()?.index.byKey.get(`animation:${anim.id}`)?.length ?? 0;
   return (
-    <button className={`sp-anim k-${knownKind(anim.kind)}`} data-seek={anim.start} data-target-kind="animation" data-target-id={anim.id}>
-      <span className="sp-anim-kind">{kindLabel(anim.kind)}</span>
-      <span className="sp-anim-label">{anim.label}</span>
-      {anim.text && <span className="sp-anim-text">{anim.text}</span>}
-      <span className="sp-anim-tc">{formatSpan(anim.start, anim.end, fps)}</span>
-    </button>
+    <span className={`sp-obj${n ? " has-comments" : ""}`}>
+      <button className={`sp-anim k-${knownKind(anim.kind)}`} data-seek={anim.start} data-target-kind="animation" data-target-id={anim.id}>
+        <span className="sp-anim-kind">{kindLabel(anim.kind)}</span>
+        <span className="sp-anim-label">{anim.label}</span>
+        {anim.text && <span className="sp-anim-text">{anim.text}</span>}
+        <span className="sp-anim-tc">{formatSpan(anim.start, anim.end, fps)}</span>
+      </button>
+      <ObjectActions kind="animation" id={anim.id} noun="animation" />
+    </span>
+  );
+}
+
+/** A guideline / decision / direction line: the target hooks plus its badge and Comment button. */
+function ItemLi({ kind, id, noun, className, children }: { kind: "guideline" | "decision" | "direction"; id: string; noun: string; className?: string; children: ReactNode }) {
+  const n = useScriptComments()?.index.byKey.get(`${kind}:${id}`)?.length ?? 0;
+  return (
+    <li className={`${className ?? ""}${n ? " has-comments" : ""}`.trim() || undefined} data-target-kind={kind} data-target-id={id}>
+      {children}
+      <ObjectActions kind={kind} id={id} noun={noun} />
+    </li>
   );
 }
 
@@ -404,7 +455,9 @@ function Guidelines({ items }: { items: ScriptGuideline[] }) {
   if (!items.length) return null;
   return (
     <ul className="sp-items sp-guidelines" aria-label="Guidelines">
-      {items.map((g) => <li key={g.id} data-target-kind="guideline" data-target-id={g.id}><span className="sp-item-tag">Guideline</span>{g.text}</li>)}
+      {items.map((g) => (
+        <ItemLi key={g.id} kind="guideline" id={g.id} noun="guideline"><span className="sp-item-tag">Guideline</span>{g.text}</ItemLi>
+      ))}
     </ul>
   );
 }
@@ -414,7 +467,7 @@ function Decisions({ items }: { items: ScriptDecision[] }) {
   return (
     <ul className="sp-items sp-decisions" aria-label="Decisions">
       {items.map((d) => (
-        <li key={d.id} className={`dec-${d.status}`} data-target-kind="decision" data-target-id={d.id}>
+        <ItemLi key={d.id} kind="decision" id={d.id} noun="decision" className={`dec-${d.status}`}>
           <span className={`sp-chip dec dec-${d.status}`}>{d.status}</span>
           <span className="sp-dec-text">{d.text}</span>
           {(d.origin || d.since != null) && (
@@ -422,7 +475,7 @@ function Decisions({ items }: { items: ScriptDecision[] }) {
               {d.origin ? `from ${d.origin.comment} · ${d.origin.review}` : ""}{d.origin && d.since != null ? " · " : ""}{d.since != null ? `since v${d.since}` : ""}
             </span>
           )}
-        </li>
+        </ItemLi>
       ))}
     </ul>
   );
@@ -435,9 +488,9 @@ function Directions({ items }: { items: ScriptDirection[] }) {
       <summary>Directions <span className="muted">({items.length})</span></summary>
       <ul className="sp-items">
         {items.map((r) => (
-          <li key={r.id} data-target-kind="direction" data-target-id={r.id}>
+          <ItemLi key={r.id} kind="direction" id={r.id} noun="direction">
             <span className="sp-item-tag">{r.kind === "recording" ? "Recording" : "Editing"}</span>{r.text}
-          </li>
+          </ItemLi>
         ))}
       </ul>
     </details>
@@ -475,24 +528,27 @@ const SectionRow = memo(function SectionRow({ idx, row, fps }: { idx: number; ro
   const ranges = row.placed ? s.ranges! : [];
   return (
     <div className="sp-row sp-sec" data-row={idx} data-target-kind="section" data-target-id={s.id}>
+      <div className="sp-sec-top">
       <h2 id={`sp-h-${s.id}`} className="sp-sec-h">
         <button className="sp-sec-title" data-seek={ranges[0]?.start} disabled={!row.placed} title={row.placed ? "Seek to this section" : undefined}>
           <span className="sp-sec-n" aria-hidden>{row.ordinal + 1}</span>{s.title}
         </button>
       </h2>
+      <ObjectActions kind="section" id={s.id} noun="section" />
+      </div>
       <div className="sp-sec-meta">
         {s.omitted ? <span className="sp-chip">Not in this cut</span>
           : !row.placed ? <span className="sp-chip">Not placed in the video</span>
           : ranges.map((r, i) => <button key={i} className="sp-tc" data-seek={r.start}>{formatTimecode(r.start, fps)}–{formatTimecode(r.end, fps)}</button>)}
       </div>
-      {s.purpose && <p className="sp-purpose" data-target-kind="text" data-target-id={s.id} data-target-field="purpose">{s.purpose}</p>}
+      {s.purpose && <p className="sp-purpose" data-target-kind="text" data-target-id={s.id} data-target-field="purpose"><MarkedText text={s.purpose} sectionId={s.id} field="purpose" /></p>}
       <Guidelines items={row.guidelines} />
       <Decisions items={row.decisions} />
       <Directions items={row.directions} />
       {s.text && (
         <details className="sp-fold sp-text" open={row.words === 0 || undefined}>
           <summary>Written script</summary>
-          <p className="sp-written" data-target-kind="text" data-target-id={s.id} data-target-field="text">{s.text}</p>
+          <p className="sp-written" data-target-kind="text" data-target-id={s.id} data-target-field="text"><MarkedText text={s.text} sectionId={s.id} field="text" /></p>
         </details>
       )}
     </div>
@@ -501,10 +557,29 @@ const SectionRow = memo(function SectionRow({ idx, row, fps }: { idx: number; ro
 
 const Para = memo(function Para({ idx, row, words }: { idx: number; row: Extract<ScriptRow, { kind: "para" }>; words: WordIndex }) {
   const spans: ReactNode[] = [];
-  for (let gi = row.w0; gi < row.w1; gi++) spans.push(<span key={gi} data-w={gi}>{words.text[gi]}</span>, " ");
+  const marked = wordComments(useScriptComments()?.index.byKey.get(`transcript:${row.sectionId}`), words, row.w0, row.w1);
+  for (let gi = row.w0; gi < row.w1; gi++) {
+    const ids = marked?.get(gi);
+    spans.push(<span key={gi} data-w={gi} {...(ids ? { className: "cm", "data-cids": ids.join(" ") } : {})}>{words.text[gi]}</span>, " ");
+  }
   return (
     <p className="sp-row sp-para" data-row={idx} data-para-start={row.start} data-target-kind="transcript" data-target-id={row.sectionId} tabIndex={0}>
       {spans}
     </p>
   );
 });
+
+/** A text field with its commented fragments underlined (`data-cids` = the comments on that stretch). */
+function MarkedText({ text, sectionId, field }: { text: string; sectionId: string; field: string }) {
+  const marks = textMarks(text, useScriptComments()?.index.byKey.get(`text:${sectionId}`), field);
+  if (!marks.length) return <>{text}</>;
+  const out: ReactNode[] = [];
+  let at = 0;
+  marks.forEach((m, i) => {
+    if (m.start > at) out.push(text.slice(at, m.start));
+    out.push(<mark key={i} className="cm" data-cids={m.ids.join(" ")}>{text.slice(m.start, m.end)}</mark>);
+    at = m.end;
+  });
+  if (at < text.length) out.push(text.slice(at));
+  return <>{out}</>;
+}

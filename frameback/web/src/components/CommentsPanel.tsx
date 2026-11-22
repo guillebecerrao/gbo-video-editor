@@ -6,6 +6,7 @@ import {
   needsVerification, sortByTime, partitionResolved, firstLine, isResolved, type FilterId,
 } from "../lib/comments";
 import { formatSpan, formatTimecode } from "../lib/time";
+import { targetChipText, targetKindLabel } from "../lib/anchor";
 import { CheckIcon, EditIcon, RegionIcon, TrashIcon } from "./icons";
 import { Modal } from "./Modal";
 
@@ -105,7 +106,7 @@ export function CommentsPanel(p: PanelProps) {
                   onClick={() => { p.onFocus(c); setOpenRows((s) => new Set(s).add(c.id)); }}
                 >
                   <span className="mono rr-num">#{c.id.replace(/^c-0*/, "")}</span>
-                  <span className="mono rr-tc">{formatSpan(c.anchor.time?.start ?? 0, c.anchor.time?.end, p.fps)}</span>
+                  <span className="mono rr-tc">{c.anchor.time ? formatSpan(c.anchor.time.start, c.anchor.time.end, p.fps) : "Script"}</span>
                   <span className="rr-text">{firstLine(c.body)}</span>
                   <CheckIcon />
                 </button>
@@ -171,8 +172,8 @@ function CommentCard({ comment: c, rid, fps, state, focused, onFocus, onPatch, o
       className={`card st-${c.agent.status}${focused ? " focused" : ""}${question ? " ask" : ""}${done ? " done" : ""}`}
     >
       <header className="card-head">
-        <button className="tc-link mono" onClick={() => onFocus(c)} title="Seek to this comment">
-          {formatSpan(c.anchor.time?.start ?? 0, c.anchor.time?.end, fps)}
+        <button className="tc-link mono" onClick={() => onFocus(c)} title={c.anchor.time ? "Seek to this comment" : "Show in the script"}>
+          {c.anchor.time ? formatSpan(c.anchor.time.start, c.anchor.time.end, fps) : "Script"}
         </button>
         <span className="cat" title={c.category}><span aria-hidden>{CATEGORY_ICON[c.category]}</span>{c.category}</span>
         {c.action && <span className="muted small">{c.action}</span>}
@@ -192,6 +193,16 @@ function CommentCard({ comment: c, rid, fps, state, focused, onFocus, onPatch, o
         <p className="body">{c.body}</p>
       )}
 
+      {c.anchor.target && (
+        <button
+          type="button" className={`target-link${c.anchor.target.missing ? " missing" : ""}`} data-target-link={`${c.anchor.target.kind}:${c.anchor.target.id}`}
+          onClick={() => onFocus(c)} title="Show in the script"
+        >
+          <span className="target-kind">{targetKindLabel(c.anchor.target.kind)}</span>
+          <span className="target-text">{targetChipText(c.anchor.target)}</span>
+          {c.anchor.target.missing && <span className="muted small"> · no longer in this version</span>}
+        </button>
+      )}
       {(c.anchor.entity || region || c.anchor.source) && (
         <div className="meta">
           {c.anchor.entity && <span className="meta-item">{c.anchor.entity.label ?? c.anchor.entity.id}</span>}
