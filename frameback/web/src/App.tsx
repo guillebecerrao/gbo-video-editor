@@ -408,7 +408,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
       fps={fps}
       state={review.state}
       focusId={focusId}
-      composer={composer}
+      composer={mobile && editable ? null : composer}
       hideResolvedOnTimeline={hideResolved}
       onHideResolvedOnTimeline={setHideResolved}
       draftId={editable && draft ? draft.id : null}
@@ -498,6 +498,8 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
             </div>
           </main>
           <Sheet label="Review panels" tabs={sheetTabs} snap={sheetSnap} onSnap={setSheetSnap} activeTab={sheetTab} onTab={setSheetTab} side={landscape} />
+          {/* BL-030 r2: the phone composer portals to its own surface; mounted here so no sheet change can unmount it. */}
+          {editable && composer}
           {!landscape && <ActionBar
             onComment={() => (editable ? startComposing() : lockedHint())}
             onSubmit={() => setShowProcess(true)}
