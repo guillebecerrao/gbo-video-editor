@@ -27,3 +27,5 @@ resultado: "Guillermo encuentra en segundos, desde el teléfono o el Mac, la ver
 ## Registro
 
 - 2026-11-22 — creada a partir de las respuestas de Guillermo; se encarga una propuesta a un agente de diseño.
+- 2026-11-22 — propuesta del diseñador: `PROPUESTA.md` (09a65b8) y mockup HTML (scratchpad de la sesión). Navegación Inicio → Proyecto → Revisar (video + guion) / Publicar (covers + texto) / Archivos; riel en escritorio, barra inferior en teléfono; "final" como acto humano por artefacto.
+- 2026-11-22 — convención de nombres propuesta por el orquestador (pendiente de confirmar por Guillermo): carpeta `AAAA-MM-DD_topico_situacion`; archivo `AAAA-MM-DD_topico_situacion_formato_vNN.ext` (formato reel|yt|feed; `_final` en vez de `_vNN`); assets con la misma base (`_cover-9x16_vNN`, `_thumb-16x9_vNN`, `_post_vNN.md`); minúsculas, sin tildes, `-` dentro de cada parte y `_` entre partes. A reconciliar con la convención corta de la propuesta (`<pieza>_…_vN`): los archivos que salen del Mac (entregas/final, descargas al teléfono) llevan el nombre completo.
