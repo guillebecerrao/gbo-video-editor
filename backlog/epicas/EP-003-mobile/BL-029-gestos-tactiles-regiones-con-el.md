@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Guillermo"
 padre: EP-003
-estado: en-revision
+estado: en-validacion
 creado: 2026-11-21
 actualizado: 2026-11-21
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -26,6 +26,7 @@ historial:
   - {estado: aprobado, fecha: 2026-11-21T22:37, por: "Guillermo"}
   - {estado: en-curso, fecha: 2026-11-21T22:50}
   - {estado: en-revision, fecha: 2026-11-21T22:55}
+  - {estado: en-validacion, fecha: 2026-11-21T23:11}
 ---
 
 ## Problema / intención
@@ -50,3 +51,4 @@ Ver `backlog/epicas/EP-003-mobile/AUDITORIA.md` (hallazgos y layout). Uso real: 
 
 - 2026-11-21 — creado (auditoría mobile + referentes, aprobado por Guillermo 2026-11-21).
 - 2026-11-21 — entregado 55f7a95 (205 tests, smoke 7/7, escritorio idéntico; arrastre táctil sin pointercancel en Chromium). Salvedad: `.tl-grip` en 32 px (no 44) para no tapar controles. Sin probar en iOS real.
+- 2026-11-21 — lote mobile-1 integrado en main 39542b0 (229 tests, smoke 7/7; e2e: vertical, horizontal, gestos, rango; escritorio idéntico byte a byte). Valida Guillermo en su teléfono: backlog/revisiones/2026-11-21-mobile-1.md.

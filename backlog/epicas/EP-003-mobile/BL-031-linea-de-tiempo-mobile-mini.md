@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Guillermo"
 padre: EP-003
-estado: en-revision
+estado: en-validacion
 creado: 2026-11-21
 actualizado: 2026-11-21
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -26,6 +26,7 @@ historial:
   - {estado: aprobado, fecha: 2026-11-21T22:37, por: "Guillermo"}
   - {estado: en-curso, fecha: 2026-11-21T22:50}
   - {estado: en-revision, fecha: 2026-11-21T23:01}
+  - {estado: en-validacion, fecha: 2026-11-21T23:11}
 ---
 
 ## Problema / intención
@@ -54,3 +55,4 @@ Ver `backlog/epicas/EP-003-mobile/AUDITORIA.md` (hallazgos y layout). Uso real: 
 - 2026-11-21 — retrabajo 1: con la tira visible el reel 9:16 cae a ~38% del alto en iPhone 15 (BL-027 exige >=55%); timeline compacto por defecto y borrar MobileProgress sin uso
 - 2026-11-21 — entregado 2db4dee (220 tests, smoke; mini-mapa, tira con cabezal al centro, pellizco, 1 pista, rango, doble toque, 2x; thumbnails generados en el navegador). Retrabajo pedido (ver arriba). Riesgos: thumbnails con segundo <video> en iOS real; doble toque pasa antes por play/pausa.
 - 2026-11-21 — retrabajo ba6effd: timeline compacto por defecto (solo mini-mapa, 44 px) con chevron para expandir; reel 9:16 vuelve a 57,7% (393×659) / 66,9% (390×844) / 66,7% (Pixel 7); MobileProgress borrado; escritorio idéntico (cmp). Expandido, el video baja de 55% (elección del usuario).
+- 2026-11-21 — lote mobile-1 integrado en main 39542b0 (229 tests, smoke 7/7; e2e: vertical, horizontal, gestos, rango; escritorio idéntico byte a byte). Valida Guillermo en su teléfono: backlog/revisiones/2026-11-21-mobile-1.md.

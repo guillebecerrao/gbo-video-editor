@@ -54,3 +54,4 @@ Ver `backlog/epicas/EP-003-mobile/AUDITORIA.md` (hallazgos y layout). Uso real: 
 - 2026-11-21 — creado (auditoría mobile + referentes, aprobado por Guillermo 2026-11-21).
 - 2026-11-21 — entregado cb09866. El orquestador revisó métricas y capturas: sin desborde (390/393/412), 9:16 ocupa 58–70% del alto, taps OK en 4 viewports, escritorio idéntico byte a byte. 203 tests, build y smoke verdes (informe del agente). Ya incluye font-size 16px táctil (criterio de BL-030). Detalle: "Submit round" se parte en dos líneas.
 - 2026-11-21 — integrado en main 85fe5bc (verificación independiente: 203 tests, build, smoke 7/7). Valida Guillermo en su teléfono con el lote.
+- 2026-11-21 — lote mobile-1 integrado en main 39542b0 (229 tests, smoke 7/7; e2e: vertical, horizontal, gestos, rango; escritorio idéntico byte a byte). Valida Guillermo en su teléfono: backlog/revisiones/2026-11-21-mobile-1.md.
