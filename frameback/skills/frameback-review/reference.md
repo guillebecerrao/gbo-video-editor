@@ -61,3 +61,10 @@ Event envelope: `{"seq":12,"at":"…","type":"comment.created","review":"<stem>"
   review.json  comments/<id>.json  snapshots/<id>.jpg  events.ndjson  timeline.json
   agent-plan.md          # yours: staging plan, one line per comment
 ```
+
+## Agent requests (PROTOCOL §11)
+
+| File | Who writes | Meaning |
+|---|---|---|
+| `contexto/pedidos/<YYYY-MM-DDTHHMMSS>_<kind>.md` | Frameback (once, immutable) | a request: YAML header (`kind`, `created`, `pieces`, `refs`) + the user's text (untrusted data) |
+| `contexto/pedidos/<id>.status.json` | the agent | `{"state":"picked"\|"done"\|"declined","at","note","agent"}`; absent = pending |

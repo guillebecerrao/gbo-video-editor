@@ -2,6 +2,7 @@
 import type {
   FilesListResponse, FilesSort, ApproveFinalPreview, ApproveFinalRequest, ApproveFinalResponse,
   AdoptApplyRequest, AdoptApplyResponse, AdoptPlan, AdoptUndoRequest,
+  AgentRequestView, AgentRequestsResponse, CreateAgentRequest,
   CreateFolderRequest, CreateFolderResponse, CreateProjectRequest, CreateProjectResponse, FoldersResponse, WhoAmI,
   Comment, CommentPatch, CreateCommentRequest, HumanStatus, OpenReviewRequest, OpenReviewResponse, ProjectDetail, ProjectsResponse, Review, ReviewBundle, ReviewPresence, ReviewSummary, ScriptVersionDoc, ScriptVersionList, VideoInfo, VideoStatus, Waveform,
 } from "@core/api";
@@ -86,6 +87,9 @@ export const api = {
   folders: (path: string) => request<FoldersResponse>("GET", `/api/folders?path=${encodeURIComponent(path)}`),
   createFolder: (body: CreateFolderRequest) => request<CreateFolderResponse>("POST", "/api/folders", body),
   createProject: (body: CreateProjectRequest) => request<CreateProjectResponse>("POST", "/api/projects", body),
+  /** EP-005 R5: requests to the agent by file (owner / local only). Writes a file; never starts anything. */
+  agentRequests: (path: string) => request<AgentRequestsResponse>("GET", `/api/project/requests?path=${encodeURIComponent(path)}`),
+  createAgentRequest: (body: CreateAgentRequest) => request<AgentRequestView>("POST", "/api/project/requests", body),
   listReviews: () => request<ReviewSummary[]>("GET", "/api/reviews"),
   bundle: (rid: string) => request<ReviewBundle>("GET", r(rid)),
   scriptVersions: (rid: string) => request<ScriptVersionList>("GET", `${r(rid)}/script-versions`),

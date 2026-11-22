@@ -23,6 +23,12 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- Ask the agent from the phone (BL-069, EP-005 R5, option A): in a project's Files, **Ask the agent** saves a request
+  file `contexto/pedidos/<YYYY-MM-DDTHHMMSS>_<kind>.md` (kind start | first-version | variants | other, pieces, files
+  to read first, the text) and shows what to paste into the agent session you open yourself. Frameback never starts
+  anything. The state (Pending / Taken / Done / Declined) comes from `<request>.status.json`, written by the agent.
+  `POST|GET /api/project/requests`; PROTOCOL §11 "Agent requests".
+
 - Publishing asset review contract (BL-057, EP-004 P1; PROTOCOL §10): covers / thumbnails (with variants a, b, c… to
   compare) and the post text are reviewed like the video. Additive, `schemaVersion` stays 1: optional `Review.subject`
   (`video` default — absent on every older review —, `image-set` {artifact, variants[{id, file, fingerprint}]},

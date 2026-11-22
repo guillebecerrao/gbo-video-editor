@@ -76,6 +76,8 @@
  *  GET    /api/folders?path=                       -> FoldersResponse            (EP-005 R3; projects.read; only folders under the root, projects marked, never entered)
  *  POST   /api/folders   CreateFolderRequest       -> 201 CreateFolderResponse   (EP-005 R3; folder.create; 409 conflict, never overwrites)
  *  POST   /api/projects  CreateProjectRequest      -> 201 CreateProjectResponse  (EP-005 R3; project.create; 409 conflict + `suggestion`)
+ *  POST   /api/project/requests CreateAgentRequest -> 201 AgentRequestView    (EP-005 R5; request.create; writes contexto/pedidos/<iso>_<kind>.md, never runs anything; 429 rate_limited)
+ *  GET    /api/project/requests?path=             -> AgentRequestsResponse      (EP-005 R5; projects.read; state read from <request>.status.json)
  * Errors use { error, code } with `code` from ProjectErrorCode. Who may call what: CAPABILITY_MATRIX below
  * (enforced by src/server/capabilities.ts). Normative manifest/naming/classification: src/core/project.ts, PROTOCOL §9.
  *
@@ -372,7 +374,9 @@ export type ProjectErrorCode =
   | "too_many_uploads"
   | "too_large"
   | "bad_name"
-  | "no_space";
+  | "no_space"
+  | "rate_limited"
+  | "invalid_request";
 
 export type ManifestStatus = "ok" | "invalid" | "none";
 
@@ -737,4 +741,55 @@ export interface CreateConflict {
   suggestion: string | null;
   /** POST /api/projects: the situation part of `suggestion` (`entrevista-calle-2`), to put back in the form */
   situation?: string;
+}
+
+// ------------------------------------------------------------ agent requests (EP-005 R5, PROTOCOL §11) --
+
+/** What the human asks the agent for (EP-005 SPEC §6). */
+export const AGENT_REQUEST_KINDS = ["start", "first-version", "variants", "other"] as const;
+export type AgentRequestKind = (typeof AGENT_REQUEST_KINDS)[number];
+
+/** POST /api/project/requests. Frameback only writes the file: it never starts or runs anything (option A). */
+export interface CreateAgentRequest {
+  /** project, relative to the root */
+  path: string;
+  kind: AgentRequestKind;
+  /** the request in the user's words: plain text, 1..16 KB (UTF-8) */
+  text: string;
+  /** files or folders of the project the agent should read first (relative to the project; `raw/…`, `contexto/…`) */
+  refs?: string[];
+  /** pieces it is about (`reel`, `yt`, `reel-2-backstage`): what to make */
+  pieces?: string[];
+}
+
+/** What the agent wrote back in `<request>.status.json` (absent = `pending`; unreadable or invalid = `invalid`). */
+export type AgentRequestState = "pending" | "picked" | "done" | "declined" | "invalid";
+
+export interface AgentRequestView {
+  /** file name without `.md` (`2026-11-22T143005_first-version`) */
+  id: string;
+  /** the request file, relative to the project (`contexto/pedidos/<id>.md`) */
+  file: string;
+  kind: AgentRequestKind;
+  /** ISO time from the file's header (null when unreadable) */
+  created: string | null;
+  refs: string[];
+  pieces: string[];
+  /** the user's text (at most 2 000 characters here; `textTruncated` when longer) */
+  text: string;
+  textTruncated: boolean;
+  state: AgentRequestState;
+  /** from the status file: when the agent last changed it, its note and who it was */
+  stateAt: string | null;
+  note: string | null;
+  agent: string | null;
+}
+
+/** GET /api/project/requests?path= — newest first, at most 100. */
+export interface AgentRequestsResponse {
+  path: string;
+  /** the requests folder relative to the project (`contexto/pedidos`) */
+  dir: string;
+  requests: AgentRequestView[];
+  truncated: boolean;
 }

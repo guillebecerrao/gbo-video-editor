@@ -85,6 +85,7 @@ import { attachmentFile } from "../core/attachments.js";
 import { mountFinalRoutes, type FinalOptions } from "./finals.js";
 import { mountFolderRoutes } from "./folders.js";
 import { mountProjectRoutes } from "./projects.js";
+import { mountRequestRoutes } from "./requests.js";
 import { mountUploadRoutes, type UploadOptions } from "./uploads.js";
 import { streamEvents } from "./sse.js";
 
@@ -567,6 +568,7 @@ export function createApp(opts: AppOptions): express.Express {
   mountFinalRoutes(app, { ...opts.finals, index });
   mountAdoptRoutes(app, { index, registry });
   mountFolderRoutes(app, { index });
+  mountRequestRoutes(app, { index });
 
   // --------------------------------------------------------------- static UI --
 
