@@ -249,7 +249,7 @@ const ALLOWED: [methods: string[], path: RegExp][] = [
   [["GET"], new RegExp(`^/api/reviews/${RID}/script-versions/[^/]+/?$`)],
   [["GET", "PATCH", "DELETE"], new RegExp(`^/api/reviews/${RID}/comments/${CID}/?$`)],
   [["POST"], new RegExp(`^/api/reviews/${RID}/comments/?$`)],
-  [["POST"], new RegExp(`^/api/reviews/${RID}/comments/${CID}/(status|thread)/?$`)],
+  [["POST"], new RegExp(`^/api/reviews/${RID}/comments/${CID}/(status|thread|accept-proposal)/?$`)],
   [["PUT"], new RegExp(`^/api/reviews/${RID}/comments/${CID}/snapshot/?$`)],
   [["POST"], new RegExp(`^/api/reviews/${RID}/(submit|reopen)/?$`)],
   // `next` registers review.nextVideo, a path written by the local agent in review.json, never one sent by the peer

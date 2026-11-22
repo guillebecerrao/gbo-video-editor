@@ -7,6 +7,7 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- Script change proposals (PROTOCOL §8.7): the agent attaches a point change `{target, before, after}` to a comment (`frameback update --propose-target/--propose-before/--propose-after`, `--proposal-file`, `--clear-proposal`; MCP `frameback_update_comment.proposal`), validated against the frozen script (`before` must match it exactly). The UI shows it in place in the script and on the card; the reviewer accepts it (`POST …/comments/:id/accept-proposal`, `human.acceptedProposal`, event `comment.proposal_accepted`). The frozen script never changes.
 - Carry-over by script target: comments anchored to a script object follow it to the next version (`remap.method: "target"`, time re-derived, `text` quotes re-located or `clamped`, deleted objects flagged `target.missing`). Comments without target carry as before.
 - Script sidecar support: the server freezes the script into the review and exposes `script`/`scriptStatus` in the bundle (`open --script/--no-script`, `invalid_target` 400), plus the `frameback script` command (`--check` for sidecar files) and MCP tool `frameback_get_script`. `POST /api/reviews/:rid/comments` now returns 201 (was 200).
 - Docker: `Dockerfile` (multi-stage, Node 22 + ffmpeg), `docker-compose.yml` and an entrypoint that registers the videos

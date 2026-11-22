@@ -126,6 +126,12 @@ export async function renderComment(reviewDir: string, c: Comment): Promise<stri
   meta.push(`- Agent: ${c.agent.status}${c.agent.appliedIn ? ` (applied in ${c.agent.appliedIn})` : ""}`);
   if (c.agent.plan) meta.push(`- Plan: ${c.agent.plan}`);
   if (c.agent.reply) meta.push(`- Reply: ${c.agent.reply}`);
+  const prop = c.agent.proposal;
+  if (prop) {
+    const flat = (s: string) => `"${s.replace(/\s+/g, " ").trim()}"`;
+    const accepted = c.human.acceptedProposal?.revision === prop.revision;
+    meta.push(`- Proposal (rev ${prop.revision}${accepted ? ", ACCEPTED: record it as a decision in the next version" : ", not accepted yet"}): ${prop.target.kind} ${prop.target.id}${prop.target.field ? `/${prop.target.field}` : ""} ${flat(prop.before)} → ${flat(prop.after)}`);
+  }
   out.push("", ...meta);
   if (c.thread.length) {
     out.push("", "Thread:");

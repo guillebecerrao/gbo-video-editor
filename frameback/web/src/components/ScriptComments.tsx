@@ -1,11 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import type { ScriptTarget, TimeSpan } from "@core/schema";
+import type { Comment, ScriptTarget, TimeSpan } from "@core/schema";
 import { objectTarget, selectionTarget, type RangeLike, type SelectionTarget } from "../lib/anchor";
 import { targetKey, type ScriptCommentIndex } from "../lib/script-comments";
 import type { ScriptView } from "../lib/script-view";
 import type { HeightIndex } from "../lib/virtual";
 import { CommentIcon } from "./icons";
+import { ProposalView } from "./ProposalView";
 
 /**
  * Commenting from the script (BL-038): the per-object Comment buttons and count badges, the floating
@@ -24,6 +25,12 @@ export interface ScriptCommentsApi {
   onFocusComment: (id: string) => void;
   /** target of a whole object, with its label and script version */
   target: (kind: Exclude<ScriptTarget["kind"], "text" | "transcript">, id: string) => ScriptTarget;
+  /** BL-041: comments with a current script change proposal, by placement key (see lib/script-proposals); empty when readOnly */
+  proposals: Map<string, Comment[]>;
+  /** BL-041: Accept is offered (review not past delivery); never when readOnly */
+  canAcceptProposals: boolean;
+  /** BL-041: the reviewer accepts proposal `revision` of comment `id` */
+  onAcceptProposal?: (id: string, revision: number) => void;
 }
 
 const Ctx = createContext<ScriptCommentsApi | null>(null);
@@ -58,6 +65,23 @@ export function ObjectActions({ kind, id, noun }: { kind: ObjectKind; id: string
         onClick={() => ctx.onComment(ctx.target(kind, id))}
       >Comment</button>}
     </span>
+  );
+}
+
+/** BL-041: the proposals shown in place under one script object or text field (`k` = placement key). */
+export function Proposals({ k }: { k: string }) {
+  const ctx = useScriptComments();
+  const list = ctx?.readOnly ? undefined : ctx?.proposals.get(k);
+  if (!ctx || !list?.length) return null;
+  return (
+    <div className="sp-props" data-proposals-for={k}>
+      {list.map((c) => (
+        <ProposalView
+          key={c.id} comment={c} where="script" canAccept={ctx.canAcceptProposals && !!ctx.onAcceptProposal}
+          onAccept={ctx.onAcceptProposal} onShowComment={ctx.onFocusComment}
+        />
+      ))}
+    </div>
   );
 }
 

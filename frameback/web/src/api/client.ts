@@ -48,6 +48,7 @@ export const api = {
   setStatus: (rid: string, id: string, status: HumanStatus) => request<Comment>("POST", `${c(rid, id)}/status`, { status }),
   deleteComment: (rid: string, id: string) => request<Comment>("DELETE", c(rid, id)),
   reply: (rid: string, id: string, text: string) => request<Comment>("POST", `${c(rid, id)}/thread`, { text }),
+  acceptProposal: (rid: string, id: string, revision: number) => request<Comment>("POST", `${c(rid, id)}/accept-proposal`, { revision }),
   submit: (rid: string) => request<Review>("POST", `${r(rid)}/submit`),
   reopen: (rid: string) => request<Review>("POST", `${r(rid)}/reopen`),
   videoInfo: (rid: string, info: Partial<Omit<VideoInfo, "file">>) => request<Review>("POST", `${r(rid)}/video-info`, info),

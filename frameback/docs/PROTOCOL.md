@@ -85,7 +85,7 @@ lock with `seq = last seq + 1` (starting at 1).
     "appliedIn": null,     // stem of the version where it was applied, e.g. "final_v3"
     "seenRevision": 1,     // human.revision the agent acted on; < human.revision => STALE (human edited after)
     "updatedAt": "…",
-    "proposal": null       // optional; a script change proposal (reserved) — see §8.7
+    "proposal": null       // optional; a script change proposal — see §8.7
   },
 
   // ---- shared ----
@@ -116,7 +116,8 @@ Every line: `{ "seq": 12, "at": "ISO", "type": "<type>", "review": "<stem>", "co
 | `comment.updated` | human | body/anchor/category/priority edited | `{ fields: [...], …summary }` |
 | `comment.deleted` | human | soft delete | — |
 | `comment.human_status` | human | verified / reopened / resolved_by_human | `{ status }` |
-| `comment.agent_status` | agent | status / plan / reply change | `{ status }` |
+| `comment.agent_status` | agent | status / plan / reply / proposal change | `{ status, plan, reply, appliedIn, proposal, proposalChanged? }` |
+| `comment.proposal_accepted` | human | the reviewer accepted the agent's script change proposal (§8.7) | `{ revision, target, before, after, body, time }` |
 | `thread.message` | human\|agent | message appended | `{ author }` |
 | `review.submitted` | human | **Process review** pressed | `{ counts: { total, open, … } }` |
 | `review.video_adopted` | human | `frameback open --force` accepted a video that changed after it was opened | `{ previous, current }` (fingerprints) |
@@ -131,6 +132,7 @@ frameback watch <video|reviewDir> [--since <seq>] [--tail] [--cursor <name>] [--
 frameback list  <video|reviewDir> [--agent-status pending,needs_info] [--json]
 frameback show  <reviewDir> <commentId> [--json]
 frameback update <reviewDir> <commentId> --status <agentStatus> [--plan …] [--reply …] [--applied-in <stem>] [--seen-revision <n>] [--json]
+                 [--propose-target <kind:id[:field]> --propose-before <text> --propose-after <text> | --proposal-file <json|-> | --clear-proposal]   # §8.7
 frameback reply <reviewDir> <commentId> "<message>"
 frameback review <reviewDir> --state <processing|delivered|closed> [--next-video <path>]
 frameback carry <fromVideo> <toVideo>
@@ -148,7 +150,7 @@ view and prints a stderr notice; agents must pass `--json`.
 ### MCP (`frameback mcp`, stdio)
 
 Tools: `frameback_list_reviews`, `frameback_get_review`, `frameback_get_comment` (includes the snapshot image),
-`frameback_update_comment`, `frameback_reply`, `frameback_set_review_state`, `frameback_wait_for_events` (long-poll: blocks up to
+`frameback_update_comment` (accepts `proposal`, §8.7), `frameback_reply`, `frameback_set_review_state`, `frameback_wait_for_events` (long-poll: blocks up to
 `timeoutSec` until events after `sinceSeq` exist), `frameback_export`.
 
 ## 6. Timeline sidecar — `<video stem>.timeline.json` (optional)
@@ -409,25 +411,56 @@ A `stale` script is still shown, with a persistent warning. Nothing is ever bloc
   no time; Markdown export adds `- Script: <kind> <id> (<label>) · v<scriptVersion>`; comments without time sort
   after the timed ones. Event summaries carry `target`; webhooks truncate `target.quote` to 280 characters.
 
-### 8.7 Script change proposals (reserved)
+### 8.7 Script change proposals
 
-The frozen script never changes during a review. To suggest a point change (a sentence, a section title, a card
-label, a guideline) the agent attaches a **proposal** to its handling of a comment, in `agent.proposal`:
+The frozen script never changes during a review. To suggest a **point** change (a sentence, a section title, a card
+label, a guideline) the agent attaches a **proposal** to its handling of a comment, stored in `agent.proposal`:
 
 ```jsonc
 "proposal": {
-  "revision": 1,                 // starts at 1; +1 each time the agent rewrites the proposal
-  "target": { "kind": "text", "id": "s-hook", "field": "text", "quote": "costs you a day", "scriptVersion": 2 },
+  "revision": 1,                 // set by Frameback: starts at 1, +1 each time the agent writes a different proposal
+  "target": { "kind": "text", "id": "s-hook", "field": "text", "quote": "Every review round costs you a day.",
+              "offsets": { "start": 0, "end": 35 }, "label": "Hook", "scriptVersion": 2 },   // completed by Frameback
   "before": "Every review round costs you a day.",     // current text (≤ 5 000, plain text)
   "after": "Every extra review round burns a full day.", // proposed text (≤ 5 000, plain text)
-  "at": "2026-11-22T10:00:00.000Z"
+  "at": "2026-11-22T10:00:00.000Z"                      // set by Frameback
 }
 ```
 
-The reviewer accepts it (recorded as `human.acceptedProposal = { revision, at }`, matching the proposal revision
-accepted) or replies in the thread. An accepted proposal reaches the script only in the next version, normally as a
-decision with `origin`. Large restructurings are not proposals: they go in `agent.plan` and the next version. These
-fields are part of the schema now; the commands that write them come with the proposals feature.
+**Writing** (agent): `frameback update <review> <id> --propose-target text:s-hook:text --propose-before "…"
+--propose-after "…"` (or `--proposal-file p.json` with `{target, before, after}`, `-` = stdin; `--clear-proposal`
+removes it), or MCP `frameback_update_comment` with `proposal: {target, before, after}` (`null` removes it). It can be
+combined with `--status`/`--plan`/`--reply` and emits the usual `comment.agent_status` event, whose data carries
+`proposal` (and `proposalChanged: true` when it changed). Validation against the review's **frozen producer script**
+(400 `invalid` over HTTP-like surfaces, exit code 1 in the CLI):
+
+- the review must have a frozen producer script (the auto-script has no author to apply a change to);
+- `target` follows the `invalid_target` rule of 8.6 (the object exists, a `text` field is non-empty). It may be
+  given loosely as `{kind, id, field?}`: Frameback adds `scriptVersion`, a `label`, and for `text` the `quote` (the
+  replaced text, cut to 500) and `offsets`. `transcript` targets are refused (the transcript is what was said; target
+  the section `text`). For `section` the replaceable texts are its title, purpose and text; for `animation` its label
+  and text; for decision/guideline/direction its text;
+- **`before` must be the current text of the target, or an exact part of it** (`""` = an addition). A mismatch is
+  **rejected, not warned**: the UI shows the suggestion in place by finding `before` in the frozen text, so a stale or
+  paraphrased `before` could not be placed and would mislead the reviewer. Copy it from `frameback script`;
+- `after` must differ from `before`; both are plain text (no control characters) of at most 5 000 characters;
+- writing the same proposal again is a no-op for it; a different one gets `revision + 1`, so an earlier acceptance no
+  longer matches.
+
+**Reviewing**: the UI shows the proposal in place in the script (a compact word diff: removed text struck, added text
+highlighted) and on the comment card, always as escaped plain text. The reviewer **accepts** it
+(`POST /api/reviews/:rid/comments/:id/accept-proposal {revision}`), which records
+`human.acceptedProposal = { revision, at }` and emits `comment.proposal_accepted` (actor `human`) — or keeps
+commenting in the thread. Accepting requires the current revision (409 if the agent rewrote it meanwhile), is
+idempotent, does not bump `human.revision`, and is possible while the review is `reviewing`, `submitted` or
+`processing` (not after the next version is delivered). Older script versions (read-only, 8.5) never show proposals
+or Accept. A proposal whose `target.scriptVersion` is not the script under review (e.g. on a carried comment) is shown
+on the card only, as outdated, without Accept.
+
+**Next version**: an accepted proposal reaches the script only in the next version, normally as an `active` decision
+with `origin: { review, comment }` (plus the text change itself); the UI shows that origin on the decision. Large
+restructurings are not proposals: they go in `agent.plan` and the next version. Webhooks truncate `before`/`after`
+to 280 characters.
 
 ### 8.8 Carry-over by target
 

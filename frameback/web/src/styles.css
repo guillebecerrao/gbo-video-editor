@@ -1054,3 +1054,34 @@ mark.cm, .sp-para span[data-w].cm { background: rgba(107, 140, 255, 0.16); color
   .sp-viewing .btn { min-height: 40px; }
 }
 /* ---- end BL-042 ---- */
+
+/* ---- BL-041 script proposals ---- */
+.sp-props { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 8px; }
+.sp-obj:has(> .sp-props) { flex-wrap: wrap; }
+.sp-obj > .sp-props { flex-basis: 100%; margin-top: 2px; }
+.sp-items li > .sp-props { white-space: normal; }
+.sp-prop {
+  border: 1px solid rgba(181, 140, 245, 0.45); border-left: 3px solid var(--st-prepared); border-radius: var(--radius);
+  background: rgba(181, 140, 245, 0.07); padding: 6px 10px 8px; font-size: 13px; color: var(--text);
+  white-space: normal; text-align: left;
+}
+.sp-prop.accepted { border-color: rgba(76, 195, 138, 0.45); border-left-color: var(--ok); background: rgba(76, 195, 138, 0.07); }
+.sp-prop.outdated { opacity: 0.7; border-style: dashed; }
+.sp-prop.where-card { margin: 8px 0 4px; }
+.sp-prop-head { display: flex; align-items: center; gap: 8px; min-height: 20px; }
+.sp-prop-tag { font-size: 11px; font-weight: 600; letter-spacing: 0.4px; text-transform: uppercase; color: var(--st-prepared); }
+.sp-prop.accepted .sp-prop-tag { color: var(--ok); }
+.sp-prop-from { font-family: var(--mono); font-size: 12px; }
+.sp-prop-accepted { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ok); }
+.sp-prop-accepted svg { width: 12px; height: 12px; }
+.sp-prop-diff { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.sp-prop-del { color: var(--text-3); text-decoration: line-through; text-decoration-color: var(--danger); background: rgba(255, 107, 107, 0.1); }
+.sp-prop-ins { color: var(--text); text-decoration: none; background: rgba(76, 195, 138, 0.2); border-radius: 2px; box-shadow: inset 0 -1px 0 var(--ok); }
+.sp-prop-note { margin: 4px 0 0; }
+.sp-prop-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.sp-prop-accept svg { width: 12px; height: 12px; }
+@media (pointer: coarse) {
+  .sp-prop-actions .btn { min-height: 40px; padding: 0 14px; }
+  .sp-prop-from { min-height: 32px; padding: 0 4px; }
+}
+/* ---- end BL-041 ---- */

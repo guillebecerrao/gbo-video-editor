@@ -79,6 +79,10 @@ For `comment.created`:
 3. Update statuses as you go: `acknowledged` right away, `in_progress` when you start, then `prepared` with a short
    `--plan` ("what I changed / will change") and optional `--reply` ("Done in staging, lands in the next version").
    `declined` (with a `--reply` reason) only for requests you cannot or should not do.
+   For a comment on the script that asks for a **point change** (a sentence, a section title, a card label, a
+   guideline), you may attach a proposal the reviewer can accept in place:
+   `frameback update <video> <id> --status prepared --propose-target text:s-hook:text --propose-before "<exact current text>" --propose-after "<new text>"`
+   (`before` must be copied exactly from `frameback script <video>`, or it is rejected). Big rewrites go in `--plan`.
 4. Record the work in the **staging plan**: `<review dir>/agent-plan.md`, one line per comment id with the decision
    and the exact edit. Apply edits to a **staging copy** of the edit description (e.g. `edl.next.json`). Never touch
    the delivered file or the description the delivered file was rendered from.
@@ -91,6 +95,7 @@ Other events:
 | `comment.deleted` | Undo the staged edit for that id and remove it from `agent-plan.md`, then `frameback update <video> <id> --status declined --reply "undone"`. |
 | `thread.message` (author `human`) | The reviewer answered or added context. Re-read the comment; if it was `needs_info`, resume triage. |
 | `comment.human_status` | `reopened` means the earlier fix was not accepted: treat like a new comment. `verified`/`resolved_by_human`: nothing to do. |
+| `comment.proposal_accepted` | The reviewer accepted your script change proposal (`data.revision`, `before` → `after`). Record it in the **next** script version as an `active` decision with `origin: {review, comment}` (and apply the text change there). Never edit the frozen script. |
 | `review.state` with `reopened: true` | The reviewer added more feedback after submitting: go back to triage, render later. |
 
 ## 3. When the review is submitted (`review.submitted`)

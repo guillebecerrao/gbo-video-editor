@@ -8,6 +8,9 @@ import {
   AGENT_STATUSES,
   AgentStatus,
   HumanStatus,
+  ProposalInput,
+  SCRIPT_TARGET_KINDS,
+  SCRIPT_TEXT_FIELDS,
   DEFAULT_PORT,
   StoreError,
   VERSION,
@@ -237,30 +240,77 @@ program
     }),
   );
 
+/** `--propose-target kind:id[:field]`, e.g. `text:s-hook:text`, `section:s-hook`, `animation:a-lt-1`. */
+function proposalTargetArg(value: string): ProposalInput["target"] {
+  const [kind, id, field, ...rest] = value.split(":");
+  if (!kind || !id || rest.length || !(SCRIPT_TARGET_KINDS as readonly string[]).includes(kind)) {
+    throw new InvalidArgumentError(`expected kind:id[:field] with kind one of ${SCRIPT_TARGET_KINDS.join(", ")} (e.g. text:s-hook:text)`);
+  }
+  if (field && !(SCRIPT_TEXT_FIELDS as readonly string[]).includes(field)) throw new InvalidArgumentError(`field must be one of ${SCRIPT_TEXT_FIELDS.join(", ")}`);
+  return { kind: kind as ProposalInput["target"]["kind"], id, ...(field ? { field: field as ProposalInput["target"]["field"] } : {}) };
+}
+
+/** The proposal of `frameback update`: from --proposal-file (JSON, "-" = stdin) or the --propose-* flags. */
+async function proposalFromOptions(o: { proposalFile?: string; proposeTarget?: ProposalInput["target"]; proposeBefore?: string; proposeAfter?: string; clearProposal?: boolean }): Promise<ProposalInput | null | undefined> {
+  const flags = o.proposeTarget !== undefined || o.proposeBefore !== undefined || o.proposeAfter !== undefined;
+  if ([o.proposalFile !== undefined, flags, !!o.clearProposal].filter(Boolean).length > 1) {
+    throw new Error("use only one of --proposal-file, --propose-target/--propose-before/--propose-after, --clear-proposal");
+  }
+  if (o.clearProposal) return null;
+  if (o.proposalFile !== undefined) {
+    const raw = o.proposalFile === "-" ? await readStdin() : await fs.readFile(o.proposalFile, "utf8");
+    if (Buffer.byteLength(raw) > 64 * 1024) throw new Error("proposal file is larger than 64 KB");
+    let value: unknown;
+    try { value = JSON.parse(raw); } catch { throw new Error("proposal file is not valid JSON"); }
+    return ProposalInput.parse(value);
+  }
+  if (!flags) return undefined;
+  if (o.proposeTarget === undefined || o.proposeBefore === undefined || o.proposeAfter === undefined) {
+    throw new Error("a proposal needs --propose-target, --propose-before and --propose-after (before may be \"\" for an addition)");
+  }
+  return ProposalInput.parse({ target: o.proposeTarget, before: o.proposeBefore, after: o.proposeAfter });
+}
+
+async function readStdin(): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 program
   .command("update")
   .argument("<target>", "video file or review dir")
   .argument("<commentId>")
-  .description("write the agent's status / plan / reply on a comment")
+  .description("write the agent's status / plan / reply (and an optional script change proposal) on a comment")
   .option("--status <status>", `agent status: ${AGENT_STATUSES.join(" | ")}`, agentStatusArg)
   .option("--plan <text>", "what the agent will do / did")
   .option("--reply <text>", "short answer for the reviewer")
   .option("--applied-in <stem>", "version stem where the change landed, e.g. final_v3")
   .option("--seen-revision <n>", "human revision the agent acted on", intArg("seen-revision"))
+  .option("--propose-target <kind:id[:field]>", "script change proposal: what it changes, e.g. text:s-hook:text, section:s-hook, animation:a-lt-1, guideline:g-1", proposalTargetArg)
+  .option("--propose-before <text>", "the current text being replaced, copied exactly from the frozen script (a part of it is fine; \"\" = an addition)")
+  .option("--propose-after <text>", "the proposed replacement text")
+  .option("--proposal-file <file>", "the proposal as JSON {target, before, after} (\"-\" = stdin)")
+  .option("--clear-proposal", "remove the proposal")
   .option("--json", "print the updated comment JSON")
   .action(
     action(
       async (
         target: string,
         id: string,
-        o: { status?: AgentStatus; plan?: string; reply?: string; appliedIn?: string; seenRevision?: number; json?: boolean },
+        o: {
+          status?: AgentStatus; plan?: string; reply?: string; appliedIn?: string; seenRevision?: number; json?: boolean;
+          proposeTarget?: ProposalInput["target"]; proposeBefore?: string; proposeAfter?: string; proposalFile?: string; clearProposal?: boolean;
+        },
       ) => {
-        const patch = { status: o.status, plan: o.plan, reply: o.reply, appliedIn: o.appliedIn, seenRevision: o.seenRevision };
+        const proposal = await proposalFromOptions(o);
+        const patch = { status: o.status, plan: o.plan, reply: o.reply, appliedIn: o.appliedIn, seenRevision: o.seenRevision, proposal };
         if (Object.values(patch).every((v) => v === undefined)) {
-          throw new Error("nothing to update (pass --status, --plan, --reply, --applied-in or --seen-revision)");
+          throw new Error("nothing to update (pass --status, --plan, --reply, --applied-in, --seen-revision or a proposal)");
         }
         const comment = await updateCommentAgent(await existingReviewDir(target), commentIdArg(id), patch);
-        out(o.json ? JSON.stringify(comment, null, 2) : `${comment.id} agent=${comment.agent.status}`);
+        const prop = comment.agent.proposal;
+        out(o.json ? JSON.stringify(comment, null, 2) : `${comment.id} agent=${comment.agent.status}${prop ? ` proposal=rev${prop.revision}` : ""}`);
       },
     ),
   );

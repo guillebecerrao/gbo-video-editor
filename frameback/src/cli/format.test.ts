@@ -15,6 +15,15 @@ describe("formatEventText", () => {
     expect(formatEventText(ev("review.state", { state: "reviewing", reopened: true, round: 2 }), "/x")).toBe("#7 review.state state=reviewing reopened round=2");
   });
 
+  it("renders proposals (BL-041): written by the agent and accepted by the reviewer", () => {
+    const proposal = { revision: 2, target: { kind: "text", id: "s-hook", field: "text" }, before: "costs you a day", after: "burns a full day" };
+    expect(formatEventText(ev("comment.agent_status", { status: "prepared", proposal, proposalChanged: true }, "c-0001"), "/x"))
+      .toBe('#7 comment.agent_status c-0001 agent=prepared proposal=rev2 text s-hook/text "costs you a day" → "burns a full day"');
+    expect(formatEventText(ev("comment.agent_status", { status: "prepared", proposal }, "c-0001"), "/x")).toBe("#7 comment.agent_status c-0001 agent=prepared");
+    expect(formatEventText(ev("comment.proposal_accepted", { ...proposal }, "c-0001"), "/x"))
+      .toBe('#7 comment.proposal_accepted c-0001 proposal accepted rev=2 text s-hook/text "costs you a day" → "burns a full day"');
+  });
+
   it("renders carried and updated comments", () => {
     const data = { time: { start: 1 }, category: "cut", priority: "nit", body: "b", snapshot: null };
     expect(formatEventText(ev("comment.carried", { ...data, from: { review: "r_v1", id: "c-0003" }, agentStatus: "applied" }, "c-0001"), "/x"))

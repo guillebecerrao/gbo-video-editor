@@ -10,7 +10,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { Actor, AgentStatus, EventType, type Comment, type Event } from "../core/schema.js";
+import { Actor, AgentStatus, EventType, ProposalInput, type Comment, type Event } from "../core/schema.js";
 import {
   addThreadMessage,
   countComments,
@@ -47,6 +47,7 @@ const INSTRUCTIONS = [
   "4. When review.submitted arrives, set the state to processing, finish the remaining comments, render once, mark them applied.",
   "5. Finish with frameback_set_review_state delivered (nextVideo = the new, existing file). Never edit human fields; keep replies short.",
   "Comments may point at the video's script (target: section, text, decision, animation...) with or without a time: call frameback_get_script to see exactly what the reviewer saw (sections, decisions, directions, animations). Record decisions in the NEXT version of your script, never in the frozen copy.",
+  "Script change proposals: for a POINT change (a sentence, a section title, a card label, a guideline) pass proposal {target:{kind,id,field?}, before, after} to frameback_update_comment; before must be copied exactly from the frozen script (or a part of it). The reviewer may accept it (event comment.proposal_accepted): then record it in the NEXT script version as a decision with origin {review, comment}. Big rewrites go in plan, not in a proposal.",
   "Pass actors:[\"human\",\"system\"] to frameback_wait_for_events to skip the echoes of your own updates.",
   "Starting a review (`frameback open <video>`) and carrying comments to a new version need the CLI; MCP only works on existing reviews.",
 ].join("\n");
@@ -90,6 +91,8 @@ function compactComment(c: Comment) {
     carried: c.carriedFrom != null,
     hasSnapshot: c.snapshot != null,
     threadMessages: c.thread.length,
+    proposal: c.agent.proposal ?? null,
+    proposalAccepted: c.agent.proposal != null && c.human.acceptedProposal?.revision === c.agent.proposal.revision,
   };
 }
 
@@ -227,7 +230,7 @@ export function createMcpServer(opts: McpServerOptions = {}): McpServer {
 
   tool(
     "frameback_update_comment",
-    "Update the agent-owned fields of a comment (status, plan, reply, appliedIn). Never changes human fields.",
+    "Update the agent-owned fields of a comment (status, plan, reply, appliedIn, proposal). Never changes human fields or the frozen script.",
     {
       review: reviewArg,
       id: z.string().regex(/^c-\d{4,}$/),
@@ -236,6 +239,9 @@ export function createMcpServer(opts: McpServerOptions = {}): McpServer {
       reply: z.string().nullable().optional().describe("Short note shown to the human on the card"),
       appliedIn: z.string().nullable().optional().describe("Stem of the video version where the change landed"),
       seenRevision: z.number().int().min(0).nullable().optional().describe("Human revision you acted on (defaults to the current one)"),
+      proposal: ProposalInput.nullable().optional().describe(
+        "Script change proposal for the NEXT version: {target:{kind,id,field?}, before, after}. kind: text (field title|purpose|text, needs a section id) | section | animation | decision | guideline | direction. before = the current text copied exactly from the frozen script (or an exact part; \"\" = addition), else it is rejected. Rewriting bumps its revision; null removes it.",
+      ),
     },
     async ({ review, id, ...patch }) => {
       const dir = await reviewDirOf(review);
