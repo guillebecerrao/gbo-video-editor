@@ -21,7 +21,7 @@ Contratos (en este repo, `frameback/docs/PROTOCOL.md`): §8 guion (ya en main, B
 ## 1. Convención de nombres en renders (BL-055)
 
 - Carpeta de proyecto: `AAAA-MM-DD_topico_situacion` (fecha de **grabación**, tópico amplio: `ia`, `marca-personal`…).
-- Archivos **sin fecha**: `<topico>_<situacion>_<formato>_vNN.<ext>`; `formato` ∈ `reel|yt|feed` (`reel-2` si hay dos
+- Archivos **sin fecha**: `<topico>_<situacion>_<formato>_vNN.<ext>`; `formato` ∈ `reel|yt|feed` (`reel-2-backstage` si hay dos
   piezas del mismo formato); `vNN` dos dígitos; la versión final se llama `_final` (la copia la hace Frameback al aprobar).
 - Sidecars con el mismo stem: `.srt`, `.timeline.json`, `.script.json`.
 - Minúsculas, sin tildes ni ñ, `-` dentro de cada parte, `_` entre partes.

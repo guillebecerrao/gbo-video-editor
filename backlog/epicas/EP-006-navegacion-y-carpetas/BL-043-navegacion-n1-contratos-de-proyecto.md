@@ -5,7 +5,7 @@ tipo: historia
 via: apuesta
 acepta: "Guillermo"
 padre: EP-006
-estado: en-curso
+estado: en-revision
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,7 @@ historial:
   - {estado: propuesto, fecha: 2026-11-22T10:54}
   - {estado: aprobado, fecha: 2026-11-22T13:24, por: "Guillermo"}
   - {estado: en-curso, fecha: 2026-11-22T13:24}
+  - {estado: en-revision, fecha: 2026-11-22T13:35}
 ---
 
 ## Problema / intención
@@ -50,3 +51,4 @@ Parte N1 de `backlog/epicas/EP-006-navegacion-y-carpetas/SPEC.md` (§3, §4, §9
 ## Registro
 
 - 2026-11-22 — creado (SPEC EP-006, decisiones de Guillermo 2026-11-22).
+- 2026-11-22 — entregado 97ab2f3 (570 tests, smoke 16/16). Regex en project.ts:181 y PROTOCOL §9.3 (test que las mantiene iguales). Pendiente decidir con Guillermo: ¿al aprobar como final una variante se quita la letra?
