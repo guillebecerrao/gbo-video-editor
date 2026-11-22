@@ -47,3 +47,4 @@ Ver `backlog/epicas/EP-003-mobile/AUDITORIA.md` (hallazgos y layout). Uso real: 
 ## Registro
 
 - 2026-11-21 — creado (auditoría mobile + referentes, aprobado por Guillermo 2026-11-21).
+- 2026-11-21 — el criterio de font-size 16px ya quedó hecho en BL-027 (styles.css, pointer: coarse); no rehacer.

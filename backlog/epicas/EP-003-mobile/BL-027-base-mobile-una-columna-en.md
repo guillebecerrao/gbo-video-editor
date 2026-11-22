@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Guillermo"
 padre: EP-003
-estado: en-curso
+estado: en-revision
 creado: 2026-11-21
 actualizado: 2026-11-21
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,7 @@ historial:
   - {estado: propuesto, fecha: 2026-11-21T22:37}
   - {estado: aprobado, fecha: 2026-11-21T22:37, por: "Guillermo"}
   - {estado: en-curso, fecha: 2026-11-21T22:37}
+  - {estado: en-revision, fecha: 2026-11-21T22:48}
 ---
 
 ## Problema / intención
@@ -50,3 +51,4 @@ Ver `backlog/epicas/EP-003-mobile/AUDITORIA.md` (hallazgos y layout). Uso real: 
 ## Registro
 
 - 2026-11-21 — creado (auditoría mobile + referentes, aprobado por Guillermo 2026-11-21).
+- 2026-11-21 — entregado cb09866. El orquestador revisó métricas y capturas: sin desborde (390/393/412), 9:16 ocupa 58–70% del alto, taps OK en 4 viewports, escritorio idéntico byte a byte. 203 tests, build y smoke verdes (informe del agente). Ya incluye font-size 16px táctil (criterio de BL-030). Detalle: "Submit round" se parte en dos líneas.
