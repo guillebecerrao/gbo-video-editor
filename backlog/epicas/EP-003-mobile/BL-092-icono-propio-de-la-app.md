@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: null
 padre: EP-003
-estado: en-curso
+estado: en-validacion
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -24,6 +24,8 @@ resultado: {senal: null, revisar: null, observado: null, experimento: null}   # 
 historial:
   - {estado: aprobado, fecha: 2026-11-22T19:12}
   - {estado: en-curso, fecha: 2026-11-22T19:12}
+  - {estado: en-revision, fecha: 2026-11-22T19:22}
+  - {estado: en-validacion, fecha: 2026-11-22T19:22, por: "orquestador: integrado b830852, 1152 tests, smoke 26/26; ícono personal instalado en ~/.frameback/icon; 4749 con rc10"}
 ---
 
 ## Problema / intención
@@ -44,3 +46,4 @@ historial:
 ## Registro
 
 - 2026-11-22 — creado (Guillermo 2026-11-22: quiere un ícono cool para marcador y pantalla de inicio, que aluda a su marca personal).
+- 2026-11-22 — elegido concepto B 'Visor' (/gbo con esquinas de visor y un punto sakura); favicon simplificado '/g'. Decisión técnica: íconos y manifiesto públicos (sin llave) porque iOS los pide sin cookies; cualquiera que alcance el servidor compartido ve el ícono.
