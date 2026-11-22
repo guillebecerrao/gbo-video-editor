@@ -9,6 +9,13 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import os from "node:os";
 
+/**
+ * Cookie names are `<base>_<cookieId>`: cookies ignore ports, so two Frameback servers on the same host (4748 and 4749)
+ * would otherwise overwrite each other's cookie, and the loser would clear it, count a failed attempt and answer 401
+ * (BL-084). `cookieId` is random per process (not the port: behind a published container port or a proxy two servers
+ * can listen on the same inner port), so a cookie of another server or of an earlier run has another name and is
+ * simply ignored.
+ */
 export const SHARE_COOKIE = "frameback_key";
 /**
  * Cookie of the owner principal (EP-006 §9): HttpOnly, SameSite=Strict, same TTL as the share key. The owner key is a
@@ -16,6 +23,9 @@ export const SHARE_COOKIE = "frameback_key";
  * of `/api/share`. EP-005 replaces it with paired devices.
  */
 export const OWNER_COOKIE = "frameback_owner";
+
+export const ownerCookieName = (share: Pick<ShareConfig, "cookieId">) => `${OWNER_COOKIE}_${share.cookieId}`;
+export const shareCookieName = (share: Pick<ShareConfig, "cookieId">) => `${SHARE_COOKIE}_${share.cookieId}`;
 
 /** `--share` publishes on every private network; `--share tailscale` only on Tailscale. */
 export type ShareMode = "lan" | "tailscale";
@@ -56,6 +66,8 @@ export interface ShareConfig {
    * review link or `/api/share`. Absent => there is no owner principal (only reviewer and the trusted local client).
    */
   ownerKey?: string;
+  /** random per process, public: suffix of this server's cookie names so servers on one host do not collide */
+  cookieId: string;
   /** lowercase hostnames / IPs (no port) this machine answers to, besides loopback */
   hosts: string[];
   /** local addresses (IPv4, no `::ffff:`) a request may arrive on; anything else is refused */
@@ -75,11 +87,11 @@ export function newShareKey(): string {
 }
 
 /** Reviewer key and owner key for one process: both random, never equal. */
-export function newShareKeys(): { key: string; ownerKey: string } {
+export function newShareKeys(): { key: string; ownerKey: string; cookieId: string } {
   const key = newShareKey();
   let ownerKey = newShareKey();
   while (ownerKey === key) ownerKey = newShareKey();
-  return { key, ownerKey };
+  return { key, ownerKey, cookieId: randomBytes(6).toString("base64url") };
 }
 
 const digest = (v: string) => createHash("sha256").update(v, "utf8").digest();

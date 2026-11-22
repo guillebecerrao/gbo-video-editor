@@ -12,7 +12,7 @@ import { createApp } from "./app.js";
 import { startServer, type RunningServer } from "./index.js";
 import { ProjectIndex } from "./projects.js";
 import { Registry } from "./registry.js";
-import { OWNER_COOKIE, SHARE_COOKIE, type ShareNetwork } from "./share.js";
+import { ownerCookieName, shareCookieName, type ShareNetwork } from "./share.js";
 import {
   GIB,
   MAX_CHUNK_BYTES,
@@ -703,8 +703,8 @@ describe("principals: owner and local only; sessions are not shared; CSRF", () =
 
   it("owner uploads over the network; local and reviewer cannot see or touch the owner's session", async () => {
     const s = await share();
-    const owner = api(s.port, { Host: TS_NAME, Cookie: `${OWNER_COOKIE}=${s.share!.ownerKey}` });
-    const reviewer = api(s.port, { Host: TS_NAME, Cookie: `${SHARE_COOKIE}=${s.share!.key}` });
+    const owner = api(s.port, { Host: TS_NAME, Cookie: `${ownerCookieName(s.share!)}=${s.share!.ownerKey}` });
+    const reviewer = api(s.port, { Host: TS_NAME, Cookie: `${shareCookieName(s.share!)}=${s.share!.key}` });
     const nobody = api(s.port, { Host: TS_NAME });
     const loc = api(s.port);
 
@@ -737,7 +737,7 @@ describe("principals: owner and local only; sessions are not shared; CSRF", () =
 
   it("the 4-session limit is per principal: owner's sessions do not block local", async () => {
     const s = await share();
-    const owner = api(s.port, { Host: TS_NAME, Cookie: `${OWNER_COOKIE}=${s.share!.ownerKey}` });
+    const owner = api(s.port, { Host: TS_NAME, Cookie: `${ownerCookieName(s.share!)}=${s.share!.ownerKey}` });
     for (let i = 0; i < 4; i++) expect((await owner.create(file(`o${i}.mp4`, 5))).status).toBe(201);
     expect((await owner.create(file("o4.mp4", 5))).status).toBe(429);
     expect((await api(s.port).create(file("l0.mp4", 5))).status).toBe(201);

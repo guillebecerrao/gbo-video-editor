@@ -11,7 +11,7 @@ import path from "node:path";
 import * as S from "../core/store.js";
 import type { Comment, ReviewBundle } from "../core/api.js";
 import { prepareReview, startServer, type RunningServer } from "./index.js";
-import type { ShareNetwork } from "./share.js";
+import { shareCookieName, type ShareNetwork } from "./share.js";
 
 const PEER_HOST = "review-box.example.ts.net";
 const NET: ShareNetwork = { links: [{ host: PEER_HOST, kind: "tailscale" }], accepted: [PEER_HOST], listen: [] };
@@ -65,7 +65,7 @@ let shared: RunningServer;
 const peer = (p: string, o: { method?: string; json?: unknown; key?: boolean } = {}) =>
   raw(shared.port, p, {
     Host: PEER_HOST,
-    ...(o.key === false ? {} : { Cookie: `frameback_key=${shared.share!.key}` }),
+    ...(o.key === false ? {} : { Cookie: `${shareCookieName(shared.share!)}=${shared.share!.key}` }),
     ...(o.json !== undefined ? { "Content-Type": "application/json" } : {}),
   }, { method: o.method, body: o.json !== undefined ? JSON.stringify(o.json) : undefined });
 const api = (p: string, json?: unknown, method?: string) =>

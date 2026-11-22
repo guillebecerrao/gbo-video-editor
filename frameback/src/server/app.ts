@@ -53,8 +53,8 @@ import type { Registry, RegistryEntry } from "./registry.js";
 import {
   EXPIRED_PAGE,
   FailureLimiter,
-  OWNER_COOKIE,
-  SHARE_COOKIE,
+  ownerCookieName,
+  shareCookieName,
   TOO_MANY_PAGE,
   UNAUTHORIZED_PAGE,
   cookieValue,
@@ -147,7 +147,9 @@ export function createApp(opts: AppOptions): express.Express {
   // principal of EP-006 §9. Which principal may call which route is decided below by `mayCall` (capabilities.ts).
   if (share) {
     const limiter = opts.limiter ?? new FailureLimiter();
-    const clearOwner = `${OWNER_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`;
+    const ownerName = ownerCookieName(share);
+    const shareName = shareCookieName(share);
+    const clearOwner = `${ownerName}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`;
     app.use((req, res, next) => {
       // S3: only the addresses we chose to listen on (a socket on any other interface is refused)
       if (!share.listen.has(plainAddress(req.socket.localAddress))) return next(new HttpError(403, "forbidden interface"));
@@ -161,14 +163,14 @@ export function createApp(opts: AppOptions): express.Express {
       const maxAge = () => Math.max(1, Math.floor((share.expiresAt - Date.now()) / 1000));
       // owner link (`?key=<owner key>`): upgrades this browser even if it already holds a reviewer cookie
       if (req.method === "GET" && keyMatches(share.ownerKey, req.query.key)) {
-        res.append("Set-Cookie", `${OWNER_COOKIE}=${share.ownerKey}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge()}`);
+        res.append("Set-Cookie", `${ownerName}=${share.ownerKey}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge()}`);
         res.setHeader("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
         res.setHeader("X-Frame-Options", "DENY");
         res.setHeader("X-Content-Type-Options", "nosniff");
         return res.status(200).type("html").send(ownerLandingPage(redirectPathWithoutKey(req.originalUrl)));
       }
       let principal: Principal | undefined;
-      const ownerCookie = cookieValue(req.headers.cookie, OWNER_COOKIE);
+      const ownerCookie = cookieValue(req.headers.cookie, ownerName);
       if (ownerCookie !== undefined) {
         if (keyMatches(share.ownerKey, ownerCookie)) principal = "owner";
         else {
@@ -178,10 +180,10 @@ export function createApp(opts: AppOptions): express.Express {
           res.append("Set-Cookie", clearOwner);
         }
       }
-      if (!principal && keyMatches(share.key, cookieValue(req.headers.cookie, SHARE_COOKIE))) principal = "reviewer";
+      if (!principal && keyMatches(share.key, cookieValue(req.headers.cookie, shareName))) principal = "reviewer";
       if (!principal) {
         if (req.method === "GET" && keyMatches(share.key, req.query.key)) {
-          res.append("Set-Cookie", `${SHARE_COOKIE}=${share.key}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge()}`);
+          res.append("Set-Cookie", `${shareName}=${share.key}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge()}`);
           return res.redirect(302, redirectPathWithoutKey(req.originalUrl));
         }
         if (ownerCookie === undefined) limiter.fail(peer); // a bad owner cookie was already counted

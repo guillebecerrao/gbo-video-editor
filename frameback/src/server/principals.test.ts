@@ -11,7 +11,7 @@ import path from "node:path";
 import { createApp } from "./app.js";
 import { startServer, type RunningServer } from "./index.js";
 import { Registry } from "./registry.js";
-import { FailureLimiter, OWNER_COOKIE, SHARE_COOKIE, keyMatches, newShareKey, newShareKeys, ownerLandingPage, redirectPathWithoutKey, shareWarning, type ShareNetwork } from "./share.js";
+import { FailureLimiter, ownerCookieName, shareCookieName, keyMatches, newShareKey, newShareKeys, ownerLandingPage, redirectPathWithoutKey, shareWarning, type ShareNetwork } from "./share.js";
 import { formatOwnerShare, formatShare } from "../cli/open.js";
 import { fileURLToPath } from "node:url";
 import { cpSync } from "node:fs";
@@ -61,8 +61,8 @@ function as(s: RunningServer, cookie: string | undefined) {
       { method: o.method, body: o.json !== undefined ? JSON.stringify(o.json) : undefined },
     );
 }
-const ownerCookie = (s: RunningServer) => `${OWNER_COOKIE}=${s.share!.ownerKey}`;
-const reviewerCookie = (s: RunningServer) => `${SHARE_COOKIE}=${s.share!.key}`;
+const ownerCookie = (s: RunningServer) => `${ownerCookieName(s.share!)}=${s.share!.ownerKey}`;
+const reviewerCookie = (s: RunningServer) => `${shareCookieName(s.share!)}=${s.share!.key}`;
 const local = (s: RunningServer) => ({ Host: `127.0.0.1:${s.port}` });
 
 /** Every project route of the EP-006 contract (src/core/api.ts), as [method, path]. */
@@ -205,7 +205,7 @@ describe("AC2 · reviewer key: every project route is 403", () => {
     const res = await raw(s.port, `/?r=${rid}&key=${s.share!.key}`, { Host: TS_NAME });
     expect(res.status).toBe(302);
     expect(res.headers.location).toBe(`/?r=${rid}`);
-    expect(String(res.headers["set-cookie"])).toMatch(new RegExp(`^${SHARE_COOKIE}=.*HttpOnly; SameSite=Lax`));
+    expect(String(res.headers["set-cookie"])).toMatch(new RegExp(`^${shareCookieName(s.share!)}=.*HttpOnly; SameSite=Lax`));
   });
 });
 
@@ -273,8 +273,8 @@ describe("AC3 · owner key: owner actions pass, local-only actions are 403", () 
     await new Promise((r) => server.once("listening", r));
     try {
       const port = (server.address() as AddressInfo).port;
-      expect((await raw(port, "/api/reviews", { Host: TS_NAME, Cookie: `${OWNER_COOKIE}=` })).status).toBe(401);
-      expect((await raw(port, "/api/reviews", { Host: TS_NAME, Cookie: `${OWNER_COOKIE}=undefined` })).status).toBe(401);
+      expect((await raw(port, "/api/reviews", { Host: TS_NAME, Cookie: `${ownerCookieName(s.share!)}=` })).status).toBe(401);
+      expect((await raw(port, "/api/reviews", { Host: TS_NAME, Cookie: `${ownerCookieName(s.share!)}=undefined` })).status).toBe(401);
       expect((await raw(port, "/?key=", { Host: TS_NAME })).status).toBe(401);
     } finally {
       server.close();
@@ -290,7 +290,7 @@ describe("AC4 · owner cookie HttpOnly + SameSite=Strict; key attacks", () => {
     const res = await raw(s.port, `/p/a%20b/files?x=1&key=${s.share!.ownerKey}`, { Host: TS_NAME, "Sec-Fetch-Site": "cross-site" });
     expect(res.status).toBe(200);
     const cookie = String(res.headers["set-cookie"]);
-    expect(cookie.startsWith(`${OWNER_COOKIE}=${s.share!.ownerKey};`)).toBe(true);
+    expect(cookie.startsWith(`${ownerCookieName(s.share!)}=${s.share!.ownerKey};`)).toBe(true);
     expect(cookie).toMatch(/HttpOnly/);
     expect(cookie).toMatch(/SameSite=Strict/);
     expect(cookie).not.toMatch(/SameSite=Lax/);
@@ -310,31 +310,31 @@ describe("AC4 · owner cookie HttpOnly + SameSite=Strict; key attacks", () => {
     const s = await start();
     const res = await raw(s.port, `/?key=${s.share!.ownerKey}`, { Host: TS_NAME, Cookie: reviewerCookie(s) });
     expect(res.status).toBe(200);
-    expect(String(res.headers["set-cookie"])).toMatch(new RegExp(`^${OWNER_COOKIE}=`));
+    expect(String(res.headers["set-cookie"])).toMatch(new RegExp(`^${ownerCookieName(s.share!)}=`));
     // both cookies: the owner wins
     expect((await as(s, `${reviewerCookie(s)}; ${ownerCookie(s)}`)("/api/projects")).status).toBe(200);
   });
 
   it("keys are not interchangeable between cookies", async () => {
     const s = await start();
-    expect((await as(s, `${SHARE_COOKIE}=${s.share!.ownerKey}`)("/api/reviews")).status).toBe(401);
-    expect((await as(s, `${OWNER_COOKIE}=${s.share!.key}`)("/api/reviews")).status).toBe(401);
-    expect((await as(s, `${OWNER_COOKIE}=${s.share!.key}`)("/api/projects")).status).toBe(401);
+    expect((await as(s, `${shareCookieName(s.share!)}=${s.share!.ownerKey}`)("/api/reviews")).status).toBe(401);
+    expect((await as(s, `${ownerCookieName(s.share!)}=${s.share!.key}`)("/api/reviews")).status).toBe(401);
+    expect((await as(s, `${ownerCookieName(s.share!)}=${s.share!.key}`)("/api/projects")).status).toBe(401);
   });
 
   it("a reviewer forging an owner cookie stays a reviewer, the attempt counts and the bad cookie is cleared", async () => {
     const limiter = new FailureLimiter(3, 60_000);
     const s = await start();
     // a separate app with a small limiter, same config
-    const app = createApp({ registry: s.registry, share: { key: s.share!.key, ownerKey: s.share!.ownerKey, hosts: [TS_NAME], listen: new Set(["127.0.0.1"]), expiresAt: s.share!.expiresAt, mode: "tailscale" }, limiter });
+    const app = createApp({ registry: s.registry, share: { key: s.share!.key, ownerKey: s.share!.ownerKey, cookieId: s.share!.cookieId, hosts: [TS_NAME], listen: new Set(["127.0.0.1"]), expiresAt: s.share!.expiresAt, mode: "tailscale" }, limiter });
     const server = app.listen(0, "127.0.0.1");
     await new Promise((r) => server.once("listening", r));
     try {
       const port = (server.address() as AddressInfo).port;
-      const forged = `${reviewerCookie(s)}; ${OWNER_COOKIE}=${"A".repeat(32)}`;
+      const forged = `${reviewerCookie(s)}; ${ownerCookieName(s.share!)}=${"A".repeat(32)}`;
       const first = await raw(port, "/api/projects", { Host: TS_NAME, Cookie: forged });
       expect(first.status).toBe(403); // reviewer, not owner
-      expect(String(first.headers["set-cookie"])).toMatch(new RegExp(`${OWNER_COOKIE}=; .*Max-Age=0`));
+      expect(String(first.headers["set-cookie"])).toMatch(new RegExp(`${ownerCookieName(s.share!)}=; .*Max-Age=0`));
       expect((await raw(port, "/api/reviews", { Host: TS_NAME, Cookie: forged })).status).toBe(200);
       expect((await raw(port, "/api/reviews", { Host: TS_NAME, Cookie: forged })).status).toBe(200);
       // third failure reached: the whole peer is limited, the valid reviewer and owner keys too
@@ -348,8 +348,8 @@ describe("AC4 · owner cookie HttpOnly + SameSite=Strict; key attacks", () => {
 
   it("rate limit applies to the owner key: 20 wrong owner cookies → 429, even for the right owner key", async () => {
     const s = await start();
-    for (let i = 0; i < 20; i++) expect((await as(s, `${OWNER_COOKIE}=wrong${i}`)("/api/projects")).status).toBe(401);
-    expect((await as(s, `${OWNER_COOKIE}=wrong`)("/api/projects")).status).toBe(429);
+    for (let i = 0; i < 20; i++) expect((await as(s, `${ownerCookieName(s.share!)}=wrong${i}`)("/api/projects")).status).toBe(401);
+    expect((await as(s, `${ownerCookieName(s.share!)}=wrong`)("/api/projects")).status).toBe(429);
     expect((await as(s, ownerCookie(s))("/api/projects")).status).toBe(429);
     expect((await raw(s.port, `/?key=${s.share!.ownerKey}`, { Host: TS_NAME })).status).toBe(429);
     expect((await raw(s.port, "/api/health", local(s))).status).toBe(200); // the trusted local client is never limited
@@ -357,14 +357,15 @@ describe("AC4 · owner cookie HttpOnly + SameSite=Strict; key attacks", () => {
 
   it("a wrong owner cookie and no other credential counts once per request", async () => {
     const limiter = new FailureLimiter(2, 60_000);
-    const app = createApp({ registry: new Registry(), share: { ...newShareKeys(), hosts: [TS_NAME], listen: new Set(["127.0.0.1"]), expiresAt: Date.now() + 60_000, mode: "lan" }, limiter });
+    const cfg = { ...newShareKeys(), hosts: [TS_NAME], listen: new Set(["127.0.0.1"]), expiresAt: Date.now() + 60_000, mode: "lan" as const };
+    const app = createApp({ registry: new Registry(), share: cfg, limiter });
     const server = app.listen(0, "127.0.0.1");
     await new Promise((r) => server.once("listening", r));
     try {
       const port = (server.address() as AddressInfo).port;
-      expect((await raw(port, "/api/reviews", { Host: TS_NAME, Cookie: `${OWNER_COOKIE}=bad` })).status).toBe(401);
-      expect((await raw(port, "/api/reviews", { Host: TS_NAME, Cookie: `${OWNER_COOKIE}=bad` })).status).toBe(401);
-      expect((await raw(port, "/api/reviews", { Host: TS_NAME, Cookie: `${OWNER_COOKIE}=bad` })).status).toBe(429);
+      expect((await raw(port, "/api/reviews", { Host: TS_NAME, Cookie: `${ownerCookieName(cfg)}=bad` })).status).toBe(401);
+      expect((await raw(port, "/api/reviews", { Host: TS_NAME, Cookie: `${ownerCookieName(cfg)}=bad` })).status).toBe(401);
+      expect((await raw(port, "/api/reviews", { Host: TS_NAME, Cookie: `${ownerCookieName(cfg)}=bad` })).status).toBe(429);
     } finally {
       server.close();
     }
@@ -391,6 +392,56 @@ describe("AC4 · owner cookie HttpOnly + SameSite=Strict; key attacks", () => {
 });
 
 // ----------------------------------------------------------------- expiry --
+
+describe("BL-084 · two servers on one host do not overwrite each other's cookies", () => {
+  /** What a browser does: keep the `name=value` of every Set-Cookie (cookies ignore ports) and send them all back. */
+  const jar = new Map<string, string>();
+  const keep = (res: Raw) => {
+    for (const c of ([] as string[]).concat((res.headers["set-cookie"] as string[] | string | undefined) ?? [])) {
+      const [pair] = c.split(";");
+      const i = pair.indexOf("=");
+      if (/Max-Age=0/.test(c)) jar.delete(pair.slice(0, i));
+      else jar.set(pair.slice(0, i), pair.slice(i + 1));
+    }
+  };
+  const cookieHeader = () => [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
+
+  it("owner link of A, then owner link of B: both keep answering 200 with the shared jar", async () => {
+    const a = await start();
+    const b = await start();
+    expect(ownerCookieName(a.share!)).not.toBe(ownerCookieName(b.share!));
+    expect(shareCookieName(a.share!)).not.toBe(shareCookieName(b.share!));
+    keep(await raw(a.port, `/?key=${a.share!.ownerKey}`, { Host: TS_NAME }));
+    keep(await raw(b.port, `/?key=${b.share!.ownerKey}`, { Host: TS_NAME }));
+    for (const s of [a, b, a, b]) {
+      expect((await raw(s.port, "/api/projects", { Host: TS_NAME, Cookie: cookieHeader() })).status).toBe(200);
+    }
+    // the same for the reviewer link
+    jar.clear();
+    keep(await raw(a.port, `/?key=${a.share!.key}`, { Host: TS_NAME }));
+    keep(await raw(b.port, `/?key=${b.share!.key}`, { Host: TS_NAME }));
+    for (const s of [a, b, a, b]) {
+      expect((await raw(s.port, "/api/reviews", { Host: TS_NAME, Cookie: cookieHeader() })).status).toBe(200);
+    }
+    jar.clear();
+  });
+
+  it("a cookie of another server is ignored: it is not cleared and does not count as a failed attempt", async () => {
+    const a = await start();
+    const b = await start();
+    const foreign = `${ownerCookieName(b.share!)}=${b.share!.ownerKey}; ${shareCookieName(b.share!)}=${b.share!.key}`;
+    const own = `${shareCookieName(a.share!)}=${a.share!.key}`;
+    for (let i = 0; i < 25; i++) {
+      // A's reviewer cookie plus B's cookies: B's are ignored, so no failed attempt is counted (limit 20) and none is cleared
+      const res = await raw(a.port, "/api/reviews", { Host: TS_NAME, Cookie: `${foreign}; ${own}` });
+      expect(res.status).toBe(200);
+      expect(res.headers["set-cookie"]).toBeUndefined();
+    }
+    // B's cookies alone give no access to A
+    expect((await raw(a.port, "/api/reviews", { Host: TS_NAME, Cookie: foreign })).status).toBe(401);
+    expect((await raw(a.port, "/api/projects", { Host: TS_NAME, Cookie: `${foreign}; ${ownerCookieName(a.share!)}=${a.share!.ownerKey}` })).status).toBe(200);
+  });
+});
 
 describe("owner key expiry and reuse", () => {
   it("after the TTL the owner cookie and the owner link get 401; localhost keeps working", async () => {

@@ -55,6 +55,8 @@ export interface RunningServer {
     key: string;
     /** owner key (EP-006 §9): print it only in the terminal, never hand it to a reviewer or an API response */
     ownerKey: string;
+    /** public per-process suffix of the cookie names (BL-084) */
+    cookieId: string;
     mode: ShareMode;
     expiresAt: number;
     listening: string[];
@@ -166,6 +168,7 @@ export async function startServer(opts: StartServerOptions = {}): Promise<Runnin
     share: cfg && {
       key: cfg.key,
       ownerKey: cfg.ownerKey!,
+      cookieId: cfg.cookieId,
       mode: cfg.mode,
       expiresAt: cfg.expiresAt,
       listening: [...cfg.listen],
