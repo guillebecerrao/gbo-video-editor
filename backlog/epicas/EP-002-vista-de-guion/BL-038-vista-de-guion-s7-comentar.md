@@ -5,7 +5,7 @@ tipo: historia
 via: apuesta
 acepta: "Guillermo"
 padre: EP-002
-estado: en-curso
+estado: en-revision
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,7 @@ historial:
   - {estado: propuesto, fecha: 2026-11-22T10:04}
   - {estado: aprobado, fecha: 2026-11-22T10:33, por: "Guillermo"}
   - {estado: en-curso, fecha: 2026-11-22T11:24}
+  - {estado: en-revision, fecha: 2026-11-22T11:36}
 ---
 
 ## Problema / intención
@@ -44,3 +45,4 @@ Parte S7 de `backlog/epicas/EP-002-vista-de-guion/SPEC.md` (spec autoritativa, i
 ## Registro
 
 - 2026-11-22 — creado (SPEC EP-002, decisiones de Guillermo 2026-11-22).
+- 2026-11-22 — entregado 67b2e50 (343 tests, smoke, Playwright escritorio + iPhone emulado + teclado). Respeta `readOnly`. Pendiente iPhone real: long-press/callout de iOS y botón flotante. Detalle: chip "Range" recortado en el composer del teléfono.
