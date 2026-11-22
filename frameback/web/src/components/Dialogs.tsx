@@ -94,6 +94,17 @@ const SHORTCUTS: { group: string; items: [string, string][] }[] = [
     ],
   },
   {
+    group: "Layout",
+    items: [
+      ["1", "Video only"],
+      ["2", "Script and video side by side"],
+      ["3", "Script only (the video keeps playing)"],
+      ["[ / ]", "Move the divider 5 %"],
+      ["P", "Show / hide the comments panel on narrow windows"],
+      ["Drag divider", "Resize; ← / → on the divider, double-click to reset"],
+    ],
+  },
+  {
     group: "Timeline",
     items: [
       ["Click ruler", "Seek"],

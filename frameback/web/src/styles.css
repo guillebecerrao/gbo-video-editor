@@ -802,3 +802,55 @@ select { background: var(--bg); border: 1px solid var(--line-2); border-radius: 
 .mt-toggle.open svg { transform: none; }
 .mt.collapsed .mm-track, .mt.collapsed .mm-marker { height: 44px; }
 /* ---- end BL-031 ---- */
+
+/* ---- BL-036 script layout ---- */
+.stage-area { flex: 1 1 0; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.tl-wrap { flex: none; }
+.tl-wrap[hidden], .script-col[hidden], .divider[hidden] { display: none; }
+.viewbar { flex: none; display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px; background: var(--bg-2); border-bottom: 1px solid var(--line); }
+.viewbar .seg { margin: 0; }
+.viewbar .vb-comments { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.viewbar .vb-comments.on { background: var(--accent-bg); color: var(--accent-2); }
+
+.stage-area > .main { position: relative; flex: 1 1 0; grid-template-rows: minmax(0, 1fr); grid-template-areas: "video comments"; }
+.main > .player { grid-area: video; }
+.main > .panel { grid-area: comments; }
+.main > .script-col { grid-area: script; }
+.main > .divider { grid-area: div; }
+.main[data-mode="split"] { grid-template-columns: var(--cols-wide); grid-template-areas: "script div video comments"; }
+.main[data-mode="script"] { grid-template-columns: minmax(0, 1fr) 392px; grid-template-areas: "script comments"; }
+.main[data-mode="script"] > .player { display: none; }
+
+.script-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: var(--bg-2); border-right: 1px solid var(--line); }
+.script-col > .script-pane { flex: 1 1 0; min-height: 0; overflow-y: auto; }
+.script-empty { margin: 0; padding: 28px 18px; color: var(--text-3); font-size: 13px; text-align: center; }
+.sheet .script-pane { padding: 0; }
+
+.divider { width: 8px; cursor: col-resize; touch-action: none; background: var(--bg); border-left: 1px solid var(--line); border-right: 1px solid var(--line); position: relative; z-index: 3; }
+.divider::after { content: ""; position: absolute; top: 50%; left: 2px; width: 2px; height: 32px; margin-top: -16px; border-radius: 1px; background: var(--line-2); }
+.divider:hover, .divider.dragging, .divider:focus-visible { background: var(--accent-bg); outline: none; }
+.divider:hover::after, .divider.dragging::after, .divider:focus-visible::after { background: var(--accent-2); }
+
+.mini-transport { position: sticky; top: 0; z-index: 2; flex: none; display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: var(--bg-3); border-bottom: 1px solid var(--line); }
+.mini-transport .mt-time { font-family: var(--mono); font-size: 12.5px; color: var(--text-2); }
+.mini-transport .grow { flex: 1; }
+
+/* Narrow windows: with the script on screen the comments become an overlay drawer (toggle P). */
+@media (max-width: 1100px) {
+  .main[data-mode="split"] { grid-template-columns: var(--cols-narrow); grid-template-areas: "script div video"; }
+  .main[data-mode="script"] { grid-template-columns: minmax(0, 1fr); grid-template-areas: "script"; }
+  .main.drawer { overflow: hidden; }
+  .main.drawer > .panel {
+    position: absolute; top: 0; right: 0; bottom: 0; width: min(360px, 92%); z-index: 20;
+    border-left: 1px solid var(--line-2); box-shadow: -12px 0 32px rgba(0, 0, 0, 0.45);
+    transform: translateX(105%); visibility: hidden; transition: transform 0.18s ease, visibility 0s 0.18s;
+  }
+  .main.drawer.drawer-open > .panel { transform: none; visibility: visible; transition: transform 0.18s ease; }
+  .drawer-scrim { position: absolute; inset: 0; z-index: 19; border: 0; background: rgba(0, 0, 0, 0.35); }
+}
+@media (prefers-reduced-motion: reduce) { .main.drawer > .panel { transition: none; } }
+/* Below 760 px a split does not fit: the script takes the row. */
+@media (max-width: 759px) {
+  .main[data-mode="split"] > .divider { display: none; }
+}
+/* ---- end BL-036 ---- */

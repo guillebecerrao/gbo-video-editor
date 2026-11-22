@@ -41,3 +41,92 @@ export function decidePhoneLandscape(i: LayoutInput): boolean {
   if (!i.keyboardOpen) return i.viewportW > i.viewportH;
   return i.previous ?? false;
 }
+
+// ------------------------------------------------------------ script layout (BL-036) ----
+// Desktop and tablet only. On the phone there is no split: the script is a tab of the bottom Sheet.
+
+export type LayoutMode = "video" | "split" | "script";
+export const LAYOUT_MODES: readonly LayoutMode[] = ["video", "split", "script"];
+export const LAYOUT_KEY = "frameback.layout";
+export const RATIO_MIN = 0.25;
+export const RATIO_MAX = 0.75;
+export const RATIO_DEFAULT = 0.4;
+/** Arrow keys on the divider move 2 %; `[` / `]` anywhere move 5 %. */
+export const RATIO_KEY_STEP = 0.02;
+export const RATIO_SHORTCUT_STEP = 0.05;
+/** Below this width the comments panel becomes an overlay drawer (when the script is on screen). */
+export const DRAWER_QUERY = "(max-width: 1100px)";
+/** Below this width a split does not fit: it falls back to the script alone. */
+export const SPLIT_MIN_WIDTH = 760;
+export const SPLIT_QUERY = `(min-width: ${SPLIT_MIN_WIDTH}px)`;
+
+export interface LayoutState { mode: LayoutMode; ratio: number }
+
+export const isLayoutMode = (v: unknown): v is LayoutMode => v === "video" || v === "split" || v === "script";
+
+/** The share of the script column, kept inside its bounds; anything that is not a number gives the default. */
+export function clampRatio(r: unknown): number {
+  if (typeof r !== "number" || !Number.isFinite(r)) return RATIO_DEFAULT;
+  return Math.min(RATIO_MAX, Math.max(RATIO_MIN, r));
+}
+
+/** Default when nothing is remembered: split when the video has a script, otherwise today's video-only view. */
+export function defaultLayout(hasScript: boolean): LayoutState {
+  return { mode: hasScript ? "split" : "video", ratio: RATIO_DEFAULT };
+}
+
+/** Parse the stored value; anything unreadable falls back to `fallback`. Never throws. */
+export function parseLayout(raw: string | null | undefined, fallback: LayoutState): LayoutState {
+  if (!raw) return fallback;
+  try {
+    const v = JSON.parse(raw) as { mode?: unknown; ratio?: unknown } | null;
+    if (!v || typeof v !== "object") return fallback;
+    return { mode: isLayoutMode(v.mode) ? v.mode : fallback.mode, ratio: clampRatio(v.ratio ?? fallback.ratio) };
+  } catch {
+    return fallback;
+  }
+}
+
+/** Minimal storage surface, so tests can pass a fake (or one that throws). */
+export interface KeyValueStore { getItem(k: string): string | null; setItem(k: string, v: string): void }
+const browserStore = (): KeyValueStore | null => { try { return localStorage; } catch { return null; } };
+
+export function readLayout(hasScript: boolean, store: KeyValueStore | null = browserStore()): LayoutState {
+  const fallback = defaultLayout(hasScript);
+  try { return store ? parseLayout(store.getItem(LAYOUT_KEY), fallback) : fallback; } catch { return fallback; }
+}
+
+/** Best effort: the layout is a per-browser convenience, so a failing storage is ignored. */
+export function writeLayout(state: LayoutState, store: KeyValueStore | null = browserStore()): boolean {
+  try {
+    if (!store) return false;
+    store.setItem(LAYOUT_KEY, JSON.stringify({ mode: state.mode, ratio: Math.round(state.ratio * 1000) / 1000 }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** What is actually drawn: a split that does not fit (< 760 px) collapses to the script alone. */
+export function effectiveMode(mode: LayoutMode, width: number): LayoutMode {
+  return mode === "split" && width < SPLIT_MIN_WIDTH ? "script" : mode;
+}
+
+export const nudgeRatio = (ratio: number, delta: number): number => clampRatio(Math.round((ratio + delta) * 1000) / 1000);
+
+/** Ratio for a pointer at `x`, given the left edge and total width of the script + video columns. */
+export function ratioFromPointer(x: number, left: number, width: number): number {
+  return width > 0 ? clampRatio((x - left) / width) : RATIO_DEFAULT;
+}
+
+/** Keys `1`/`2`/`3` pick a mode, `[`/`]` move the divider. Returns the next state, or null when the key is not ours. */
+export function layoutKey(key: string, s: LayoutState): LayoutState | null {
+  switch (key) {
+    case "1": return { ...s, mode: "video" };
+    case "2": return { ...s, mode: "split" };
+    case "3": return { ...s, mode: "script" };
+    case "[": return { mode: "split", ratio: nudgeRatio(s.ratio, -RATIO_SHORTCUT_STEP) };
+    case "]": return { mode: "split", ratio: nudgeRatio(s.ratio, RATIO_SHORTCUT_STEP) };
+    default: return null;
+  }
+}
