@@ -23,6 +23,18 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- Publishing asset review contract (BL-057, EP-004 P1; PROTOCOL §10): covers / thumbnails (with variants a, b, c… to
+  compare) and the post text are reviewed like the video. Additive, `schemaVersion` stays 1: optional `Review.subject`
+  (`video` default — absent on every older review —, `image-set` {artifact, variants[{id, file, fingerprint}]},
+  `post` {file, fingerprint}); one review per artifact + version in `<piece dir>/review/<stem without variant>/`;
+  `Anchor.target` gains kinds `image` (artifact + `variant`; the only `region` allowed without `time`) and `copy`
+  (post block + `quote`, optional `offsets`) — the same target type, no second anchor; optional `Comment.request`
+  `{kind: "variants", count: 1..6, basedOn?}`; optional `Review.choice {variant, at}` and event `choice.set`. Pure
+  helpers: `parsePost` (one block per `## <platform>`, plain text, ≤ 64 KB, platform character limits as warnings,
+  `src/core/post.ts`) and `validateAssetAnchor` / `validateCommentRequest` / `validateChoice` / `assetReviewStem`
+  (`src/core/assets.ts`); `AssetView` / `ChoiceRequest` and the P2 routes in `src/core/api.ts`; fixtures for P2–P7
+  (a project with a v01→v02 cover chain, a missing variant, a post review and hostile inputs) in
+  `src/core/__fixtures__/assets/`. Proposals stay script-only. Routes and UI land with P2–P6.
 - App icon (BL-092): a neutral Frameback favicon (SVG + 32 px), `apple-touch-icon` (180 px), 192/512 px icons and
   `manifest.webmanifest` (`display: standalone`), so "Add to Home Screen" gets a real icon. An optional personal icon
   in `$FRAMEBACK_HOME/icon/` replaces them per file, for every principal; icon routes are public and confined to fixed

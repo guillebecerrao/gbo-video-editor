@@ -2,7 +2,8 @@
 
 This is the contract between the Frameback UI and any agent. Everything is plain files; `src/core/schema.ts` is the
 normative zod definition and must match this document. Projects (§9) are normative in `src/core/project.ts`; they add
-files around reviews and change nothing in §1–§8.
+files around reviews and change nothing in §1–§8. Publishing asset reviews (§10, EP-004) are additive optional fields of
+the same schema: a review, comment or event without them means exactly what it meant before.
 
 ## 1. Location
 
@@ -105,8 +106,11 @@ lock with `seq = last seq + 1` (starting at 1).
 
 Rules:
 - `anchor.time` is required unless `anchor.target` is present or `anchor.scope` is `"video"` (rule:
-  `time || target || scope`). `region` and `frame` require `time`. Consumers must tolerate a comment without `time`
-  when it has a `target` (see §8.6) or `scope: "video"` (see §3.1).
+  `time || target || scope`). `region` and `frame` require `time` — except a `region` on an `image` target (§10.3).
+  Consumers must tolerate a comment without `time` when it has a `target` (see §8.6, §10.3) or `scope: "video"` (see
+  §3.1).
+- `request` (optional, §10.5): a request to the agent attached to a comment (`{ "kind": "variants", "count": 3,
+  "basedOn": "b" }`), only in image-set reviews.
 - The UI never writes `agent.*`; agents never write human fields except appending to `thread`.
 - **Questions vs. informative messages** (BL-073): an agent thread message carries `asks` — `true` = a question waiting
   for the human's answer, `false` = informative ("done, I cut it"). Human messages never carry it. A comment has an
@@ -221,6 +225,7 @@ Every line: `{ "seq": 12, "at": "ISO", "type": "<type>", "review": "<stem>", "co
 | `review.submitted` | human | **Process review** pressed | `{ counts: { total, open, … } }` |
 | `review.video_adopted` | human | `frameback open --force` accepted a video that changed after it was opened | `{ previous, current }` (fingerprints) |
 | `review.link_repaired` | system | the stored `nextVideo` no longer existed (the producer archived the version) and Frameback re-resolved it by name inside the project (§9.2) | `{ field: "nextVideo", from, to }` (paths relative to the review dir) |
+| `choice.set` | human | the reviewer chose (or cleared) the variant of an image-set review (§10.5) | `{ variant, previous }` (`variant` null = cleared) |
 | `review.state` | agent\|human | processing / delivered / closed (agent); reviewing after reopen (human, `reopened: true`, `round`) | `{ state, nextVideo?, reopened?, round? }` |
 
 ## 5. Agent interface
@@ -516,6 +521,7 @@ A `stale` script is still shown, with a persistent warning. Nothing is ever bloc
 ```jsonc
 "target": {
   "kind": "text",               // section | text | transcript | animation | decision | guideline | direction
+                                //   (+ image | copy in publishing asset reviews, §10.3)
   "id": "s-hook",               // the object's id; for text and transcript, the id of the SECTION
   "field": "text",              // kind=text only, required there: title | purpose | text
   "quote": "costs you a day",   // kind=text|transcript only, required there; 1–500 characters
@@ -851,3 +857,216 @@ acknowledgeOpen?, dryRun?}` → `ApproveFinalResponse {piece, artifact, final, r
   space is checked first and any failure (507 `no_space` on ENOSPC) rolls everything back.
 - `final/`, `final/<piece>/`, `final/<piece>/.previous/` and `.frameback/` must be plain folders inside the project (a symlink → 403); the source,
   its `.srt` and the manifest must be regular files. Errors `{error, code}` never contain absolute paths.
+
+## 10. Publishing assets — covers, thumbnails and post text (EP-004)
+
+Covers, thumbnails and the post text are reviewed **with the same pattern as the video**: a viewer, anchored comments,
+**Process review** → the agent delivers vNN+1 (or more variants). An asset review is an ordinary review (§1–§7: same
+folder layout, comments, threads, statuses, events, `watch`, carry-over chain, presence, general comments, attachments,
+reviewer scope); this section only adds what differs. Additive: `schemaVersion` stays `1`. Reference helpers:
+`src/core/assets.ts` (`assetReviewStem`, `variantIdOf`, `validateAssetAnchor`, `validateCommentRequest`,
+`validateChoice`) and `src/core/post.ts` (`parsePost`, `validateCopyTarget`). Frameback never generates images or text:
+the agent produces every version (optionally already with variants); Frameback shows, routes feedback, lets the
+reviewer ask for variants and choose one.
+
+Status: the contract (schema, helpers, fixtures in `src/core/__fixtures__/assets/`) is fixed by BL-057 (EP-004 P1);
+the routes, media and CLI/MCP surfaces described in 10.5–10.7 land with P2 (server), P3/P4 (UI) and P6 (agent).
+
+### 10.1 Files and where their reviews live
+
+Assets follow the naming convention (§9.3) and live in the piece folder next to the video (§9.2, BL-090):
+
+```
+entregas/reel-1-hook/
+  ia_charla_reel-1-hook_v02.mp4                          the video (its own counter)
+  ia_charla_reel-1-hook_cover-9x16_a_v02.jpg             cover 9:16, round v02, variants a, b, c
+  ia_charla_reel-1-hook_cover-9x16_b_v02.jpg
+  ia_charla_reel-1-hook_cover-9x16_c_v02.png
+  ia_charla_reel-1-hook_post_v01.md                      post text (its own counter)
+  review/ia_charla_reel-1-hook_cover-9x16_v02/           ONE review for the artifact + version (all variants)
+  review/ia_charla_reel-1-hook_post_v01/
+  anteriores/ia_charla_reel-1-hook_cover-9x16_{a,b}_v01.jpg  + anteriores/review/ia_charla_reel-1-hook_cover-9x16_v01/
+```
+
+- **Artifacts**: `cover-9x16` (Reels/TikTok), `cover-4x5` (feed), `thumb-16x9` (YouTube) — images — and `post` (text).
+  Each has **its own version counter** per piece (it does not follow the video). The variants of one round share the
+  version (`_a_v02`, `_b_v02`); a lone file without a letter (`…_thumb-16x9_v02.jpg`) is variant `a`. A producer must
+  not mix a lettered and an unlettered file in one artifact + version.
+- **One review per artifact + version**: the review id (= folder) is the stem **without the variant letter**
+  (`assetReviewStem`): `…_cover-9x16_b_v02.jpg` → `review/…_cover-9x16_v02/`. §1 applied to that stem, in the folder
+  of the files. When the producer delivers vNN+1 it moves the vNN files **and** their review dir to `anteriores/`, as
+  for the video.
+- `previous` (§2) chains the reviews of the same artifact by its own counter (`…_cover-9x16_v01` ← `…_cover-9x16_v02`).
+  `nextVideo` holds the primary file of the next version (name kept for compatibility).
+- **Final**: a variant becomes the final of its artifact with *Approve as final* (§9.9) on that file; the letter is
+  dropped (`…_cover-9x16_final.jpg`). Choosing a variant (10.5) does not approve anything. The post text is approved as
+  one file (one file = one final).
+- Images: `jpg`, `jpeg`, `png`, `webp` only — checked by extension **and** magic bytes; `svg` never. At most 40 MB per
+  image. The post text: `.md`, at most 64 KB (10.4).
+
+### 10.2 Review manifest — `subject` and `choice`
+
+```jsonc
+{
+  "schemaVersion": 1,
+  "id": "ia_charla_reel-1-hook_cover-9x16_v02",
+  "video": { "file": "../../ia_charla_reel-1-hook_cover-9x16_a_v02.jpg",       // = the primary file (see below)
+             "fingerprint": { "size": 313, "mtimeMs": 1795000000000, "hash": "…" }, "width": 90, "height": 160 },
+  "subject": {                                   // optional; absent = { "kind": "video" }
+    "kind": "image-set",                         // video | image-set | post
+    "artifact": "cover-9x16",                    // cover-9x16 | cover-4x5 | thumb-16x9
+    "variants": [                                // 1–26, ids unique, files unique
+      { "id": "a", "file": "../../ia_charla_reel-1-hook_cover-9x16_a_v02.jpg",   // relative to the review dir
+        "fingerprint": { "size": 313, "mtimeMs": 1795000000000, "hash": "…" },     // VideoFingerprint algorithm
+        "width": 90, "height": 160 },                                               // optional
+      { "id": "b", "file": "../../ia_charla_reel-1-hook_cover-9x16_b_v02.jpg", "fingerprint": { … } },
+      { "id": "d", "file": "../../ia_charla_reel-1-hook_cover-9x16_d_v02.jpg", "fingerprint": null }  // missing on disk
+    ]
+  },
+  "choice": { "variant": "b", "at": "2026-11-22T10:20:00.000Z" },   // optional; image-set only; null = none chosen
+  "timeline": null, "script": null,              // never on an asset review
+  "state": "reviewing", "round": 1, "previous": "ia_charla_reel-1-hook_cover-9x16_v01", "nextVideo": null,
+  "createdAt": "…", "submittedAt": null, "updatedAt": "…"
+}
+```
+
+The post review: `"subject": { "kind": "post", "file": "../../ia_charla_reel-1-hook_post_v01.md", "fingerprint": { … } }`.
+
+Rules (enforced by `Review` in `schema.ts`):
+- `subject` absent or `{kind: "video"}` = a video review, exactly as in §2 (every review written before EP-004).
+- `video` stays required and, on an asset review, **mirrors the primary file** — the post file, or the file of one of
+  the variants (the first one, by convention) — so readers that predate `subject` still parse the manifest. Readers that
+  know `subject` use it and ignore `video` for assets. `video.duration`/`fps` are null.
+- An asset review has no `timeline`, no `script` and no waveform.
+- `choice` only in an `image-set`, and its `variant` must be one of `variants`.
+- A variant whose file is missing when the review is opened keeps its slot with `fingerprint: null` (the UI shows a
+  "missing file" placeholder without breaking the grid). The same "never overwrite under review" rule as §7 applies to
+  every variant and to the post file.
+
+### 10.3 Anchors — `target` kinds `image` and `copy`
+
+The anchor is the **same `Anchor.target`** of §8.6 (`ScriptTarget` in `schema.ts`) with two more kinds; there is no
+second anchor type, and the rule `time || target || scope` does not change.
+
+```jsonc
+// a region of variant b of the cover (drag = rect, tap = point; normalized to the image, origin top-left)
+"anchor": { "target": { "kind": "image", "id": "cover-9x16", "variant": "b", "label": "Cover 9:16 · B" },
+            "region": { "shape": "rect", "x": 0.10, "y": 0.62, "w": 0.80, "h": 0.20 } }
+// the whole variant c (no region)
+"anchor": { "target": { "kind": "image", "id": "cover-9x16", "variant": "c" } }
+// a fragment of the Instagram block of the post text
+"anchor": { "target": { "kind": "copy", "id": "instagram", "quote": "bajamos de tres a una",
+                        "offsets": { "start": 59, "end": 80 }, "label": "Instagram" } }
+// the whole set / the whole post (general comment, §3.1)
+"anchor": { "scope": "video" }
+```
+
+| kind | `id` | required | allowed | never |
+|---|---|---|---|---|
+| `image` | the artifact: `cover-9x16` \| `cover-4x5` \| `thumb-16x9` | `variant` (one letter) | `label`, `missing`; `anchor.region` | `field`, `quote`, `offsets`, `scriptVersion` |
+| `copy` | the post block (10.4): `instagram`, `tiktok`, `youtube-title`, `youtube-description`, … | `quote` (1–500, plain text) | `offsets` (UTF-16 in the block text, end exclusive), `label`, `missing` | `field`, `variant`, `scriptVersion`, `anchor.region` |
+
+- `image` and `copy` targets have no place in a video: `time`, `frame`, `entity`, `source` and `transcript` are
+  rejected next to them. `region` **without `time`** is allowed only with an `image` target (everywhere else
+  `region` still requires `time`); it is normalized to the image as stored (no letterbox).
+- `scope: "video"` keeps its meaning — a general comment about the **whole subject** of the review: every variant of
+  the set, or the whole post text.
+- Which anchors fit which review (`validateAssetAnchor`; the server answers `400 invalid_target` otherwise): a video
+  review never accepts `image`/`copy`; an image-set review accepts only `scope: "video"` or an `image` target whose
+  `id` is its artifact and whose `variant` exists in `subject.variants`; a post review accepts only `scope: "video"`
+  or a `copy` target that fits the post text (`validateCopyTarget`: the block exists and is not empty; with `offsets`,
+  they fit and the text there is the quote — or starts with it when the selection was longer than the 500 characters a
+  quote keeps; without `offsets`, the quote occurs in the block). Script targets are never accepted on assets.
+- Snapshots (`comments/<id>.jpg`) work as for the video: the variant with the region drawn on it.
+- Text renderings (`watch --text`, `list`, `show`, the export): `cover-9x16/b region(rect)`, `copy instagram "quote"`.
+
+### 10.4 Post text — `<base>_post_vNN.md`
+
+```markdown
+## Instagram
+
+¿Cuántas rondas de revisión te cuesta un reel? 🎬
+Nosotros bajamos de tres a una.
+
+#edicion #ia #reels
+
+## TikTok
+
+3 rondas → 1 ronda. Así revisamos videos con un agente 🤖
+
+## YouTube title
+
+Revisar videos con IA: de tres rondas a una
+```
+
+Restricted Markdown (`parsePost`, `src/core/post.ts`):
+- **One block per `## <platform>` line** (ATX level 2 at the start of a line; optional closing `#`s). Every other line
+  — `###`, `#hashtag`, `##word`, Markdown, HTML — is body text.
+- Block id = the heading with accents removed, lower case, other characters → `-` (`YouTube title` → `youtube-title`);
+  it must match `^[a-z0-9][a-z0-9-]{0,39}$` (else `bad_heading`). Known ids: `instagram`, `tiktok`, `youtube-title`,
+  `youtube-description`. Text before the first heading (or a file without headings) is the block `post`.
+- The body is **plain text, shown exactly as written** — never rendered as Markdown or HTML: LF line breaks (CRLF/CR
+  normalized, BOM dropped), leading and trailing blank lines removed, nothing else touched. `copy` offsets count UTF-16
+  units of that text.
+- Errors (`{ok: false, code, reason, line?}`): `too_large` (> 64 KB, counted in bytes before decoding),
+  `invalid_utf8`, `control_chars` (C0/C1 other than TAB, LF, CR), `bad_heading`, `duplicate_block` (two headings with
+  the same id, or `## Post` after text before the first heading), `too_many_blocks` (> 50).
+- Warnings: an empty block; a block over its platform limit, counted in code points (Instagram 2 200, TikTok 2 200,
+  YouTube title 100, description 5 000). A limit is advice, never a block.
+
+### 10.5 Asking for variants and choosing one
+
+**Asking** — `Comment.request` (a human field, optional, `null` = none):
+
+```jsonc
+{ "anchor": { "target": { "kind": "image", "id": "cover-9x16", "variant": "b" } },
+  "category": "other", "action": "add", "priority": "should",
+  "body": "I like B. Give me 3 more along this line, with a warmer background.",
+  "request": { "kind": "variants", "count": 3, "basedOn": "b" } }
+```
+
+- `kind`: `variants` (the only kind); `count`: integer 1–6; `basedOn`: optional variant letter of this review.
+  Only in an image-set review, and `basedOn` must exist there (`validateCommentRequest`; `400 invalid_request`).
+- Sent with `POST …/comments` and editable with `PATCH` (a content edit: bumps `revision`; `null` removes it). The agent
+  receives it like any other field: `request` in the `comment.created` / `comment.updated` / `comment.carried` event
+  summary (null when none), `list --json`, `show --json`, the export and MCP. It answers with the next version
+  (`…_v03` with the new variants), as with any comment; the request is not a separate state machine.
+
+**Choosing** — `review.choice`, one per review:
+
+- `POST /api/reviews/:rid/choice {variant}` → the updated `Review`; `{variant: null}` clears it. Image-set only
+  (`400 invalid_choice`, also for an unknown variant). A **reviewer action**: a `--share` reviewer of that review may
+  call it (capability `review`). Allowed in every review state (choosing is not editing the round); the same variant
+  again writes nothing. Emits `choice.set` (actor `human`, `data: { variant, previous }`).
+- Choosing is a signal to the agent ("go with B"), not an approval: the final is still *Approve as final* (§9.9) on the
+  chosen variant's file. Carry-over does not copy `choice` to the next version.
+
+### 10.6 Routes, media and security
+
+- `GET /media/:rid/asset/:variant` serves one variant of the review (`:variant` = a letter of `subject.variants`,
+  else `404`), `GET /media/:rid/asset/post` the post text (`text/plain; charset=utf-8`). Paths are taken from the
+  review manifest only, never from the client, resolved inside the project (or the review's folder for a loose asset)
+  with no symlink escape; images only if `jpg|jpeg|png|webp` by extension **and** magic bytes (`svg` never, a file in
+  disguise answers `415`); always `X-Content-Type-Options: nosniff`. A `--share` reviewer reaches these routes (and
+  `POST …/choice`) only for the reviews in their scope (BL-087); nothing of the project tree.
+- `ReviewBundle.asset` (`src/core/api.ts`, `AssetView`) carries what the viewer needs: the variants with their URLs and
+  `missing` flag and the choice, or the parsed post blocks (plain text) with warnings / parse error.
+- Every string an asset brings (post text, block headings, file names, labels) is shown as escaped plain text.
+
+### 10.7 Agent
+
+- `frameback open <cover or post file>` opens or creates the review of its artifact + version (variants detected by
+  name); `watch`, `list`, `show`, `export` and MCP carry `target` (with `variant`), `request` and `choice` (`choice.set`
+  events). Text: `#8 comment.created c-0002 [should/framing] cover-9x16/c region(point) "Face too close…"`.
+- Without Frameback the names and files are harmless; Frameback never renames, writes or deletes an asset.
+
+### 10.8 Compatibility
+
+- All new fields are optional and additive; `schemaVersion` stays `1`. Reviews, comments and events without them are
+  unchanged (a review without `subject` is a video review).
+- Readers that predate EP-004 (frameback ≤ 0.1.2 and anything strict on the old enums) parse an asset review's
+  manifest (`video` mirrors the primary file; `subject` and `choice` are stripped), but reject comments with an `image`
+  or `copy` target (unknown kind) and events of type `choice.set` (unknown type): `list` skips those comment files,
+  `watch --json` still streams every line. A writer that predates EP-004 drops `subject`, `choice` and `request` from a
+  file it rewrites, so agents and servers working on asset reviews must be upgraded together.
+- Proposals (§8.7) stay script-only: `ProposalInput.target.kind` does not accept `image` or `copy`.

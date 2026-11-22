@@ -125,6 +125,7 @@ export function targetLabel(script: Script, kind: ScriptTarget["kind"], id: stri
     case "decision": return clip(oneLine(script.decisions.find((x) => x.id === id)?.text ?? id), 80);
     case "guideline": return clip(oneLine(script.guidelines.find((x) => x.id === id)?.text ?? id), 80);
     case "direction": return clip(oneLine(script.directions.find((x) => x.id === id)?.text ?? id), 80);
+    case "image": case "copy": return clip(id, MAX_LABEL); // publishing asset targets (EP-004) are not in a script
   }
 }
 
@@ -138,6 +139,8 @@ export function targetChipText(t: ScriptTarget): string {
   const label = t.label ?? t.id;
   if (t.kind === "section") return `§ ${label}`;
   if (t.kind === "text" || t.kind === "transcript") return t.quote ? `§ ${label} · “${clip(oneLine(t.quote), 60)}”` : `§ ${label}`;
+  if (t.kind === "image") return t.variant ? `${label} · ${t.variant.toUpperCase()}` : label;
+  if (t.kind === "copy") return t.quote ? `${label} · “${clip(oneLine(t.quote), 60)}”` : label;
   return label;
 }
 

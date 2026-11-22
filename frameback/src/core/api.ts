@@ -38,6 +38,19 @@
  *                                                     (inside the attachment root, not hidden, no symlink escape); Files content
  *                                                     policy (inline only for safe media and text ≤ 1 MB, nosniff). Reviewer: only
  *                                                     reviews in their scope (404 otherwise), even without Files access.
+ *
+ * Publishing asset reviews (EP-004; contract fixed by BL-057 = P1, routes land in P2; PROTOCOL §10). An asset review is
+ * an ordinary review whose `review.subject` is `image-set` or `post`; every review route above applies to it, minus
+ * the video-only ones (timeline, waveform, video-status, video-info answer 404 / have nothing to report).
+ *  POST   /api/reviews/:rid/comments  (asset review)   -> 400 `invalid_target` when the anchor does not fit the subject
+ *                                                     (validateAssetAnchor), 400 `invalid_request` for a misplaced `request`
+ *  POST   /api/reviews/:rid/choice  ChoiceRequest      -> Review   (image-set only, else 400 `invalid_choice`; `variant: null` clears;
+ *                                                     a reviewer action (capability `review`, the reviewer may call it); emits `choice.set`;
+ *                                                     allowed in every review state; idempotent: the same variant again writes nothing)
+ *  GET    /media/:rid/asset/:variant                -> the bytes of one variant (`variant` = a letter of `review.subject.variants`,
+ *                                                     else 404): only `jpg|jpeg|png|webp` by extension AND magic bytes, never svg,
+ *                                                     `X-Content-Type-Options: nosniff`; `post` instead of a letter = the post text
+ *                                                     of a post review as `text/plain; charset=utf-8`. Reviewer: only reviews in scope.
  *  GET    /media/:rid/next                           -> 302 to the UI for review.nextVideo once delivered (registers it); a dead stored path is re-resolved by name inside the project (BL-074), except for a reviewer (stored, existing nextVideo only; BL-087); 409 {code:"ambiguous",candidates} when several files fit
  *  GET    /media/:rid/previous                       -> 302 to the UI for the previous version (found by name, also in entregas/<piece>/anteriores/)
  *  GET    /*                                        -> web UI (dist/web); UI route: /?r=<rid>
@@ -70,7 +83,8 @@
  * out of ReviewSummary and absolute paths are removed from error messages.
  */
 import type { AssetClass, AssetName, FinalPointer, MediaKind, ProjectLayout, ProjectManifest } from "./project.js";
-import type { Comment, Review, Script, ScriptStatus, Timeline, VideoInfo, VideoFingerprint, HumanStatus, CommentPatch, NewComment, Event } from "./schema.js";
+import type { Comment, Review, Script, ScriptStatus, Timeline, VideoInfo, VideoFingerprint, HumanStatus, CommentPatch, NewComment, Event, ImageArtifact, ReviewChoice } from "./schema.js";
+import type { PostBlock, PostProblem } from "./post.js";
 
 export type { Comment, Review, Script, ScriptStatus, Timeline, VideoInfo, HumanStatus, CommentPatch, NewComment, Event };
 
@@ -188,7 +202,45 @@ export interface ReviewBundle {
   previous: { name: string; url: string } | null;
   /** has the video file changed since the review was opened? `changed: true` => comment times may not match */
   videoStatus: VideoStatus;
+  /** EP-004 (BL-057): the asset under review when `review.subject` is `image-set` or `post`; null/absent for a video */
+  asset?: AssetView | null;
 }
+
+// ------------------------------------------------------- publishing assets (EP-004) --
+
+/** `POST /api/reviews/:rid/choice` (BL-057): the variant chosen in an image-set review; `null` clears it. */
+export interface ChoiceRequest {
+  variant: string | null;
+}
+
+/** One variant of an image-set review as the UI shows it. */
+export interface AssetVariantView {
+  /** the variant letter (`review.subject.variants[].id`) */
+  id: string;
+  /** basename of the file */
+  name: string;
+  /** `/media/<rid>/asset/<id>` */
+  url: string;
+  /** the file is gone or not a supported image: the UI shows a "missing file" placeholder in its slot */
+  missing: boolean;
+  width: number | null;
+  height: number | null;
+}
+
+/** `ReviewBundle.asset` (BL-057): what the asset viewer needs; null/absent for a video review. */
+export type AssetView =
+  | { kind: "image-set"; artifact: ImageArtifact; variants: AssetVariantView[]; choice: ReviewChoice | null }
+  | {
+      kind: "post";
+      name: string;
+      /** `/media/<rid>/asset/post` (raw text, for Copy all / download) */
+      url: string;
+      /** parsed blocks (plain text: the UI never renders them as Markdown or HTML) */
+      blocks: PostBlock[];
+      warnings: string[];
+      /** the file could not be parsed (`PostProblem` code and reason): blocks are empty */
+      error: { code: PostProblem | "missing"; reason: string } | null;
+    };
 
 export interface Waveform {
   buckets: number;

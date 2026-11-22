@@ -440,6 +440,9 @@ export function findTarget(script: Script, target: Pick<ScriptTarget, "kind" | "
       const direction = script.directions.find((d) => d.id === target.id);
       return direction ? { kind: "direction", direction } : null;
     }
+    case "image":
+    case "copy":
+      return null; // publishing asset targets (EP-004) never point into a script
   }
 }
 
