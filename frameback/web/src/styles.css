@@ -595,3 +595,78 @@ select { background: var(--bg); border: 1px solid var(--line-2); border-radius: 
   .toasts { left: 12px; right: 12px; max-width: none; bottom: calc(var(--toast-lift, 76px) + env(safe-area-inset-bottom)); }
   .modal-backdrop { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 }
+
+/* ---- BL-031 mobile timeline ---- */
+.mt { display: flex; flex-direction: column; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.is-mobile .stage { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+
+/* mini-map: the whole video, comment markers, the part the strip shows */
+.mm { padding: 0 14px; outline-offset: -2px; }
+.mm-track { position: relative; height: 40px; touch-action: none; cursor: pointer; }
+.mm-rail { position: absolute; left: 0; right: 0; top: 50%; height: 8px; margin-top: -4px; border-radius: 4px; background: var(--bg-4); overflow: hidden; }
+.mm-rail i { display: block; height: 100%; background: var(--accent); opacity: 0.55; }
+.mm-view { position: absolute; top: 50%; height: 18px; margin-top: -9px; border: 1.5px solid var(--accent-2); border-radius: 4px; pointer-events: none; }
+.mm-range { position: absolute; top: 50%; height: 5px; margin-top: 6px; border-radius: 3px; background: var(--st); opacity: 0.6; pointer-events: none; }
+.mm-range.resolved { background: var(--cm-resolved); opacity: 0.3; }
+.mm-marker { position: absolute; top: 0; width: 44px; height: 40px; margin-left: -22px; padding: 0; background: none; border: 0; }
+.mm-marker::before {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px;
+  transform: rotate(45deg); background: var(--st); box-shadow: 0 0 0 1.5px var(--bg-2);
+}
+.mm-marker.resolved::before { background: var(--cm-resolved); opacity: 0.6; }
+.mm-marker.focus::before { outline: 2px solid #ffd166; outline-offset: 2px; }
+.mm-playhead { position: absolute; top: 8px; bottom: 8px; width: 2px; margin-left: -1px; background: var(--mark); border-radius: 1px; pointer-events: none; }
+
+/* strip: slides under a fixed playhead at the center */
+.ms { position: relative; border-top: 1px solid var(--line); background: var(--bg); overflow: hidden; }
+.ms-view { position: absolute; inset: 0; touch-action: none; cursor: grab; overflow: hidden; }
+.ms-content { position: absolute; left: 0; top: 0; bottom: 0; width: 0; will-change: transform; }
+.ms-tick { position: absolute; top: 0; height: 18px; width: 0; border-left: 1px solid var(--line-2); }
+.ms-tick span { position: absolute; left: 3px; top: 2px; font: 10.5px var(--mono); color: var(--text-3); white-space: nowrap; }
+.ms-cm { position: absolute; height: 10px; margin-top: 2px; width: 10px; margin-left: -5px; background: var(--st); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.ms-cm.range { margin-left: 0; clip-path: none; border-radius: 3px; opacity: 0.85; }
+.ms-cm.resolved { background: var(--cm-resolved); opacity: 0.5; }
+.ms-cm.focus { outline: 2px solid #ffd166; outline-offset: 1px; clip-path: none; }
+.ms-film { position: absolute; left: 0; width: 0; }
+.ms-thumb { position: absolute; top: 0; bottom: 0; background: var(--bg-3) center / cover no-repeat; box-shadow: inset -1px 0 0 rgba(0, 0, 0, 0.35); }
+.ms-cutline { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--bg); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35); }
+.ms-lane { position: absolute; left: 0; width: 0; border-top: 1px solid var(--line); }
+.ms-wave { position: absolute; left: 0; pointer-events: none; color: var(--wave); --wave: #5a78d6; }
+.ms-block { position: absolute; top: 4px; bottom: 4px; box-sizing: border-box; border-radius: 4px; overflow: hidden; background: var(--accent-bg); border: 1px solid var(--accent); padding: 0 4px; }
+.ms-block span { font-size: 11px; line-height: 24px; color: var(--text); white-space: nowrap; }
+.ms-block.dense { background: var(--accent); opacity: 0.5; border: 0; }
+.ms-block.speaker { top: auto; height: 8px; bottom: 2px; padding: 0; border: 0; background: hsl(var(--hue, 210) 55% 52%); border-radius: 2px; }
+.ms-block.speaker span { display: none; }
+.ms-sel { position: absolute; background: rgba(107, 140, 255, 0.2); border-left: 2px solid var(--accent-2); border-right: 2px solid var(--accent-2); pointer-events: none; }
+.ms-active { position: absolute; border: 2px solid #ffd166; border-radius: 3px; box-sizing: border-box; pointer-events: none; background: rgba(255, 209, 102, 0.1); }
+.ms-handle { position: absolute; width: 44px; z-index: 6; touch-action: none; cursor: ew-resize; }
+.ms-handle b { position: absolute; top: 0; bottom: 0; width: 4px; background: var(--accent-2); border-radius: 2px; }
+.ms-handle b::after { content: ""; position: absolute; top: 50%; left: 50%; width: 18px; height: 28px; margin: -14px 0 0 -9px; border-radius: 6px; background: var(--accent-2); box-shadow: 0 0 0 2px var(--bg); }
+.ms-handle.in b { right: 0; }
+.ms-handle.out b { left: 0; }
+.ms-head { position: absolute; left: 50%; top: 0; bottom: 0; width: 0; z-index: 8; pointer-events: none; }
+.ms-head::before { content: ""; position: absolute; left: -1px; top: 18px; bottom: 0; width: 2px; background: var(--mark); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45); }
+.ms-tc { position: absolute; left: 0; top: 1px; transform: translateX(-50%); padding: 0 7px; border-radius: 9px; background: var(--mark); color: #190509; font: 700 11px/16px var(--mono); white-space: nowrap; }
+
+.mt-bar { display: flex; align-items: center; gap: 8px; height: 52px; padding: 0 12px; border-top: 1px solid var(--line); }
+.mt-range { flex: none; display: inline-flex; align-items: center; gap: 6px; min-width: 44px; height: 44px; padding: 0 14px; border-radius: 10px; background: var(--bg-3); border: 1px solid var(--line-2); color: var(--text); font-weight: 600; font-size: 14px; }
+.mt-range small { font-weight: 500; font-size: 11px; color: var(--text-2); }
+.mt-range.has-target { border-color: #ffd166; }
+.mt-range:disabled { opacity: 0.45; }
+.mt-chips { flex: 1 1 0; min-width: 0; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.mt-chips::-webkit-scrollbar { display: none; }
+.mt-chips button { flex: none; min-height: 36px; padding: 0 12px; border-radius: 18px; background: none; border: 1px solid var(--line-2); color: var(--text-2); font-size: 13px; font-weight: 600; }
+.mt-chips button.on { background: var(--accent-bg); border-color: var(--accent); color: var(--accent-2); }
+.mt-rangebar { flex: 1 1 0; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.mt-cancel { flex: none; width: 44px; height: 44px; border-radius: 10px; background: var(--bg-3); border: 1px solid var(--line-2); color: var(--text-2); font-size: 16px; }
+.mt-range-readout { flex: 1 1 0; min-width: 0; font: 600 12.5px var(--mono); color: var(--accent-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-confirm { flex: none; height: 44px; padding: 0 16px; border-radius: 10px; background: var(--accent); border: 0; color: #0a0e1c; font-weight: 700; font-size: 14px; }
+.mt-confirm:disabled { opacity: 0.4; }
+
+/* feedback for the video gestures (double tap, hold for 2x) */
+.vg-flash { position: absolute; top: 50%; margin-top: -22px; padding: 10px 14px; border-radius: 22px; background: rgba(0, 0, 0, 0.6); color: #fff; font: 700 16px var(--mono); pointer-events: none; animation: vg-flash 0.6s ease-out forwards; z-index: 5; }
+.vg-flash.back { left: 14%; }
+.vg-flash.forward { right: 14%; }
+.vg-fast { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); padding: 3px 12px; border-radius: 14px; background: rgba(0, 0, 0, 0.65); color: #fff; font: 700 14px var(--mono); pointer-events: none; z-index: 5; }
+@keyframes vg-flash { 0% { opacity: 0; transform: scale(0.85); } 20% { opacity: 1; transform: scale(1); } 100% { opacity: 0; } }
+/* ---- end BL-031 ---- */

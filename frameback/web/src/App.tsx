@@ -6,7 +6,7 @@ import { Composer, LockedComposer, type ComposerPayload } from "./components/Com
 import { ActionBar } from "./components/ActionBar";
 import { CommentsPanel } from "./components/CommentsPanel";
 import { HelpOverlay, ProcessDialog } from "./components/Dialogs";
-import { MobileProgress } from "./components/MobileProgress";
+import { MobileTimeline } from "./components/MobileTimeline";
 import { Player } from "./components/Player";
 import { Sheet, type SheetTab } from "./components/Sheet";
 import { Timeline } from "./components/Timeline";
@@ -434,9 +434,13 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
         <>
           <main className="m-main">
             {player}
-            {/* SLOT for BL-031: the mobile mini-timeline replaces <MobileProgress> here. */}
             <div className="m-timeline-slot">
-              <MobileProgress video={video} duration={duration} comments={comments} focusId={focusId} onSeek={seek} onFocusComment={(c) => focusById(c.id)} />
+              <MobileTimeline
+                rid={rid} video={video} videoUrl={bundle.videoUrl} fps={fps} duration={duration} timeline={bundle.timeline}
+                comments={comments} focusId={focusId} selection={selection} editable={editable}
+                onSeek={seek} onFocusComment={focusById}
+                onComposeRange={(start, end, entity) => startComposing({ start, end, ...(entity ? { entity } : {}) })}
+              />
             </div>
           </main>
           <Sheet label="Review panels" tabs={sheetTabs} snap={sheetSnap} onSnap={setSheetSnap} activeTab={sheetTab} onTab={setSheetTab} />
