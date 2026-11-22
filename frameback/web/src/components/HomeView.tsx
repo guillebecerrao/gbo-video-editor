@@ -7,6 +7,7 @@ import type { ProjectsResponse, ProjectSummary } from "@core/api";
 import { ApiError, api } from "../api/client";
 import { byActivity, filterProjects, isPending, projectChips, timeAgo } from "../lib/home";
 import { formatRoute, onLinkClick } from "../lib/routes";
+import { NewProjectButton } from "./NewProjectSheet";
 
 const DEBOUNCE_MS = 150;
 
@@ -79,6 +80,8 @@ export function HomeView({ initial }: { initial: ProjectsResponse }) {
       <header className="home-head">
         <h2>Projects</h2>
         {pendingTotal > 0 && !query && <span className="home-pending-total">{pendingTotal} with open comments</span>}
+        {/* BL-067: owner / local only (the button asks /api/me) */}
+        <NewProjectButton rootConfigured={data.root.configured} />
       </header>
 
       {load.status === "error" && (

@@ -1593,3 +1593,52 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 @media (min-width: 701px) { .home-actions { flex-direction: row; align-items: center; } .home-actions .btn { height: 36px; min-width: 0; } }
 @media (max-width: 380px) { .home-card { flex-direction: column; } .home-card-main { padding-right: 14px; } .home-actions { flex-direction: row; padding: 0 10px 10px; } .home-actions .btn { flex: 1; } }
 @media (orientation: landscape) and (max-height: 500px) { .home { max-width: none; } .home-list { grid-template-columns: 1fr; } .home-actions { flex-direction: row; } .home-actions .btn { height: 44px; min-width: 64px; } }
+
+/* ------------------------------------------------------- new project (BL-067) ---- */
+
+.home-head .new-project-btn { margin-left: auto; align-self: center; }
+.new-project { gap: 16px; }
+.new-project h3 { font-size: 13px; color: var(--text); margin: 0 0 8px; font-weight: 600; }
+.new-project h3 small { font-weight: 400; }
+.np-fields { display: grid; gap: 12px; }
+.np-field { display: grid; gap: 4px; }
+.np-field label { display: grid; gap: 4px; }
+.np-field label > span { font-size: 12.5px; color: var(--text); }
+.new-project input, .new-project select {
+  height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--bg-3); color: var(--text); font: inherit; min-width: 0;
+}
+.np-slug { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; overflow-wrap: anywhere; }
+.np-slug input { flex: 1; font-family: var(--mono); }
+.np-pieces { display: flex; flex-wrap: wrap; gap: 6px; }
+.np-chip { min-height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-2); background: transparent; color: var(--text-2); font-family: var(--mono); font-size: 12.5px; }
+.np-chip[aria-pressed="true"] { background: var(--accent-bg); border-color: rgba(107, 140, 255, 0.55); color: var(--accent-2); }
+.np-extra { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.np-extra input:not(.np-n) { flex: 1 1 140px; }
+.np-extra .np-n { width: 52px; text-align: center; }
+.np-summary { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--bg-3); }
+.np-path { font-family: var(--mono); color: var(--text); font-size: 13px; overflow-wrap: anywhere; }
+.np-foot { margin: 0 -16px -14px; position: sticky; bottom: -14px; background: var(--bg-2); }
+.folder-picker { display: grid; gap: 8px; }
+.folder-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 13px; }
+.folder-crumb { display: inline-flex; align-items: center; gap: 4px; overflow-wrap: anywhere; }
+.folder-crumb-sep { color: var(--text-2); }
+.folder-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; max-height: 220px; overflow: auto; }
+.folder-list li + li { border-top: 1px solid var(--line); }
+.folder-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 12px; background: transparent; border: 0; color: var(--text); text-align: left; font: inherit; }
+.folder-row:hover:not(.folder-row--project) { background: var(--bg-3); }
+.folder-row > svg:last-child { transform: rotate(-90deg); color: var(--text-2); }
+.folder-row--project { color: var(--text-2); }
+.folder-row--project > svg:last-child { transform: none; }
+.folder-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-tag { font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line-2); }
+.folder-empty { padding: 10px 12px; font-size: 12.5px; }
+.folder-add { display: flex; gap: 6px; flex-wrap: wrap; }
+.folder-add input { flex: 1 1 160px; }
+.folder-add-btn { justify-self: start; }
+@media (max-width: 600px) {
+  .modal.wide:has(.new-project) { width: 100vw; max-height: 100dvh; height: 100dvh; border-radius: 0; }
+  .new-project input, .new-project select { height: 44px; font-size: 16px; }
+  .np-foot .btn, .np-extra .btn, .folder-add .btn, .folder-add-btn { min-height: 44px; }
+  .np-foot .btn { flex: 1; }
+  .np-chip { min-height: 44px; }
+}

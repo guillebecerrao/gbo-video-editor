@@ -34,10 +34,10 @@ Parte R3 de `backlog/epicas/EP-005-remoto/SPEC.md` (§4 y R3 de §9); la spec es
 
 ## Criterios de aceptación
 
-- [ ] `GET /api/folders` lista solo carpetas bajo la raíz (marca proyectos, no entra en ellos ni en dot-dirs); `POST /api/folders` crea subcarpeta sin sobreescribir, profundidad ≤ 5.
-- [ ] `POST /api/projects` crea `AAAA-MM-DD_topico_situacion` + `raw/` + `contexto/` + `proyecto.json` atómicamente; existente → 409 con sugerencia `-2`.
-- [ ] La UI translitera la sugerencia (tildes, ñ, mayúsculas) y muestra la ruta final antes de confirmar.
-- [ ] Traversal en `parent` o nombre con separadores → 400; reviewer → 403.
+- [x] `GET /api/folders` lista solo carpetas bajo la raíz (marca proyectos, no entra en ellos ni en dot-dirs); `POST /api/folders` crea subcarpeta sin sobreescribir, profundidad ≤ 5.
+- [x] `POST /api/projects` crea `AAAA-MM-DD_topico_situacion` + `raw/` + `contexto/` + `proyecto.json` atómicamente; existente → 409 con sugerencia `-2`.
+- [x] La UI translitera la sugerencia (tildes, ñ, mayúsculas) y muestra la ruta final antes de confirmar.
+- [x] Traversal en `parent` o nombre con separadores → 400; reviewer → 403.
 
 ## Fuera de alcance
 
@@ -46,3 +46,4 @@ Parte R3 de `backlog/epicas/EP-005-remoto/SPEC.md` (§4 y R3 de §9); la spec es
 ## Registro
 
 - 2026-11-22 — creado (SPEC EP-005, decisiones de Guillermo 2026-11-22).
+- 2026-11-22 — construido en `feat/bl-067-crear-proyecto`. Decisiones: (1) profundidad: carpeta nueva ≤ 4 segmentos y proyecto ≤ 5 (lo que mira `discover`; más hondo se crearía invisible); (2) piezas declaradas solo en `proyecto.json` (`pieces`), sin pre-crear `entregas/<pieza>/` (SPEC §4: "el resto lo arma el agente"; carpetas vacías serían chips vacíos en Archivos); (3) `name` del manifiesto = nombre de carpeta, `created` = fecha de grabación; (4) padre con cualquier symlink (aunque quede dentro de la raíz), dentro de un proyecto o de un repo `.git` → rechazado; (5) atómico: tmp oculto `.frameback-new-…` + rename tras re-validar padre y nombre (rename solo podría reemplazar una carpeta vacía; no vacía/archivo → 409). Entrada: `NewProjectButton` en la cabecera de Inicio (HomeView), visible solo con `project.create` en `/api/me`. Verificación: typecheck, 1181 tests, build, smoke 26/26, e2e con el binario (árbol + manifiesto, 409 con `-2`, traversal/symlink/Origin), Playwright iPhone + escritorio verdes.

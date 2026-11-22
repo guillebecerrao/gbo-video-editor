@@ -60,6 +60,9 @@
  *  POST   /api/project/adopt/plan  {path}          -> AdoptPlan                  (N10; adopt.plan)
  *  POST   /api/project/adopt/apply AdoptApplyRequest -> AdoptApplyResponse       (N11; local only; 409 plan_stale|conflicts|busy|locked|unfinished)
  *  POST   /api/project/adopt/undo  AdoptUndoRequest  -> AdoptApplyResponse       (N11; local only; 409 stopped = first conflict)
+ *  GET    /api/folders?path=                       -> FoldersResponse            (EP-005 R3; projects.read; only folders under the root, projects marked, never entered)
+ *  POST   /api/folders   CreateFolderRequest       -> 201 CreateFolderResponse   (EP-005 R3; folder.create; 409 conflict, never overwrites)
+ *  POST   /api/projects  CreateProjectRequest      -> 201 CreateProjectResponse  (EP-005 R3; project.create; 409 conflict + `suggestion`)
  * Errors use { error, code } with `code` from ProjectErrorCode. Who may call what: CAPABILITY_MATRIX below
  * (enforced by src/server/capabilities.ts). Normative manifest/naming/classification: src/core/project.ts, PROTOCOL §9.
  *
@@ -610,4 +613,76 @@ export interface AdoptUndoRequest {
   path: string;
   /** the log id or its project-relative path */
   log: string;
+}
+
+// ------------------------------------------------------- create a project (EP-005 R3) --
+
+/**
+ * Deepest folder a project may be created in, counted in segments below the root (the project then sits at depth ≤ 5,
+ * which is as deep as discovery looks: DISCOVER_LIMITS.maxDepth).
+ */
+export const MAX_PARENT_DEPTH = 4;
+
+/** One sub-folder in the folder picker. */
+export interface FolderEntry {
+  name: string;
+  /** relative to the root */
+  path: string;
+  /** it is a project: shown, never entered, never a parent */
+  project: boolean;
+}
+
+/** GET /api/folders?path= */
+export interface FoldersResponse {
+  /** the folder listed, relative to the root ("" = the root) */
+  path: string;
+  folders: FolderEntry[];
+  /** more than the listed sub-folders exist (the page holds ≤ 500) */
+  truncated: boolean;
+  /** a project can be created here / a sub-folder can be created here (depth limits) */
+  canCreateProject: boolean;
+  canCreateFolder: boolean;
+}
+
+export interface CreateFolderRequest {
+  /** relative to the root ("" = the root) */
+  parent: string;
+  /** one folder name: no separators, no leading dot */
+  name: string;
+}
+
+export interface CreateFolderResponse {
+  /** the new folder, relative to the root */
+  path: string;
+}
+
+export interface CreateProjectRequest {
+  /** folder relative to the root ("" = the root) */
+  parent: string;
+  /** recording date YYYY-MM-DD */
+  date: string;
+  /** broad topic and situation: lowercase ASCII words joined by '-' (the UI transliterates) */
+  topic: string;
+  situation: string;
+  /** pieces to declare in proyecto.json (`reel`, `yt`, `feed`, `reel-2-backstage`); folders are left to the producer */
+  pieces?: string[];
+}
+
+export interface CreateProjectResponse {
+  /** the new project, relative to the root */
+  path: string;
+  /** folder name `YYYY-MM-DD_<topic>_<situation>` */
+  name: string;
+  /** folders created inside it, relative to the project */
+  raw: string;
+  context: string;
+}
+
+/** 409 body of POST /api/projects (and /api/folders): the name is taken; `suggestion` is the first free `-N` name. */
+export interface CreateConflict {
+  error: string;
+  code: "conflict";
+  suggestion: string | null;
+  /** POST /api/projects: the situation part of `suggestion` (`entrevista-calle-2`), to put back in the form */
+  situation?: string;
 }
