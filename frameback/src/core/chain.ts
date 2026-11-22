@@ -1,0 +1,233 @@
+/**
+ * Version chain resolver (BL-074 / BL-075). A review stores `nextVideo` (a relative path) and `previous` (the id of
+ * the previous review). The producer may later archive the previous version into `entregas/anteriores/` together with
+ * its sidecars and its `review/<stem>/` dir, which breaks both links. This module re-resolves them BY NAME
+ * (`parseAssetName`: same base = topic/situation/piece/artifact/variant, adjacent version) across the project's
+ * deliveries, previous and current folders. Rules: everything goes through `safeResolve` against the project root,
+ * Frameback never moves or renames, and an ambiguous match is never guessed (`ChainAmbiguousError` -> 409).
+ */
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { DEFAULT_LAYOUT, MANIFEST_FILES, MAX_MANIFEST_BYTES, parseAssetName, parseManifest, resolveLayout, safeResolve, type AssetName, type ProjectLayout } from "./project.js";
+import { fromReview, readReview, repairNextVideo, reviewExists, REVIEW_DIR_NAME } from "./store.js";
+
+export type ChainDirection = "next" | "previous";
+
+/** Several files fit the link; the caller must not guess. `candidates` are project-relative, `/`-separated. */
+export class ChainAmbiguousError extends Error {
+  constructor(public direction: ChainDirection, public candidates: string[]) {
+    super(`ambiguous ${direction} version: ${candidates.length} candidates`);
+  }
+}
+
+/** The stored link points outside the project (or through a symlink that leaves it). Never followed. */
+export class ChainOutsideError extends Error {}
+
+export interface ChainContext {
+  /** real path of the project root */
+  root: string;
+  /** folders to search, project-relative (`""` = the root itself), without duplicates */
+  dirs: string[];
+  /** project-relative folder of the current video */
+  ownDir: string;
+}
+
+const toRel = (root: string, abs: string) => path.relative(root, abs).split(path.sep).join("/");
+const isInside = (root: string, abs: string) => abs === root || abs.startsWith(root + path.sep);
+
+async function readManifestLayout(dir: string): Promise<ProjectLayout | null> {
+  for (const f of MANIFEST_FILES) {
+    try {
+      const file = path.join(dir, f);
+      const st = await fs.stat(file);
+      if (!st.isFile() || st.size > MAX_MANIFEST_BYTES) continue;
+      const m = parseManifest(await fs.readFile(file));
+      if (m.ok) return resolveLayout(m.manifest);
+    } catch {
+      /* no manifest here */
+    }
+  }
+  return null;
+}
+
+/** Project root + search folders for a video. Without a manifest the root is the video's folder (or the template parent). */
+export async function chainContext(videoAbs: string): Promise<ChainContext | null> {
+  let videoDir: string;
+  try {
+    videoDir = await fs.realpath(path.dirname(videoAbs));
+  } catch {
+    return null;
+  }
+  let root: string | null = null;
+  let layout: ProjectLayout = { ...DEFAULT_LAYOUT };
+  let dir = videoDir;
+  for (let i = 0; i < 8; i++) {
+    const l = await readManifestLayout(dir);
+    if (l) {
+      root = dir;
+      layout = l;
+      break;
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  if (!root) {
+    // no manifest: the template layout, rooted where `entregas/` or `entregas/anteriores/` hangs from
+    const rel = DEFAULT_LAYOUT.previous.split("/");
+    const tail = videoDir.split(path.sep).slice(-rel.length).join("/");
+    if (tail === DEFAULT_LAYOUT.previous) root = path.resolve(videoDir, ...rel.map(() => ".."));
+    else if (path.basename(videoDir) === DEFAULT_LAYOUT.deliveries) root = path.dirname(videoDir);
+    else root = videoDir;
+  }
+  if (!isInside(root, videoDir)) return null;
+  const ownDir = toRel(root, videoDir);
+  const dirs = [...new Set([ownDir, layout.deliveries, layout.previous])];
+  return { root, dirs, ownDir };
+}
+
+async function listDir(ctx: ChainContext, rel: string): Promise<{ abs: string; names: string[] } | null> {
+  let abs: string;
+  if (rel === "") abs = ctx.root;
+  else {
+    const r = await safeResolve(ctx.root, rel);
+    if (!r.ok) return null;
+    abs = r.abs;
+  }
+  try {
+    return { abs, names: await fs.readdir(abs) };
+  } catch {
+    return null;
+  }
+}
+
+/** A real file inside the project (symlinks that leave it are rejected by `safeResolve`). Returns its project-relative path. */
+async function realFileRel(ctx: ChainContext, abs: string): Promise<string | null> {
+  const rel = toRel(ctx.root, abs);
+  if (!rel || rel.startsWith("..")) return null;
+  const r = await safeResolve(ctx.root, rel);
+  if (!r.ok) return null;
+  const st = await fs.stat(r.abs).catch(() => null);
+  return st?.isFile() ? r.rel : null;
+}
+
+interface Found { rel: string; abs: string; asset: AssetName }
+
+/** Every video of the project's search folders that has the same base as `cur` (deduplicated by real file). */
+async function sameBaseVideos(ctx: ChainContext, cur: AssetName): Promise<Found[]> {
+  const out = new Map<string, Found>();
+  for (const dirRel of ctx.dirs) {
+    const dir = await listDir(ctx, dirRel);
+    if (!dir) continue;
+    for (const name of dir.names.sort()) {
+      const parsed = parseAssetName(name);
+      if (!parsed.ok || parsed.asset.sidecar || parsed.asset.mediaKind !== "video" || parsed.asset.base !== cur.base) continue;
+      const rel = await realFileRel(ctx, path.join(dir.abs, name));
+      if (rel && !out.has(rel)) out.set(rel, { rel, abs: path.join(ctx.root, ...rel.split("/")), asset: parsed.asset });
+    }
+  }
+  return [...out.values()];
+}
+
+function pick(direction: ChainDirection, cur: AssetName, all: Found[], storedName: string | null): Found[] {
+  // the name the link already carried wins; otherwise the adjacent version
+  if (storedName) {
+    const exact = all.filter((f) => f.asset.name === storedName);
+    if (exact.length) return exact;
+  }
+  const cv = cur.version;
+  if (cv === null) return [];
+  const versions = all.map((f) => f.asset.version).filter((v): v is number => v !== null);
+  const wanted = direction === "next" ? Math.min(...versions.filter((v) => v > cv)) : Math.max(...versions.filter((v) => v < cv));
+  if (!Number.isFinite(wanted)) return [];
+  return all.filter((f) => f.asset.version === wanted);
+}
+
+export interface ChainVideo {
+  abs: string;
+  /** project-relative */
+  rel: string;
+  /** the stored link was dead and has been re-resolved (and, for `next`, persisted) */
+  repaired: boolean;
+}
+
+/**
+ * The next/previous version's video for a review, or null when there is none. Throws `ChainAmbiguousError` (409)
+ * when several files fit and `ChainOutsideError` when a stored `nextVideo` leaves the project.
+ */
+export async function resolveChainVideo(reviewDir: string, direction: ChainDirection): Promise<ChainVideo | null> {
+  const review = await readReview(reviewDir);
+  const videoAbs = fromReview(reviewDir, review.video.file);
+  const ctx = await chainContext(videoAbs);
+  if (!ctx) return null;
+  const stored = direction === "next" ? review.nextVideo ?? null : null;
+  let storedName: string | null = null;
+  if (stored) {
+    // lexical check on real paths, then `safeResolve` (symlinks): a stored path that leaves the project is never followed or "repaired"
+    const abs = path.resolve(await fs.realpath(reviewDir), stored);
+    const rel = toRel(ctx.root, abs);
+    if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) throw new ChainOutsideError("stored path leaves the project");
+    const r = await safeResolve(ctx.root, rel);
+    if (!r.ok && r.status !== 404) throw new ChainOutsideError("stored path leaves the project");
+    if (r.ok && (await fs.stat(r.abs).catch(() => null))?.isFile()) return { abs: r.abs, rel: r.rel, repaired: false };
+    storedName = path.basename(abs);
+  }
+  const cur = parseAssetName(path.basename(videoAbs));
+  if (!cur.ok) return null;
+  const hits = pick(direction, cur.asset, await sameBaseVideos(ctx, cur.asset), storedName);
+  if (hits.length === 0) return null;
+  if (hits.length > 1) throw new ChainAmbiguousError(direction, hits.map((h) => h.rel).sort());
+  const hit = hits[0];
+  if (direction === "next") await repairNextVideo(reviewDir, stored, hit.abs);
+  return { abs: hit.abs, rel: hit.rel, repaired: direction === "next" };
+}
+
+/**
+ * Review dir of the previous version: the `previous` id as a sibling (the flat layout), else the same id in the
+ * `review/` folder of any search folder, else the review of the adjacent lower version found by name.
+ * Ambiguity (two reviews with that id, two files for that version) ends the chain instead of guessing (null),
+ * unless `strict`, which throws `ChainAmbiguousError`.
+ */
+export async function resolvePreviousReviewDir(reviewDir: string, opts: { strict?: boolean } = {}): Promise<string | null> {
+  const review = await readReview(reviewDir);
+  const prev = review.previous;
+  const sibling = prev && prev !== "." && prev !== ".." && !/[/\\\0]/.test(prev) ? path.join(path.dirname(reviewDir), prev) : null;
+  if (sibling && (await reviewExists(sibling))) return sibling;
+  const ctx = await chainContext(fromReview(reviewDir, review.video.file));
+  if (!ctx) return null;
+  const ambiguous = (c: string[]) => {
+    if (opts.strict) throw new ChainAmbiguousError("previous", c.sort());
+    return null;
+  };
+  if (sibling && prev) {
+    const dirs: string[] = [];
+    for (const d of ctx.dirs) {
+      const l = await listDir(ctx, d);
+      if (!l) continue;
+      const cand = path.join(l.abs, REVIEW_DIR_NAME, prev);
+      if (path.resolve(cand) !== path.resolve(sibling) && (await reviewExists(cand)) && isInside(ctx.root, await fs.realpath(cand).catch(() => ""))) dirs.push(cand);
+    }
+    const uniq = [...new Set(dirs)];
+    if (uniq.length === 1) return uniq[0];
+    if (uniq.length > 1) return ambiguous(uniq.map((d) => toRel(ctx.root, d)));
+  }
+  const prevVideo = await resolveChainVideo(reviewDir, "previous").catch((e) => {
+    if (e instanceof ChainAmbiguousError && !opts.strict) return null;
+    throw e;
+  });
+  if (!prevVideo) return null;
+  const stem = path.basename(prevVideo.abs, path.extname(prevVideo.abs));
+  const dir = path.join(path.dirname(prevVideo.abs), REVIEW_DIR_NAME, stem);
+  return (await reviewExists(dir)) ? dir : null;
+}
+
+/** Review dir of the adjacent lower version of a video that has no review yet (for carrying comments on first open). Null when none or ambiguous. */
+export async function findPreviousReviewByName(videoAbs: string): Promise<string | null> {
+  const ctx = await chainContext(videoAbs);
+  const cur = parseAssetName(path.basename(videoAbs));
+  if (!ctx || !cur.ok) return null;
+  const hits = pick("previous", cur.asset, await sameBaseVideos(ctx, cur.asset), null);
+  if (hits.length !== 1) return null;
+  const dir = path.join(path.dirname(hits[0].abs), REVIEW_DIR_NAME, path.basename(hits[0].abs, path.extname(hits[0].abs)));
+  return (await reviewExists(dir)) ? dir : null;
+}

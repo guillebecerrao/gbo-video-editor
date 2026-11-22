@@ -8,6 +8,9 @@ import {
   NewComment,
   CommentPatch,
   StoreError,
+  ChainAmbiguousError,
+  ChainOutsideError,
+  resolveChainVideo,
   VERSION,
   VideoInfo,
   acceptProposal,
@@ -273,7 +276,8 @@ export function createApp(opts: AppOptions): express.Express {
       comments,
       lastSeq: seq,
       versions: await listVersions(entry, registry),
-      next: await nextOf(entry, review.nextVideo),
+      next: await chainLink(entry, "next"),
+      previous: await chainLink(entry, "previous"),
       videoStatus: await checkVideo(entry.reviewDir),
     };
     res.json(bundle);
@@ -413,13 +417,16 @@ export function createApp(opts: AppOptions): express.Express {
     await sendRegisteredFile(res, p.snapshot(entry.reviewDir, m[1]));
   }));
 
-  app.get("/media/:rid/next", route(async (req, res) => {
-    const entry = entryOf(req);
-    const review = await readReview(entry.reviewDir);
-    if (!review.nextVideo) throw new HttpError(404, "no next version yet");
-    const { entry: next } = await registry.register(fromReview(entry.reviewDir, review.nextVideo), { carryFrom: entry.reviewDir });
-    res.redirect(302, `/?r=${encodeURIComponent(next.rid)}`);
-  }));
+  for (const direction of ["next", "previous"] as const) {
+    app.get(`/media/:rid/${direction}`, route(async (req, res) => {
+      const entry = entryOf(req);
+      // BL-074: a dead stored link is re-resolved by name inside the project (and persisted for `next`)
+      const found = await resolveChainVideo(entry.reviewDir, direction);
+      if (!found) throw new HttpError(404, `no ${direction} version yet`);
+      const { entry: other } = await registry.register(found.abs, { carryFrom: direction === "next" ? entry.reviewDir : undefined });
+      res.redirect(302, `/?r=${encodeURIComponent(other.rid)}`);
+    }));
+  }
 
   // ---------------------------------------------------------------- projects --
 
@@ -464,7 +471,9 @@ export function createApp(opts: AppOptions): express.Express {
 
 // ----------------------------------------------------------------- helpers ----
 
-function toHttpError(err: unknown): { status: number; body: { error: string; code?: string } } {
+function toHttpError(err: unknown): { status: number; body: { error: string; code?: string; candidates?: string[] } } {
+  if (err instanceof ChainAmbiguousError) return { status: 409, body: { error: `several files fit the ${err.direction} version; pick one by hand`, code: "ambiguous", candidates: err.candidates } };
+  if (err instanceof ChainOutsideError) return { status: 403, body: { error: err.message, code: "outside_root" } };
   if (err instanceof HttpError) return { status: err.status, body: err.code ? { error: err.message, code: err.code } : { error: err.message } };
   if (err instanceof StoreError) {
     const status = err.code === "not_found" ? 404 : err.code === "conflict" ? 409 : 400;
@@ -543,11 +552,13 @@ async function sendRegisteredFile(res: Response, file: string): Promise<void> {
   });
 }
 
-async function nextOf(entry: RegistryEntry, nextVideo: string | null | undefined): Promise<ReviewBundle["next"]> {
-  if (!nextVideo) return null;
-  const abs = fromReview(entry.reviewDir, nextVideo);
-  if (!(await exists(abs))) return null;
-  return { name: path.basename(abs), url: `/media/${entry.rid}/next` };
+async function chainLink(entry: RegistryEntry, direction: "next" | "previous"): Promise<{ name: string; url: string } | null> {
+  try {
+    const found = await resolveChainVideo(entry.reviewDir, direction);
+    return found ? { name: path.basename(found.abs), url: `/media/${entry.rid}/${direction}` } : null;
+  } catch {
+    return null; // ambiguous or outside the project: the media route answers with the reason
+  }
 }
 
 /** Sibling versions of the video (`<base>_v<N>.<ext>` in the same directory), oldest first. */
