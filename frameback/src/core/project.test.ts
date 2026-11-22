@@ -91,6 +91,7 @@ describe("parseAssetName", () => {
 
     expect(parseAssetName("ia_entrevista-calle_yt_thumb-16x9_v03.jpg")).toMatchObject({ ok: true, asset: { artifact: "thumb-16x9", version: 3 } });
     expect(parseAssetName("ia_entrevista-calle_reel_post_v02.md")).toMatchObject({ ok: true, asset: { artifact: "post", mediaKind: "text" } });
+    expect(parseAssetName("ia_entrevista_reel_cover-9x16_final.jpg")).toMatchObject({ ok: true, asset: { final: true, variant: null } });
     expect(parseAssetName("ia_entrevista-calle_reel_final.mp4")).toMatchObject({ ok: true, asset: { final: true, version: null } });
     expect(parseAssetName("ia_x_feed_cover-4x5_v100.png")).toMatchObject({ ok: true, asset: { version: 100 } });
     expect(parseAssetName("ia_x_reel_a_v01.mp4")).toMatchObject({ ok: true, asset: { artifact: "video", variant: "a" } });
@@ -119,6 +120,8 @@ describe("parseAssetName", () => {
     ["ia_entrevista_reel_b_cover-9x16_v01.jpg", "unknown_artifact", /before the variant/],
     ["ia_entrevista_reel_a_b_v01.jpg", "bad_variant", /only one variant/],
     ["ia_entrevista_reel_cover-9x16_a_b_c.jpg", "too_many_parts", /too many/],
+    ["ia_entrevista_reel_cover-9x16_b_final.jpg", "variant_on_final", /drops the variant letter/],
+    ["ia_entrevista_reel_b_final.mp4", "variant_on_final", /_final/],
     ["ia_reel_v01.mp4", "too_few_parts", /expected <topic>/],
     ["ia_entrevista_reel_v01", "no_extension", /extension/],
     ["ia_entrevista calle_reel_v01.mp4", "invalid_char", /space/],

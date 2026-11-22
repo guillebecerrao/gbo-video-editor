@@ -315,3 +315,29 @@ describe("frameback update: script change proposals (BL-041)", () => {
     expect((await S.readComment(dir, c.id)).agent.proposal).toBeNull();
   }, 60_000);
 });
+
+describe("frameback check-name (BL-076)", () => {
+  it("exit 0 when all valid, even for paths that do not exist", () => {
+    const r = run("check-name", "ia_entrevista_reel_v07.mp4", "/nowhere/ia_entrevista_reel_cover-9x16_final.jpg");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/ok .*ia_entrevista_reel_cover-9x16_final\.jpg/);
+  });
+  it("exit 1 with code and reason for invalid names", () => {
+    const r = run("check-name", "ia_entrevista_reel_v07.mp4", "ia_entrevista_reel_cover-9x16_b_final.jpg", "Ia_x_reel_v07.mp4");
+    expect(r.status).toBe(1);
+    expect(r.stdout).toMatch(/variant_on_final: a final drops the variant letter/);
+    expect(r.stdout).toMatch(/uppercase: /);
+  });
+  it("--json prints one entry per name", () => {
+    const r = run("check-name", "--json", "ia_entrevista_reel_v07.mp4", "ia_entrevista_reel_v7.mp4");
+    expect(r.status).toBe(1);
+    const j = JSON.parse(r.stdout);
+    expect(j[0]).toMatchObject({ name: "ia_entrevista_reel_v07.mp4", ok: true, parsed: { version: 7 } });
+    expect(j[1]).toMatchObject({ ok: false, code: "bad_version" });
+    expect(j[1].reason).toMatch(/two digits/);
+  });
+  it("exit 2 on usage error", () => {
+    expect(run("check-name").status).toBe(2);
+    expect(run("check-name", "--nope", "x").status).toBe(2);
+  });
+});

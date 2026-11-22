@@ -286,5 +286,6 @@ Run `frameback <command> --help` for every option. Targets (`<target>`) are a vi
 | `export <target> [--format md\|json]` | Feedback summary for the agent |
 | `timeline <video\|edl> [--json]` | Print the resolved timeline |
 | `script <reviewDir> [--json]` / `script --check <file>` | Print the frozen script of a review / validate a script sidecar |
+| `check-name <file>... [--json]` | Check names against the naming convention (name only, files need not exist). Exit 0 all valid, 1 some invalid (`code` + `reason` each), 2 usage error; `--json` returns `[{name, ok, parsed?, code?, reason?}]` |
 | `mcp [--root dir]` | Run the MCP server on stdio |
 | `skill install [--dest dir]` | Install the Claude Code skill |

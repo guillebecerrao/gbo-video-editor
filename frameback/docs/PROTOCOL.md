@@ -575,7 +575,7 @@ Only `raw/` is required when creating a project. Reviews stay next to their vide
 Normative regular expression (`ASSET_NAME_RE`; `P` = `[a-z0-9]+(?:-[a-z0-9]+)*`):
 
 ```
-^(?<topic>P)_(?<situation>P)_(?<format>(?:reel|yt|feed)(?:-[1-9][0-9]*-P)?)(?:_(?<artifact>cover-9x16|cover-4x5|thumb-16x9|post))?(?:_(?<variant>[a-z]))?_(?<version>v[0-9]{2,}|final)\.(?<ext>[a-z0-9]+(?:\.[a-z0-9]+)*)$
+^(?<topic>P)_(?<situation>P)_(?<format>(?:reel|yt|feed)(?:-[1-9][0-9]*-P)?)(?:_(?<artifact>cover-9x16|cover-4x5|thumb-16x9|post))?(?:_(?<variant>[a-z])(?=_v[0-9]))?_(?<version>v[0-9]{2,}|final)\.(?<ext>[a-z0-9]+(?:\.[a-z0-9]+)*)$
 ```
 
 - Parts: lowercase ASCII letters and digits, `-` inside a part, `_` between parts. No upper case, accents, `ñ` or
@@ -586,6 +586,8 @@ Normative regular expression (`ASSET_NAME_RE`; `P` = `[a-z0-9]+(?:-[a-z0-9]+)*`)
 - **Variant**: one letter `a`–`z`, after the artifact; the variants of one round share the version.
 - **Version**: `v` + at least two digits (`v07`, `v100`); `final` instead of the version for approved copies. The
   video has one counter from preview to final; covers and post text have their own counter per artifact.
+  A final never carries a variant letter: the final of `…_cover-9x16_b_v02.jpg` is `…_cover-9x16_final.jpg`
+  (`_<variant>_final` is rejected, code `variant_on_final`).
 - **Sidecars** keep the video's stem: `<stem>.srt`, `<stem>.timeline.json` (§6), `<stem>.script.json` (§8).
 - Examples: `ia_street-interviews_reel_v07.mp4`, `ia_street-interviews_reel-2-backstage_cover-9x16_b_v02.jpg`,
   `ia_street-interviews_yt_thumb-16x9_v03.jpg`, `ia_street-interviews_reel_post_v02.md`,
@@ -593,7 +595,11 @@ Normative regular expression (`ASSET_NAME_RE`; `P` = `[a-z0-9]+(?:-[a-z0-9]+)*`)
 - Project folders: `YYYY-MM-DD_<topic>_<situation>` (`PROJECT_FOLDER_RE`).
 
 `parseAssetName(name)` returns the parts or a readable reason (`uppercase letters are not allowed`, `'reel-2' needs a
-slug after the number`, `version 'v7' needs two digits (e.g. v07)`, …). `frameback check` will report the same reasons.
+slug after the number`, `version 'v7' needs two digits (e.g. v07)`, …). `frameback check-name <file>...` reports the same `code` and `reason` per name without touching the files (exit 0 all
+valid, 1 some invalid, 2 usage error; `--json` prints `[{name, ok, parsed?, code?, reason?}]`). Codes: `empty`,
+`uppercase`, `enye`, `accent`, `invalid_char`, `no_extension`, `bad_extension`, `too_few_parts`, `too_many_parts`,
+`bad_part`, `unknown_format`, `piece_needs_slug`, `bad_piece`, `unknown_artifact`, `bad_variant`, `variant_on_final`,
+`bad_version`.
 
 ### 9.4 Classification
 
