@@ -37,7 +37,7 @@ import {
 } from "../lib/files";
 import { UploadQueue } from "./UploadQueue";
 import { ChevronIcon, CloseIcon, FrameNextIcon, FramePrevIcon } from "./icons";
-import { ApproveFinalDialog, TEMPLATE_REQUIRED } from "./ApproveFinalDialog";
+import { ApproveFinalDialog, TEMPLATE_REQUIRED, TEMPLATE_REQUIRED_HINT } from "./ApproveFinalDialog";
 
 export interface FilesViewProps {
   /** project path, relative to the projects root */
@@ -447,13 +447,13 @@ function Preview({ projectPath, entry, phone, landscape, env, template, onApprov
             Download
           </a>
           {approvable(entry) && (
-            <button type="button" className="files-btn files-btn--final" disabled={template !== "v1"} onClick={() => setApproving(true)} title={template === "v1" ? "Copy this version to the project's final folder" : TEMPLATE_REQUIRED}>
+            <button type="button" className="files-btn files-btn--final" disabled={template !== "v1"} onClick={() => setApproving(true)} title={template === "v1" ? "Copy this version to the project's final folder" : TEMPLATE_REQUIRED_HINT}>
               Approve as final
             </button>
           )}
           {reviewState.error && <span className="files-hint files-hint--error" role="alert">{reviewState.error}</span>}
         </div>
-        {approvable(entry) && template === "none" && <p className="files-hint files-hint--muted">{TEMPLATE_REQUIRED} to approve finals.</p>}
+        {approvable(entry) && template === "none" && <p className="files-hint files-hint--muted">{TEMPLATE_REQUIRED_HINT}</p>}
       </div>
       {approving && <ApproveFinalDialog projectPath={projectPath} file={entry.path} onClose={() => setApproving(false)} onApproved={onApproved} />}
     </aside>

@@ -10,12 +10,14 @@ import { api, ApiError } from "../api/client";
 import { Modal } from "./Modal";
 
 export const TEMPLATE_REQUIRED = "Adopt the template first";
+/** Longer hint: the AdoptBar (BL-053) sits at the top of every page of a project without the template. */
+export const TEMPLATE_REQUIRED_HINT = `${TEMPLATE_REQUIRED} (“Adopt template…” at the top of the page) to approve finals.`;
 
 const baseName = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 
 function errorText(e: unknown): string {
   if (e instanceof ApiError) {
-    if (e.code === "template_required") return `${TEMPLATE_REQUIRED}: this project has no proyecto.json yet. Approving as final needs the project template.`;
+    if (e.code === "template_required") return `${TEMPLATE_REQUIRED}: this project has no proyecto.json yet. Use “Adopt template…” at the top of the page.`;
     if (e.code === "not_versioned") return "Only a versioned file (…_v07) in the deliveries can be approved as final.";
     if (e.code === "no_space") return "There is not enough free space on the computer. Nothing was changed.";
     if (e.status === 403) return "Approving as final is only available to the project owner.";

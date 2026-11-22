@@ -1,5 +1,21 @@
-/** `frameback adopt <dir>` — print the adoption plan (dry-run). Never writes; applying is a separate step (N11). */
+/**
+ * `frameback adopt` (EP-006 N10/N11): `<dir>` prints the plan (dry-run, never writes); `--apply <planHash>` runs that
+ * exact plan with a durable log; `--undo [log]` reverts it; `--resume [log]` finishes a crashed / stopped one;
+ * `--status` lists the logs. The safety design lives in core/adopt-apply.ts.
+ */
+import path from "node:path";
 import { planAdopt, type AdoptPlanX } from "../core/adopt.js";
+import {
+  AdoptError,
+  applyAdopt,
+  listAdoptLogs,
+  logIdOf,
+  projectOfLog,
+  resumeAdopt,
+  undoAdopt,
+  type AdoptResult,
+  type CrashHook,
+} from "../core/adopt-apply.js";
 
 export function formatAdoptPlan(plan: AdoptPlanX): string {
   const L: string[] = [];
@@ -45,10 +61,100 @@ export function formatAdoptPlan(plan: AdoptPlanX): string {
     for (const w of plan.warnings) L.push(`  [${w.code}] ${w.path}: ${w.message}`);
   }
   L.push("", "Nothing was written.");
+  if (plan.status === "ready" || plan.status === "partial")
+    L.push(`Apply exactly this plan with: frameback adopt <dir> --apply ${plan.planHash}${plan.status === "partial" ? " --only-clean" : ""}`);
   return L.join("\n");
 }
 
-export async function adoptCommand(dir: string, o: { json?: boolean }): Promise<void> {
-  const plan = await planAdopt(dir);
-  console.log(o.json ? JSON.stringify(plan, null, 2) : formatAdoptPlan(plan));
+export interface AdoptCliOptions {
+  json?: boolean;
+  apply?: string | boolean;
+  planHash?: string;
+  onlyClean?: boolean;
+  includeFinalNamed?: boolean;
+  undo?: string | boolean;
+  resume?: string | boolean;
+  status?: boolean;
+  quietSeconds?: number;
+}
+
+/**
+ * Test seam (never set in normal use): `FRAMEBACK_TEST_ADOPT_CRASH=<apply|undo>:<opIndex>:<before|mid|after>` kills
+ * this process with SIGKILL at that point, to prove a real crash is resumable and undoable.
+ */
+function crashFromEnv(): CrashHook | undefined {
+  const spec = process.env.FRAMEBACK_TEST_ADOPT_CRASH;
+  const m = spec ? /^(apply|undo):(\d+):(before|mid|after)$/.exec(spec) : null;
+  if (!m) return undefined;
+  return (phase, i, point) => {
+    if (phase === m[1] && i === Number(m[2]) && point === m[3]) process.kill(process.pid, "SIGKILL");
+  };
+}
+
+function formatResult(verb: string, r: AdoptResult): string {
+  const L = [`${verb}: ${r.applied}/${r.ops} op(s) · state: ${r.state}`, `log: ${r.log}`];
+  for (const n of r.notes) L.push(`note: ${n}`);
+  if (r.state === "complete") L.push(`undo with: frameback adopt <dir> --undo ${path.basename(r.log)}`);
+  return L.join("\n");
+}
+
+/** `--undo` / `--resume` take a log id, a project-relative log path, or a path to the log (which also names the project) */
+async function resolveLog(dir: string | undefined, log: string | boolean | undefined, want: "undo" | "resume"): Promise<{ dir: string; log: string }> {
+  if (typeof log === "string" && (path.isAbsolute(log) || (!dir && log.includes("/")))) {
+    const absLog = path.resolve(log);
+    return { dir: projectOfLog(absLog), log: logIdOf(absLog) };
+  }
+  if (!dir) throw new AdoptError("invalid_log", `--${want} needs <dir> or the path to a log`);
+  if (typeof log === "string") return { dir, log: logIdOf(log) };
+  const logs = await listAdoptLogs(dir);
+  const pick = want === "resume" ? logs.filter((l) => l.state !== "complete" && l.state !== "undone").at(-1) : logs.filter((l) => l.state !== "undone").at(-1);
+  if (!pick) throw new AdoptError("invalid_log", want === "resume" ? "no unfinished adopt to resume in this project" : "no adopt to undo in this project");
+  return { dir, log: pick.id };
+}
+
+function formatError(e: AdoptError): string {
+  const L = [`${e.message} [${e.code}]`];
+  for (const d of e.details.slice(0, 50)) L.push(`  - ${d}`);
+  if (e.details.length > 50) L.push(`  … ${e.details.length - 50} more`);
+  if (e.log) L.push(`log: ${e.log}`);
+  return L.join("\n");
+}
+
+export async function adoptCommand(dir: string | undefined, o: AdoptCliOptions): Promise<void> {
+  const modes = [o.apply !== undefined || o.planHash !== undefined, o.undo !== undefined, o.resume !== undefined, !!o.status].filter(Boolean).length;
+  if (modes > 1) throw new Error("use only one of --apply, --undo, --resume, --status");
+  const quietMs = o.quietSeconds === undefined ? undefined : o.quietSeconds * 1000;
+  const crash = crashFromEnv();
+  const print = (verb: string, r: AdoptResult) => console.log(o.json ? JSON.stringify(r, null, 2) : formatResult(verb, r));
+  try {
+    if (o.undo !== undefined) {
+      const t = await resolveLog(dir, o.undo, "undo");
+      return print("undone", await undoAdopt(t.dir, t.log, { quietMs, crash }));
+    }
+    if (o.resume !== undefined) {
+      const t = await resolveLog(dir, o.resume, "resume");
+      return print("resumed", await resumeAdopt(t.dir, t.log, { quietMs, crash }));
+    }
+    if (!dir) throw new Error("missing <dir>");
+    if (o.status) {
+      const logs = await listAdoptLogs(dir);
+      console.log(o.json ? JSON.stringify(logs, null, 2) : logs.length ? logs.map((l) => `${l.log}  ${l.state}  ${l.ops} op(s)  ${l.createdAt}`).join("\n") : "no adopt logs");
+      return;
+    }
+    if (o.apply !== undefined || o.planHash !== undefined) {
+      const hash = typeof o.apply === "string" ? o.apply : o.planHash;
+      if (!hash) {
+        const plan = await planAdopt(dir, { includeFinalNamed: o.includeFinalNamed });
+        throw new AdoptError("no_hash", "--apply needs the planHash of the plan you reviewed: run `frameback adopt <dir>` first", [`current planHash: ${plan.planHash} (status: ${plan.status})`]);
+      }
+      return print("applied", await applyAdopt(dir, { planHash: hash, onlyClean: o.onlyClean, includeFinalNamed: o.includeFinalNamed, quietMs, crash }));
+    }
+    const plan = await planAdopt(dir, { includeFinalNamed: o.includeFinalNamed });
+    console.log(o.json ? JSON.stringify(plan, null, 2) : formatAdoptPlan(plan));
+  } catch (e) {
+    if (!(e instanceof AdoptError)) throw e;
+    if (o.json) console.log(JSON.stringify({ error: e.message, code: e.code, details: e.details, log: e.log ?? null }, null, 2));
+    else console.error(`frameback: ${formatError(e)}`);
+    process.exitCode = e.code === "plan_stale" ? 3 : 2;
+  }
 }

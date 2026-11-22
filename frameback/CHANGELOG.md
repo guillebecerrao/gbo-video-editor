@@ -59,8 +59,17 @@ versioning follows [SemVer](https://semver.org/).
   restart and expire after 24 h idle. Owner and local only; a session belongs to the principal that created it.
 - `frameback adopt <dir> [--json]` (EP-006 N10): prints the plan (dry-run, writes nothing) to move an in-progress project
   into the project template: moves only (never renames, deletes or overwrites), each version with its sidecars and
-  `review/<stem>/`, `review.json` path rewrites, conflicts/untouched with reasons, and a `planHash`. Applying and undo
-  come with N11.
+  `review/<stem>/`, `review.json` path rewrites, conflicts/untouched with reasons, and a `planHash`.
+- `frameback adopt <dir> --apply <planHash>` / `--undo [log]` / `--resume [log]` / `--status` (EP-006 N11, BL-053):
+  runs exactly the reviewed plan (`plan_stale` otherwise, exit 3) with an fsync'ed log in `.frameback/adopt/<id>.json`
+  + `<id>.journal.ndjson` (every op, its inverse, source identities, folder mtimes). Refuses with conflicts unless
+  `--only-clean`, while the project or a moved review is locked, an agent cursor has a live heartbeat, a moved review
+  was written in the last 120 s (`--quiet-seconds`), or an earlier adopt is unfinished. Files move by link+unlink
+  (never overwrite), review folders by rename under their own lock, nothing crosses volumes. A crash at any point is
+  resumable or undoable (each op's state is read back from disk); undo stops at the first conflict and restores the
+  tree byte-exact (paths, sizes, mtimes, contents). Final-looking names (`final_*`) are held back unless
+  `--include-final-named`. HTTP `POST /api/project/adopt/plan` (owner, local), `…/apply` and `…/undo` (local only),
+  and an "Adopt template…" dialog on legacy projects.
 - Script view in the review UI: the script frozen for the version under review next to the video (split 40/60 by
   default, video-only and script-only modes, draggable divider; a tab of the bottom sheet on phones), with sections,
   purpose, guidelines, decisions, folded recording/editing directions, animations and the transcript of each section.

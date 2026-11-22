@@ -1,13 +1,24 @@
 /** Thin typed wrapper over the HTTP contract in src/core/api.ts. */
 import type {
   FilesListResponse, FilesSort, ApproveFinalPreview, ApproveFinalRequest, ApproveFinalResponse,
+  AdoptApplyRequest, AdoptApplyResponse, AdoptPlan, AdoptUndoRequest,
   Comment, CommentPatch, CreateCommentRequest, HumanStatus, OpenReviewRequest, OpenReviewResponse, ProjectDetail, ProjectsResponse, Review, ReviewBundle, ReviewPresence, ReviewSummary, ScriptVersionDoc, ScriptVersionList, VideoInfo, VideoStatus, Waveform,
 } from "@core/api";
 
 import { filesListUrl } from "../lib/files";
 
+/** The plan as the server sends it (core/adopt.ts AdoptPlanX, project-relative) plus the project's adopt logs. */
+export interface AdoptPlanView extends AdoptPlan {
+  status: "ready" | "partial" | "already_adopted" | "blocked";
+  ops: (AdoptPlan["ops"][number] & { group: string; role: string; edits?: { field: string; from: string; to: string }[] })[];
+  conflicts: { path: string; code: string; reason: string; to?: string }[];
+  warnings: { path: string; code: string; message: string }[];
+  summary: { mkdirs: number; moves: number; rewrites: number; manifest: boolean; groups: number; held: number; conflicts: number; untouched: number };
+  logs: { id: string; log: string; createdAt: string; state: AdoptApplyResponse["state"]; ops: number }[];
+}
+
 export class ApiError extends Error {
-  constructor(message: string, public status: number, public code?: string) {
+  constructor(message: string, public status: number, public code?: string, public details?: string[]) {
     super(message);
   }
 }
@@ -26,12 +37,14 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
   if (!res.ok) {
     let message = `${res.status} ${res.statusText}`;
     let code: string | undefined;
+    let details: string[] | undefined;
     try {
-      const data = (await res.json()) as { error?: string; code?: string };
+      const data = (await res.json()) as { error?: string; code?: string; details?: unknown };
       if (data.error) message = data.error;
       code = data.code;
+      if (Array.isArray(data.details)) details = data.details.filter((d): d is string => typeof d === "string");
     } catch { /* non-JSON error body */ }
-    throw new ApiError(message, res.status, code);
+    throw new ApiError(message, res.status, code, details);
   }
   return (await res.json()) as T;
 }
@@ -51,6 +64,10 @@ export const api = {
   approveFinalPreview: (body: Omit<ApproveFinalRequest, "dryRun" | "acknowledgeOpen">) =>
     request<ApproveFinalPreview>("POST", "/api/project/final", { ...body, dryRun: true }),
   approveFinal: (body: Omit<ApproveFinalRequest, "dryRun">) => request<ApproveFinalResponse>("POST", "/api/project/final", body),
+  /** EP-006 N10/N11: adopt the template. Plan: owner / local; apply and undo: this computer only. */
+  adoptPlan: (path: string) => request<AdoptPlanView>("POST", "/api/project/adopt/plan", { path }),
+  adoptApply: (body: AdoptApplyRequest) => request<AdoptApplyResponse>("POST", "/api/project/adopt/apply", body),
+  adoptUndo: (body: AdoptUndoRequest) => request<AdoptApplyResponse>("POST", "/api/project/adopt/undo", body),
   listReviews: () => request<ReviewSummary[]>("GET", "/api/reviews"),
   bundle: (rid: string) => request<ReviewBundle>("GET", r(rid)),
   scriptVersions: (rid: string) => request<ScriptVersionList>("GET", `${r(rid)}/script-versions`),
