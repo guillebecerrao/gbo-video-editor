@@ -15,6 +15,9 @@ import {
   DEFAULT_LAYOUT,
   classify,
   isReviewableVideo,
+  isReviewableAsset,
+  reviewableAssetName,
+  assetReviewStem,
   legacyVersionOf,
   listShowcaseDirs,
   locateShowcaseDir,
@@ -411,9 +414,25 @@ async function listReviewables(
   facts: ReviewFactsCache,
 ): Promise<ReviewableVideo[]> {
   const opts = { layout: dp.layout, template: dp.template };
-  const rows = new Map<string, { size: number | null; mtimeMs: number | null; reviewDir: string | null; missing: boolean }>();
+  const rows = new Map<string, { size: number | null; mtimeMs: number | null; reviewDir: string | null; missing: boolean; subject?: "image-set" | "post" }>();
+  // EP-004 (BL-058): one row per asset artifact + version (`<dir>/<review stem>` -> the primary file: lowest variant letter)
+  const assetRows = new Map<string, string>();
+  const assetKey = (rel: string): string | null => {
+    const name = rel.slice(rel.lastIndexOf("/") + 1);
+    const a = reviewableAssetName(name);
+    const stem = a ? assetReviewStem(a) : null;
+    return stem ? `${rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : ""}/${stem}` : null;
+  };
   for (const f of scan.files) {
     if (f.type === "file" && isReviewableVideo(f.rel, opts)) rows.set(f.rel, { size: f.size, mtimeMs: f.mtimeMs, reviewDir: null, missing: false });
+    else if (f.type === "file" && isReviewableAsset(f.rel, opts)) {
+      const key = assetKey(f.rel);
+      const known = key ? assetRows.get(key) : undefined;
+      if (!key || (known && known < f.rel)) continue;
+      if (known) rows.delete(known);
+      assetRows.set(key, f.rel);
+      rows.set(f.rel, { size: f.size, mtimeMs: f.mtimeMs, reviewDir: null, missing: false, subject: f.cls.asset?.artifact === "post" ? "post" : "image-set" });
+    }
   }
   if (dp.template === "none") {
     for (const dirRel of new Set(["", dp.layout.workshop])) {
@@ -443,7 +462,16 @@ async function listReviewables(
     const info = await facts.get(d.abs);
     if (!info) continue;
     const ext = path.posix.extname(info.videoName);
-    if (!ext || info.videoName !== `${d.stem}${ext}`) continue; // review.json does not name this folder's video
+    const named = reviewableAssetName(info.videoName);
+    const isAsset = !!named && assetReviewStem(named) === d.stem;
+    if (!ext || (!isAsset && info.videoName !== `${d.stem}${ext}`)) continue; // review.json does not name this folder's video
+    if (isAsset) {
+      const sameRow = assetRows.get(`${d.parentRel}/${d.stem}`);
+      if (sameRow) {
+        rows.get(sameRow)!.reviewDir = d.abs;
+        continue;
+      }
+    }
     const rel = d.parentRel ? `${d.parentRel}/${info.videoName}` : info.videoName;
     const known = rows.get(rel);
     if (known) {
@@ -451,7 +479,7 @@ async function listReviewables(
       continue;
     }
     const st = await plainFile(projectAbs, rel);
-    rows.set(rel, { size: st?.size ?? null, mtimeMs: st?.mtimeMs ?? null, reviewDir: d.abs, missing: !st });
+    rows.set(rel, { size: st?.size ?? null, mtimeMs: st?.mtimeMs ?? null, reviewDir: d.abs, missing: !st, ...(isAsset ? { subject: named!.artifact === "post" ? ("post" as const) : ("image-set" as const) } : {}) });
   }
 
   const out: (ReviewableVideo & { sortMs: number })[] = [];
@@ -475,8 +503,9 @@ async function listReviewables(
       rid,
       review: info ? { state: info.state, round: info.round, counts: { total: info.total, open: info.open } } : null,
       missing: r.missing,
-      openable: !r.missing && (rid !== null || isReviewableVideo(rel, opts)),
+      openable: !r.missing && (rid !== null || isReviewableVideo(rel, opts) || isReviewableAsset(rel, opts)),
       activityAt: iso(sortMs || null),
+      ...(r.subject ? { subject: r.subject } : {}),
       sortMs,
     });
   }
@@ -725,7 +754,9 @@ export function mountProjectRoutes(app: Express, opts: ProjectRoutesOptions): { 
       // the registry takes only videos the project may review (BL-044 / BL-086, `isReviewableVideo`): current or previous
       // versions by name, plus — in a legacy project — free-named videos directly in the root, edit/ or the deliveries.
       // No symlink anywhere in the path (its real location must be the very path asked for).
-      if (!isReviewableVideo(lex.rel, { layout: found.dp.layout, template: found.dp.template }) || toPosixRel(found.abs, file.abs) !== lex.rel) {
+      // EP-004 (BL-058): also a current or previous cover/thumb image or post text (`isReviewableAsset`): its asset review
+      const layoutOpts = { layout: found.dp.layout, template: found.dp.template };
+      if (!(isReviewableVideo(lex.rel, layoutOpts) || isReviewableAsset(lex.rel, layoutOpts)) || toPosixRel(found.abs, file.abs) !== lex.rel) {
         return sendError(res, 400, "invalid_path", "only a video of the project that can be reviewed (a current or previous version, or in a project without template a video in its root, edit/ or deliveries) can be opened for review");
       }
       const st = await fsp.lstat(file.abs);

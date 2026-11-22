@@ -14,6 +14,7 @@ import path from "node:path";
 import type { VideoStatus } from "./api.js";
 import { remapAnchor } from "./remap.js";
 import { resolveProposal } from "./script.js";
+import { assetReviewStem, reviewableAssetName } from "./assets.js";
 import {
   SCHEMA_VERSION,
   Comment,
@@ -36,6 +37,7 @@ import {
   type Timeline,
   type VideoFingerprint,
   type VideoInfo,
+  type ReviewSubject,
 } from "./schema.js";
 
 // ------------------------------------------------------------------ paths ----
@@ -48,10 +50,15 @@ export const EVENTS_FILE = "events.ndjson";
 const SEQ_FILE = ".seq";
 const LOCK_DIR = ".lock";
 
-/** `<dir>/<stem>.<ext>` -> `<dir>/review/<stem>` */
+/**
+ * `<dir>/<stem>.<ext>` -> `<dir>/review/<stem>`. A publishing asset (EP-004, PROTOCOL §10.1: a versioned cover/thumb
+ * image or post text) shares one review per artifact + version: `…_cover-9x16_b_v02.jpg` -> `<dir>/review/…_cover-9x16_v02`.
+ */
 export function reviewDirForVideo(videoPath: string): string {
   const abs = path.resolve(videoPath);
-  const stem = path.basename(abs, path.extname(abs));
+  const name = path.basename(abs);
+  const asset = reviewableAssetName(name);
+  const stem = (asset && assetReviewStem(asset)) ?? name.slice(0, name.length - path.extname(name).length);
   return path.join(path.dirname(abs), REVIEW_DIR_NAME, stem);
 }
 
@@ -689,6 +696,8 @@ export async function createComment(reviewDir: string, input: NewComment, opts: 
       agent: { status: "pending", plan: null, reply: null, appliedIn: null, seenRevision: null, updatedAt: null },
       thread: [],
       carriedFrom: null,
+      // EP-004 (BL-058): written only when there is one, so video comments stay exactly as before
+      ...(parsed.request != null ? { request: parsed.request } : {}),
     });
     await atomicWriteJson(p.comment(reviewDir, id), c);
     await appendEventLocked(reviewDir, {
@@ -719,6 +728,8 @@ export function eventSummary(c: Comment): Record<string, unknown> {
     body: c.body,
     snapshot: c.snapshot ?? null,
     revision: c.human.revision,
+    /** EP-004: what the reviewer asks for (`{kind: "variants", count, basedOn?}`), null when nothing */
+    request: c.request ?? null,
   };
 }
 
@@ -730,7 +741,7 @@ function normalizeAnchor<T extends { time?: { start: number; end?: number | null
   return { ...a, time: { start, end: end ?? null } };
 }
 
-const CONTENT_FIELDS = ["anchor", "category", "action", "priority", "body"] as const;
+const CONTENT_FIELDS = ["anchor", "category", "action", "priority", "body", "request"] as const;
 
 /** Human edits content fields (body/anchor/category/action/priority). Bumps human.revision. */
 export async function updateCommentHuman(reviewDir: string, id: string, patch: CommentPatch): Promise<Comment> {
@@ -740,8 +751,9 @@ export async function updateCommentHuman(reviewDir: string, id: string, patch: C
     assertReviewing(r);
     const c = await readComment(reviewDir, id);
     if (c.openedBy === "agent") throw new StoreError("conflict", `comment ${id} was opened by the agent: reply in its thread instead of editing it`);
+    // `request` absent and `request: null` are the same "no request"
     const changed = CONTENT_FIELDS.filter(
-      (k) => parsed[k] !== undefined && JSON.stringify(parsed[k]) !== JSON.stringify((c as any)[k]),
+      (k) => parsed[k] !== undefined && JSON.stringify(parsed[k]) !== JSON.stringify((c as any)[k] ?? (k === "request" ? null : undefined)),
     );
     if (!changed.length) return c;
     const next: Comment = Comment.parse({
@@ -1050,7 +1062,9 @@ export async function carryComments(fromReviewDir: string, toReviewDir: string):
         }
       }
       const t = now();
-      const { anchor, from: oldTime, remap } = remapAnchor(oldTl, newTl, c.anchor, to.video.fps, newScript);
+      const remapped = remapAnchor(oldTl, newTl, c.anchor, to.video.fps, newScript);
+      const { from: oldTime, remap } = remapped;
+      const anchor = flagMissingVariant(remapped.anchor, to.subject);
       const nc: Comment = Comment.parse({
         ...c,
         anchor,
@@ -1072,6 +1086,86 @@ export async function carryComments(fromReviewDir: string, toReviewDir: string):
       await atomicWriteJson(p.review(toReviewDir), { ...to, previous: from.id, updatedAt: now() });
     }
     return out;
+  });
+}
+
+/**
+ * EP-004 (BL-058): an `image` target carried into the next version of the set points at a variant that may no longer
+ * exist there (`missing: true`, as for a script object that is gone); one that exists again loses the flag.
+ */
+function flagMissingVariant(anchor: Comment["anchor"], subject: ReviewSubject | undefined): Comment["anchor"] {
+  const t = anchor.target;
+  if (!t || t.kind !== "image" || subject?.kind !== "image-set") return anchor;
+  const there = subject.variants.some((v) => v.id === t.variant) && t.id === subject.artifact;
+  if (there === !t.missing) return anchor;
+  const target = { ...t };
+  if (there) delete target.missing;
+  else target.missing = true;
+  return { ...anchor, target };
+}
+
+// ------------------------------------------------------- asset reviews (EP-004) --
+
+/**
+ * BL-058: create the manifest of a publishing asset review built by the server (`subject` image-set | post, PROTOCOL
+ * §10.2). Emits `review.opened` (data: the primary file and the subject kind). An existing review is returned as is.
+ */
+export async function createAssetReview(reviewDir: string, review: Review): Promise<{ review: Review; created: boolean }> {
+  return withLock(reviewDir, async () => {
+    if (await exists(p.review(reviewDir))) return { review: Review.parse(await readJson(p.review(reviewDir))), created: false };
+    const parsed = Review.parse(review);
+    await fs.mkdir(p.comments(reviewDir), { recursive: true });
+    await atomicWriteJson(p.review(reviewDir), parsed);
+    await appendEventLocked(reviewDir, {
+      type: "review.opened",
+      review: parsed.id,
+      actor: "system",
+      data: { video: parsed.video.file, subject: parsed.subject?.kind ?? "video" },
+    });
+    return { review: parsed, created: true };
+  });
+}
+
+/**
+ * BL-058: replace the subject of an asset review (variants that appeared, files that were missing and now exist, or —
+ * with `adopted` — files that changed and were re-adopted by `open --force`, recorded as `review.video_adopted`).
+ * `video` mirrors the new primary file. Nothing is written when nothing changes.
+ */
+export async function updateAssetSubject(
+  reviewDir: string,
+  update: (r: Review) => { subject: ReviewSubject; video: VideoInfo; adopted?: unknown[] } | null,
+  actor: Actor = "human",
+): Promise<Review> {
+  return withLock(reviewDir, async () => {
+    const r = Review.parse(await readJson(p.review(reviewDir)));
+    const u = update(r);
+    if (!u || (JSON.stringify(u.subject) === JSON.stringify(r.subject) && JSON.stringify(u.video) === JSON.stringify(r.video))) return r;
+    const next = Review.parse({ ...r, subject: u.subject, video: u.video, updatedAt: now() });
+    await atomicWriteJson(p.review(reviewDir), next);
+    if (u.adopted?.length) {
+      await appendEventLocked(reviewDir, { type: "review.video_adopted", review: r.id, actor, data: { files: u.adopted } });
+    }
+    return next;
+  });
+}
+
+/**
+ * BL-058 (PROTOCOL §10.5): the reviewer chooses (or, with null, clears) the variant of an image-set review. Allowed in
+ * every review state (choosing is not editing the round); the same variant again writes nothing. Emits `choice.set`
+ * (actor human, data `{variant, previous}`). The caller validates the variant (`validateChoice`); checked again here.
+ */
+export async function setChoice(reviewDir: string, variant: string | null): Promise<Review> {
+  return withLock(reviewDir, async () => {
+    const r = Review.parse(await readJson(p.review(reviewDir)));
+    if (r.subject?.kind !== "image-set") throw new StoreError("invalid", "only an image-set review has variants to choose from");
+    if (variant !== null && !r.subject.variants.some((v) => v.id === variant)) throw new StoreError("invalid", `variant "${variant}" does not exist in this review`);
+    const previous = r.choice?.variant ?? null;
+    if (previous === variant) return r;
+    const t = now();
+    const next = Review.parse({ ...r, choice: variant === null ? null : { variant, at: t }, updatedAt: t });
+    await atomicWriteJson(p.review(reviewDir), next);
+    await appendEventLocked(reviewDir, { type: "choice.set", review: r.id, actor: "human", data: { variant, previous } });
+    return next;
   });
 }
 

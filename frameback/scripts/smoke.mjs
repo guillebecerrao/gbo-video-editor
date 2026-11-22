@@ -11,12 +11,15 @@
  *   6. a general comment about the whole video (`anchor.scope: "video"`, BL-080): watch sees data.scope, `list` prints whole-video
  *   6b. BL-089: `reply --attach` two files, fetch one over HTTP, refuse one outside the project, answer about one (watch sees `about`)
  *   7. open a copied `_v2` file (script v2, same ids): all comments are carried, the script one by target, the general one intact
+ *   8. BL-058 (EP-004): `frameback open` a cover variant of the asset fixtures: an image-set review (variants a|b|c, previous
+ *      v01 carried), comment on a region of variant b, unknown variant refused, choose b (choice.set), fetch variant b,
+ *      an svg disguised as jpg is 415
  *
  * FRAMEBACK_SMOKE_PORT picks the port (default: a free one).
  * Exits 0 on PASS, 1 on FAIL.
  */
 import { spawn, execFile } from "node:child_process";
-import { access, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -239,6 +242,47 @@ async function main() {
     JSON.stringify(carriedGeneral?.anchor) === '{"scope":"video"}' && carriedGeneral.carriedFrom.remap?.method === "identity" && carriedGeneral.carriedFrom.remap?.status === "exact",
     JSON.stringify(carriedGeneral),
   );
+
+  // 8. BL-058: publishing asset review (image-set) on a copy of the asset fixtures
+  const assetsRoot = path.join(tmp, "assets");
+  await cp(path.join(root, "src/core/__fixtures__/assets/project"), assetsRoot, { recursive: true });
+  const piece = path.join(assetsRoot, "2026-11-22_ia_charla", "entregas", "reel-1-hook");
+  await rm(path.join(piece, "review", "ia_charla_reel-1-hook_cover-9x16_v02"), { recursive: true, force: true });
+  const coverB = path.join(piece, "ia_charla_reel-1-hook_cover-9x16_b_v02.jpg");
+  await fb("open", coverB, "--no-open", "--port", String(port));
+  const arid = "ia_charla_reel-1-hook_cover-9x16_v02";
+  const asset = await api(base, "GET", `/api/reviews/${arid}`);
+  check(
+    "open <cover> creates an image-set review with variants a|b|c (previous v01, carried)",
+    asset.review.subject?.kind === "image-set" && asset.asset?.variants.map((v) => v.id).join("") === "abc" && asset.review.previous === "ia_charla_reel-1-hook_cover-9x16_v01" && asset.comments.length === 3,
+    JSON.stringify(asset.asset),
+  );
+  const regionComment = await api(base, "POST", `/api/reviews/${arid}/comments`, {
+    comment: { anchor: { target: { kind: "image", id: "cover-9x16", variant: "b" }, region: { shape: "rect", x: 0.1, y: 0.6, w: 0.8, h: 0.2 } }, category: "framing", body: "Smoke: title too low on B." },
+  });
+  check("comment on a region of variant b", regionComment.anchor.target?.variant === "b" && regionComment.anchor.region?.shape === "rect");
+  const listedAsset = (await fb("list", coverB)).stdout;
+  check("`frameback list <cover>` shows cover-9x16/b", listedAsset.includes("cover-9x16/b"), listedAsset);
+  const badVariant = await fetch(`${base}/api/reviews/${arid}/comments`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ comment: { anchor: { target: { kind: "image", id: "cover-9x16", variant: "z" } }, category: "other", body: "x" } }),
+  });
+  check("a variant that does not exist is refused (400 invalid_target)", badVariant.status === 400 && (await badVariant.json()).code === "invalid_target");
+  const chosen = await api(base, "POST", `/api/reviews/${arid}/choice`, { variant: "b" });
+  check("POST choice stores variant b", chosen.choice?.variant === "b");
+  const assetEvents = (await readFile(path.join(piece, "review", arid, "events.ndjson"), "utf8")).trim().split("\n").map((l) => JSON.parse(l));
+  check("choice.set is in the event log", assetEvents.at(-1).type === "choice.set" && assetEvents.at(-1).data.variant === "b", JSON.stringify(assetEvents.at(-1)));
+  const img = await fetch(`${base}/media/${arid}/asset/b`);
+  const imgBytes = Buffer.from(await img.arrayBuffer());
+  check(
+    "GET /media/:rid/asset/b serves the jpg (image/jpeg, nosniff)",
+    img.status === 200 && img.headers.get("content-type") === "image/jpeg" && img.headers.get("x-content-type-options") === "nosniff" && imgBytes.equals(await readFile(coverB)),
+    `status=${img.status}`,
+  );
+  await copyFile(path.join(root, "src/core/__fixtures__/assets/attacks/ia_charla_reel-1-hook_cover-9x16_d_v02.jpg"), path.join(piece, "ia_charla_reel-1-hook_cover-9x16_d_v02.jpg"));
+  await fb("open", path.join(piece, "ia_charla_reel-1-hook_cover-9x16_a_v02.jpg"), "--no-open", "--port", String(port));
+  const disguised = await fetch(`${base}/media/${arid}/asset/d`);
+  check("an svg disguised as jpg is refused (415); an unknown variant is 404", disguised.status === 415 && (await fetch(`${base}/media/${arid}/asset/z`)).status === 404, `status=${disguised.status}`);
 }
 
 function cleanup() {

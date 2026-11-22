@@ -15,6 +15,14 @@ describe("formatEventText", () => {
     expect(formatEventText(ev("review.state", { state: "reviewing", reopened: true, round: 2 }), "/x")).toBe("#7 review.state state=reviewing reopened round=2");
   });
 
+  it("renders asset reviews (BL-058): image targets with region, variant requests, choice.set, the subject", () => {
+    const data = { target: { kind: "image", id: "cover-9x16", variant: "b" }, region: { shape: "rect" }, category: "framing", priority: "should", body: "warmer", request: { kind: "variants", count: 3, basedOn: "b" } };
+    expect(formatEventText(ev("comment.created", data, "c-0002"), "/x")).toBe('#7 comment.created c-0002 [should/framing] cover-9x16/b region(rect) request(variants x3 from b) "warmer"');
+    expect(formatEventText(ev("choice.set", { variant: "c", previous: "b" }), "/x")).toBe("#7 choice.set variant=c (was b)");
+    expect(formatEventText(ev("choice.set", { variant: null, previous: "c" }), "/x")).toBe("#7 choice.set choice cleared (was c)");
+    expect(formatEventText(ev("review.opened", { video: "../../a_v02.jpg", subject: "image-set" }), "/x")).toBe("#7 review.opened video=../../a_v02.jpg subject=image-set");
+  });
+
   it("renders proposals (BL-041): written by the agent and accepted by the reviewer", () => {
     const proposal = { revision: 2, target: { kind: "text", id: "s-hook", field: "text" }, before: "costs you a day", after: "burns a full day" };
     expect(formatEventText(ev("comment.agent_status", { status: "prepared", proposal, proposalChanged: true }, "c-0001"), "/x"))

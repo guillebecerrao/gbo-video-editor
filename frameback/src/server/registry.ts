@@ -1,10 +1,12 @@
 /** The set of reviews a running server is willing to serve. Nothing outside it is ever readable over HTTP. */
 import path from "node:path";
-import { locateMovedReview, reviewDirForVideo, reviewExists } from "../core/index.js";
+import { fromReview, locateMovedReview, reviewDirForVideo, reviewExists, reviewableAssetName } from "../core/index.js";
 import { assertVideoFile, prepareReview, realPathSync, type PrepareOptions, type PreparedReview } from "./prepare.js";
+import { prepareAssetReview } from "./assets.js";
 
 export interface RegistryEntry {
   rid: string;
+  /** the reviewed video; for a publishing asset review (EP-004) the primary file of its subject (review.video.file) */
   videoPath: string;
   reviewDir: string;
 }
@@ -21,6 +23,11 @@ export class Registry {
   byVideo(videoPath: string): RegistryEntry | undefined {
     // compare real paths: the same file reached through a symlink (or /var vs /private/var) is one review
     const abs = realPathSync(videoPath);
+    // EP-004: every variant of one artifact + version is one asset review (compare review dirs)
+    if (reviewableAssetName(path.basename(abs))) {
+      const dir = reviewDirForVideo(abs);
+      return [...this.entries.values()].find((e) => reviewDirForVideo(realPathSync(e.videoPath)) === dir);
+    }
     return [...this.entries.values()].find((e) => realPathSync(e.videoPath) === abs);
   }
 
@@ -66,6 +73,7 @@ export class Registry {
   }
 
   private async registerNow(videoPath: string, opts: PrepareOptions) {
+    if (reviewableAssetName(path.basename(videoPath))) return this.registerAsset(videoPath, opts);
     const video = await assertVideoFile(videoPath);
     const prepared = await prepareReview(video, opts);
     const known = this.byVideo(video);
@@ -74,6 +82,22 @@ export class Registry {
     let rid = stem;
     for (let n = 2; this.entries.has(rid); n++) rid = `${stem}-${n}`;
     const entry: RegistryEntry = { rid, videoPath: video, reviewDir: reviewDirForVideo(video) };
+    this.entries.set(rid, entry);
+    return { entry, prepared };
+  }
+
+  /** EP-004 (BL-058): a cover/thumb image or post text opens the review of its artifact + version; rid = that review's id. */
+  private async registerAsset(file: string, opts: PrepareOptions) {
+    const prepared = await prepareAssetReview(file, opts);
+    const primary = fromReview(prepared.dir, prepared.review.video.file);
+    const known = this.byVideo(path.resolve(file));
+    if (known) return { entry: known, prepared };
+    const stem = path.basename(prepared.dir);
+    let rid = stem;
+    for (let n = 2; this.entries.has(rid); n++) rid = `${stem}-${n}`;
+    // the primary file of the subject when it lives next to the review; else the file that was opened
+    const videoPath = reviewDirForVideo(primary) === prepared.dir ? primary : path.resolve(file);
+    const entry: RegistryEntry = { rid, videoPath, reviewDir: prepared.dir };
     this.entries.set(rid, entry);
     return { entry, prepared };
   }

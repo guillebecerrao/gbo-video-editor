@@ -373,7 +373,7 @@ describe("POST /api/project/open-review", () => {
     expect((await list()).otherReviews).toEqual([]);
   });
 
-  it("any other file is 400: final, raw, workshop, sidecars, unclassified, covers, legacy, directories", async () => {
+  it("any other file is 400: final, raw, workshop, sidecars, unclassified, legacy, directories (covers and post text open asset reviews since BL-058)", async () => {
     const bad: [string, string][] = [
       [TEMPLATE, "final/ia_entrevista-calle_reel_final.mp4"],
       [TEMPLATE, "raw/clip-0001.mov"],
@@ -382,8 +382,6 @@ describe("POST /api/project/open-review", () => {
       [TEMPLATE, "entregas/ia_entrevista-calle_reel_v07.script.json"],
       [TEMPLATE, "entregas/Video Final.mp4"],
       [TEMPLATE, "entregas/ia_entrevista-calle_reel-2_v01.mp4"],
-      [TEMPLATE, "entregas/ia_entrevista-calle_yt_thumb-16x9_v03.jpg"],
-      [TEMPLATE, "entregas/ia_entrevista-calle_reel_post_v02.md"],
       [TEMPLATE, "entregas/anteriores"],
       [TEMPLATE, "brief.md"],
     ];
@@ -553,8 +551,10 @@ describe("piece folders (BL-090)", () => {
       "entregas/reel-1-hook/ia_charla-larga_reel-1-hook_v02.mp4",
       "entregas/reel-2-consejo/ia_charla-larga_reel-2-consejo_v01.mp4",
       "entregas/yt/anteriores/ia_charla-larga_yt_v02.mp4",
+      "entregas/yt/ia_charla-larga_yt_thumb-16x9_v02.jpg", // BL-058: one row per asset artifact + version
       "entregas/yt/ia_charla-larga_yt_v03.mp4",
     ]);
+    expect(rows["entregas/yt/ia_charla-larga_yt_thumb-16x9_v02.jpg"]).toMatchObject({ subject: "image-set", piece: "yt", review: null, openable: true });
     expect(rows["entregas/reel-1-hook/ia_charla-larga_reel-1-hook_v02.mp4"]).toMatchObject({ piece: "reel-1-hook", review: { state: "reviewing" } });
     expect(rows["entregas/yt/anteriores/ia_charla-larga_yt_v02.mp4"]).toMatchObject({ piece: "yt", dir: "entregas/yt/anteriores", review: { state: "reviewing" } });
     expect(d.reviews.map((r) => r.file).sort()).toEqual(["entregas/reel-1-hook/ia_charla-larga_reel-1-hook_v02.mp4", "entregas/yt/anteriores/ia_charla-larga_yt_v02.mp4"]);

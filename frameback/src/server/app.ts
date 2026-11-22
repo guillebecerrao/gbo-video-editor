@@ -89,6 +89,7 @@ import { mountRequestRoutes } from "./requests.js";
 import { mountUploadRoutes, type UploadOptions } from "./uploads.js";
 import { mountContextRoutes } from "./context.js";
 import { streamEvents } from "./sse.js";
+import { AssetHttpError, assertFitsSubject, assetVersions, buildAssetView, isAssetReview, mountAssetRoutes } from "./assets.js";
 
 export interface AppOptions {
   registry: Registry;
@@ -372,6 +373,8 @@ export function createApp(opts: AppOptions): express.Express {
       listComments(entry.reviewDir),
       lastSeq(entry.reviewDir),
     ]);
+    // EP-004 (BL-058): an image-set or post review carries its asset view (variants with URLs, choice, post blocks)
+    const asset = isAssetReview(review) ? await buildAssetView(entry.rid, entry.reviewDir, review) : null;
     const bundle: ReviewBundle = {
       rid: entry.rid,
       review,
@@ -383,10 +386,11 @@ export function createApp(opts: AppOptions): express.Express {
       comments,
       lastSeq: seq,
       // a reviewer sees only rids in their scope, only the `next` the agent stored (L1) and no `previous` (not theirs)
-      versions: (await listVersions(entry, registry)).map((v) => (scope && v.rid !== null && !scope.has(v.rid) ? { ...v, rid: null } : v)),
+      versions: (asset ? await assetVersions(entry, registry) : await listVersions(entry, registry)).map((v) => (scope && v.rid !== null && !scope.has(v.rid) ? { ...v, rid: null } : v)),
       next: await chainLink(entry, "next", !!scope),
       previous: scope ? null : await chainLink(entry, "previous"),
       videoStatus: await checkVideo(entry.reviewDir),
+      ...(asset ? { asset } : {}),
     };
     res.json(bundle);
   }));
@@ -429,6 +433,7 @@ export function createApp(opts: AppOptions): express.Express {
 
   app.get("/api/reviews/:rid/waveform", route(async (req, res) => {
     const entry = entryOf(req);
+    if (isAssetReview(await readReview(entry.reviewDir))) throw new HttpError(404, "an asset review has no waveform");
     const buckets = Math.min(4000, Math.max(50, parseInt(String(req.query.buckets ?? "1000"), 10) || 1000));
     const key = `${entry.rid}:${buckets}`;
     let pending = waveforms.get(key);
@@ -471,8 +476,11 @@ export function createApp(opts: AppOptions): express.Express {
     const body = req.body as Partial<CreateCommentRequest>;
     const comment = NewComment.parse(body?.comment);
     const snapshot = decodeSnapshot(body?.snapshotDataUrl);
-    assertAnchorFits(comment.anchor, (await readReview(entry.reviewDir)).video.duration);
-    if (comment.anchor.target) await assertTargetExists(entry.reviewDir, comment.anchor.target);
+    const review = await readReview(entry.reviewDir);
+    // EP-004: image/copy targets only in their asset review, the variant / block must exist; `request` image-set only
+    await assertFitsSubject(entry.reviewDir, review, comment.anchor, comment.request ?? null);
+    assertAnchorFits(comment.anchor, review.video.duration);
+    if (comment.anchor.target && !isAssetReview(review)) await assertTargetExists(entry.reviewDir, comment.anchor.target);
     res.status(201).json(await createComment(entry.reviewDir, comment, { snapshot }));
   }));
 
@@ -480,13 +488,17 @@ export function createApp(opts: AppOptions): express.Express {
     const entry = entryOf(req);
     const id = commentId(req);
     const patch = CommentPatch.parse(req.body);
-    if (patch.anchor) assertAnchorFits(patch.anchor, (await readReview(entry.reviewDir)).video.duration);
+    const review = await readReview(entry.reviewDir);
+    if (patch.anchor) assertAnchorFits(patch.anchor, review.video.duration);
     // same rule as POST: a new or changed target must exist in the frozen script (an unchanged one, e.g. a carried
     // target flagged `missing`, is kept as is)
+    const stored = patch.anchor || patch.request !== undefined ? await readComment(entry.reviewDir, id) : null;
+    const anchorChanged = !!patch.anchor && JSON.stringify(patch.anchor) !== JSON.stringify(stored?.anchor ?? null);
     const target = patch.anchor?.target;
-    if (target && JSON.stringify(target) !== JSON.stringify((await readComment(entry.reviewDir, id)).anchor.target ?? null)) {
-      await assertTargetExists(entry.reviewDir, target);
-    }
+    const targetChanged = !!target && JSON.stringify(target) !== JSON.stringify(stored?.anchor.target ?? null);
+    // EP-004: a changed anchor must fit the subject (an asset review: its variants / post blocks; a video: no image/copy)
+    await assertFitsSubject(entry.reviewDir, review, anchorChanged ? patch.anchor : undefined, patch.request);
+    if (targetChanged && !isAssetReview(review)) await assertTargetExists(entry.reviewDir, target!);
     res.json(await updateCommentHuman(entry.reviewDir, id, patch));
   }));
 
@@ -521,8 +533,13 @@ export function createApp(opts: AppOptions): express.Express {
 
   app.get("/media/:rid/video", route(async (req, res) => {
     const entry = entryOf(req);
+    // EP-004: the files of an asset review are served only by /media/:rid/asset/… (extension + magic bytes, confined)
+    if (isAssetReview(await readReview(entry.reviewDir))) throw new HttpError(404, "an asset review has no video: use /media/<rid>/asset/<variant>");
     await sendRegisteredFile(res, entry.videoPath);
   }));
+
+  // EP-004 (BL-058): choose a variant; serve variants / the post text of an asset review (reviewer: only in scope)
+  mountAssetRoutes(app, { entryOf });
 
   app.get("/media/:rid/snapshots/:file", route(async (req, res) => {
     const entry = entryOf(req);
@@ -614,6 +631,7 @@ function toHttpError(err: unknown): { status: number; body: { error: string; cod
   if (err instanceof ChainAmbiguousError) return { status: 409, body: { error: `several files fit the ${err.direction} version; pick one by hand`, code: "ambiguous", candidates: err.candidates } };
   if (err instanceof ChainOutsideError) return { status: 403, body: { error: err.message, code: "outside_root" } };
   if (err instanceof HttpError) return { status: err.status, body: err.code ? { error: err.message, code: err.code } : { error: err.message } };
+  if (err instanceof AssetHttpError) return { status: err.status, body: { error: err.message, code: err.code } };
   if (err instanceof StoreError) {
     const status = err.code === "not_found" ? 404 : err.code === "conflict" ? 409 : 400;
     return { status, body: { error: err.message, code: err.code } };

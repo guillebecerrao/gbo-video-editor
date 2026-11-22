@@ -3,7 +3,7 @@
  * and which anchors, requests and choices fit the subject of a review. The server (P2), CLI/MCP (P6) and UI (P3/P4)
  * use them; nothing here touches the disk.
  */
-import type { AssetName } from "./project.js";
+import { classify, parseAssetName, type AssetName, type ClassifyOptions } from "./project.js";
 import type { PostBlock } from "./post.js";
 import { validateCopyTarget } from "./post.js";
 import { subjectKindOf, type Anchor, type CommentRequest, type Review } from "./schema.js";
@@ -84,5 +84,105 @@ export function validateChoice(review: Pick<Review, "subject">, variant: string 
   if (subject?.kind !== "image-set") return problem("invalid_choice", `a ${subjectKindOf(review)} review has no variants to choose from`);
   if (variant === null) return null;
   if (!subject.variants.some((v) => v.id === variant)) return problem("invalid_choice", `variant "${variant}" does not exist in this review`);
+  return null;
+}
+
+// ------------------------------------------------------------- files (BL-058) --
+
+/** Image files an image-set review accepts (PROTOCOL §10.1): by extension AND magic bytes (`sniffImage`); never svg. */
+export const ASSET_IMAGE_EXTENSIONS = ["jpg", "jpeg", "png", "webp"] as const;
+/** At most 40 MB per image (PROTOCOL §10.1). */
+export const MAX_ASSET_IMAGE_BYTES = 40 * 1024 * 1024;
+export type AssetImageType = "jpeg" | "png" | "webp";
+
+/**
+ * The parsed name of a file that can be the subject of an asset review: a versioned (`_vNN`), non-final cover/thumb
+ * image (`jpg|jpeg|png|webp`) or post text (`.md`). Null for videos, finals, sidecars, svg and anything else.
+ */
+export function reviewableAssetName(name: string): AssetName | null {
+  const parsed = parseAssetName(name);
+  if (!parsed.ok) return null;
+  const a = parsed.asset;
+  if (a.artifact === "video" || a.final || a.version == null || a.sidecar) return null;
+  if (a.artifact === "post") return a.ext === "md" && a.variant === null ? a : null;
+  return (ASSET_IMAGE_EXTENSIONS as readonly string[]).includes(a.ext) ? a : null;
+}
+
+/**
+ * May this project file be opened as an asset review (BL-058, sibling of `isReviewableVideo`)? A current or previous
+ * asset of the showcase (`entregas/<piece>/` or its `anteriores/`) that `reviewableAssetName` accepts. Lexical and pure.
+ */
+export function isReviewableAsset(relPath: string, opts: ClassifyOptions = {}): boolean {
+  const cls = classify(relPath, opts);
+  if (cls.class !== "current" && cls.class !== "previous") return false;
+  const name = relPath.slice(relPath.lastIndexOf("/") + 1);
+  return reviewableAssetName(name) !== null;
+}
+
+/** The artifact a file belongs to, without variant and version: `ia_charla_reel-1-hook_cover-9x16`. */
+export function artifactBaseOf(asset: Pick<AssetName, "topic" | "situation" | "piece" | "artifact">): string {
+  return `${asset.topic}_${asset.situation}_${asset.piece}_${asset.artifact}`;
+}
+
+/** The image type an extension promises (`jpg`/`jpeg` → jpeg). Null for anything an image-set does not accept. */
+export function imageTypeOfExt(ext: string): AssetImageType | null {
+  const e = ext.toLowerCase();
+  if (e === "jpg" || e === "jpeg") return "jpeg";
+  if (e === "png") return "png";
+  if (e === "webp") return "webp";
+  return null;
+}
+
+/** The image type the first bytes prove (JPEG SOI, PNG signature, RIFF/WEBP), or null (svg, html, anything else). */
+export function sniffImage(head: Uint8Array): AssetImageType | null {
+  if (head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return "jpeg";
+  const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  if (head.length >= 8 && png.every((b, i) => head[i] === b)) return "png";
+  const ascii = (from: number, to: number) => String.fromCharCode(...head.subarray(from, to));
+  if (head.length >= 12 && ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") return "webp";
+  return null;
+}
+
+export const IMAGE_CONTENT_TYPES: Readonly<Record<AssetImageType, string>> = Object.freeze({ jpeg: "image/jpeg", png: "image/png", webp: "image/webp" });
+
+/**
+ * Pixel size from the header of a sniffed image (PNG IHDR, JPEG SOFn, WebP VP8/VP8L/VP8X), or null when the header
+ * cannot tell. Reads only `head` (the first KBs are enough for every file a producer writes; else null).
+ */
+export function imageSize(head: Uint8Array): { width: number; height: number } | null {
+  const type = sniffImage(head);
+  const u16be = (i: number) => (head[i] << 8) | head[i + 1];
+  const u16le = (i: number) => head[i] | (head[i + 1] << 8);
+  const u24le = (i: number) => head[i] | (head[i + 1] << 8) | (head[i + 2] << 16);
+  const ok = (w: number, h: number) => (w > 0 && h > 0 ? { width: w, height: h } : null);
+  if (type === "png") {
+    if (head.length < 24) return null;
+    const w = ((head[16] << 24) >>> 0) + (head[17] << 16) + (head[18] << 8) + head[19];
+    const h = ((head[20] << 24) >>> 0) + (head[21] << 16) + (head[22] << 8) + head[23];
+    return ok(w, h);
+  }
+  if (type === "jpeg") {
+    let i = 2;
+    while (i + 9 < head.length) {
+      if (head[i] !== 0xff) return null;
+      const marker = head[i + 1];
+      if (marker === 0xff) { i++; continue; }
+      const len = u16be(i + 2);
+      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return ok(u16be(i + 7), u16be(i + 5));
+      if (len < 2) return null;
+      i += 2 + len;
+    }
+    return null;
+  }
+  if (type === "webp") {
+    if (head.length < 30) return null;
+    const chunk = String.fromCharCode(...head.subarray(12, 16));
+    if (chunk === "VP8X") return ok(u24le(24) + 1, u24le(27) + 1);
+    if (chunk === "VP8 ") return ok(u16le(26) & 0x3fff, u16le(28) & 0x3fff);
+    if (chunk === "VP8L") {
+      const b = head.subarray(21, 25);
+      return ok(1 + (((b[1] & 0x3f) << 8) | b[0]), 1 + (((b[3] & 0x0f) << 10) | (b[2] << 2) | ((b[1] & 0xc0) >> 6)));
+    }
+  }
   return null;
 }

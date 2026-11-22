@@ -99,6 +99,15 @@ describe("routeAction / mayCall — the route check before every route (BL-045)"
     // I1 (BL-087): owner and local; the reviewer's allowlist does not include them
     ["GET", "/api/me", "review"],
     ["GET", "/media/r1/previous", "review"],
+    // EP-004 (BL-058): choosing a variant and the asset media are reviewer actions on a review in scope
+    ["POST", "/api/reviews/r1/choice", "review"],
+    ["GET", "/media/r1/asset/b", "review"],
+    ["HEAD", "/media/r1/asset/b", "review"],
+    ["GET", "/media/r1/asset/post", "review"],
+    ["GET", "/media/r1/asset/ab", undefined],
+    ["GET", "/media/r1/asset/B", undefined],
+    ["POST", "/media/r1/asset/b", undefined],
+    ["GET", "/api/reviews/r1/choice", undefined],
     // unmapped: denied to remote principals
     ["GET", "/api/anything", undefined],
     ["DELETE", "/api/project", undefined],

@@ -902,7 +902,8 @@ the agent produces every version (optionally already with variants); Frameback s
 reviewer ask for variants and choose one.
 
 Status: the contract (schema, helpers, fixtures in `src/core/__fixtures__/assets/`) is fixed by BL-057 (EP-004 P1);
-the routes, media and CLI/MCP surfaces described in 10.5–10.7 land with P2 (server), P3/P4 (UI) and P6 (agent).
+the server (opening/creating asset reviews, 10.5 choice, 10.6 routes and media) by BL-058 (P2, `src/server/assets.ts`);
+the viewers land with P3/P4 (UI) and the rest of the agent surface of 10.7 with P6.
 
 ### 10.1 Files and where their reviews live
 
@@ -974,6 +975,11 @@ Rules (enforced by `Review` in `schema.ts`):
 - A variant whose file is missing when the review is opened keeps its slot with `fingerprint: null` (the UI shows a
   "missing file" placeholder without breaking the grid). The same "never overwrite under review" rule as §7 applies to
   every variant and to the post file.
+- Opening again (BL-058): a variant file that appeared since (a new letter of the same version) is added to `variants`;
+  a missing file that now exists gets its fingerprint; a file whose content changed answers `409 video_changed` unless
+  `--force`, which re-adopts it (`review.video_adopted`, `data.files`). A file that is not a real `jpg|png|webp` stays
+  in its slot and is shown as missing; if no variant is a real image, the review is not created. A carried `image`
+  target whose variant is not in the new set is flagged `missing: true`.
 
 ### 10.3 Anchors — `target` kinds `image` and `copy`
 
