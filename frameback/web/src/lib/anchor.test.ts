@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Comment, Timeline } from "@core/schema";
-import { buildAnchor, objectTarget, selectionTarget, sourceAt, suggestCategory, targetChipText, textOffsetIn, transcriptFor, type NodeLike } from "./anchor";
+import { buildAnchor, objectTarget, selectionTarget, sourceAt, suggestCategory, targetChipText, textOffsetIn, transcriptFor, transcriptSelection, type NodeLike } from "./anchor";
+import { resolveTargetTime } from "@core/script";
 import type { Script } from "@core/schema";
 import { FILTERS, filterCounts, hasUnansweredQuestion, isStale, matchesFilter, needsVerification, upsertComment } from "./comments";
 
@@ -159,3 +160,74 @@ describe("script targets", () => {
     expect(a).toEqual({ target: { kind: "decision", id: "d-1" } });
   });
 });
+
+// ---- BL-038 r2: selection -> highlight, time range and anchor ----
+describe("script selection -> highlight, time range and anchor", () => {
+  const W = { text: ["Every", "review", "round", "costs", "a", "day"], start: [0, 0.5, 1, 1.5, 2, 2.2], end: [0.4, 0.9, 1.4, 1.9, 2.1, 2.7] };
+  const placed = {
+    version: 3, title: "T",
+    sections: [{ id: "s-hook", title: "Hook", ranges: [{ start: 0, end: 3 }, { start: 5, end: 6 }] }],
+    animations: [], decisions: [], guidelines: [], directions: [],
+  } as unknown as Script;
+
+  it("maps words to the time they cover: first word start to last word end", () => {
+    const r = transcriptSelection(W, placed, false, "s-hook", 1, 3)!;
+    expect(r.selection).toEqual({ start: 0.5, end: 1.9 });
+    expect(r.target).toEqual({ kind: "transcript", id: "s-hook", quote: "review round costs", label: "Hook", scriptVersion: 3 });
+    expect(r.highlight).toEqual({ kind: "transcript", id: "s-hook", g0: 1, g1: 3 });
+    expect(r.clipped).toBe(false);
+  });
+  it("a single word is a range (its own duration), not a point", () => {
+    expect(transcriptSelection(W, placed, false, "s-hook", 2, 2)!.selection).toEqual({ start: 1, end: 1.4 });
+  });
+  it("auto-script selections carry no script version; invalid or inverted runs are rejected", () => {
+    expect(transcriptSelection(W, placed, true, "s-hook", 0, 1)!.target.scriptVersion).toBeNull();
+    expect(transcriptSelection(W, placed, false, "s-hook", 3, 1)).toBeNull();
+    expect(transcriptSelection(W, placed, false, "s-hook", 0, 99)).toBeNull();
+    expect(transcriptSelection(W, placed, false, "s-hook", -1, 2)).toBeNull();
+  });
+  it("highlight stops where the quote cap cuts the run", () => {
+    const long = { text: Array.from({ length: 200 }, () => "wordword"), start: Array.from({ length: 200 }, (_, i) => i), end: Array.from({ length: 200 }, (_, i) => i + 0.5) };
+    const r = transcriptSelection(long, placed, false, "s-hook", 0, 199)!;
+    expect(r.target.quote!.length).toBeLessThanOrEqual(500);
+    expect(r.highlight.kind === "transcript" && r.highlight.g1).toBeLessThan(199);
+    expect(r.selection!.end).toBe(r.highlight.kind === "transcript" ? r.highlight.g1 + 0.5 : -1);
+  });
+  it("a DOM selection of words gives the same highlight, span and target", () => {
+    const spans = W.text.map((t, i) => el({ w: String(i) }, [text(t)]));
+    const kids: NodeLike[] = []; spans.forEach((sp, i) => { kids.push(sp); if (i < 5) kids.push(text(" ")); });
+    el({ targetKind: "transcript", targetId: "s-hook" }, kids);
+    const r = selectionTarget({ startContainer: spans[1].childNodes[0], startOffset: 1, endContainer: spans[3].childNodes[0], endOffset: 2 }, W, placed, false)!;
+    expect(r.highlight).toEqual({ kind: "transcript", id: "s-hook", g0: 1, g1: 3 });
+    expect(r.selection).toEqual({ start: 0.5, end: 1.9 });
+  });
+  it("text selections highlight the trimmed offsets", () => {
+    const written = text("Every review round costs you a day.");
+    el({ targetKind: "text", targetId: "s-hook", targetField: "text" }, [written]);
+    const r = selectionTarget({ startContainer: written, startOffset: 5, endContainer: written, endOffset: 18 }, W, placed, false)!;
+    expect(r.highlight).toEqual({ kind: "text", id: "s-hook", field: "text", start: 6, end: 18 });
+    expect(r.selection).toBeUndefined();
+  });
+  it("time of a text fragment is its section's first placed range (non-transcript text)", () => {
+    const r = selectionTarget({ startContainer: text("x"), startOffset: 0, endContainer: text("x"), endOffset: 1 }, W, placed, false);
+    expect(r).toBeNull(); // detached node: no target, nothing to time
+    const target = { kind: "text" as const, id: "s-hook", field: "text" as const, quote: "review round", offsets: { start: 6, end: 18 } };
+    expect(resolveTargetTime(placed, target)).toEqual({ start: 0, end: 3 });
+  });
+  it("the comment carries BOTH the time of the selected words and the target (rule: time || target)", () => {
+    const sel = transcriptSelection(W, placed, false, "s-hook", 1, 3)!;
+    const a = buildAnchor({ start: sel.selection!.start, end: sel.selection!.end ?? null, region: null, entity: null, target: sel.target }, 24, timeline);
+    expect(a.time).toEqual({ start: 0.5, end: 1.9 });
+    expect(a.target).toMatchObject({ kind: "transcript", id: "s-hook", quote: "review round costs" });
+    expect(a.frame).toBe(12);
+  });
+  it("a text fragment's comment carries the section range and no transcript excerpt", () => {
+    const target = { kind: "text" as const, id: "s-hook", field: "text" as const, quote: "review round", offsets: { start: 6, end: 18 } };
+    const span = resolveTargetTime(placed, target)!;
+    const a = buildAnchor({ start: span.start, end: span.end ?? null, region: null, entity: null, target }, 24, timeline);
+    expect(a.time).toEqual({ start: 0, end: 3 });
+    expect(a.target?.kind).toBe("text");
+    expect(a.transcript).toBeUndefined();
+  });
+});
+

@@ -4,7 +4,9 @@ import type { Comment, Review } from "@core/schema";
 import { filterCounts } from "../lib/comments";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { NO_HOVER_QUERY } from "../lib/layout";
-import { ChevronIcon, HelpIcon, MoreIcon, SendIcon } from "./icons";
+import { navigate, onLinkClick } from "../lib/routes";
+import { useFrame } from "./AppShell";
+import { BackToIcon, ChevronIcon, HelpIcon, MoreIcon, SendIcon } from "./icons";
 
 interface TopBarProps {
   bundle: ReviewBundle;
@@ -35,6 +37,7 @@ export function TopBar({ bundle, review, comments, live, onProcess, onHelp, comp
         <span className="brand-mark" aria-hidden />
         <span className="brand-name">Frameback</span>
       </div>
+      <Crumb />
       <VersionSwitcher bundle={bundle} />
       <span className={`state state-${review.state}`}>{STATE_LABEL[review.state]}</span>
       {review.round > 1 && <span className="round" title="Feedback rounds on this version: it went up because the review was reopened">Round {review.round}</span>}
@@ -54,6 +57,28 @@ export function TopBar({ bundle, review, comments, live, onProcess, onHelp, comp
         <SendIcon /> Process review
       </button>
     </header>
+  );
+}
+
+/** `Project ▸ piece ▾` inside the project frame (BL-046); nothing outside it. The version switcher follows it. */
+function Crumb() {
+  const frame = useFrame();
+  if (!frame?.project) return null;
+  const { project, piece, pieces } = frame;
+  const current = pieces.find((p) => p.id === piece);
+  return (
+    <nav className="crumb" aria-label="Breadcrumb">
+      <a href={frame.items.find((i) => i.id === "review")?.href ?? frame.homeHref} onClick={(e) => onLinkClick(e, frame.items.find((i) => i.id === "review")?.href ?? frame.homeHref)} title={project.path}>{project.name}</a>
+      <span className="crumb-sep" aria-hidden>▸</span>
+      {pieces.length > 1 ? (
+        <select className="crumb-piece" aria-label="Piece" value={piece ?? ""} onChange={(e) => { const p = pieces.find((x) => x.id === e.target.value); if (p) navigate(p.href); }}>
+          {pieces.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+        </select>
+      ) : (
+        <span className="crumb-piece-label">{current?.label ?? piece ?? "video"}</span>
+      )}
+      <span className="crumb-sep" aria-hidden>▸</span>
+    </nav>
   );
 }
 
@@ -111,6 +136,7 @@ function CompactTopBar({ bundle, review, counts, live, onHelp }: {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const touch = useMediaQuery(NO_HOVER_QUERY);
+  const frame = useFrame();
 
   useEffect(() => {
     if (!open) return;
@@ -125,7 +151,10 @@ function CompactTopBar({ bundle, review, counts, live, onHelp }: {
   }, [open]);
 
   return (
-    <header className="topbar compact">
+    <header className={`topbar compact${frame ? " in-frame" : ""}`}>
+      {frame && (
+        <a className="icon-btn back-home" href={frame.homeHref} onClick={(e) => onLinkClick(e, frame.homeHref)} aria-label="Projects" title="Projects"><BackToIcon /></a>
+      )}
       <span className="brand-mark" aria-label="Frameback" role="img" />
       <VersionSwitcher bundle={bundle} />
       <span className="spacer" />
@@ -147,6 +176,11 @@ function CompactTopBar({ bundle, review, counts, live, onHelp }: {
               <div><dt>Applied</dt><dd className={counts.applied ? "c-applied" : ""}>{counts.applied}</dd></div>
               {counts.needs_info > 0 && <div><dt>Need info</dt><dd className="c-info">{counts.needs_info}</dd></div>}
             </dl>
+            {frame && frame.mode === "none" && frame.items.map((it) => (
+              <a key={it.id} className="menu-item" role="menuitem" href={it.href} aria-current={it.current ? "page" : undefined} onClick={(e) => { setOpen(false); onLinkClick(e, it.href); }}>
+                <it.icon /> {it.label}
+              </a>
+            ))}
             {!touch && (
               <button className="menu-item" role="menuitem" onClick={() => { setOpen(false); onHelp(); }}>
                 <HelpIcon /> Keyboard shortcuts

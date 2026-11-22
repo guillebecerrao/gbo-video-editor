@@ -65,6 +65,7 @@ import {
 import { mayCall, type Principal } from "./capabilities.js";
 import { mountFileRoutes } from "./files.js";
 import { mountProjectRoutes } from "./projects.js";
+import { mountUploadRoutes, type UploadOptions } from "./uploads.js";
 import { streamEvents } from "./sse.js";
 
 export interface AppOptions {
@@ -81,6 +82,8 @@ export interface AppOptions {
   limiter?: FailureLimiter;
   /** projects root (`frameback serve --root`); without it GET /api/projects answers `root.configured: false` */
   root?: string;
+  /** resumable uploads to raw/ (N7): `maxUploadBytes` from `--max-upload-gb`; tests inject the rest */
+  uploads?: UploadOptions;
 }
 
 const COMMENT_ID = /^c-\d{4,}$/;
@@ -420,8 +423,9 @@ export function createApp(opts: AppOptions): express.Express {
 
   // ---------------------------------------------------------------- projects --
 
-  const { index: projectIndex } = mountProjectRoutes(app, { registry, root: opts.root, summary });
-  mountFileRoutes(app, { index: projectIndex, registry });
+  const { index } = mountProjectRoutes(app, { registry, root: opts.root, summary });
+  mountUploadRoutes(app, { ...opts.uploads, index });
+  mountFileRoutes(app, { index, registry });
 
   // --------------------------------------------------------------- static UI --
 

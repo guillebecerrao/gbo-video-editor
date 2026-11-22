@@ -3,12 +3,12 @@
  * a browsable tree with breadcrumbs, the agent workshop folded, inline preview and download — and, on the phone,
  * "Save to phone" through the share sheet (iOS: "Save Video" to Photos), falling back to a normal download.
  *
- * Self-contained: it takes the project path, the principal and (optionally) a controlled directory, so the BL-046 frame
- * can mount it under `/p/<path>/files/<sub…>`. Until then `FilesEntry` gives it a temporary home at `/?files=<path>`.
+ * Self-contained: it takes the project path, the principal and (optionally) a controlled directory; the project frame
+ * (AppShell, BL-046) mounts it as the Files section at `/p/<path>/files/<sub…>`.
  * Names and text are rendered as text (React escapes); nothing here uses dangerouslySetInnerHTML.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { FileEntry, FilesListResponse, FilesSort, Principal, ProjectSummary } from "@core/api";
+import type { FileEntry, FilesListResponse, FilesSort, Principal } from "@core/api";
 import { api, ApiError } from "../api/client";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { usePhoneLayout } from "../hooks/usePhoneLayout";
@@ -36,9 +36,6 @@ import {
   type ShareNavigator,
 } from "../lib/files";
 import { ChevronIcon, CloseIcon, FrameNextIcon, FramePrevIcon } from "./icons";
-
-/** Pseudo-directory for the "Unclassified" access (files in the showcase folders whose names break the convention). */
-const UNCLASSIFIED = "\u0000unclassified";
 
 export interface FilesViewProps {
   /** project path, relative to the projects root */
@@ -77,8 +74,11 @@ function errorText(e: unknown): string {
 export function FilesView({ projectPath, principal, dir: dirProp, onDirChange, onBack }: FilesViewProps) {
   const [dirState, setDirState] = useState(dirProp ?? "");
   const dir = dirProp ?? dirState;
+  /** the "Unclassified" access: files in the showcase folders whose names break the convention (not a folder) */
+  const [inUnclassified, setInUnclassified] = useState(false);
   const go = useCallback(
     (d: string) => {
+      setInUnclassified(false);
       if (dirProp === undefined) setDirState(d);
       onDirChange?.(d);
     },
@@ -98,6 +98,7 @@ export function FilesView({ projectPath, principal, dir: dirProp, onDirChange, o
   const [project, setProject] = useState<{ name: string; unclassified: FileEntry[] } | null>(null);
   const [selected, setSelected] = useState<FileEntry | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const firstDir = useRef(true);
 
   // project facts: display name and the unclassified files (for the "Unclassified" access)
   useEffect(() => {
@@ -114,7 +115,7 @@ export function FilesView({ projectPath, principal, dir: dirProp, onDirChange, o
 
   // directory listing (first page); the unclassified pseudo-dir needs no request
   useEffect(() => {
-    if (principal === "reviewer" || dir === UNCLASSIFIED) return;
+    if (principal === "reviewer") return;
     let live = true;
     setLoading(true);
     setError(null);
@@ -136,9 +137,11 @@ export function FilesView({ projectPath, principal, dir: dirProp, onDirChange, o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectPath, dir, sort, principal]);
 
+  // focus the heading when the folder changes (not on first load: the frame owns the section focus)
   useEffect(() => {
+    if (firstDir.current) return void (firstDir.current = false);
     headingRef.current?.focus({ preventScroll: true });
-  }, [dir]);
+  }, [dir, inUnclassified]);
 
   const loadMore = async () => {
     if (!listing?.cursor) return;
@@ -163,11 +166,10 @@ export function FilesView({ projectPath, principal, dir: dirProp, onDirChange, o
 
   const shortcuts = listing?.shortcuts;
   const rootLabel = project?.name ?? projectPath.split("/").pop() ?? "Project";
-  const inUnclassified = dir === UNCLASSIFIED;
   const active = inUnclassified ? "unclassified" : activeShortcut(dir, shortcuts);
   const workshop = workshopShortcut(shortcuts);
   const entries = inUnclassified ? project?.unclassified ?? [] : listing && listing.dir === dir ? splitWorkshop(listing.entries, dir, workshop) : [];
-  const crumbs = inUnclassified ? [{ label: rootLabel, dir: "" }, { label: "Unclassified", dir: UNCLASSIFIED }] : breadcrumbs(dir, rootLabel);
+  const crumbs = inUnclassified ? [{ label: rootLabel, dir: "" }, { label: "Unclassified", dir: "\u0000" }] : breadcrumbs(dir, rootLabel);
   const files = entries.filter((e) => e.type === "file");
   const selIndex = selected ? files.findIndex((f) => f.path === selected.path) : -1;
   const env = { coarse, canShareFiles };
@@ -185,7 +187,7 @@ export function FilesView({ projectPath, principal, dir: dirProp, onDirChange, o
           )}
           <div className="files-title">
             <span className="files-project" title={projectPath}>{rootLabel}</span>
-            <h1 ref={headingRef} tabIndex={-1}>Files</h1>
+            <h2 ref={headingRef} tabIndex={-1}>Files</h2>
           </div>
           <div className="files-sort" role="group" aria-label="Sort">
             {(["name", "date"] as const).map((s) => (
@@ -202,7 +204,7 @@ export function FilesView({ projectPath, principal, dir: dirProp, onDirChange, o
               {SHORTCUT_LABELS[s.key]}
             </button>
           ))}
-          <button type="button" className="files-chip files-chip--warn" aria-current={inUnclassified ? "page" : undefined} onClick={() => go(UNCLASSIFIED)}>
+          <button type="button" className="files-chip files-chip--warn" aria-current={inUnclassified ? "page" : undefined} onClick={() => { setInUnclassified(true); setSelected(null); }}>
             Unclassified{project ? ` (${project.unclassified.length})` : ""}
           </button>
         </nav>
@@ -224,7 +226,7 @@ export function FilesView({ projectPath, principal, dir: dirProp, onDirChange, o
           {error && (
             <div className="files-empty" role="alert">
               <p>{error}</p>
-              {dir !== "" && <button type="button" onClick={() => go("")}>Back to the project</button>}
+              {(dir !== "" || inUnclassified) && <button type="button" onClick={() => go("")}>Back to the project</button>}
             </div>
           )}
           {!error && !inUnclassified && loading && !listing && <p className="files-empty muted">Loading…</p>}
@@ -509,87 +511,5 @@ function SaveToPhone({ entry, env, downloadUrl }: { projectPath: string; entry: 
       {state.s === "error" && <p className="files-hint files-hint--error" role="alert">{state.message}</p>}
       {route === "download" && env.coarse && !env.canShareFiles && <p className="files-hint">This browser cannot hand files to the share sheet; it downloads instead.</p>}
     </>
-  );
-}
-
-// ------------------------------------------------------- temporary entry ----
-
-/**
- * Temporary home of the Files view until the BL-046 frame lands: `/?files` (choose a project) and
- * `/?files=<project path>&dir=<sub>` (owner and local only; the server refuses reviewers). Back/forward follow the
- * folders through the URL.
- */
-export function FilesEntry() {
-  const read = () => {
-    const q = new URLSearchParams(location.search);
-    return { project: q.get("files") ?? "", dir: q.get("dir") ?? "" };
-  };
-  const [loc, setLoc] = useState(read);
-  useEffect(() => {
-    const onPop = () => setLoc(read());
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, []);
-  const push = (project: string, dir: string) => {
-    const q = new URLSearchParams();
-    q.set("files", project);
-    if (dir) q.set("dir", dir);
-    history.pushState(null, "", `/?${q}`);
-    setLoc({ project, dir });
-  };
-  if (!loc.project) return <ProjectPicker onPick={(p) => push(p, "")} />;
-  return <FilesView projectPath={loc.project} dir={loc.dir} onDirChange={(d) => push(loc.project, d)} onBack={() => push("", "")} />;
-}
-
-function ProjectPicker({ onPick }: { onPick: (path: string) => void }) {
-  const [list, setList] = useState<ProjectSummary[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [q, setQ] = useState("");
-  useEffect(() => {
-    api.projects().then(
-      (r) => (r.root.configured ? setList(r.projects) : setError("No projects root is configured. Start Frameback with `frameback serve --root <dir>`.")),
-      (e) => setError(errorText(e)),
-    );
-  }, []);
-  const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-  const shown = (list ?? []).filter((p) => !q || norm(p.name).includes(norm(q)) || norm(p.path).includes(norm(q)));
-  return (
-    <div className="files files--picker">
-      <div className="files-main">
-        <header className="files-head">
-          <div className="files-title">
-            <span className="files-project">Frameback</span>
-            <h1>Projects</h1>
-          </div>
-        </header>
-        <div className="files-search">
-          <input type="search" placeholder="Search projects" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search projects" />
-        </div>
-        <div className="files-scroll">
-          {error && <p className="files-empty" role="alert">{error}</p>}
-          {!error && !list && <p className="files-empty muted">Loading…</p>}
-          {list && shown.length === 0 && <p className="files-empty muted">{q ? `No projects match '${q}'` : "No projects under the root yet."}</p>}
-          <ul className="files-list">
-            {shown.map((p) => (
-              <li key={p.path}>
-                <button type="button" className="files-row" onClick={() => onPick(p.path)}>
-                  <span className="files-icon files-icon--dir" aria-hidden>▰</span>
-                  <span className="files-text">
-                    <span className="files-name">{p.name}</span>
-                    <span className="files-meta">
-                      <span className="files-path">{p.path}</span>
-                      {p.activityAt && <span>{formatDate(p.activityAt)}</span>}
-                    </span>
-                  </span>
-                  {p.hasFinal && <span className="files-badge files-badge--final">final ✓</span>}
-                  {!p.hasFinal && p.currentVersion != null && <span className="files-badge files-badge--version">v{String(p.currentVersion).padStart(2, "0")}</span>}
-                  <span className="files-go" aria-hidden><FrameNextIcon /></span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </div>
-    </div>
   );
 }

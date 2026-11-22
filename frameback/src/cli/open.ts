@@ -24,6 +24,8 @@ export interface OpenCommandOptions {
   /** hours the share key stays valid */
   shareTtl?: number;
   webhook?: string;
+  /** largest accepted upload to a project's raw/, in GB (default 8, max 50) */
+  maxUploadGb?: number;
 }
 
 /** How many consecutive ports to try after the requested one. */
@@ -198,7 +200,7 @@ export async function openCommand(videoArg: string, opts: OpenCommandOptions): P
 
       let server;
       try {
-        server = await startServer({ port, serveWeb: !opts.dev, dev: opts.dev, share: opts.share, shareTtlHours: opts.shareTtl });
+        server = await startServer({ port, serveWeb: !opts.dev, dev: opts.dev, share: opts.share, shareTtlHours: opts.shareTtl, maxUploadGb: opts.maxUploadGb });
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code === "EADDRINUSE") {
           // another `frameback open` may have just claimed this port: look at it again before moving on

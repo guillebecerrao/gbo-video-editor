@@ -7,6 +7,12 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- Resumable upload into a project's `raw/` (EP-006 N7, server side): `POST /api/project/uploads`, `PUT|GET|DELETE
+  /api/uploads/:id` (chunks ≤ 8 MiB with `Upload-Offset`; 409 with the real offset on a mismatch). Bytes go to a hidden
+  `.part` and are hard-linked to the final name only when complete, so a file in `raw/` is never partial and an
+  existing name is never overwritten (`-2`, `-3`…). Sanitised names with an extension allowlist (415), `--max-upload-gb`
+  (default 8, max 50; 413), 507 below 2 GiB free, 429 above 4 sessions per principal / 16 in total, sessions survive a
+  restart and expire after 24 h idle. Owner and local only; a session belongs to the principal that created it.
 - `frameback adopt <dir> [--json]` (EP-006 N10): prints the plan (dry-run, writes nothing) to move an in-progress project
   into the project template: moves only (never renames, deletes or overwrites), each version with its sidecars and
   `review/<stem>/`, `review.json` path rewrites, conflicts/untouched with reasons, and a `planHash`. Applying and undo

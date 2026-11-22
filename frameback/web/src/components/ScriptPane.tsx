@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type {
   Script, ScriptAnimation, ScriptDecision, ScriptDirection, ScriptGuideline, ScriptStatus, Timeline,
 } from "@core/schema";
@@ -12,6 +12,8 @@ import type { Comment, ScriptTarget, TimeSpan } from "@core/schema";
 import { indexScriptComments, textMarks, wordComments } from "../lib/script-comments";
 import { ObjectActions, Proposals, ScriptCommentsProvider, SelectionAffordance, buildApi, useScriptComments, useScriptFocus, type ScriptFocus } from "./ScriptComments";
 import { indexProposals } from "../lib/script-proposals";
+import { getHighlightState, splitPieces, subscribeHighlight, textRangeIn, wordRangeIn } from "../lib/script-highlight";
+import { useTouchSelection } from "../hooks/useTouchSelection";
 import { TimeStore } from "../hooks/useVideo";
 import { useScriptVersions, VersionBanner, VersionSelector, type ScriptVersionsState } from "./ScriptVersions";
 
@@ -352,11 +354,19 @@ function ScriptReader({ view, status, warnings, fps, video, onSeek, surface, foc
 
   // ---- clicks: words, section titles, timecodes and animations seek (delegated: no handler per word)
   const seekTo = (t: number) => { setPaused(false); onSeek(t); };
+  const ctx = useScriptComments();
+  const touch = useTouchSelection({ scroller, view, enabled: !!ctx && !ctx.readOnly });
   const onClick = (e: React.MouseEvent) => {
+    if (touch.consumeClick()) return; // the click that follows a long-press selection is not a seek
     if (window.getSelection()?.toString()) return; // selecting text, not seeking (BL-038 comments on selections)
     const el = e.target as HTMLElement;
     const w = el.closest<HTMLElement>("[data-w]");
-    if (w) return seekTo(words.start[Number(w.dataset.w)]);
+    if (w) {
+      const sid = w.closest<HTMLElement>('[data-target-kind="transcript"]')?.dataset.targetId ?? null;
+      if (touch.tap(Number(w.dataset.w), sid)) return; // a touch selection is open: the tap moves its end
+      return seekTo(words.start[Number(w.dataset.w)]);
+    }
+    touch.drop();
     const s = el.closest<HTMLElement>("[data-seek]");
     if (s && !(s as HTMLButtonElement).disabled && s.dataset.seek) seekTo(Number(s.dataset.seek));
   };
@@ -613,9 +623,14 @@ const SectionRow = memo(function SectionRow({ idx, row, fps }: { idx: number; ro
 const Para = memo(function Para({ idx, row, words }: { idx: number; row: Extract<ScriptRow, { kind: "para" }>; words: WordIndex }) {
   const spans: ReactNode[] = [];
   const marked = wordComments(useScriptComments()?.index.byKey.get(`transcript:${row.sectionId}`), words, row.w0, row.w1);
+  // Frameback's own highlight of the words being commented (not the native selection)
+  const selKey = useSyncExternalStore(subscribeHighlight, () => wordRangeIn(getHighlightState().highlight, row.sectionId, row.w0, row.w1)?.join("-") ?? "", () => "");
+  const sel = selKey ? selKey.split("-").map(Number) : null;
   for (let gi = row.w0; gi < row.w1; gi++) {
     const ids = marked?.get(gi);
-    spans.push(<span key={gi} data-w={gi} {...(ids ? { className: "cm", "data-cids": ids.join(" ") } : {})}>{words.text[gi]}</span>, " ");
+    const on = !!sel && gi >= sel[0] && gi <= sel[1];
+    const cls = `${ids ? "cm" : ""}${on ? `${ids ? " " : ""}fb-sel${gi === sel![0] ? " fb-sel-first" : ""}${gi === sel![1] ? " fb-sel-last" : ""}` : ""}`;
+    spans.push(<span key={gi} data-w={gi} {...(cls ? { className: cls } : {})} {...(ids ? { "data-cids": ids.join(" ") } : {})}>{words.text[gi]}</span>, " ");
   }
   return (
     <p className="sp-row sp-para" data-row={idx} data-para-start={row.start} data-target-kind="transcript" data-target-id={row.sectionId} tabIndex={0}>
@@ -627,14 +642,16 @@ const Para = memo(function Para({ idx, row, words }: { idx: number; row: Extract
 /** A text field with its commented fragments underlined (`data-cids` = the comments on that stretch). */
 function MarkedText({ text, sectionId, field }: { text: string; sectionId: string; field: string }) {
   const marks = textMarks(text, useScriptComments()?.index.byKey.get(`text:${sectionId}`), field);
-  if (!marks.length) return <>{text}</>;
-  const out: ReactNode[] = [];
-  let at = 0;
-  marks.forEach((m, i) => {
-    if (m.start > at) out.push(text.slice(at, m.start));
-    out.push(<mark key={i} className="cm" data-cids={m.ids.join(" ")}>{text.slice(m.start, m.end)}</mark>);
-    at = m.end;
-  });
-  if (at < text.length) out.push(text.slice(at));
-  return <>{out}</>;
+  const selKey = useSyncExternalStore(subscribeHighlight, () => (getHighlightState().phase === "locked" ? textRangeIn(getHighlightState().highlight, sectionId, field) : null)?.join("-") ?? "", () => "");
+  const sel = selKey ? (selKey.split("-").map(Number) as [number, number]) : null;
+  if (!marks.length && !sel) return <>{text}</>;
+  return (
+    <>
+      {splitPieces(text, marks, sel).map((p, i) => {
+        const t = text.slice(p.start, p.end);
+        if (!p.ids && !p.sel) return t;
+        return <mark key={i} className={`${p.ids ? "cm" : ""}${p.sel ? `${p.ids ? " " : ""}fb-sel` : ""}`} {...(p.ids ? { "data-cids": p.ids.join(" ") } : {})}>{t}</mark>;
+      })}
+    </>
+  );
 }

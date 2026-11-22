@@ -11,6 +11,8 @@ export interface ServeCommandOptions {
   port: number;
   open: boolean;
   dev?: boolean;
+  /** largest accepted upload to raw/, in GB (default 8, max 50) */
+  maxUploadGb?: number;
 }
 
 const PORT_SPAN = 10;
@@ -42,7 +44,7 @@ export async function serveCommand(opts: ServeCommandOptions): Promise<void> {
     if (!(await portFree(port))) continue;
     let server;
     try {
-      server = await startServer({ port, serveWeb: !opts.dev, dev: opts.dev, root });
+      server = await startServer({ port, serveWeb: !opts.dev, dev: opts.dev, root, maxUploadGb: opts.maxUploadGb });
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === "EADDRINUSE") continue;
       throw e;
