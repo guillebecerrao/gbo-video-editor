@@ -148,13 +148,21 @@ export const ScriptTarget = z
     }
   });
 
+/** Anchor scopes (BL-080). `video`: a general comment about the whole video, with no time and no script target. */
+export const ANCHOR_SCOPES = ["video"] as const;
+export const AnchorScope = z.enum(ANCHOR_SCOPES);
+
 /**
- * A comment is anchored to a time span, to a script target, or both (rule: `time || target`).
+ * A comment is anchored to a time span, to a script target, or both (rule: `time || target || scope`).
  * `time` is filled whenever it can be derived from the target (see docs/PROTOCOL.md §8); it is absent only for
  * targets without a place in the video (global items, omitted sections). `region` and `frame` require `time`.
+ * `scope: "video"` (BL-080, PROTOCOL §8.8) is a general comment about the whole video: it carries nothing else
+ * (no time, frame, region, entity, source, transcript or target).
  */
 export const Anchor = z
   .object({
+    /** BL-080: "video" = about the whole video (a general comment); omitted for every other anchor */
+    scope: AnchorScope.optional(),
     time: TimeSpan.optional(),
     frame: z.number().int().nonnegative().optional(),
     region: Region.optional(),
@@ -164,8 +172,14 @@ export const Anchor = z
     target: ScriptTarget.nullable().optional(),
   })
   .superRefine((a, ctx) => {
+    if (a.scope === "video") {
+      for (const k of ["time", "frame", "region", "entity", "source", "transcript", "target"] as const) {
+        if (a[k] != null) ctx.addIssue({ code: "custom", path: [k], message: `${k} is not allowed with scope "video" (a general comment has no place in the video)` });
+      }
+      return;
+    }
     if (a.time == null) {
-      if (a.target == null) ctx.addIssue({ code: "custom", path: ["time"], message: "anchor needs time or target" });
+      if (a.target == null) ctx.addIssue({ code: "custom", path: ["time"], message: "anchor needs time, target or scope" });
       if (a.region != null) ctx.addIssue({ code: "custom", path: ["region"], message: "region requires time" });
       if (a.frame != null) ctx.addIssue({ code: "custom", path: ["frame"], message: "frame requires time" });
     }

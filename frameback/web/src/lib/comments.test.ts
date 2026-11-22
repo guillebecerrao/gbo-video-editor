@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Comment } from "@core/schema";
-import { firstLine, hasUnansweredQuestion, isResolved, partitionResolved, isAnsweredWaiting, isCarriedOpen, needsVerification } from "./comments";
+import { firstLine, hasUnansweredQuestion, isGeneral, isResolved, partitionResolved, isAnsweredWaiting, isCarriedOpen, needsVerification, sortByTime } from "./comments";
 
 const base = (over: Record<string, unknown>) => ({
   id: "c-0001",
@@ -47,5 +47,20 @@ describe("resolved grouping", () => {
   it("takes the first non-empty line", () => {
     expect(firstLine("\n  hello\nworld")).toBe("hello");
     expect(firstLine("")).toBe("");
+  });
+});
+
+describe("general comments (BL-080)", () => {
+  const at = (id: string, anchor: Record<string, unknown>) => base({ id, anchor });
+  it("are pinned first, before timed and script-only comments", () => {
+    const list = [
+      at("c-0001", { time: { start: 5 } }),
+      at("c-0002", { target: { kind: "decision", id: "d-1" } }),
+      at("c-0003", { scope: "video" }),
+      at("c-0004", { time: { start: 1 } }),
+      at("c-0005", { scope: "video" }),
+    ];
+    expect(sortByTime(list).map((c) => c.id)).toEqual(["c-0003", "c-0005", "c-0004", "c-0001", "c-0002"]);
+    expect(list.filter(isGeneral).map((c) => c.id)).toEqual(["c-0003", "c-0005"]);
   });
 });

@@ -1,5 +1,5 @@
 /** Human-readable one-line renderings used by `watch --text` and `list`. */
-import { formatSpan, formatTarget, fromReview, isStale, type Comment, type Event } from "../core/index.js";
+import { formatSpan, formatTarget, fromReview, isStale, WHOLE_VIDEO, type Comment, type Event } from "../core/index.js";
 
 export function truncate(text: string, max = 80): string {
   const flat = text.replace(/\s+/g, " ").trim();
@@ -19,6 +19,7 @@ function proposalText(p: Data): string {
 function commentSummary(d: Data, reviewDir: string): string {
   const parts: string[] = [];
   if (d.priority || d.category) parts.push(`[${[d.priority, d.category].filter(Boolean).join("/")}]`);
+  if (d.scope === "video") parts.push(WHOLE_VIDEO);
   if (d.time) parts.push(formatSpan(d.time));
   if (d.target) parts.push(formatTarget(d.target));
   if (d.region) parts.push(`region(${d.region.shape})`);
@@ -84,7 +85,7 @@ export function formatCommentRow(c: Comment, reviewDir: string): string {
   const snapshot = c.snapshot ? ` snapshot=${fromReview(reviewDir, c.snapshot)}` : "";
   return [
     c.id,
-    c.anchor.time ? formatSpan(c.anchor.time) : c.anchor.target ? formatTarget(c.anchor.target) : formatSpan(undefined),
+    c.anchor.scope === "video" ? WHOLE_VIDEO : c.anchor.time ? formatSpan(c.anchor.time) : c.anchor.target ? formatTarget(c.anchor.target) : formatSpan(undefined),
     c.priority,
     c.action ? `${c.category}/${c.action}` : c.category,
     `agent=${c.agent.status}`,

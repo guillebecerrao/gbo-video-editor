@@ -130,6 +130,17 @@ describe("S1 · remote allowlist (peer with a valid key)", () => {
     expect((await send(`/api/reviews/${rid}/reopen`, { method: "POST" })).status).toBe(200);
     expect((await send(`/api/reviews/${rid}/comments/${id}`, { method: "DELETE" })).status).toBe(200);
   });
+  it("can write a general comment about the whole video (BL-080); scope plus a time is 400", async () => {
+    const created = await send(`/api/reviews/${rid}/comments`, { method: "POST", json: { comment: { anchor: { scope: "video" }, category: "pacing", body: "too slow overall" } } });
+    expect(created.status).toBe(201);
+    const c = JSON.parse(created.body) as { id: string; anchor: unknown; snapshot: unknown };
+    expect(c.anchor).toEqual({ scope: "video" });
+    expect(c.snapshot).toBeNull();
+    const bad = await send(`/api/reviews/${rid}/comments`, { method: "POST", json: { comment: { anchor: { scope: "video", time: { start: 0 } }, category: "pacing", body: "x" } } });
+    expect(bad.status).toBe(400);
+    expect(bad.body).toContain("not allowed with scope");
+    expect((await send(`/api/reviews/${rid}/comments/${c.id}`, { method: "DELETE" })).status).toBe(200);
+  });
   it("script versions (BL-042): readable only inside the shared review's chain, never writable", async () => {
     const dir = path.join(tmp, "chain");
     await fs.mkdir(dir);

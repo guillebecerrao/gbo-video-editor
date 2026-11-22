@@ -7,6 +7,14 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- General comments about the whole video (BL-080, PROTOCOL §3.1): `anchor: { "scope": "video" }`, with no time, frame,
+  region, entity, source, transcript or target (rule now `time || target || scope`). **+ General comment** in the
+  comments panel (desktop) and in the Comments tab of the phone sheet; pinned at the top of the list with a "Whole
+  video" tag and no timeline marker; counted by Process review. Agents see `scope: "video"` in event summaries
+  (`scope: null` on every other comment), `list`/`show --json`, the Markdown export and MCP (`frameback_get_review`
+  lists them first); `watch --text` and `list` print `whole-video`. Carried to the next version unchanged (`identity`/
+  `exact`, never `lost`). Compatibility: frameback ≤ 0.1.2 readers do not crash: `watch` streams the event without a
+  time, while `list`/MCP skip the comment as unreadable (as they already do for script-only comments); upgrade to see it.
 - Resumable upload into a project's `raw/` (EP-006 N7, server side): `POST /api/project/uploads`, `PUT|GET|DELETE
   /api/uploads/:id` (chunks ≤ 8 MiB with `Upload-Offset`; 409 with the real offset on a mismatch). Bytes go to a hidden
   `.part` and are hard-linked to the final name only when complete, so a file in `raw/` is never partial and an

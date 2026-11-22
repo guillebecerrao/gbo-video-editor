@@ -19,7 +19,7 @@ import { useReview, type ReviewApi } from "./hooks/useReview";
 import { useToasts } from "./hooks/useToasts";
 import { useVideo } from "./hooks/useVideo";
 import { buildAnchor, entityRef, type Draft, type Marks } from "./lib/anchor";
-import { canEdit, isResolved } from "./lib/comments";
+import { canEdit, isGeneral, isResolved } from "./lib/comments";
 import { captureSnapshot } from "./lib/snapshot";
 import { LS_PANEL_MAX, LS_PANEL_RATIO, LS_TIMELINE_MAX_RATIO, DRAWER_QUERY, MOBILE_QUERY, SPLIT_MIN_WIDTH, SPLIT_QUERY, effectiveMode, layoutKey } from "./lib/layout";
 import { usePhoneLayout } from "./hooks/usePhoneLayout";
@@ -140,6 +140,8 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   const video = useVideo(fps, review.video.duration ?? bundle.timeline?.duration ?? null);
   const duration = video.duration || review.video.duration || bundle.timeline?.duration || 0;
   const editable = canEdit(review.state);
+  // general comments (BL-080) are about the whole video: no marker on either timeline
+  const timelineComments = useMemo(() => comments.filter((c) => !isGeneral(c)), [comments]);
   const { landscape, keyboardOpen, w: vpW, h: vpH } = usePhoneLayout();
   const mobile = useMediaQuery(MOBILE_QUERY) || landscape;
   // Script layout (BL-036): desktop and tablet only; the phone shows the script as a Sheet tab instead.
@@ -243,7 +245,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   const setMark = (which: "in" | "out") => {
     if (!editable) return;
     const t = video.time.get();
-    if (draft?.target) return; // a script target owns the time
+    if (draft?.target || draft?.scope) return; // a script target owns the time; a general comment has none
     if (draft) {
       setDraft(which === "in"
         ? { ...draft, start: t, end: draft.end != null && draft.end > t ? draft.end : null }
@@ -258,7 +260,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
 
   const onRange = (start: number, end: number) => {
     if (!editable) return;
-    if (draft?.target) return seek(start);
+    if (draft?.target || draft?.scope) return seek(start);
     if (draft) setDraft({ ...draft, start, end });
     else setMarks({ in: start, out: end });
     seek(start);
@@ -269,7 +271,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
     seek(item.start);
     if (!track) return;
     if (!editable) { lockedHint(); return; }
-    if (draft?.target) return; // a script target owns the time: no entity on top of it
+    if (draft?.target || draft?.scope) return; // a script target owns the time / a general comment has none: no entity on top of it
     startComposing({ start: item.start, end: item.end != null && item.end > item.start ? item.end : null, entity: entityRef(track, item) });
   };
 
@@ -302,6 +304,12 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
     if (c.anchor.time) seek(c.anchor.time.start);
     const target = c.anchor.target;
     if (target && !target.missing) setScriptFocus((f) => ({ n: (f?.n ?? 0) + 1, commentId: c.id, target, time: c.anchor.time ?? null }));
+  };
+
+  // ---- general comment about the whole video (BL-080): no time, no target, no snapshot, no timeline marker
+  const startGeneral = () => {
+    if (!editable) { lockedHint(); return; }
+    startComposing({ scope: "video", timeless: true, start: 0, end: null, region: null, entity: null, target: null });
   };
 
   // ---- commenting from the script (BL-038)
@@ -507,6 +515,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
       embedded={mobile}
       script={bundle.script}
       onAcceptProposal={acceptProposal}
+      onGeneralComment={startGeneral}
     />
   );
 
@@ -567,7 +576,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
             <div className="m-timeline-slot">
               <MobileTimeline
                 rid={rid} video={video} videoUrl={bundle.videoUrl} fps={fps} duration={duration} timeline={bundle.timeline}
-                comments={comments} focusId={focusId} selection={selection} editable={editable}
+                comments={timelineComments} focusId={focusId} selection={selection} editable={editable}
                 landscape={landscape}
                 onSeek={seek} onFocusComment={focusById}
                 onComposeRange={(start, end, entity) => startComposing({ start, end, ...(entity ? { entity } : {}) })}
@@ -608,7 +617,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
             timelineInfo={review.timeline}
             fps={fps}
             duration={duration}
-            comments={hideResolved ? comments.filter((c) => !isResolved(c) || c.id === focusId) : comments}
+            comments={hideResolved ? timelineComments.filter((c) => !isResolved(c) || c.id === focusId) : timelineComments}
             time={video.time}
             selection={selection}
             entity={draft?.entity ?? null}

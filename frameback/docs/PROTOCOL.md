@@ -56,6 +56,7 @@ lock with `seq = last seq + 1` (starting at 1).
 
   // ---- human fields (written by the UI / reviewer) ----
   "anchor": {
+    // "scope": "video",                         // optional; ONLY for a general comment about the whole video — §3.1
     "time": { "start": 12.48, "end": 15.2 },    // seconds in THIS video. end omitted/null => a point in time
     "frame": 299,                                // optional frame index of start (if fps known)
     "region": { "shape": "rect", "x": 0.52, "y": 0.10, "w": 0.30, "h": 0.25 },  // optional; normalized 0–1
@@ -99,11 +100,45 @@ lock with `seq = last seq + 1` (starting at 1).
 ```
 
 Rules:
-- `anchor.time` is required unless `anchor.target` is present (rule: `time || target`). `region` and `frame` require
-  `time`. Consumers must tolerate a comment without `time` when it has a `target` (see §8.6).
+- `anchor.time` is required unless `anchor.target` is present or `anchor.scope` is `"video"` (rule:
+  `time || target || scope`). `region` and `frame` require `time`. Consumers must tolerate a comment without `time`
+  when it has a `target` (see §8.6) or `scope: "video"` (see §3.1).
 - The UI never writes `agent.*`; agents never write human fields except appending to `thread`.
 - New comments start with `human.status = "open"` and `agent.status = "pending"`.
 - `deleted` comments stay on disk (soft delete) so agents can undo prepared work.
+
+### 3.1 General comments — `anchor.scope: "video"`
+
+A **general comment** is about the whole video, not a moment or a script object ("the pace drags overall", "the
+music is too loud everywhere"). Its anchor is exactly:
+
+```jsonc
+"anchor": { "scope": "video" }
+```
+
+- `scope` is optional and its only value is `"video"`. With it, the anchor carries **nothing else**: `time`,
+  `frame`, `region`, `entity`, `source`, `transcript` and `target` are rejected (`400`, `<field> is not allowed with
+  scope "video"`). There is no snapshot.
+- Agents treat it as applying **across the whole cut**: event summaries, `list --json`, `show --json` and the MCP
+  tools carry `scope: "video"` explicitly (event summaries and MCP compact comments carry `scope: null` for every
+  other comment). `watch --text`, `list` and `show` print `whole-video` instead of a timecode; the Markdown export
+  heads it `Whole video (general comment)` and adds `- Scope: whole video (general comment: no time, no script target)`.
+- Order: general comments come **first** (store listings, `list`, MCP `frameback_get_review`, the UI), then timed
+  comments by time, then script-only comments.
+- The UI shows them pinned at the top of the comments panel with a "Whole video" tag and **no marker on the
+  timeline**. The reviewer creates them with **+ General comment** (comments panel on desktop, Comments tab of the
+  sheet on the phone); a remote `--share` reviewer can too (same route, `POST …/comments`).
+- They follow the normal lifecycle: statuses, threads, edits (`PATCH` may keep or set `{ "scope": "video" }`; a
+  `PATCH` that turns a general comment into a timed one, or back, is allowed and bumps `revision`), counted by
+  **Process review** like any other comment.
+- Carry-over (§7): a general comment always keeps its anchor in the next version (`carriedFrom.remap =
+  { method: "identity", status: "exact" }`, no `carriedFrom.time`); it is never `lost`. Like every comment, it is not
+  carried once the reviewer marked it `verified` or `resolved_by_human`.
+- **Compatibility.** Readers that predate `scope` (frameback ≤ 0.1.2 and anything validating `time` as required) do
+  not crash: `watch --json` / `--text` stream the event with no `time` (the 0.1.2 text formatter prints no
+  timecode), while 0.1.2 `list`, `show` and MCP skip or reject the comment file as unreadable (`list` skips files it
+  cannot parse; `show <id>` fails for that one comment). Script-only comments (§8.6) already behave this way. Agents
+  must upgrade to see general comments in `list` / MCP.
 
 ## 4. Events — `events.ndjson`
 
@@ -112,7 +147,7 @@ Every line: `{ "seq": 12, "at": "ISO", "type": "<type>", "review": "<stem>", "co
 | type | actor | when | data |
 |------|-------|------|------|
 | `review.opened` | system | review dir created / UI opened | `{ video }` |
-| `comment.created` | human | comment sent | summary: `{ time, region, entity, source, transcript, target, category, action, priority, body, snapshot, revision }` (`time` absent for script-only anchors; `target` null when none) |
+| `comment.created` | human | comment sent | summary: `{ scope, time, region, entity, source, transcript, target, category, action, priority, body, snapshot, revision }` (`scope` is `"video"` for a general comment (§3.1), else null; `time` absent for script-only and general anchors; `target` null when none) |
 | `comment.carried` | system | copied from previous version for verification (no rework!) | `{ from: {review, id, time}, agentStatus, remap: {method, status}, …summary }` |
 | `comment.updated` | human | body/anchor/category/priority edited | `{ fields: [...], …summary }` |
 | `comment.deleted` | human | soft delete | `{ status, body, time, agentStatus }` |
@@ -245,7 +280,7 @@ items that carry `source`). Output time `t` → the old cut containing `t` → `
 stored) → the new cut with the same source name whose source range contains `srcT` (nearest in cut order if several)
 → new output time. Spans map both ends; a partly surviving span is clamped to the surviving part.
 `carriedFrom.remap.method` is `source`, or `identity` (times kept as-is) when either timeline has no cuts with source info
-or the anchor has no time, or `target` when the anchor was moved through its script target (§8.8).
+or the anchor has no time (including general comments, `scope: "video"`, §3.1: always `identity`/`exact`), or `target` when the anchor was moved through its script target (§8.8).
 `status` is `exact`; `clamped` (part of the span was cut or reordered); or `lost` (the content was removed: `anchor.time`
 then holds the nearest surviving neighbour position and `anchor.entity` is dropped). `carriedFrom.time` keeps the original
 anchor time. `anchor.frame` is recomputed from the review's fps when known, else dropped; `region` is untouched; `entity` is

@@ -68,8 +68,9 @@ export function Composer({ draft, fps, timeline, onChange, onSend, onCancel, onB
   const anchor = buildAnchor(draft, fps, timeline);
   const isRange = anchor.time?.end != null;
   const target = draft.target ?? null;
-  // a script target owns the time: derived from the object, not nudged or re-marked here
-  const timeLocked = target != null;
+  const general = draft.scope === "video";
+  // a script target owns the time; a general comment (BL-080) has none
+  const timeLocked = target != null || general;
   const canSend = body.trim().length > 0 && !sending;
 
   const nudge = (delta: number) => {
@@ -92,6 +93,11 @@ export function Composer({ draft, fps, timeline, onChange, onSend, onCancel, onB
   const form = (
     <form className={`composer${compact ? " compact" : ""}`} onSubmit={(e) => { e.preventDefault(); void send(); }} aria-label="New comment">
       <div className="anchor-chips">
+        {general && (
+          <Chip label="General">
+            <span data-general-chip>Whole video</span>
+          </Chip>
+        )}
         {target && (
           <Chip label={targetKindLabel(target.kind)} onClear={draft.timeless || floating ? undefined : () => onChange({ ...draft, target: null })}>
             <span className="anchor-target" data-target-chip>{targetChipText(target)}</span>
@@ -161,7 +167,7 @@ export function Composer({ draft, fps, timeline, onChange, onSend, onCancel, onB
         onKeyDown={(e) => {
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send(); }
         }}
-        placeholder="What should change? Be specific — the agent reads the frame and this text."
+        placeholder={general ? "What should change across the whole video? (pace, tone, music, length…)" : "What should change? Be specific — the agent reads the frame and this text."}
         rows={3}
         aria-label="Comment text"
       />

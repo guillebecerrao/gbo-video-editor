@@ -27,6 +27,9 @@ export function formatSpan(time: Comment["anchor"]["time"]): string {
   return time.end != null ? `${formatTimecode(time.start)}–${formatTimecode(time.end)}` : formatTimecode(time.start);
 }
 
+/** Token used in text renderings for a general comment about the whole video (anchor `scope: "video"`, BL-080). */
+export const WHOLE_VIDEO = "whole-video";
+
 /**
  * Short readable form of a script target: `§s-hook "costs you a day"` for sections / text / transcript, and
  * `decision d-001` for the other kinds. `missing` is flagged (the object is gone in this version's script).
@@ -100,13 +103,14 @@ export async function exportReview(reviewDir: string, format: "md" | "json" = "m
 /** Markdown block for one comment (used by the export and by `frameback show`). */
 export async function renderComment(reviewDir: string, c: Comment): Promise<string[]> {
   const a = c.anchor;
-  const head = [c.id, a.time ? formatSpan(a.time) : a.target ? formatTarget(a.target) : formatSpan(a.time), c.priority, c.action ? `${c.category}/${c.action}` : c.category];
+  const head = [c.id, a.scope === "video" ? "Whole video (general comment)" : a.time ? formatSpan(a.time) : a.target ? formatTarget(a.target) : formatSpan(a.time), c.priority, c.action ? `${c.category}/${c.action}` : c.category];
   const out = [`### ${head.join(" · ")}`, ""];
   const flags = [isStale(c) ? "STALE (the reviewer edited this after the agent acted)" : null, c.carriedFrom ? `carried from ${c.carriedFrom.review}/${c.carriedFrom.id} — verify` : null, c.human.status !== "open" ? `human: ${c.human.status}` : null]
     .filter(Boolean);
   if (flags.length) out.push(`**${flags.join(" · ")}**`, "");
   out.push(c.body.trim());
   const meta: string[] = [];
+  if (a.scope === "video") meta.push("- Scope: whole video (general comment: no time, no script target)");
   if (a.region) {
     meta.push(
       a.region.shape === "rect"

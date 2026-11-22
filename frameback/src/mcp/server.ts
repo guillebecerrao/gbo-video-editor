@@ -47,6 +47,7 @@ const INSTRUCTIONS = [
   "4. When review.submitted arrives, set the state to processing, finish the remaining comments, render once, mark them applied.",
   "5. Finish with frameback_set_review_state delivered (nextVideo = the new, existing file). Never edit human fields; keep replies short.",
   "Comments may point at the video's script (target: section, text, decision, animation...) with or without a time: call frameback_get_script to see exactly what the reviewer saw (sections, decisions, directions, animations). Record decisions in the NEXT version of your script, never in the frozen copy.",
+  "General comments: scope \"video\" (compact comments, event data) means the comment is about the WHOLE video: it has no time and no target; listed first. Apply it across the whole cut, not at one moment.",
   "Script change proposals: for a POINT change (a sentence, a section title, a card label, a guideline) pass proposal {target:{kind,id,field?}, before, after} to frameback_update_comment; before must be copied exactly from the frozen script (or a part of it). The reviewer may accept it (event comment.proposal_accepted): then record it in the NEXT script version as a decision with origin {review, comment}. Big rewrites go in plan, not in a proposal.",
   "Pass actors:[\"human\",\"system\"] to frameback_wait_for_events to skip the echoes of your own updates.",
   "Starting a review (`frameback open <video>`) and carrying comments to a new version need the CLI; MCP only works on existing reviews.",
@@ -75,6 +76,8 @@ const failure = (e: unknown): CallToolResult => ({
 function compactComment(c: Comment) {
   return {
     id: c.id,
+    /** "video" = a general comment about the whole video (no time, no target); null otherwise */
+    scope: c.anchor.scope ?? null,
     time: c.anchor.time,
     category: c.category,
     action: c.action ?? null,
@@ -167,7 +170,7 @@ export function createMcpServer(opts: McpServerOptions = {}): McpServer {
 
   tool(
     "frameback_get_review",
-    "Review overview: state, round, comment counts, compact comments (sorted by time), lastSeq and a timeline summary.",
+    "Review overview: state, round, comment counts, compact comments (general comments about the whole video, scope \"video\", first; then sorted by time; script-only comments last), lastSeq and a timeline summary.",
     { review: reviewArg },
     async ({ review }) => {
       const dir = await reviewDirOf(review);
@@ -194,12 +197,12 @@ export function createMcpServer(opts: McpServerOptions = {}): McpServer {
 
   tool(
     "frameback_get_comment",
-    "Full comment JSON plus the snapshot frame (with the region drawn on it) as an image.",
+    "Full comment JSON plus the snapshot frame (with the region drawn on it) as an image. scope \"video\" = a general comment about the whole video (no time, no snapshot).",
     { review: reviewArg, id: z.string().regex(/^c-\d{4,}$/).describe("Comment id, e.g. c-0007") },
     async ({ review, id }) => {
       const dir = await reviewDirOf(review);
       const comment = await readComment(dir, id);
-      const content: CallToolResult["content"] = [{ type: "text", text: JSON.stringify({ ...comment, target: comment.anchor.target ?? null, stale: isStale(comment) }, null, 2) }];
+      const content: CallToolResult["content"] = [{ type: "text", text: JSON.stringify({ ...comment, scope: comment.anchor.scope ?? null, target: comment.anchor.target ?? null, stale: isStale(comment) }, null, 2) }];
       if (comment.snapshot) {
         try {
           // review folders can come from elsewhere: never read outside <review>/snapshots, and only hand over real JPEGs
@@ -278,7 +281,7 @@ export function createMcpServer(opts: McpServerOptions = {}): McpServer {
 
   tool(
     "frameback_wait_for_events",
-    `Long-poll for new review events (seq > sinceSeq). Waits for the review to exist. Returns { events, lastSeq, timedOut, reviewExists, reviewDir }; pass lastSeq back as sinceSeq. A sinceSeq beyond the log end is clamped to the real lastSeq (reset: true).`,
+    `Long-poll for new review events (seq > sinceSeq). Waits for the review to exist. Returns { events, lastSeq, timedOut, reviewExists, reviewDir }; pass lastSeq back as sinceSeq. A sinceSeq beyond the log end is clamped to the real lastSeq (reset: true). Comment events carry data.scope: "video" for a general comment about the whole video (no time, no target), null otherwise.`,
     {
       review: reviewArg,
       sinceSeq: z.number().int().min(0).default(0),

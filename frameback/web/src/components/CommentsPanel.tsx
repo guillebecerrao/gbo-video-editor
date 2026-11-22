@@ -3,7 +3,7 @@ import { CATEGORIES, PRIORITIES, type Category, type Comment, type CommentPatch,
 import { snapshotUrl } from "../api/client";
 import {
   AGENT_LABEL, CATEGORY_ICON, FILTERS, PRIORITY_LABEL, canEdit, filterCounts, hasUnansweredQuestion, isAnsweredWaiting, isCarriedOpen, isStale, matchesFilter,
-  needsVerification, sortByTime, partitionResolved, firstLine, isResolved, type FilterId,
+  needsVerification, sortByTime, partitionResolved, firstLine, isResolved, isGeneral, type FilterId,
 } from "../lib/comments";
 import { formatSpan, formatTimecode } from "../lib/time";
 import { targetChipText, targetKindLabel } from "../lib/anchor";
@@ -34,6 +34,8 @@ interface PanelProps {
   script?: Script | null;
   /** BL-041: accept an agent's script change proposal */
   onAcceptProposal?: (id: string, revision: number) => Promise<void>;
+  /** BL-080: start a general comment about the whole video (shown only while the review accepts comments) */
+  onGeneralComment?: () => void;
 }
 
 export function CommentsPanel(p: PanelProps) {
@@ -68,7 +70,16 @@ export function CommentsPanel(p: PanelProps) {
   return (
     <aside className={`panel${p.embedded ? " embedded" : ""}`} aria-label="Comments">
       <header className="panel-head">
-        {!p.embedded && <h2>{p.comments.length === 1 ? "Comment" : "Comments"} <span className="count">{p.comments.length}</span></h2>}
+        {(!p.embedded || (p.onGeneralComment && canEdit(p.state))) && (
+          <div className="panel-title">
+            {!p.embedded && <h2>{p.comments.length === 1 ? "Comment" : "Comments"} <span className="count">{p.comments.length}</span></h2>}
+            {p.onGeneralComment && canEdit(p.state) && (
+              <button type="button" className="btn small general-btn" onClick={p.onGeneralComment} title="A comment about the whole video, not a moment (pace, tone, music, length…)" data-general-comment>
+                + General comment
+              </button>
+            )}
+          </div>
+        )}
         <div className="filters" role="tablist" aria-label="Filter comments">
           {FILTERS.filter((f) => f.id === "all" || counts[f.id] > 0 || filter === f.id).map((f) => (
             <button key={f.id} role="tab" aria-selected={filter === f.id} className={filter === f.id ? "on" : ""} onClick={() => setFilter(f.id)}>
@@ -112,7 +123,7 @@ export function CommentsPanel(p: PanelProps) {
                   onClick={() => { p.onFocus(c); setOpenRows((s) => new Set(s).add(c.id)); }}
                 >
                   <span className="mono rr-num">#{c.id.replace(/^c-0*/, "")}</span>
-                  <span className="mono rr-tc">{c.anchor.time ? formatSpan(c.anchor.time.start, c.anchor.time.end, p.fps) : "Script"}</span>
+                  <span className="mono rr-tc">{isGeneral(c) ? "Video" : c.anchor.time ? formatSpan(c.anchor.time.start, c.anchor.time.end, p.fps) : "Script"}</span>
                   <span className="rr-text">{firstLine(c.body)}</span>
                   <CheckIcon />
                 </button>
@@ -171,16 +182,24 @@ function CommentCard({ comment: c, rid, fps, state, focused, onFocus, onPatch, o
   const carriedOpen = isCarriedOpen(c);
   const done = c.human.status === "verified" || c.human.status === "resolved_by_human";
   const region = c.anchor.region;
+  const general = isGeneral(c);
 
   return (
     <article
       data-comment={c.id}
-      className={`card st-${c.agent.status}${focused ? " focused" : ""}${question ? " ask" : ""}${done ? " done" : ""}`}
+      data-general={general ? "" : undefined}
+      className={`card st-${c.agent.status}${focused ? " focused" : ""}${question ? " ask" : ""}${done ? " done" : ""}${general ? " general" : ""}`}
     >
       <header className="card-head">
-        <button className="tc-link mono" onClick={() => onFocus(c)} title={c.anchor.time ? "Seek to this comment" : "Show in the script"}>
-          {c.anchor.time ? formatSpan(c.anchor.time.start, c.anchor.time.end, fps) : "Script"}
-        </button>
+        {general ? (
+          <span className="tc-link general-tag" title="General comment: about the whole video, pinned at the top">
+            <PinIcon /> Whole video
+          </span>
+        ) : (
+          <button className="tc-link mono" onClick={() => onFocus(c)} title={c.anchor.time ? "Seek to this comment" : "Show in the script"}>
+            {c.anchor.time ? formatSpan(c.anchor.time.start, c.anchor.time.end, fps) : "Script"}
+          </button>
+        )}
         <span className="cat" title={c.category}><span aria-hidden>{CATEGORY_ICON[c.category]}</span>{c.category}</span>
         {c.action && <span className="muted small">{c.action}</span>}
         <span className={`prio pr-${c.priority}`}>{PRIORITY_LABEL[c.priority]}</span>
@@ -377,5 +396,14 @@ function EditForm({ comment: c, onSave, onCancel }: { comment: Comment; onSave: 
         <button className="btn small primary" disabled={!changed || !body.trim() || busy} onClick={() => void save()}>Save</button>
       </div>
     </div>
+  );
+}
+
+/** Pin glyph of a general comment (BL-080): pinned at the top of the list, no place on the timeline. */
+function PinIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M12 17v5" /><path d="M9 3h6l-1 7 4 3v2H6v-2l4-3z" />
+    </svg>
   );
 }

@@ -47,7 +47,8 @@ A plan-only `update` does not clear STALE: only a status change or `--seen-revis
 | `review.state` (`reopened: true`) | human | More feedback incoming: back to triage. |
 
 Event envelope: `{"seq":12,"at":"…","type":"comment.created","review":"<stem>","commentId":"c-0007","actor":"human","data":{…}}`.
-`data` of comment events carries `time`, `region`, `entity`, `category`, `action`, `priority`, `body`, `snapshot`, `revision`.
+`data` of comment events carries `scope`, `time`, `region`, `entity`, `target`, `category`, `action`, `priority`, `body`, `snapshot`, `revision`.
+`scope: "video"` = a **general comment about the whole video** (no `time`, no `target`, no snapshot): apply it across the whole cut; `watch --text` / `list` print `whole-video` (PROTOCOL §3.1).
 
 ## Files
 
