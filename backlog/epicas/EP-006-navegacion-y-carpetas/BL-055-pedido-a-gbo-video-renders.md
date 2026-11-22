@@ -42,3 +42,4 @@ Necesidad en el repo gbo-video-method (no se implementa aquí; regla de PERFIL 2
 ## Registro
 
 - 2026-11-22 — creado (SPEC EP-006, decisiones de Guillermo 2026-11-22).
+- 2026-11-22 — Guillermo autorizó directamente a la sesión de gbo-video-method a avanzar (allá: BL-001 guion, BL-002 nombres). Este orquestador valida con `frameback script --check` y, para nombres, contra `parseAssetName` cuando BL-043 esté en main.
