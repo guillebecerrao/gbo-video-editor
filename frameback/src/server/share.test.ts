@@ -118,7 +118,7 @@ describe("S1 · remote allowlist (peer with a valid key)", () => {
     expect(range.status).toBe(206);
     expect(range.body.length).toBe(100);
     const created = await send(`/api/reviews/${rid}/comments`, { method: "POST", json: { comment: { anchor: { time: { start: 0 } }, category: "cut", body: "tighten" } } });
-    expect(created.status).toBe(200);
+    expect(created.status).toBe(201);
     const id = (JSON.parse(created.body) as { id: string }).id;
     expect((await send(`/api/reviews/${rid}/comments/${id}`, { method: "PATCH", json: { body: "tighter" } })).status).toBe(200);
     expect((await send(`/api/reviews/${rid}/comments/${id}/thread`, { method: "POST", json: { text: "and here" } })).status).toBe(200);

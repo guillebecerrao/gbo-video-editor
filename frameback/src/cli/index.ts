@@ -127,6 +127,8 @@ program
   .option("--no-open", "do not open a browser")
   .option("--edl <path>", "edl.json to build the timeline from")
   .option("--timeline <path>", "Frameback timeline sidecar")
+  .option("--script <path>", "script sidecar to show next to the video (default: <video>.script.json); re-freezes an existing review's script")
+  .option("--no-script", "do not look for or freeze a script")
   .option("--no-carry", "do not carry comments over from the previous _vN version")
   .option("--force", "keep reviewing a video that changed after it was opened (re-adopts the file as it is now)")
   .option("--dev", "API only; the Vite dev server serves the UI")
@@ -136,7 +138,7 @@ program
   .action(
     action((video: string, o) => {
       if (o.shareTtl !== undefined && !o.share) throw new Error("--share-ttl needs --share");
-      return openCommand(video, { ...o, share: o.share === true ? "lan" : o.share });
+      return openCommand(video, { ...o, script: typeof o.script === "string" ? o.script : undefined, noScript: o.script === false, share: o.share === true ? "lan" : o.share });
     }),
   );
 

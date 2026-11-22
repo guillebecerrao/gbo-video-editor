@@ -101,7 +101,7 @@ describe("comments lifecycle", () => {
 
   it("creates a comment with a snapshot", async () => {
     const res = await api("/api/reviews/talk_v1/comments", { method: "POST", json: newComment("fix this", 3) });
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(201);
     const c = (await res.json()) as Comment;
     id = c.id;
     expect(c).toMatchObject({ id: "c-0001", body: "fix this", priority: "should", snapshot: "snapshots/c-0001.jpg", agent: { status: "pending" } });
