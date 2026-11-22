@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: null
 padre: EP-002
-estado: propuesto
+estado: aprobado
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -23,6 +23,7 @@ release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: propuesto, fecha: 2026-11-22T16:43}
+  - {estado: aprobado, fecha: 2026-11-22T16:45, por: "Guillermo 2026-11-22"}
 ---
 
 ## Problema / intención
