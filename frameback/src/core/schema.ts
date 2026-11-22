@@ -192,6 +192,12 @@ export const ThreadMessage = z.object({
   author: z.enum(["human", "agent"]),
   at: Iso,
   text: z.string().min(1),
+  /**
+   * Agent messages only (BL-073): true = a question that waits for the human's answer; false = informative ("done, I
+   * cut it"). Absent (messages written before it existed) counts as a question only while `agent.status` is
+   * `needs_info`. See `isUnansweredQuestion`.
+   */
+  asks: z.boolean().optional(),
 });
 
 /**

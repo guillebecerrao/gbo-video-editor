@@ -76,6 +76,8 @@ describe("routeAction / mayCall — the route check before every route (BL-045)"
     ["HEAD", "/media/r1/video", "review"],
     ["POST", "/api/reviews/r1/comments", "review"],
     ["POST", "/api/reviews/r1/submit", "review"],
+    ["GET", "/api/reviews/r1/presence", "review"], // BL-077: read-only, the reviewer sees whether an agent listens
+    ["POST", "/api/reviews/r1/presence", undefined],
     ["POST", "/api/reviews", "review.register"],
     ["POST", "/api/reviews/r1/video-info", "review.video-info"],
     ["GET", "/api/share", "share.links"],

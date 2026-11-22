@@ -19,6 +19,23 @@ describe("questions", () => {
     expect(hasUnansweredQuestion(answered)).toBe(false);
     expect(isAnsweredWaiting(answered)).toBe(true);
   });
+
+  // BL-073: only real questions count; an informative agent reply never blocks "Process review"
+  const agentMsg = (asks?: boolean) => ({ ...msg("agent"), ...(asks === undefined ? {} : { asks }) });
+  it("ignores informative agent replies", () => {
+    for (const status of ["pending", "acknowledged", "in_progress", "prepared", "applied", "declined"]) {
+      expect(hasUnansweredQuestion(base({ agent: { status }, thread: [agentMsg(false)] }))).toBe(false);
+      // legacy (0.1.2) message without `asks`: informative unless the agent is in needs_info
+      expect(hasUnansweredQuestion(base({ agent: { status }, thread: [agentMsg()] }))).toBe(false);
+    }
+  });
+
+  it("counts explicit questions and needs_info", () => {
+    expect(hasUnansweredQuestion(base({ agent: { status: "prepared" }, thread: [agentMsg(true)] }))).toBe(true);
+    expect(hasUnansweredQuestion(base({ agent: { status: "needs_info" }, thread: [agentMsg()] }))).toBe(true);
+    expect(hasUnansweredQuestion(base({ agent: { status: "needs_info" }, thread: [] }))).toBe(true);
+    expect(hasUnansweredQuestion(base({ agent: { status: "prepared" }, thread: [agentMsg(true), msg("human")] }))).toBe(false);
+  });
 });
 
 describe("carried comments", () => {

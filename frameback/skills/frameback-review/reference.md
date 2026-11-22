@@ -15,7 +15,8 @@ If `frameback` is not on PATH, install it with `npm install -g frameback` (or ru
 | One comment (with snapshot path) | `frameback show <target> <id> --json` |
 | Change agent status / plan / reply | `frameback update <target> <id> --status <s> [--plan "…"] [--reply "…"] [--applied-in <stem>] [--seen-revision <n>] [--json]` |
 | Script change proposal (point change, for the next version) | `frameback update <target> <id> --propose-target <kind:id[:field]> --propose-before "<exact current text>" --propose-after "<new text>"` (or `--proposal-file p.json`, `--clear-proposal`) |
-| Ask or answer in the thread | `frameback reply <target> <id> "<message>"` |
+| Ask in the thread (a question the reviewer must answer) | `frameback reply <target> <id> --ask "<question>"` |
+| Inform in the thread ("done, I cut it"; never blocks the reviewer) | `frameback reply <target> <id> "<message>"` |
 | Review state | `frameback review <target> --state processing\|delivered\|closed [--next-video <path>]` |
 | Carry comments to a new version | `frameback carry <fromVideo> <toVideo>` (done automatically by `open` for `_vN` files) |
 | Summary for the agent | `frameback export <target> --format md\|json` |

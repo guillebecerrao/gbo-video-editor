@@ -1,12 +1,16 @@
 import { useState } from "react";
 import type { Comment } from "@core/schema";
+import type { ReviewPresence } from "@core/api";
+import { AgentPresence } from "./AgentPresence";
 import { filterCounts, hasUnansweredQuestion, isAnsweredWaiting, isGeneral } from "../lib/comments";
 import { formatTimecode } from "../lib/time";
 import { Modal } from "./Modal";
 import { SendIcon } from "./icons";
 
-export function ProcessDialog({ comments, fps, onConfirm, onClose, onSeek }: {
+export function ProcessDialog({ comments, fps, onConfirm, onClose, onSeek, presence = null }: {
   comments: Comment[];
+  /** BL-077: say so when no agent is listening (the submit would wait) */
+  presence?: ReviewPresence | null;
   fps: number;
   onConfirm: () => Promise<void>;
   onClose: () => void;
@@ -43,6 +47,9 @@ export function ProcessDialog({ comments, fps, onConfirm, onClose, onSeek }: {
         <dl className="summary">
           {rows.map(([k, v]) => (<div key={k}><dt>{k}</dt><dd>{v}</dd></div>))}
         </dl>
+        {presence && presence.status !== "listening" && (
+          <p className="presence-box"><AgentPresence presence={presence} inline /></p>
+        )}
         {comments.length === 0 && <p className="warn-box">There are no comments. The agent will have nothing to change.</p>}
         {questions.length > 0 && (
           <div className="warn-box">

@@ -31,6 +31,7 @@ import {
   REVIEW_FILE,
 } from "../core/store.js";
 import { exportReview } from "../core/export.js";
+import { HEARTBEAT_MS, MCP_TTL_MS, writeCursorFile } from "../core/presence.js";
 import { VERSION } from "../core/index.js";
 import { readFrozenScript } from "../core/script-read.js";
 
@@ -43,7 +44,7 @@ const INSTRUCTIONS = [
   "Frameback lets a human leave frame-accurate review comments on a video while you edit.",
   "1. Call frameback_list_reviews (or use the review the user names), then frameback_get_review for the overview.",
   "2. Call frameback_wait_for_events with the returned lastSeq; each comment.created / comment.updated event carries the comment summary.",
-  "3. Call frameback_get_comment to see the snapshot image, then mark it acknowledged / in_progress / prepared / needs_info via frameback_update_comment (ask questions with frameback_reply).",
+  "3. Call frameback_get_comment to see the snapshot image, then mark it acknowledged / in_progress / prepared / needs_info via frameback_update_comment (ask questions with frameback_reply asks: true; informative notes are frameback_reply without asks or the reply field).",
   "4. When review.submitted arrives, set the state to processing, finish the remaining comments, render once, mark them applied.",
   "5. Finish with frameback_set_review_state delivered (nextVideo = the new, existing file). Never edit human fields; keep replies short.",
   "Comments may point at the video's script (target: section, text, decision, animation...) with or without a time: call frameback_get_script to see exactly what the reviewer saw (sections, decisions, directions, animations). Record decisions in the NEXT version of your script, never in the frozen copy.",
@@ -254,11 +255,16 @@ export function createMcpServer(opts: McpServerOptions = {}): McpServer {
 
   tool(
     "frameback_reply",
-    "Append an agent message to a comment's thread (use it for clarifying questions together with status needs_info).",
-    { review: reviewArg, id: z.string().regex(/^c-\d{4,}$/), text: z.string().min(1) },
-    async ({ review, id, text: message }) => {
+    "Append an agent message to a comment's thread. Informative by default (\"done, I cut it\"): it never blocks the reviewer. Pass asks: true only for a real question that needs the reviewer's answer (usually together with status needs_info).",
+    {
+      review: reviewArg,
+      id: z.string().regex(/^c-\d{4,}$/),
+      text: z.string().min(1),
+      asks: z.boolean().optional().describe("true = a question waiting for the reviewer's answer; default false = informative"),
+    },
+    async ({ review, id, text: message, asks }) => {
       const dir = await reviewDirOf(review);
-      const c = await addThreadMessage(dir, id, "agent", message);
+      const c = await addThreadMessage(dir, id, "agent", message, { asks: asks === true });
       return text({ id: c.id, thread: c.thread });
     },
   );
@@ -300,14 +306,26 @@ export function createMcpServer(opts: McpServerOptions = {}): McpServer {
         cursor = end;
         reset = true;
       }
+      // presence (BL-077): `.cursors/mcp.json` says an MCP agent polls this review and how far it has read; it counts as
+      // listening for MCP_TTL_MS after the last write (the agent works between calls). Only once the review exists.
+      let beatAt = 0;
+      const beat = async (force = false) => {
+        if (!force && Date.now() - beatAt < HEARTBEAT_MS) return;
+        beatAt = Date.now();
+        if (!(await reviewExists(dir))) return;
+        await writeCursorFile(dir, MCP_CURSOR, { seq: cursor, kind: "mcp", heartbeatAt: new Date().toISOString(), ttlMs: MCP_TTL_MS }).catch(() => {});
+      };
       for (;;) {
+        await beat();
         const fresh: Event[] = await readEvents(dir, cursor);
         if (fresh.length) {
           cursor = fresh[fresh.length - 1].seq;
           const events = fresh.filter((e) => (!types || types.includes(e.type)) && (!actors || actors.includes(e.actor)));
+          if (events.length) await beat(true);
           if (events.length) return text({ events, lastSeq: cursor, timedOut: false, reviewExists: true, reviewDir: dir, ...(reset ? { reset } : {}) });
         }
         if (Date.now() >= deadline || signal.aborted) {
+          await beat(true);
           const exists = await reviewExists(dir);
           return text({
             events: [], lastSeq: cursor, timedOut: true, reviewExists: exists, reviewDir: dir, ...(reset ? { reset } : {}),
@@ -328,6 +346,9 @@ export function createMcpServer(opts: McpServerOptions = {}): McpServer {
 
   return server;
 }
+
+/** Cursor name of the MCP long-poll's presence file (`<reviewDir>/.cursors/mcp.json`). */
+export const MCP_CURSOR = "mcp";
 
 /** Start the MCP server on stdio and resolve once connected. */
 export async function startMcpServer(opts: McpServerOptions = {}): Promise<void> {

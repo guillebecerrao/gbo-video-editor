@@ -30,6 +30,7 @@
  *                                                     Server detects writes by other processes (CLI/MCP) by polling
  *                                                     events.ndjson (stat ~250 ms); heartbeat comment every 15 s.
  *  GET    /api/reviews/:rid/waveform?buckets=N     -> Waveform | 404 (needs ffmpeg; optional)
+ *  GET    /api/reviews/:rid/presence               -> ReviewPresence (BL-077: is an agent listening, how far it read)
  *  GET    /media/:rid/video                         -> the video bytes, with HTTP Range support
  *  GET    /media/:rid/snapshots/:id.jpg             -> snapshot image
  *  GET    /media/:rid/next                           -> 302 to the UI for review.nextVideo once delivered (registers it); a dead stored path is re-resolved by name inside the project (BL-074); 409 {code:"ambiguous",candidates} when several files fit
@@ -102,6 +103,39 @@ export interface VideoStatus {
   changed: boolean;
   stored: VideoFingerprint | null;
   current: VideoFingerprint | null;
+}
+
+/** One agent consumer seen in `<reviewDir>/.cursors/<name>.json` (BL-077, PROTOCOL §7 "Presence"). */
+export interface AgentListener {
+  /** cursor name (`watch` by default, `mcp` for the MCP server) */
+  name: string;
+  kind: "watch" | "mcp" | "unknown";
+  /** last event seq delivered to the agent */
+  seq: number;
+  /** last heartbeat or cursor write (file mtime) */
+  lastSeenAt: string;
+  /** true = heartbeat fresh; false = stopped or stale; null = old watcher without heartbeat (cannot tell) */
+  alive: boolean | null;
+  stoppedAt: string | null;
+}
+
+export type PresenceStatus = "listening" | "unknown" | "none";
+/** Why the UI should warn: human events nobody read, or a submit read by a listener that stopped without acting. */
+export type PresenceAttention = "unread_submit" | "unread_comments" | "submit_not_acted";
+
+export interface ReviewPresence {
+  status: PresenceStatus;
+  listeners: AgentListener[];
+  /** highest seq read by the listeners that count (alive ones; else unknown ones; else any); null = nobody ever */
+  readSeq: number | null;
+  lastSeq: number;
+  /** the last event written by the human */
+  lastHuman: { seq: number; at: string; type: Event["type"] } | null;
+  /** human events after readSeq */
+  unread: { count: number; includesSubmit: boolean; oldestAt: string | null };
+  attention: PresenceAttention | null;
+  /** server time the presence was computed at */
+  at: string;
 }
 
 export interface Health {

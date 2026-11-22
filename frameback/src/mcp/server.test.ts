@@ -109,10 +109,23 @@ describe("frameback MCP server", () => {
     const c = await S.createComment(dir, nc("fix it"));
     const upd = (await call("frameback_update_comment", { review: dir, id: c.id, status: "prepared", plan: "crop 5%" })).json();
     expect(upd).toMatchObject({ agentStatus: "prepared", stale: false });
-    await call("frameback_reply", { review: dir, id: c.id, text: "Which side?" });
+    await call("frameback_reply", { review: dir, id: c.id, text: "Done, cropped." });
+    await call("frameback_reply", { review: dir, id: c.id, text: "Which side?", asks: true });
     const stored = await S.readComment(dir, c.id);
     expect(stored.agent).toMatchObject({ status: "prepared", plan: "crop 5%" });
-    expect(stored.thread).toMatchObject([{ author: "agent", text: "Which side?" }]);
+    // BL-073: informative by default, a question only with asks: true
+    expect(stored.thread).toMatchObject([{ author: "agent", text: "Done, cropped.", asks: false }, { author: "agent", text: "Which side?", asks: true }]);
+    expect(S.isUnansweredQuestion(stored)).toBe(true);
+  });
+
+  it("wait_for_events leaves a presence file with the delivered seq (BL-077)", async () => {
+    await S.createComment(dir, nc("a"));
+    const got = (await call("frameback_wait_for_events", { review: dir, sinceSeq: 0, timeoutSec: 1 })).json();
+    expect(got.lastSeq).toBe(2);
+    const file = JSON.parse(await fs.readFile(path.join(dir, ".cursors", "mcp.json"), "utf8"));
+    expect(file).toMatchObject({ seq: 2, kind: "mcp", heartbeatAt: expect.any(String), ttlMs: 120_000 });
+    const { readPresence } = await import("../core/presence.js");
+    expect(await readPresence(dir)).toMatchObject({ status: "listening", readSeq: 2, unread: { count: 0 } });
   });
 
   it("writes a script change proposal (BL-041) and reports it in the compact view; a bad one is an error", async () => {

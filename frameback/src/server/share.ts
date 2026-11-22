@@ -293,7 +293,7 @@ const CID = "c-\\d{4,}";
 const ALLOWED: [methods: string[], path: RegExp][] = [
   [["GET"], new RegExp(`^/api/reviews/?$`)],
   [["GET"], new RegExp(`^/api/reviews/${RID}/?$`)],
-  [["GET"], new RegExp(`^/api/reviews/${RID}/(video-status|timeline|waveform|events|comments|script-versions)/?$`)],
+  [["GET"], new RegExp(`^/api/reviews/${RID}/(video-status|timeline|waveform|events|comments|script-versions|presence)/?$`)],
   [["GET"], new RegExp(`^/api/reviews/${RID}/script-versions/[^/]+/?$`)],
   [["GET", "PATCH", "DELETE"], new RegExp(`^/api/reviews/${RID}/comments/${CID}/?$`)],
   [["POST"], new RegExp(`^/api/reviews/${RID}/comments/?$`)],

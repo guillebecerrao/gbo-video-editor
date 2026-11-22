@@ -13,3 +13,4 @@ export * from "./script-versions.js";
 export * from "./project.js";
 export * from "./adopt.js";
 export * from "./chain.js";
+export * from "./presence.js";

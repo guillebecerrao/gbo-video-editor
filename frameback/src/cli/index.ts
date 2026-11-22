@@ -316,7 +316,7 @@ program
   .description("write the agent's status / plan / reply (and an optional script change proposal) on a comment")
   .option("--status <status>", `agent status: ${AGENT_STATUSES.join(" | ")}`, agentStatusArg)
   .option("--plan <text>", "what the agent will do / did")
-  .option("--reply <text>", "short answer for the reviewer")
+  .option("--reply <text>", "short informative note for the reviewer on the card (never counts as a question)")
   .option("--applied-in <stem>", "version stem where the change landed, e.g. final_v3")
   .option("--seen-revision <n>", "human revision the agent acted on", intArg("seen-revision"))
   .option("--propose-target <kind:id[:field]>", "script change proposal: what it changes, e.g. text:s-hook:text, section:s-hook, animation:a-lt-1, guideline:g-1", proposalTargetArg)
@@ -352,11 +352,12 @@ program
   .argument("<target>", "video file or review dir")
   .argument("<commentId>")
   .argument("<message...>", "message for the reviewer (thread)")
-  .description("append an agent message to a comment's thread")
+  .description("append an agent message to a comment's thread (informative by default; --ask makes it a question the reviewer must answer)")
+  .option("--ask", "the message is a question that waits for the reviewer's answer (shown as pending, warned about on submit)")
   .action(
-    action(async (target: string, id: string, message: string[]) => {
-      await addThreadMessage(await existingReviewDir(target), commentIdArg(id), "agent", message.join(" "));
-      out(`${commentIdArg(id)} replied`);
+    action(async (target: string, id: string, message: string[], o: { ask?: boolean }) => {
+      await addThreadMessage(await existingReviewDir(target), commentIdArg(id), "agent", message.join(" "), { asks: o.ask === true });
+      out(`${commentIdArg(id)} ${o.ask ? "asked" : "replied"}`);
     }),
   );
 

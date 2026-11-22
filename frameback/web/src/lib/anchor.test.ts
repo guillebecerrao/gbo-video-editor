@@ -85,7 +85,9 @@ describe("comment helpers", () => {
   });
   it("detects unanswered agent questions", () => {
     expect(hasUnansweredQuestion(comment({ agent: { status: "needs_info" } }))).toBe(true);
-    expect(hasUnansweredQuestion(comment({ thread: [{ author: "agent", at: "", text: "Cut or zoom?" }], agent: { status: "in_progress" } }))).toBe(true);
+    // BL-073: only an explicit question (asks: true) or needs_info; a legacy message without `asks` is informative
+    expect(hasUnansweredQuestion(comment({ thread: [{ author: "agent", at: "", text: "Cut or zoom?", asks: true }], agent: { status: "in_progress" } }))).toBe(true);
+    expect(hasUnansweredQuestion(comment({ thread: [{ author: "agent", at: "", text: "Done, cut." }], agent: { status: "in_progress" } }))).toBe(false);
     expect(hasUnansweredQuestion(comment({ thread: [{ author: "agent", at: "", text: "q" }, { author: "human", at: "", text: "a" }] }))).toBe(false);
   });
   it("upserts and drops deleted comments", () => {

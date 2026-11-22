@@ -127,7 +127,10 @@ describe("frameback watch", () => {
     expect(second.err()).toMatch(/resumed from cursor 'watch'/);
     second.child.kill("SIGINT");
     await second.exited;
-    expect(JSON.parse(await fs.readFile(path.join(dir, ".cursors", "watch.json"), "utf8")).seq).toBe(4);
+    // BL-077: the cursor file is also the presence heartbeat; a clean stop says so
+    expect(JSON.parse(await fs.readFile(path.join(dir, ".cursors", "watch.json"), "utf8"))).toMatchObject({
+      seq: 4, kind: "watch", heartbeatAt: expect.any(String), stoppedAt: expect.any(String),
+    });
 
     const third = start("watch", video, "--json", "--exit-on", "comment.created");
     await third.waitFor(() => /watching/.test(third.err()));
@@ -203,15 +206,19 @@ describe("agent commands", () => {
     expect(run("update", video, "c-0001", "--status", "in_progress", "--plan", "p").stdout).toContain("agent=in_progress");
     expect(run("update", video, "c-0001", "--status", "bogus").status).toBe(1);
     expect(run("update", video, "c-0001").stderr).toMatch(/nothing to update/);
-    expect(run("reply", video, "c-0001", "which", "one?").status).toBe(0);
+    expect(run("reply", video, "c-0001", "done,", "I", "cut", "it").stdout).toContain("c-0001 replied");
+    expect(run("reply", video, "c-0001", "--ask", "which", "one?").stdout).toContain("c-0001 asked"); // BL-073
     expect(run("review", video, "--state", "processing").status).toBe(1); // not submitted yet
     await S.submitReview(dir);
     expect(run("review", video, "--state", "processing").stdout).toContain("state=processing");
     expect(run("review", video, "--state", "reviewing").status).toBe(1);
 
     const list = JSON.parse(run("list", dir, "--json").stdout);
-    expect(list.lastSeq).toBe(6);
-    expect(list.comments[0]).toMatchObject({ agent: { status: "in_progress", plan: "p" }, thread: [{ author: "agent", text: "which one?" }] });
+    expect(list.lastSeq).toBe(7);
+    expect(list.comments[0]).toMatchObject({
+      agent: { status: "in_progress", plan: "p" },
+      thread: [{ author: "agent", text: "done, I cut it", asks: false }, { author: "agent", text: "which one?", asks: true }],
+    });
     expect(run("list", video, "--agent-status", "prepared").stdout).not.toContain("c-0001");
     expect(JSON.parse(run("show", video, "c-0001", "--json").stdout).id).toBe("c-0001");
     expect(run("export", video).stdout).toContain("## Needs action (1)");
