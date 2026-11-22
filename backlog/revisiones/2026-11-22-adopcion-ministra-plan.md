@@ -65,3 +65,4 @@ No hay `.srt` en `edit/`, así que no aparece ninguno en el plan. Es correcto, n
 
 Primero cerrar los procesos de 4747 y los watchers de v9, y esperar más de 2 minutos sin escrituras. Después re-planificar: si cambió algo, el hash cambia. Recién entonces correr:
 `frameback adopt "<proyecto>" --apply bed9bff377205c7c0c0bb214a93ed215df9b8e422f5955246767208ee54d71b4`.
+- 2026-11-22 — Guillermo eligió reel_v10 como versión final de la ministra. Lo resuelve él con su agente por terminal; aprobar como final en Frameback se probará con otro video después de BL-090.
