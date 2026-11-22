@@ -322,17 +322,23 @@ toca: `frameback/scripts/smoke.mjs`, `frameback/src/server/hardening.test.ts`, `
 
 1. **¿Sidecar propio `<stem>.script.json` o dentro del `timeline.json`?** Recomiendo sidecar propio (ciclo de vida y
    dueño distintos; el timeline sigue genérico).
+R.- No sé lo que es un sidecar. Explícame pero sigo la recomendación. Igual si va a estar en paralelo, es importante que se garantice la coherencia.
 2. **¿Puede el agente actualizar el guion durante la revisión sin nuevo render (p. ej. registrar una decisión)?**
    Recomiendo no en esta épica: las decisiones entran en la versión siguiente; en caliente se usan reply/plan.
    `--script` queda solo como re-congelado manual.
+R.- Podría no editar directamente y que los cambios efectivos queden en la versión siguente, pero quizá sí ofrecer una propuesta de cómo podría quedar, en paralelo? Igual me imagino que depende de si la edición es gigante y cambia todo o si es un cambio puntal. 
 3. **¿Orden de secciones: el del guion o el del video final?** Recomiendo el del array del productor (guion previo:
    orden del guion, con omitidas marcadas; inferido: orden del video), sin toggle en v1.
+R.- me falta contexto, no entendí bien.
 4. **¿Las direcciones de grabación/edición se muestran al revisor remoto?** Recomiendo sí, plegadas por defecto; si
    prefieres privacidad, un flag `--share-hide-directions` sería un slice extra pequeño.
+R.- Sí
 5. **¿El modo por defecto al abrir con guion es `split`?** Recomiendo `split` 40/60 la primera vez; luego manda lo
    recordado por navegador.
+R.- Sí
 
 ## Changelog
 | Version | Date | Author | Description |
 |---------|------|--------|-------------|
 | 0.1 | 2026-11-21 | Claude (spec-driven-development) | Borrador inicial desde BL-023: contrato `script.json`, `Anchor.target`, loop del agente, UI, productor gbo-video, 9 slices. |
+| 0.2 | 2026-11-22 | Orquestador | Respuestas de Guillermo a §11: (1) sidecar propio, con coherencia garantizada (congelado por versión + huella del video → aviso de desfase); (4) direcciones visibles al revisor remoto, plegadas; (5) `split` 40/60 por defecto. Pendientes de confirmar: (2) propuesta de cambio de guion en paralelo, sin editar el vigente; (3) orden de secciones (explicado con ejemplo). |
