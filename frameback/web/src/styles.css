@@ -1384,3 +1384,25 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .sp-handle.dragging .sp-handle-knob { transform: scale(1.25); }
 .sp-handle:focus-visible { outline: none; }
 .sp-handle:focus-visible .sp-handle-knob { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--accent-2); }
+
+/* ---- Upload to raw (BL-050) ---- */
+.upq { flex: none; display: grid; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line-2); max-height: 45vh; overflow-y: auto; }
+.upq-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.upq-pick { flex: 1 1 200px; min-height: 52px; font-size: 1rem; }
+.upq-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.upq-link { background: none; border: 0; color: var(--text-2, var(--text)); text-decoration: underline; min-height: 44px; padding: 0 8px; }
+.upq-warn { margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--accent-bg); font-size: 0.9rem; }
+.upq-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.upq-item { border: 1px solid var(--line-2); border-radius: 10px; background: var(--bg-2); padding: 10px 12px; display: grid; gap: 6px; }
+.upq-head { display: flex; justify-content: space-between; gap: 12px; }
+.upq-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.upq-size { flex: none; color: var(--text-2, var(--text)); opacity: 0.75; }
+.upq-track { height: 8px; border-radius: 999px; background: var(--bg-3); overflow: hidden; }
+.upq-fill { display: block; height: 100%; background: var(--accent); transition: width 0.2s linear; }
+.upq-item--done .upq-fill { background: var(--ok, var(--accent)); }
+.upq-item--error .upq-fill { background: var(--warn); }
+.upq-status { margin: 0; font-size: 0.88rem; opacity: 0.85; }
+.upq-status--error { color: var(--warn); opacity: 1; font-weight: 500; }
+.upq-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.upq-actions button { min-height: 44px; min-width: 88px; padding: 8px 16px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--bg-3); color: var(--text); font-weight: 600; }
+.files--landscape .upq { max-height: 60vh; }
