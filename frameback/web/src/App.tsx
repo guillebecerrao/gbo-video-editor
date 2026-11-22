@@ -23,6 +23,8 @@ import { canEdit, isResolved } from "./lib/comments";
 import { captureSnapshot } from "./lib/snapshot";
 import { LS_PANEL_MAX, LS_PANEL_RATIO, LS_TIMELINE_MAX_RATIO, DRAWER_QUERY, MOBILE_QUERY, SPLIT_MIN_WIDTH, SPLIT_QUERY, effectiveMode, layoutKey } from "./lib/layout";
 import { usePhoneLayout } from "./hooks/usePhoneLayout";
+import { FramedApp } from "./components/AppShell";
+import { useFrameProbe } from "./hooks/useFrameProbe";
 import { isAdjustingRegion, regionPhase, type RegionEvent, type RegionPhase } from "./lib/regionDraft";
 import { useLayoutState } from "./hooks/useLayoutState";
 import { ScriptPane } from "./components/ScriptPane";
@@ -57,6 +59,13 @@ function readStoredHeight(): number | null {
 }
 
 export function App() {
+  // EP-006 N4: the owner / local client with a projects root gets the project frame around the same review view;
+  // a reviewer link (403), a bare `frameback open` and any failure get the review view exactly as before.
+  const probe = useFrameProbe();
+  if (probe.status === "loading") return <Splash title="Loading…" />;
+  if (probe.status === "frame") {
+    return <FramedApp data={probe.data} renderReview={(rid) => <ReviewLoader rid={rid} />} splash={(title, text) => <Splash title={title} text={text} />} />;
+  }
   const rid = new URLSearchParams(location.search).get("r");
   return rid ? <ReviewLoader rid={rid} /> : <ReviewChooser />;
 }

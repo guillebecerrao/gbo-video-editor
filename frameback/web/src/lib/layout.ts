@@ -183,3 +183,23 @@ export function landscapeSizes(i: LandscapeInput): LandscapeSizes {
   const w = i.videoW * scale, h = i.videoH * scale;
   return { panelW, mainW, timelineH, timelineMaxH, stageW, stageH, video: { x: (stageW - w) / 2, y: (stageH - h) / 2, w, h } };
 }
+
+// ------------------------------------------------------------ navigation frame (BL-046) ----
+// Owner / local only. The mode follows the DEVICE orientation (same decision as the review layout), not the viewport shape.
+
+/** From this viewport width the rail is 72 px with labels; below it 56 px, icons only; at or below MOBILE_QUERY a bottom bar. */
+export const RAIL_WIDE_MIN = 1101;
+export const RAIL_WIDE_PX = 72;
+export const RAIL_NARROW_PX = 56;
+export const SECTION_BAR_PX = 52;
+export type NavMode = "rail-wide" | "rail-narrow" | "bottom" | "none";
+
+/**
+ * Where the sections live. A phone held sideways has no rail and no bar (no room): the sections move to the `⋯` menu
+ * ("none"). Keep the 700 and 1101 thresholds in sync with MOBILE_QUERY / styles.css.
+ */
+export function navMode(i: { landscape: boolean; width: number }): NavMode {
+  if (i.landscape) return "none";
+  if (i.width <= 700) return "bottom";
+  return i.width >= RAIL_WIDE_MIN ? "rail-wide" : "rail-narrow";
+}
