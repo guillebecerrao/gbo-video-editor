@@ -288,7 +288,7 @@ function EntryRow({ entry: e, selected, showPath, onOpen }: { entry: FileEntry; 
           <span className="files-meta">
             {showPath ? <span className="files-path">{e.path}</span> : null}
             <span>{meta}</span>
-            <span className="files-type">{typeLabel(e)}</span>
+            {e.type !== "dir" && <span className="files-type">{typeLabel(e)}</span>}
           </span>
         </span>
         {badge && <span className={`files-badge files-badge--${badge.tone}`}>{badge.text}</span>}
