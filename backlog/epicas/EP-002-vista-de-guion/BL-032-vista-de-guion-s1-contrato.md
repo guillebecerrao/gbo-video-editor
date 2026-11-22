@@ -5,7 +5,7 @@ tipo: historia
 via: apuesta
 acepta: "Guillermo"
 padre: EP-002
-estado: en-curso
+estado: en-revision
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,7 @@ historial:
   - {estado: propuesto, fecha: 2026-11-22T10:03}
   - {estado: aprobado, fecha: 2026-11-22T10:33, por: "Guillermo"}
   - {estado: en-curso, fecha: 2026-11-22T10:33}
+  - {estado: en-revision, fecha: 2026-11-22T10:48}
 ---
 
 ## Problema / intención
@@ -86,3 +87,4 @@ R.- Sí
 ## Registro
 
 - 2026-11-22 — creado (SPEC EP-002, decisiones de Guillermo 2026-11-22).
+- 2026-11-22 — entregado 3fdaffe (282 tests, smoke 7/7; contrato aditivo, schemaVersion 1; PROTOCOL §8). Revisado por el orquestador (schema y diff). Decisiones de S1 en SPEC §3. Toca guardas mínimas en store/remap/export/app y web para `time` opcional: los demás slices parten de este commit.
