@@ -40,6 +40,20 @@ Por aclarar: acceso estable (link que sobrevive reinicios, lista de revisiones a
 
 ## Preguntas abiertas
 
+Responde debajo de cada una con `R.- …`.
+
+1. **Punto de entrada en el teléfono.** ¿Te sirve una página fija de Frameback (guardada en la pantalla de inicio) que liste proyectos y revisiones del Mac, o prefieres hacerlo todo conversando con Claude por remote control y que Frameback sea solo para revisar? Recomendación: ambos, con la página fija como base.
+
+2. **Crear proyecto y subir material.** ¿Dónde viven los proyectos nuevos? (ej. `video-creation/Builderia/General/<Proyecto>`). ¿Qué estructura mínima (raw/, edit/)? ¿Subes desde el carrete del teléfono fotos y videos de varios minutos (pesados)? ¿Por Tailscale basta o hay casos sin él?
+
+3. **"Levantar el orquestador".** ¿Te imaginas que al crear el proyecto se abra solo una sesión de Claude Code con gbo-video en esa carpeta (que luego controlas por remote control), o que tú la abras y Frameback solo le pase el contexto? Lanzar sesiones desde la red es lo más delicado en seguridad.
+
+4. **Traer el video final al teléfono.** ¿Descargarlo al carrete (para publicarlo tú desde la app de Instagram/TikTok) es suficiente, o quieres publicar directo desde Frameback?
+
+5. **Contexto que le das al agente desde el teléfono.** ¿Texto escrito, notas de voz, el guion, links? ¿Algo más?
+
+6. **Prioridad.** ¿Va antes o después de la vista de guion (EP-002) y de thumbnails/covers (BL-024)?
+
 ## Registro
 
 - 2026-11-21 — creado (pedido de Guillermo, 2026-11-21).

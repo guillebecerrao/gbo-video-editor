@@ -1,0 +1,45 @@
+---
+id: BL-042
+titulo: "Vista de guion S11: Selector de versiones del guion"
+tipo: historia
+via: apuesta
+acepta: "Guillermo"
+padre: EP-002
+estado: propuesto
+creado: 2026-11-22
+actualizado: 2026-11-22
+valor: {estrategico: null, urgencia: null, habilita: null}
+tamano: S          # XS | S | M | L
+riesgo: null          # bajo | medio | alto
+puntaje: null
+toca: ["frameback/web/src/components/ScriptPane.tsx", "frameback/src/core/api.ts", "frameback/src/server/app.ts"]              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+depende_de: [BL-033, BL-037]
+asignacion: {carril: null, agente: null, worktree: null, rama: null}
+lote: guion-1
+trazabilidad: {objetivo: null, origen: "SPEC EP-002, decisiones de Guillermo 2026-11-22", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
+retrabajos: 0
+prs: []
+release: null
+resultado: {senal: "ninguna: parte de la señal de S6/S7", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+historial:
+  - {estado: propuesto, fecha: 2026-11-22T10:04}
+---
+
+## Problema / intención
+Parte S11 de `backlog/epicas/EP-002-vista-de-guion/SPEC.md` (spec autoritativa, incluidas las decisiones del 2026-11-22). Dependencias: S2, S6.
+
+## Resultado esperado
+
+## Criterios de aceptación
+
+- [ ] Por defecto, el guion de la versión en revisión; un selector lista v1…vN (cadena `previous`) y "original" si existe.
+- [ ] Ver una versión anterior es solo lectura, con un aviso claro de que no es la vigente; no se puede comentar sobre ella; volver a la vigente en 1 toque.
+- [ ] Sin versiones anteriores, el selector no aparece.
+
+## Fuera de alcance
+
+## Preguntas abiertas
+
+## Registro
+
+- 2026-11-22 — creado (SPEC EP-002, decisiones de Guillermo 2026-11-22).

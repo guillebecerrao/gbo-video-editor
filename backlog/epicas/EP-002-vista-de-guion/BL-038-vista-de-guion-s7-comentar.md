@@ -1,0 +1,44 @@
+---
+id: BL-038
+titulo: "Vista de guion S7: Comentar desde el guion"
+tipo: historia
+via: apuesta
+acepta: "Guillermo"
+padre: EP-002
+estado: propuesto
+creado: 2026-11-22
+actualizado: 2026-11-22
+valor: {estrategico: null, urgencia: null, habilita: null}
+tamano: M          # XS | S | M | L
+riesgo: null          # bajo | medio | alto
+puntaje: null
+toca: ["frameback/web/src/lib/anchor.ts", "frameback/web/src/components/Composer.tsx", "frameback/web/src/components/CommentsPanel.tsx", "frameback/web/src/components/ScriptPane.tsx"]              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+depende_de: [BL-033, BL-037]
+asignacion: {carril: null, agente: null, worktree: null, rama: null}
+lote: guion-1
+trazabilidad: {objetivo: null, origen: "SPEC EP-002, decisiones de Guillermo 2026-11-22", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
+retrabajos: 0
+prs: []
+release: null
+resultado: {senal: "Guillermo revisa el guion junto al video y deja comentarios sobre él que el agente aplica en la versión siguiente", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+historial:
+  - {estado: propuesto, fecha: 2026-11-22T10:04}
+---
+
+## Problema / intención
+Parte S7 de `backlog/epicas/EP-002-vista-de-guion/SPEC.md` (spec autoritativa, incluidas las decisiones del 2026-11-22). Dependencias: S2, S6.
+
+## Resultado esperado
+
+## Criterios de aceptación
+
+- [ ] Comentar sección, fragmento (guion y transcript), animación, directriz, dirección y decisión; el comentario llega con `target` correcto y `time` cuando es derivable.
+- [ ] Badges y subrayados; clic en comentario enfoca el objeto; revisión bloqueada muestra el hint.
+
+## Fuera de alcance
+
+## Preguntas abiertas
+
+## Registro
+
+- 2026-11-22 — creado (SPEC EP-002, decisiones de Guillermo 2026-11-22).

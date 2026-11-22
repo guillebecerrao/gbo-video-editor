@@ -63,3 +63,4 @@ Pedido de Guillermo (2026-11-21), en sus palabras resumidas:
   - **Entrega:** puede esperar; quiere la épica completa (se construye por partes internas, se valida junta).
 - 2026-11-21 — borrador de spec: `backlog/epicas/EP-002-vista-de-guion/SPEC.md` (9 partes internas, 5 preguntas abiertas). Pendiente: revisión conjunta con BL-024 y BL-025.
 - 2026-11-22 — Guillermo respondió §11 de la spec: 1, 4 y 5 según recomendación; 2 propone que el agente muestre una propuesta de cómo quedaría el guion sin editarlo (pendiente de confirmar alcance); 3 pidió más contexto.
+- 2026-11-22 — épica cortada en 11 ítems (BL-032..BL-042, lote guion-1) desde la spec v0.3. Propuestos; esperan aprobación de Guillermo.

@@ -307,6 +307,29 @@ toca: `frameback/scripts/smoke.mjs`, `frameback/src/server/hardening.test.ts`, `
 - [ ] Ataques: XSS en strings del guion, sidecar > 2 MB, `target` inválido por peer remoto con key → rechazados.
 - [ ] Revisión de seguridad registrada en `backlog/revisiones/` antes de cualquier push.
 
+
+### Decisiones del responsable (2026-11-22) — mandan sobre lo anterior
+
+- **Sidecar propio** (`<stem>.script.json`), con coherencia garantizada: congelado por versión de revisión + huella del video → aviso de desfase.
+- **Propuesta en paralelo (nuevo S10):** el guion vigente no se edita durante la revisión, pero el agente puede adjuntar a su respuesta de un comentario una **propuesta puntual** (antes/después de una sección, frase, título de tarjeta o directriz). La UI la muestra en el guion como sugerencia marcada; aceptar = entra en la versión siguiente. Cambios grandes (reestructurar el guion) no llevan propuesta en línea: van en el plan y en la versión siguiente.
+- **Orden y versión que se ve (cambia la recomendación de §11.3):** por defecto se muestra **el guion más reciente**, el de la versión de video que se está revisando, en el orden en que aparece en ese video. El guion original o versiones anteriores no se muestran por defecto (con 13 iteraciones el original puede ser inútil). **Nuevo S11:** selector de versiones del guion (v1…vN de la cadena de revisiones, y el guion original previo a grabar si el productor lo entrega) para consultarlas en solo lectura.
+- **Direcciones** de grabación/edición visibles al revisor remoto, plegadas.
+- **Modo por defecto** `split` 40/60 en escritorio; luego lo recordado por navegador.
+- **Mobile (ajuste por EP-003, ya integrado):** en teléfono no hay split: el guion es una pestaña más de la hoja inferior (`Sheet.tsx`) y tocar una sección/palabra salta en el video de arriba. `web/src/lib/layout.ts` ya existe (layout mobile): S5 lo extiende, no lo crea.
+
+**S10 · Propuestas de cambio de guion** — M — depende de: S1, S6, S7
+toca: `frameback/src/core/schema.ts`, `frameback/docs/PROTOCOL.md`, `frameback/src/core/store.ts`, `frameback/src/mcp/server.ts`, `frameback/src/cli/index.ts`, `frameback/web/src/components/ScriptPane.tsx`, `frameback/web/src/components/CommentsPanel.tsx`
+- [ ] El agente adjunta a un comentario una propuesta `{target, before, after}` (CLI/MCP); validada contra el guion congelado (target existente).
+- [ ] La UI muestra la propuesta en su lugar del guion como sugerencia (antes/después) y en la tarjeta del comentario; el revisor la acepta o la comenta; aceptar queda registrado en el comentario (el agente lo ve por watch).
+- [ ] El guion vigente no cambia; la propuesta aceptada aparece como decisión en la versión siguiente (fixture v1→v2).
+- [ ] Texto de la propuesta escapado (XSS) y limitado de tamaño.
+
+**S11 · Selector de versiones del guion** — S — depende de: S2, S6
+toca: `frameback/web/src/components/ScriptPane.tsx`, `frameback/src/core/api.ts`, `frameback/src/server/app.ts`
+- [ ] Por defecto, el guion de la versión en revisión; un selector lista v1…vN (cadena `previous`) y "original" si existe.
+- [ ] Ver una versión anterior es solo lectura, con un aviso claro de que no es la vigente; no se puede comentar sobre ella; volver a la vigente en 1 toque.
+- [ ] Sin versiones anteriores, el selector no aparece.
+
 ## 10. Riesgos
 
 1. **IDs inestables del productor** → el carry por target degrada a tiempo. Mitigación: regla en PROTOCOL + `--check`
@@ -341,4 +364,5 @@ R.- Sí
 | Version | Date | Author | Description |
 |---------|------|--------|-------------|
 | 0.1 | 2026-11-21 | Claude (spec-driven-development) | Borrador inicial desde BL-023: contrato `script.json`, `Anchor.target`, loop del agente, UI, productor gbo-video, 9 slices. |
+| 0.3 | 2026-11-22 | Orquestador | §11.2 y §11.3 decididos: propuestas puntuales en paralelo (S10) y guion más reciente por defecto con selector de versiones (S11); ajuste mobile. |
 | 0.2 | 2026-11-22 | Orquestador | Respuestas de Guillermo a §11: (1) sidecar propio, con coherencia garantizada (congelado por versión + huella del video → aviso de desfase); (4) direcciones visibles al revisor remoto, plegadas; (5) `split` 40/60 por defecto. Pendientes de confirmar: (2) propuesta de cambio de guion en paralelo, sin editar el vigente; (3) orden de secciones (explicado con ejemplo). |
