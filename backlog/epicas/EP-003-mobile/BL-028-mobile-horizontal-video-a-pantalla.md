@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Guillermo"
 padre: EP-003
-estado: en-curso
+estado: en-validacion
 creado: 2026-11-21
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -28,6 +28,7 @@ historial:
   - {estado: en-revision, fecha: 2026-11-21T22:55}
   - {estado: en-validacion, fecha: 2026-11-21T23:11}
   - {estado: en-curso, fecha: 2026-11-22T09:36}
+  - {estado: en-validacion, fecha: 2026-11-22T09:44, forzado: "retrabajo integrado"}
 ---
 
 ## Problema / intención
@@ -54,3 +55,4 @@ Ver `backlog/epicas/EP-003-mobile/AUDITORIA.md` (hallazgos y layout). Uso real: 
 - 2026-11-21 — retrabajo 1: layout horizontal también se activaba en ventanas chicas de escritorio; limitar a puntero táctil
 - 2026-11-21 — lote mobile-1 integrado en main 39542b0 (229 tests, smoke 7/7; e2e: vertical, horizontal, gestos, rango; escritorio idéntico byte a byte). Valida Guillermo en su teléfono: backlog/revisiones/2026-11-21-mobile-1.md.
 - 2026-11-22 — retrabajo 2: en iPhone real (Chrome iOS) al abrir el teclado el viewport queda más ancho que alto y entra el layout horizontal: el composer queda en un panel lateral angosto. La detección horizontal no debe depender del alto del viewport
+- 2026-11-22 — retrabajo del teclado integrado en main 683e5e5 (horizontal por orientación del dispositivo; composer a todo el ancho sobre el teclado; 239 tests, smoke). Servidor de la ministra (4747) reiniciado con esta versión para que Guillermo lo pruebe.
