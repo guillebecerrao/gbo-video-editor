@@ -71,6 +71,9 @@ const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
   [["GET"], /^\/api\/folders\/?$/, "projects.read"],
   [["POST"], /^\/api\/folders\/?$/, "folder.create"],
   [["POST"], /^\/api\/projects\/?$/, "project.create"],
+  // requests to the agent by file (EP-005 R5): write one request file; read the requests and their state
+  [["POST"], /^\/api\/project\/requests\/?$/, "request.create"],
+  [["GET"], /^\/api\/project\/requests\/?$/, "projects.read"],
 ];
 
 /**

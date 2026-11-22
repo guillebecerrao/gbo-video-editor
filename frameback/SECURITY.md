@@ -140,6 +140,12 @@ How it is enforced:
     (Tailscale IP or `*.ts.net` name): keep using that one.
   - Losing a device = revoke it. Anyone who copies the cookie is the owner until it expires or is revoked (bearer
     credential, like the keys).
+- **Agent requests never run anything (EP-005 R5, PROTOCOL §11).** `POST /api/project/requests` (owner and local
+  only) writes one immutable file `contexto/pedidos/<iso>_<kind>.md` with a server-generated header and the user's text
+  (≤ 16 KB, no control characters); `refs` must exist inside the project with no symlink or hidden segment; ≤ 30 per
+  hour per paired device. No route starts, signals or schedules a process (tested: the module imports no process
+  APIs); the human opens the agent session himself. The text is untrusted data for the agent (documented in §11).
+  The status sidecar is written by the agent and only read by the server (size-capped, no symlinks).
 - **Cookie names are per server (BL-084).** Cookies ignore ports, so the names carry a random per-process id:
   `frameback_key_<id>` (reviewer) and `frameback_owner_<id>` (owner). Two servers on one host (`:4748`, `:4749`) keep
   separate cookies and no longer overwrite each other. A cookie with another name (another server, or an earlier run of

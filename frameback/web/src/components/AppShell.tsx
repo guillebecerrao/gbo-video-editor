@@ -15,6 +15,7 @@ import { SectionBar } from "./SectionBar";
 import { FilesView } from "./FilesView";
 import { AdoptDialog } from "./AdoptDialog";
 import { HomeView } from "./HomeView";
+import { AgentRequestsBar } from "./RequestSheet";
 
 export interface NavItem {
   id: "home" | Section;
@@ -286,6 +287,7 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
         <div className="shell-main">
           <h1 className="sr-only" tabIndex={-1} ref={h1}>{title}</h1>
           {projectPath && detail?.project.template === "none" && <AdoptBar projectPath={projectPath} />}
+          {route.kind === "project" && route.section === "files" && <AgentRequestsBar projectPath={route.project} />}
           {body}
         </div>
         {showBar && <SectionBar items={items.filter((i) => i.id !== "home")} />}
