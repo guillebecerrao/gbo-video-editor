@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Guillermo"
 padre: EP-003
-estado: en-validacion
+estado: en-curso
 creado: 2026-11-21
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -17,7 +17,7 @@ depende_de: [BL-027]
 asignacion: {carril: null, agente: "bl030", worktree: "../gbo-video-editor-bl030", rama: "feat/bl-030-mobile-composer"}
 lote: mobile-1
 trazabilidad: {objetivo: null, origen: "auditoría mobile + referentes, aprobado por Guillermo 2026-11-21", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
-retrabajos: 1
+retrabajos: 2
 prs: []
 release: null
 resultado: {senal: "ninguna: parte de la señal de BL-027", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
@@ -29,6 +29,7 @@ historial:
   - {estado: en-validacion, fecha: 2026-11-21T23:11}
   - {estado: en-curso, fecha: 2026-11-22T09:36}
   - {estado: en-validacion, fecha: 2026-11-22T09:44, forzado: "retrabajo integrado"}
+  - {estado: en-curso, fecha: 2026-11-22T10:51}
 ---
 
 ## Problema / intención
@@ -57,3 +58,4 @@ Ver `backlog/epicas/EP-003-mobile/AUDITORIA.md` (hallazgos y layout). Uso real: 
 - 2026-11-21 — lote mobile-1 integrado en main 39542b0 (229 tests, smoke 7/7; e2e: vertical, horizontal, gestos, rango; escritorio idéntico byte a byte). Valida Guillermo en su teléfono: backlog/revisiones/2026-11-21-mobile-1.md.
 - 2026-11-22 — retrabajo 1: con el teclado abierto en iPhone real el layout se rompe (ver BL-028); el composer debe quedar a todo el ancho sobre el teclado
 - 2026-11-22 — retrabajo del teclado integrado en main 683e5e5 (horizontal por orientación del dispositivo; composer a todo el ancho sobre el teclado; 239 tests, smoke). Servidor de la ministra (4747) reiniciado con esta versión para que Guillermo lo pruebe.
+- 2026-11-22 — retrabajo 2: iPhone real (Chrome iOS), 2a prueba: al abrir el teclado el composer desaparece; se ven la lista de comentarios y la barra +Comment/Submit sobre el teclado; el texto sí se escribe (oculto). Al bajar el teclado reaparece el composer
