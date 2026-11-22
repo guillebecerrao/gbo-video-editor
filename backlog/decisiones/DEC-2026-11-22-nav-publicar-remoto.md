@@ -9,7 +9,7 @@ Pediste que la migración la haga un subagente, nunca el hilo principal. La duda
 
 **Recomendación:** Frameback trae un comando fijo ("Adoptar plantilla") que arma el plan, lo muestra sin aplicar (dry-run), lo aplica con registro de cada movimiento y permite deshacer. El subagente invoca ese comando proyecto por proyecto; no mueve archivos a mano. Así cada migración es repetible, auditable y reversible.
 
-R.-
+R.- Bueno. La verdad los proyectos antiguos tampoco me preocupan mucho, si ya están publiados. Si es importante ser rigurosos con los que están en curso (ministra, sharing frameback).
 
 ## 2. Nombre del archivo de proyecto
 
@@ -17,7 +17,7 @@ Cada proyecto con la plantilla nueva tendrá un archivo que lo describe (título
 
 **Recomendación:** llamarlo `proyecto.json` (como lo propuso el diseñador) y aceptar también `frameback.project.json`, porque Frameback es un producto público en inglés y otros usuarios esperarían ese nombre.
 
-R.-
+R.-  ok
 
 ## 3. Variantes en la convención de nombres
 
@@ -28,7 +28,7 @@ La convención que decidiste: carpeta `AAAA-MM-DD_topico_situacion`; archivos `t
 
 **Recomendación:** sí a ambas.
 
-R.-
+R.- Si a las letras para variantes. Si hay más de un formato, que tenga un número y un slug. El número sólo no me dirá mucho.
 
 ## 4. Emparejar el teléfono (acceso estable)
 
@@ -36,4 +36,4 @@ Para que tengas un acceso fijo en la pantalla de inicio del teléfono (sin pedir
 
 **Recomendación:** válida por 90 días, se renueva sola cada vez que la usas, revocable en cualquier momento desde el Mac; distinta del link de revisión (ese sigue siendo solo para revisar).
 
-R.-
+R.- Prefiero partir con 1 semana y vamos viendo.

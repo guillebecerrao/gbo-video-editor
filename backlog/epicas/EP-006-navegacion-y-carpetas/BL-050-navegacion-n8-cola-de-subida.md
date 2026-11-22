@@ -5,7 +5,7 @@ tipo: historia
 via: apuesta
 acepta: "Guillermo"
 padre: EP-006
-estado: propuesto
+estado: aprobado
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -23,6 +23,7 @@ release: null
 resultado: {senal: "Guillermo sube desde el carrete varios videos de minutos a `raw/` sin volver a empezar ninguno", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: propuesto, fecha: 2026-11-22T10:56}
+  - {estado: aprobado, fecha: 2026-11-22T13:24, por: "Guillermo"}
 ---
 
 ## Problema / intención

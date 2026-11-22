@@ -5,7 +5,7 @@ tipo: historia
 via: apuesta
 acepta: "Guillermo"
 padre: EP-005
-estado: propuesto
+estado: aprobado
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -23,6 +23,7 @@ release: null
 resultado: {senal: "Guillermo abre Frameback desde el teléfono días después, tras reinicios del Mac, sin pedir un link nuevo", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: propuesto, fecha: 2026-11-22T10:56}
+  - {estado: aprobado, fecha: 2026-11-22T13:24, por: "Guillermo"}
 ---
 
 ## Problema / intención
@@ -33,7 +34,7 @@ Parte R1 de `backlog/epicas/EP-005-remoto/SPEC.md` (§3 y R1 de §9); la spec es
 ## Criterios de aceptación
 
 - [ ] `frameback devices pair` (solo local) emite link de un uso válido 10 min; reuso o vencido → página clara.
-- [ ] El teléfono queda con cookie `frameback_device` HttpOnly, SameSite=Strict, 90 días deslizante; en disco solo el sha256 (archivo 0600).
+- [ ] El teléfono queda con cookie `frameback_device` HttpOnly, SameSite=Strict, 7 días (decisión de Guillermo; duración configurable); en disco solo el sha256 (archivo 0600).
 - [ ] Tras reiniciar el servidor el dispositivo sigue entrando; `devices revoke` corta en la siguiente request.
 - [ ] Principal = owner (matriz EP-006 §9); link de revisión sin cambios; > 20 dispositivos → 409.
 

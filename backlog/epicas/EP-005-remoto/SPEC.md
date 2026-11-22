@@ -31,7 +31,7 @@ final al carrete. Remote control queda como fallback. Frameback **no lanza proce
 
 - `frameback devices pair` (solo local) imprime un link de emparejamiento de un uso, válido 10 min. Al abrirlo, el
   teléfono recibe un token de dispositivo (256 bits) en cookie `frameback_device` HttpOnly, SameSite=Strict, Path=/,
-  expiración 90 días deslizante. Se guarda **solo el hash** (sha256) en `$FRAMEBACK_HOME/devices.json` (default
+  expiración 7 días (decisión de Guillermo 2026-11-22; configurable, se revisa con el uso). Se guarda **solo el hash** (sha256) en `$FRAMEBACK_HOME/devices.json` (default
   `~/.frameback/`, permisos 0600) con nombre, creado, último uso.
 - `frameback devices list | revoke <id|--all>`; revocar corta en la siguiente request (sin reinicio).
 - Principal resultante = **owner** (matriz EP-006 §9). El link de revisión (`reviewer`) no cambia.
@@ -99,7 +99,7 @@ Externo: gbo-video recoge los pedidos de `contexto/pedidos/` y escribe su `.stat
 
 ## 10. Preguntas abiertas
 
-1. **Duración del token de dispositivo.** Recomiendo 90 días deslizante + revocación; alternativa: sin vencimiento.
+1. **Duración del token de dispositivo.** Decidido: 7 días para empezar (Guillermo, 2026-11-22), revocable; se revisa con el uso.
 
 ## Changelog
 | Version | Date | Author | Description |

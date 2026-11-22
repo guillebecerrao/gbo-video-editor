@@ -5,7 +5,7 @@ tipo: chore
 via: apuesta
 acepta: "Guillermo"
 padre: EP-004
-estado: propuesto
+estado: aprobado
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -23,6 +23,7 @@ release: null
 resultado: {senal: "ninguna: cierre de seguridad del lote publicar-1", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: propuesto, fecha: 2026-11-22T10:56}
+  - {estado: aprobado, fecha: 2026-11-22T13:24, por: "Guillermo"}
 ---
 
 ## Problema / intención

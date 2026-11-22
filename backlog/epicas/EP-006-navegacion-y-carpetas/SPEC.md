@@ -70,8 +70,7 @@ AAAA-MM-DD_topico_situacion/      fecha de grabación; tópico amplio
   final/          lo aprobado (copia), listo para bajar     edit/       taller del agente     .frameback/  logs, locks
 ```
 Archivo: `<topico>_<situacion>_<formato>[_<artefacto>][_<variante>]_<vNN|final>.<ext>` — regex normativa en
-`project.ts`: partes `[a-z0-9]+(-[a-z0-9]+)*`; `formato` ∈ `reel|yt|feed` (opcional sufijo `-N` para varias piezas del
-mismo formato, p. ej. `reel-2`); `artefacto` ∈ `cover-9x16|cover-4x5|thumb-16x9|post`; `variante` = una letra `a`–`z`
+`project.ts`: partes `[a-z0-9]+(-[a-z0-9]+)*`; `formato` ∈ `reel|yt|feed` (varias piezas del mismo formato: sufijo `-N-slug`, p. ej. `reel-2-backstage` — número y slug, decisión de Guillermo 2026-11-22); `artefacto` ∈ `cover-9x16|cover-4x5|thumb-16x9|post`; `variante` = una letra `a`–`z`
 (extensión derivada para EP-004; las variantes de una ronda comparten `vNN`); `vNN` dos dígitos (≥ `v100` permitido);
 `final` en vez de `vNN`. Sidecars siguen al video: `….srt`, `….timeline.json`, `….script.json`.
 - **Pieza** = `formato[-N]`. **Artefacto** = video (sin sufijo) | cover | thumb | post.
