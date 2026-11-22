@@ -34,10 +34,10 @@ Parte P4 de `backlog/epicas/EP-004-assets-publicacion/SPEC.md` (§4 y P4 de §7)
 
 ## Criterios de aceptación
 
-- [ ] Un bloque por plataforma con contador de caracteres y aviso al exceder (IG 2 200, TikTok 2 200, YT título 100, descripción 5 000).
-- [ ] Copiar por bloque copia exactamente el texto (sin Markdown renderizado).
-- [ ] Seleccionar texto crea comentario `target{kind:copy,id,quote,offsets}`; clic en el comentario resalta el fragmento.
-- [ ] Texto con HTML/JS se muestra literal (test XSS).
+- [x] Un bloque por plataforma con contador de caracteres y aviso al exceder (IG 2 200, TikTok 2 200, YT título 100, descripción 5 000).
+- [x] Copiar por bloque copia exactamente el texto (sin Markdown renderizado).
+- [x] Seleccionar texto crea comentario `target{kind:copy,id,quote,offsets}`; clic en el comentario resalta el fragmento.
+- [x] Texto con HTML/JS se muestra literal (test XSS).
 
 ## Fuera de alcance
 
