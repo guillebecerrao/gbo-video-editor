@@ -545,7 +545,8 @@ export function createApp(opts: AppOptions): express.Express {
 
   for (const direction of ["next", "previous"] as const) {
     app.get(`/media/:rid/${direction}`, route(async (req, res) => {
-      const entry = entryOf(req);
+      // BL-094: refresh a stale entry (video + review archived after it was registered) before resolving; applies to reviewers too (storedOnly still holds)
+      const entry = await registry.refresh(entryOf(req));
       const reviewer = res.locals.principal === "reviewer";
       // BL-074: a dead stored link is re-resolved by name inside the project (and persisted for `next`), for the local
       // client and the owner. A reviewer only follows the `nextVideo` the agent stored (L1): never a name-based guess.

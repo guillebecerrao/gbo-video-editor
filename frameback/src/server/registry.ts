@@ -1,6 +1,6 @@
 /** The set of reviews a running server is willing to serve. Nothing outside it is ever readable over HTTP. */
 import path from "node:path";
-import { reviewDirForVideo } from "../core/index.js";
+import { locateMovedReview, reviewDirForVideo, reviewExists } from "../core/index.js";
 import { assertVideoFile, prepareReview, realPathSync, type PrepareOptions, type PreparedReview } from "./prepare.js";
 
 export interface RegistryEntry {
@@ -42,6 +42,20 @@ export class Registry {
       n++;
     }
     return n;
+  }
+
+  /**
+   * BL-094: an entry whose review dir vanished because the video was archived after it was registered gets re-pointed
+   * to where its video and review live now (found by name and id). The rid stays. No-op when the review dir is there.
+   */
+  async refresh(entry: RegistryEntry): Promise<RegistryEntry> {
+    if (await reviewExists(entry.reviewDir)) return entry;
+    const moved = await locateMovedReview(entry.videoPath, entry.reviewDir);
+    if (moved) {
+      entry.videoPath = moved.video;
+      entry.reviewDir = moved.reviewDir;
+    }
+    return entry;
   }
 
   /** Register (and open/create the review of) a video. Idempotent per video path. */

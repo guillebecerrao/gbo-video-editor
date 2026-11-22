@@ -263,3 +263,27 @@ export async function findPreviousReviewByName(videoAbs: string): Promise<string
   const dir = path.join(path.dirname(hits[0].abs), REVIEW_DIR_NAME, path.basename(hits[0].abs, path.extname(hits[0].abs)));
   return (await reviewExists(dir)) ? dir : null;
 }
+
+/**
+ * BL-094: a registered video whose files were moved (deliver.py archived it into `anteriores/` with its review dir).
+ * Finds, by file name and review id (the stem), where the video and its `review/<stem>/` live now, in the same
+ * search folders as the chain. Null when nothing (or more than one place) matches: never guessed.
+ */
+export async function locateMovedReview(videoPath: string, reviewDir: string): Promise<{ video: string; reviewDir: string } | null> {
+  const ctx = await chainContext(videoPath);
+  if (!ctx) return null;
+  const name = path.basename(videoPath);
+  const id = path.basename(reviewDir);
+  const hits: { video: string; reviewDir: string }[] = [];
+  for (const d of ctx.dirs) {
+    const l = await listDir(ctx, d);
+    if (!l || !l.names.includes(name)) continue;
+    const video = path.join(l.abs, name);
+    const dir = path.join(l.abs, REVIEW_DIR_NAME, id);
+    if (path.resolve(video) === path.resolve(videoPath)) continue;
+    if (!(await realFileRel(ctx, video)) || !(await reviewExists(dir))) continue;
+    if (!isInside(ctx.root, await fs.realpath(dir).catch(() => ""))) continue;
+    hits.push({ video, reviewDir: dir });
+  }
+  return hits.length === 1 ? hits[0] : null;
+}
