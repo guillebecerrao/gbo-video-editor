@@ -21,6 +21,8 @@ export interface OpenCommandOptions {
   dev?: boolean;
   /** let another computer review with a key in the link: all private networks, or Tailscale only */
   share?: ShareMode;
+  /** print the optional reviewer link (default true); false hides it: only the owner link is shown */
+  reviewerLink?: boolean;
   /** hours the share key stays valid */
   shareTtl?: number;
   webhook?: string;
@@ -90,9 +92,13 @@ export function formatShare(links: ShareLink[]): string[] {
   if (links.length === 0) return ["No private network found to share on (connect to a wifi or start Tailscale, then run again)."];
   const main = pickRecommended(links);
   const others = links.filter((l) => l !== main);
-  const out = ["", "REVIEWER link — to review from another computer, open this link there:", `  ${main.url}    [${LABEL[main.kind]}]`];
+  const out = [
+    "",
+    "Optional — REVIEWER link, only to share with SOMEONE ELSE (they can watch, comment and submit; you do not need it, use YOUR link above):",
+    `  ${main.url}    [${LABEL[main.kind]}]`,
+  ];
   if (others.length) {
-    out.push("", "Other addresses for the same review (use them only if the one above does not open):");
+    out.push("", "Other addresses for the same reviewer link (use them only if the one above does not open):");
     for (const l of others) out.push(`  ${l.url}    [${LABEL[l.kind]}]`);
   }
   return out;
@@ -103,18 +109,25 @@ function printShare(links: ShareLink[]): void {
 }
 
 /**
- * The owner link (EP-006 §9), for the terminal only: it goes to stderr, so tools and agents that pass the stdout review
- * link along never pick it up. It is never part of `/api/share`.
+ * The owner link (EP-006 §9, BL-081), for the terminal only: it goes to stderr, so tools and agents that pass the stdout
+ * review link along never pick it up. It is never part of `/api/share`. It is THE link for the owner's own devices: this
+ * Mac, another computer on the network, another computer far away over Tailscale.
  */
 export function formatOwnerShare(links: ShareLink[]): string[] {
   if (links.length === 0) return [];
   const main = pickRecommended(links);
-  return [
+  const others = links.filter((l) => l !== main);
+  const out = [
     "",
-    "OWNER link — for YOUR devices only (sees the projects root and its files; never send it to a reviewer):",
+    "YOUR link — open it on your own devices (this Mac, another computer on your network, or far away over Tailscale). It sees the projects root and its files; keep it to yourself:",
     `  ${main.url}    [${LABEL[main.kind]}]`,
-    "",
   ];
+  if (others.length) {
+    out.push("", "Other addresses for YOUR link (use them only if the one above does not open):");
+    for (const l of others) out.push(`  ${l.url}    [${LABEL[l.kind]}]`);
+  }
+  out.push("");
+  return out;
 }
 
 function printOwnerShare(links: ShareLink[]): void {
@@ -191,8 +204,8 @@ export async function openCommand(videoArg: string, opts: OpenCommandOptions): P
         announce(port, summary.rid, summary.reviewDir, !!opts.share);
         report(summary.carried, summary.warnings);
         if (opts.share) {
-          printShare((await remoteShare(port, summary.rid)).links);
-          console.error("frameback: the OWNER link was printed by the terminal that started this server (it is never handed out by the server).");
+          if (opts.reviewerLink !== false) printShare((await remoteShare(port, summary.rid)).links);
+          console.error("frameback: YOUR (owner) link was printed by the terminal that started this server (it is never handed out by the server).");
         }
         if (opts.open) await openBrowser(`http://${HOST}:${port}/?r=${encodeURIComponent(summary.rid)}`);
         return;
@@ -225,9 +238,9 @@ export async function openCommand(videoArg: string, opts: OpenCommandOptions): P
         console.error(`frameback: dev mode accepts cross-origin requests from the Vite dev server (port ${DEV_UI_PORT}) only`);
       }
       if (server.share) {
-        printShare(server.share.links(entry.rid));
         printOwnerShare(server.share.ownerLinks(entry.rid));
-        for (const line of shareWarning(opts.shareTtl ?? DEFAULT_SHARE_TTL_HOURS)) console.error(line);
+        if (opts.reviewerLink !== false) printShare(server.share.links(entry.rid));
+        for (const line of shareWarning(opts.shareTtl ?? DEFAULT_SHARE_TTL_HOURS, opts.reviewerLink !== false)) console.error(line);
       }
       if (opts.open) await openBrowser(`${server.url}/?r=${encodeURIComponent(entry.rid)}`);
 

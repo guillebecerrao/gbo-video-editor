@@ -27,11 +27,19 @@ historial:
 
 ## Problema / intención
 
+El "revisor" siempre es el dueño (mismo Mac, red local, Tailscale), pero la terminal presentaba el link de revisor como principal y el de dueño como secundario; `serve` no tenía `--share`.
+
 ## Resultado esperado
+
+La terminal muestra primero "YOUR link" (dueño); el de revisor sale después como opcional, y se puede ocultar.
 
 ## Criterios de aceptación
 
-- [ ]
+- [x] `open --share` imprime primero el link de dueño rotulado "YOUR link" (stderr) y después el de revisor rotulado "Optional ... SOMEONE ELSE" (stdout).
+- [x] `--no-reviewer-link` (con `--share`) no imprime el link de revisor en ningún flujo; sin `--share` falla con error claro.
+- [x] `serve --share [tailscale] [--share-ttl]` imprime solo el link de dueño (stderr), que apunta a la raíz.
+- [x] La clave de dueño no aparece en stdout, `/api/share` ni respuestas (pruebas + salida real).
+- [x] README, SECURITY y CHANGELOG actualizados; typecheck, tests, build y smoke pasan.
 
 ## Fuera de alcance
 

@@ -5,6 +5,20 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The owner link is now THE link (BL-081): the reviewer has always been the owner himself (same Mac, another computer on
+  the network, another computer far away over Tailscale). `open --share` prints **YOUR link** first (stderr, as before:
+  the owner key never reaches stdout, `/api/share`, review files or logs), then the reviewer link labelled "Optional ...
+  SOMEONE ELSE" (stdout). The `--share` notice follows what was printed.
+
+### Added
+
+- `open --share --no-reviewer-link`: print only YOUR link; the reviewer link is not printed anywhere.
+- `frameback serve --share [tailscale] [--share-ttl <h>]`: reach the projects root from your other devices without opening
+  a video first (BL-048/049 gap). Prints only YOUR link, on stderr. It does not open plain LAN access beyond what
+  `--share` already does for `open`; same keys, expiry and allowlist.
+
 ### Fixed
 
 - Version chain after `deliver.py` archives the previous version into `entregas/anteriores/` (BL-074, BL-075): a dead

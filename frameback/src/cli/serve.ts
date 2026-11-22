@@ -4,6 +4,8 @@ import path from "node:path";
 import open from "open";
 import { DEV_UI_PORT } from "../server/app.js";
 import { startServer } from "../server/index.js";
+import { DEFAULT_SHARE_TTL_HOURS, shareWarning, type ShareMode } from "../server/share.js";
+import { formatOwnerShare } from "./open.js";
 
 export interface ServeCommandOptions {
   /** projects root; default FRAMEBACK_ROOT */
@@ -11,6 +13,9 @@ export interface ServeCommandOptions {
   port: number;
   open: boolean;
   dev?: boolean;
+  /** reach the root from the owner's other devices; only the owner link is printed (serve has no review to share) */
+  share?: ShareMode;
+  shareTtl?: number;
   /** largest accepted upload to raw/, in GB (default 8, max 50) */
   maxUploadGb?: number;
 }
@@ -44,13 +49,17 @@ export async function serveCommand(opts: ServeCommandOptions): Promise<void> {
     if (!(await portFree(port))) continue;
     let server;
     try {
-      server = await startServer({ port, serveWeb: !opts.dev, dev: opts.dev, root, maxUploadGb: opts.maxUploadGb });
+      server = await startServer({ port, serveWeb: !opts.dev, dev: opts.dev, root, share: opts.share, shareTtlHours: opts.shareTtl, maxUploadGb: opts.maxUploadGb });
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === "EADDRINUSE") continue;
       throw e;
     }
     console.log(`Frameback: ${server.url}/`);
     console.log(`Projects root: ${root}`);
+    if (server.share) {
+      for (const line of formatOwnerShare(server.share.ownerLinks())) console.error(line);
+      for (const line of shareWarning(opts.shareTtl ?? DEFAULT_SHARE_TTL_HOURS, false, "root")) console.error(line);
+    }
     if (opts.dev) console.error(`frameback: dev mode — the API is served here, the UI comes from the Vite dev server (port ${DEV_UI_PORT})`);
     if (opts.open) {
       try {

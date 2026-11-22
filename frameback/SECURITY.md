@@ -18,15 +18,19 @@ Frameback is a local tool for a single reviewer.
   expose the port beyond localhost. In Docker the server listens on `0.0.0.0` inside the container; publish the port on
   `127.0.0.1` only (the provided compose file does). Frameback warns on stderr when `FRAMEBACK_BIND` is not loopback.
 
-## Share mode (`frameback open --share [tailscale]`)
+## Share mode (`frameback open --share [tailscale]`, `frameback serve --share [tailscale]`)
 
 Opt-in, for reviewing from another computer over Tailscale or a private wifi/LAN. Without `--share` none of this
 applies and the server behaves exactly as described above.
 
-Share mode prints **two links**, each with its own random key:
+Share mode has **two links**, each with its own random key. The reviewer has always been the owner himself (same Mac,
+another computer on the network, another computer far away over Tailscale), so the owner link is the main one:
 
-- the **reviewer link** (stdout, also returned by `/api/share` to the local client): for the person who reviews;
-- the **owner link** (stderr of the terminal that started the server, and nowhere else): for your own devices.
+- **YOUR link**, the owner link (printed first, on the stderr of the terminal that started the server, and nowhere
+  else): for your own devices;
+- the optional **reviewer link** (stdout, also returned by `/api/share` to the local client): only for sharing a review
+  with someone else. `--no-reviewer-link` does not print it at all. `frameback serve --share` has no single review, so it
+  prints only YOUR link.
 
 The server knows three principals (EP-006 §9; the matrix is `CAPABILITY_MATRIX` in `src/core/api.ts`, checked by
 `mayCall`/`can` in `src/server/capabilities.ts` before every route, default deny):
@@ -70,6 +74,8 @@ How it is enforced:
   same expiry. It is printed only on the stderr of the terminal that started the server (never on stdout, so tools
   that pass the review link along do not pick it up); it is never part of a review link, of `/api/share`, of any API
   response, of `review/`, events or logs. `frameback open --share` attaching to a running server cannot reprint it.
+  Tests assert that the owner key is absent from stdout, `/api/share` and every other response, and that
+  `serve --share` prints the owner link on stderr only.
   Opening the owner link answers a small page that sets the `frameback_owner` cookie (**HttpOnly, SameSite=Strict**,
   `Max-Age` = what is left of the TTL) and moves on to the same URL without the key. It is not a 302 on purpose: a
   `Strict` cookie is not sent on a redirect chain that started on another site (a link tapped in a chat app), so a

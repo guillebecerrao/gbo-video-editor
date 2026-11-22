@@ -151,10 +151,12 @@ program
   .option("--webhook <url>", "POST human events (review.submitted, thread.message) to this URL; secret via FRAMEBACK_WEBHOOK_SECRET")
   .option("--share [network]", "let another computer review with a private link: all private networks (Tailscale + home/office wifi), or `tailscale` for Tailscale only", shareArg)
   .option("--share-ttl <hours>", `hours the share link stays valid (default 12, max ${MAX_SHARE_TTL_HOURS})`, ttlArg)
+  .option("--no-reviewer-link", "with --share, print only YOUR link (hide the optional reviewer link for someone else)")
   .option("--max-upload-gb <gb>", `largest file accepted by uploads to a project's raw/ (default ${DEFAULT_MAX_UPLOAD_GB}, max ${MAX_UPLOAD_GB_CAP})`, maxUploadArg)
   .action(
     action((video: string, o) => {
       if (o.shareTtl !== undefined && !o.share) throw new Error("--share-ttl needs --share");
+      if (o.reviewerLink === false && !o.share) throw new Error("--no-reviewer-link needs --share");
       return openCommand(video, { ...o, script: typeof o.script === "string" ? o.script : undefined, noScript: o.script === false, share: o.share === true ? "lan" : o.share });
     }),
   );
@@ -166,8 +168,15 @@ program
   .option("--port <n>", "preferred port; the next 10 are tried if it is taken", intArg("port"), DEFAULT_PORT)
   .option("--no-open", "do not open a browser")
   .option("--dev", "API only; the Vite dev server serves the UI")
+  .option("--share [network]", "reach the projects root from your other devices: prints YOUR link (all private networks, or `tailscale` only)", shareArg)
+  .option("--share-ttl <hours>", `hours YOUR link stays valid (default 12, max ${MAX_SHARE_TTL_HOURS})`, ttlArg)
   .option("--max-upload-gb <gb>", `largest file accepted by uploads to a project's raw/ (default ${DEFAULT_MAX_UPLOAD_GB}, max ${MAX_UPLOAD_GB_CAP})`, maxUploadArg)
-  .action(action((o) => serveCommand(o)));
+  .action(
+    action((o) => {
+      if (o.shareTtl !== undefined && !o.share) throw new Error("--share-ttl needs --share");
+      return serveCommand({ ...o, share: o.share === true ? "lan" : o.share });
+    }),
+  );
 
 program
   .command("watch")

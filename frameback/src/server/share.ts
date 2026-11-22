@@ -264,14 +264,21 @@ export function parseShareTtl(value: string): number {
   return hours;
 }
 
-export function shareWarning(ttlHours: number): string[] {
+export function shareWarning(ttlHours: number, reviewerLink = true, kind: "review" | "root" = "review"): string[] {
   const ttl = ttlHours >= 1 ? `${+ttlHours.toFixed(2)} h` : ttlHours * 60 >= 1 ? `${Math.round(ttlHours * 60)} min` : `${Math.max(1, Math.round(ttlHours * 3600))} s`;
-  return [
-    "frameback: SHARE MODE — whoever has the REVIEWER link can watch the video, comment and submit the review (nothing else).",
-    "frameback: they also see the script sidecar, if any (text, decisions, directions, earlier versions) and can accept the agent's script proposals.",
-    "frameback: the OWNER link (printed above, only here) is for your own devices: it also sees the projects of the root and their files, and (when available) uploads to raw/ and approves finals. Never send it to a reviewer.",
-    `frameback: both links expire in ${ttl} or when this process exits (Ctrl+C); a new run makes new links.`,
+  const out = [
+    "frameback: SHARE MODE — YOUR link (printed above, only in this terminal) is for your own devices: it sees the projects of the root and their files, and (when available) uploads to raw/ and approves finals. Do not send it to anyone.",
   ];
+  if (reviewerLink) {
+    out.push(
+      "frameback: the optional REVIEWER link is only for someone else: whoever has it can watch the video, comment and submit the review (nothing else).",
+      "frameback: they also see the script sidecar, if any (text, decisions, directions, earlier versions) and can accept the agent's script proposals.",
+    );
+  } else if (kind === "review") {
+    out.push("frameback: the reviewer link is hidden (--no-reviewer-link); it was not printed anywhere.");
+  }
+  out.push(`frameback: ${kind === "root" || !reviewerLink ? "your link expires" : "both links expire"} in ${ttl} or when this process exits (Ctrl+C); a new run makes new links.`);
+  return out;
 }
 
 /** Owner links: same hosts as the review links, with the owner key. Print them only in the terminal. */
