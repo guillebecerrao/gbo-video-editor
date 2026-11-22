@@ -114,11 +114,11 @@ Every line: `{ "seq": 12, "at": "ISO", "type": "<type>", "review": "<stem>", "co
 | `comment.created` | human | comment sent | summary: `{ time, region, entity, source, transcript, target, category, action, priority, body, snapshot, revision }` (`time` absent for script-only anchors; `target` null when none) |
 | `comment.carried` | system | copied from previous version for verification (no rework!) | `{ from: {review, id, time}, agentStatus, remap: {method, status}, …summary }` |
 | `comment.updated` | human | body/anchor/category/priority edited | `{ fields: [...], …summary }` |
-| `comment.deleted` | human | soft delete | — |
-| `comment.human_status` | human | verified / reopened / resolved_by_human | `{ status }` |
+| `comment.deleted` | human | soft delete | `{ status, body, time, agentStatus }` |
+| `comment.human_status` | human | verified / reopened / resolved_by_human | `{ status, body, time, agentStatus }` |
 | `comment.agent_status` | agent | status / plan / reply / proposal change | `{ status, plan, reply, appliedIn, proposal, proposalChanged? }` |
 | `comment.proposal_accepted` | human | the reviewer accepted the agent's script change proposal (§8.7) | `{ revision, target, before, after, body, time }` |
-| `thread.message` | human\|agent | message appended | `{ author }` |
+| `thread.message` | human\|agent | message appended | `{ author, text }` |
 | `review.submitted` | human | **Process review** pressed | `{ counts: { total, open, … } }` |
 | `review.video_adopted` | human | `frameback open --force` accepted a video that changed after it was opened | `{ previous, current }` (fingerprints) |
 | `review.state` | agent\|human | processing / delivered / closed (agent); reviewing after reopen (human, `reopened: true`, `round`) | `{ state, nextVideo?, reopened?, round? }` |
@@ -275,7 +275,11 @@ The resolved document (see 8.3) is **frozen** to `review/<stem>/script.json` and
 `frameback open <video> --script <file>` on an existing review re-freezes it (advisory, like `--timeline`). A sidecar
 that is invalid or larger than 2 MB is ignored with a warning, exactly like an invalid timeline sidecar, and the
 review falls back to the auto-script (8.5). Frameback only ever reads `<stem>.script.json` or the `--script` path;
-it never opens `video.file` or any other path written inside the script.
+it never opens `video.file` or any other path written inside the script. Either must be a regular file (a directory,
+FIFO or device is ignored with a warning); an auto-detected `<stem>.script.json` that is a symbolic link is used only
+when it resolves inside the video's folder. `--script` is a local, explicit choice (CLI, or `POST /api/reviews` from
+the trusted local client; a `--share` peer cannot call it). The frozen copy is read back only from inside the review
+folder: a `review.script.file` that escapes it is treated as no script.
 
 ### 8.2 Document
 
@@ -377,7 +381,10 @@ A `stale` script is still shown, with a persistent warning. Nothing is ever bloc
   embedded anywhere: each review freezes its own `script.json`, and viewers list them by walking `review.previous`
   (v1…vN). They are read-only and cannot be commented on. The UI lists them (and the original) through
   `GET /api/reviews/:rid/script-versions` and reads one with `GET …/script-versions/:id`; ids are only those of the
-  review's own chain (or `original`), also for peers of a `--share` session.
+  review's own chain (or `original`), also for peers of a `--share` session; any other id is `404` (an id is never
+  used as a path). The list is `{ "versions": [] }` when there is nothing to choose (only the current version and no
+  original). The chain is walked through sibling review folders, so a `--share` peer can read the frozen scripts of
+  earlier versions even when those reviews are not open on the server.
 - **Original script.** A producer that wrote the script before recording may embed it as `original`: an object with
   `createdAt` (optional), `title`, `summary`, `sections`, `guidelines`, `decisions`, `animations`, `directions`
   (same shapes and rules as above, own id namespace; no nested `original`). Its times are ignored, nothing can be
@@ -399,13 +406,15 @@ A `stale` script is still shown, with a persistent warning. Nothing is ever bloc
 }
 ```
 
-- `anchor.time` is filled **whenever it can be derived**: section → its first placed range; animation → its span;
-  transcript → the span of the selected words; text, decision, guideline, direction → the first range of their
-  section. It is omitted only when there is no place in the video (global item, omitted or unplaced section).
-  `region` and `frame` are not allowed without `time`.
+- The writer (the UI) fills `anchor.time` **whenever it can be derived**: section → its first placed range;
+  animation → its span; transcript → the span of the selected words; text, decision, guideline, direction → the
+  first range of their section. It is omitted only when there is no place in the video (global item, omitted or
+  unplaced section). The server does not derive `time` from the target nor check that they agree; it only checks
+  that `time` fits the video. `region` and `frame` are not allowed without `time`.
 - The server accepts a target only if it exists in the review's frozen script (or in the auto-script): the object
   exists, a `text` field is non-empty and `offsets` fit inside it, a `transcript` section is placed. Otherwise
-  `400 invalid_target`.
+  `400 invalid_target`. This applies when a comment is created (`POST …/comments`) and when an edit (`PATCH
+  …/comments/:id`) sets a new or different target; an unchanged target (e.g. a carried one flagged `missing`) is kept.
 - No new categories: a UI may suggest `motion` (animation), `element` (guideline) and `other` (the rest).
 - `watch --text`, `list`, `show` show `§s-hook "quote"` (or `decision d-001`) instead of a timecode when there is
   no time; Markdown export adds `- Script: <kind> <id> (<label>) · v<scriptVersion>`; comments without time sort
@@ -432,7 +441,8 @@ label, a guideline) the agent attaches a **proposal** to its handling of a comme
 removes it), or MCP `frameback_update_comment` with `proposal: {target, before, after}` (`null` removes it). It can be
 combined with `--status`/`--plan`/`--reply` and emits the usual `comment.agent_status` event, whose data carries
 `proposal` (and `proposalChanged: true` when it changed). Validation against the review's **frozen producer script**
-(400 `invalid` over HTTP-like surfaces, exit code 1 in the CLI):
+(an error result in MCP, exit code 1 in the CLI; there is no HTTP route that writes agent fields, so a reviewer or a
+`--share` peer can never write a proposal):
 
 - the review must have a frozen producer script (the auto-script has no author to apply a change to);
 - `target` follows the `invalid_target` rule of 8.6 (the object exists, a `text` field is non-empty). It may be
@@ -451,9 +461,10 @@ combined with `--status`/`--plan`/`--reply` and emits the usual `comment.agent_s
 highlighted) and on the comment card, always as escaped plain text. The reviewer **accepts** it
 (`POST /api/reviews/:rid/comments/:id/accept-proposal {revision}`), which records
 `human.acceptedProposal = { revision, at }` and emits `comment.proposal_accepted` (actor `human`) — or keeps
-commenting in the thread. Accepting requires the current revision (409 if the agent rewrote it meanwhile), is
-idempotent, does not bump `human.revision`, and is possible while the review is `reviewing`, `submitted` or
-`processing` (not after the next version is delivered). Older script versions (read-only, 8.5) never show proposals
+commenting in the thread. Accepting requires the current revision (409 if the agent rewrote it meanwhile; `revision`
+must be a positive integer, else 400), is idempotent, does not bump `human.revision`, and is possible while the review
+is `reviewing`, `submitted` or `processing` (409 once it is `delivered` or `closed`, on a deleted comment, or when the
+comment has no proposal). It is a reviewer action, so a `--share` peer with the key may accept too. Older script versions (read-only, 8.5) never show proposals
 or Accept. A proposal whose `target.scriptVersion` is not the script under review (e.g. on a carried comment) is shown
 on the card only, as outdated, without Accept.
 
@@ -488,4 +499,6 @@ no place in the cut (omitted/global) loses `time`, `frame` and `region`.
    `rejected` decision so it does not come back.
 
 **Privacy.** The script (decisions, directions, text) is more sensitive than the timeline: with `--share` it is visible
-to anyone with the link (it travels in the review bundle), and webhook summaries include the quoted text.
+to anyone with the link (it travels in the review bundle), together with the agent's proposals and the frozen scripts of
+earlier versions and the original (8.5); webhook summaries include the quoted text (`target.quote`, and a proposal's
+`before`/`after` on `comment.proposal_accepted`, cut to 280 characters).

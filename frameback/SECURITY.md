@@ -7,6 +7,10 @@ Frameback is a local tool for a single reviewer.
 - By default the server binds to `127.0.0.1` only (see "Share mode" below for the opt-in exception) and rejects requests whose `Host` or `Origin` is not local.
 - It serves only the video files you registered (by opening them) and the review data next to them. Other paths are
   refused, and paths are checked against traversal.
+- The optional script sidecar is read only from `<video stem>.script.json` next to the video (a regular file; a
+  symbolic link only if it stays inside the video's folder) or from an explicit `--script` path given by the local
+  user, and at most 2 MB. Paths written inside a script (`video.file`) are never opened. Every script string is shown
+  as plain text, never as HTML or Markdown.
 - Review data is plain files in `review/<stem>/` next to each video, stored with relative paths. There is no telemetry,
   no account and no outbound network access, except the opt-in webhook push
   (`FRAMEBACK_WEBHOOK_URL`): when set, human events are POSTed to the URL you configured, nowhere else.
@@ -26,6 +30,9 @@ applies and the server behaves exactly as described above.
 | Open the review(s) already open on this server and watch their video (including the "next version" the agent delivered) | Register a video or send any file path (`POST /api/reviews` is 403), so no other file on the disk can be read |
 | See the timeline, waveform and live events | Call `video-info`, `/api/share`, `/api/health` or any route not in the allowlist (403) |
 | Add, edit and delete comments, replies and snapshots; submit and reopen the review | See absolute paths of this machine (`reviewDir` is left out, error messages are redacted) |
+| Read the script of the review (sections, text, decisions, directions, animations), the frozen scripts of earlier versions of the same video and the original script, when the agent wrote them | Point Frameback at a script file (`--script`) or re-freeze a script; read a script version outside the review's own chain (404) |
+| Comment on the script (anchors are checked against the frozen script: `400 invalid_target`) | Write, change or remove the agent's script change proposal, or the frozen script (only the local agent writes them) |
+| Accept the agent's script change proposal while the review is open (`reviewing`, `submitted`, `processing`) | Accept a proposal that changed meanwhile (409) or after the next version is delivered (409) |
 | | Keep access after the link expires (12 h by default) or after the process exits |
 
 How it is enforced:
@@ -54,7 +61,11 @@ How it is enforced:
 - Remote responses are sent with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
 
 - **Webhook.** With `--share` and a webhook configured, comments, replies and submits written by the remote reviewer
-  are human events, so their text is POSTed to the configured `FRAMEBACK_WEBHOOK_URL` like local ones.
+  are human events, so their text is POSTed to the configured `FRAMEBACK_WEBHOOK_URL` like local ones. That includes
+  the quoted script text of a script comment (`target.quote`) and, when a proposal is accepted, its `before`/`after`,
+  each cut to 280 characters.
+- **Script.** The script travels in the review bundle: it is visible to anyone with the link, like the video. Do not
+  put in it what the reviewer must not read. The startup notice of `--share` says so.
 - **Bind.** `--share` refuses to start when `FRAMEBACK_BIND` is not loopback: its key-gated listeners cannot coexist
   with an unauthenticated main listener reachable from other machines (e.g. inside the container).
 

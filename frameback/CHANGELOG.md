@@ -7,6 +7,16 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- Script view in the review UI: the script frozen for the version under review next to the video (split 40/60 by
+  default, video-only and script-only modes, draggable divider; a tab of the bottom sheet on phones), with sections,
+  purpose, guidelines, decisions, folded recording/editing directions, animations and the transcript of each section.
+  Click a word, section or animation to seek; the current word and section follow playback (pauses on manual scroll,
+  `F` toggles following). Auto-script from the timeline when there is no sidecar; `stale` banner when the script does
+  not match the video.
+- Comment on the script: on a section, a text or transcript selection, an animation, a guideline, a direction or a
+  decision (`anchor.target`, PROTOCOL §8.6); script comments are badged and underlined in place.
+- Script version selector: earlier versions of the script (v1…vN along the review chain) and the producer's original,
+  read-only (`GET /api/reviews/:rid/script-versions[/:id]`).
 - Script change proposals (PROTOCOL §8.7): the agent attaches a point change `{target, before, after}` to a comment (`frameback update --propose-target/--propose-before/--propose-after`, `--proposal-file`, `--clear-proposal`; MCP `frameback_update_comment.proposal`), validated against the frozen script (`before` must match it exactly). The UI shows it in place in the script and on the card; the reviewer accepts it (`POST …/comments/:id/accept-proposal`, `human.acceptedProposal`, event `comment.proposal_accepted`). The frozen script never changes.
 - Carry-over by script target: comments anchored to a script object follow it to the next version (`remap.method: "target"`, time re-derived, `text` quotes re-located or `clamped`, deleted objects flagged `target.missing`). Comments without target carry as before.
 - Script sidecar support: the server freezes the script into the review and exposes `script`/`scriptStatus` in the bundle (`open --script/--no-script`, `invalid_target` 400), plus the `frameback script` command (`--check` for sidecar files) and MCP tool `frameback_get_script`. `POST /api/reviews/:rid/comments` now returns 201 (was 200).
@@ -18,8 +28,17 @@ versioning follows [SemVer](https://semver.org/).
   written. Off by default. `reviewDir` in the payload is relative (`review/<stem>`, or prefixed with the path under
   `FRAMEBACK_WEBHOOK_ROOT`), never absolute. Redirects are not followed. `--webhook` on an already running server prints a notice.
 
+### Fixed
+
+- Script pane: the word under the playhead no longer depends on whether the playhead was last reported as the start or
+  the center of the frame (a clicked word was sometimes not highlighted).
+
 ### Security
 
+- Script view security review (BL-040): `PATCH …/comments/:id` now rejects a new or changed `anchor.target` that is not
+  in the frozen script (`400 invalid_target`, as on create); before, a `--share` peer could anchor an edited comment to
+  a non-existent object. Attack tests for sidecar limits and paths, targets, script versions, proposals and webhook
+  truncation; the `--share` notice, SECURITY.md and PROTOCOL §8 now say what a link holder can do with the script.
 - Webhook hardening: configuration errors no longer echo the URL (it may carry a token); delivery is not retried on 4xx
   except 408/429; a startup warning is printed for `http://` to a non-loopback host. README: Docker warning to publish
   the port on `127.0.0.1` only.
