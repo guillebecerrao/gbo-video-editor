@@ -3,7 +3,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import type { Waveform } from "@core/api";
-import type { Comment, EntityRef, Timeline, TimelineItem } from "@core/schema";
+import type { Comment, EntityRef, ScriptAnimation, Timeline, TimelineItem } from "@core/schema";
 import { api } from "../api/client";
 import { useTime, type VideoController } from "../hooks/useVideo";
 import { timelineOpenFor } from "../lib/layout";
@@ -14,7 +14,8 @@ import {
   itemsTrackFor, LONG_PRESS_MS, moveHandle, pinchPps, rangeEnd, rangeFromItem, rangeReady, SKIP_SECONDS, TAP_SLOP_PX,
   tapSide, thumbFrame, timeToX, TRACK_LABEL, trackById, viewportFraction, visibleSpan, xToTime, type RangeDraft, type TrackChoice,
 } from "../lib/mobileTimeline";
-import { ChevronIcon } from "./icons";
+import { animationCommentCounts, animEnd, animTitle, knownAnimKind, readAnimRow, saveAnimRow } from "../lib/animations";
+import { AnimKindIcon, ChevronIcon } from "./icons";
 import { ThumbCache } from "../lib/thumbs";
 import { formatClock, formatTimecode } from "../lib/time";
 import { indexTrack, itemEnd, mergeRuns, tickStep, visibleItems } from "../lib/virtual";
@@ -25,7 +26,9 @@ const BASE_CM_H = 14;
 const BASE_FILM_H = 52;
 const BASE_LANE_H = 34;
 /** Landscape (BL-028 r3): the whole expanded timeline has to fit a ~35 % strip, so every row is thinner. */
-const LS = { TICK_H: 14, CM_H: 10, FILM_H: 28, LANE_H: 24 };
+const LS = { TICK_H: 14, CM_H: 10, FILM_H: 28, LANE_H: 24, ANIM_H: 18 };
+/** Animations row (BL-079): a thin row under the filmstrip / optional track. */
+const BASE_ANIM_H = 30;
 const DRAG_SLOP_PX = 6;
 const DENSE_ITEMS = 60;
 const TRACK_KEY = "frameback.mobileTrack";
@@ -49,6 +52,12 @@ interface Props {
   onFocusComment: (id: string) => void;
   /** open the composer anchored to a range; `entity` is set when the bounds come from a highlighted cut/caption */
   onComposeRange: (start: number, end: number, entity: EntityRef | null) => void;
+  /** BL-079: the script's animations, in time order; empty = no Animations row */
+  animations?: ScriptAnimation[];
+  /** the animation being commented on (its composer is open) */
+  animationId?: string | null;
+  /** comment on a whole animation (time range + target) */
+  onComposeAnimation?: (id: string) => void;
 }
 
 interface Highlight { trackId: string; item: TimelineItem }
@@ -71,6 +80,11 @@ export function MobileTimeline(p: Props) {
   const [userPps, setUserPps] = useState<number | null>(null);
   const [highlight, setHighlight] = useState<Highlight | null>(null);
   const [range, setRange] = useState<RangeDraft | null>(null);
+  /** a block of the Animations row picked by tap (the Range button then comments on it) */
+  const [animSel, setAnimSel] = useState<string | null>(null);
+  const [animOn, setAnimOn] = useState(readAnimRow);
+  const animations = p.animations ?? [];
+  const hasAnim = animations.length > 0;
   const format = video.size.h > video.size.w ? "reel" : "wide";
   const options = useMemo(() => availableTracks(timeline), [timeline]);
   const [choice, setChoice] = useState<TrackChoice>(() => {
@@ -83,11 +97,11 @@ export function MobileTimeline(p: Props) {
   const landscape = !!p.landscape;
   const storedOpen = () => { try { return localStorage.getItem(OPEN_KEY) === "1"; } catch { return false; } };
   const [open, setOpen] = useState(() => timelineOpenFor(landscape, storedOpen()));
-  useEffect(() => { setOpen(timelineOpenFor(landscape, storedOpen())); setRange(null); setHighlight(null); }, [landscape]);
+  useEffect(() => { setOpen(timelineOpenFor(landscape, storedOpen())); setRange(null); setHighlight(null); setAnimSel(null); }, [landscape]);
   const toggleOpen = () => {
     const next = !open;
     setOpen(next);
-    if (!next) { setRange(null); setHighlight(null); }
+    if (!next) { setRange(null); setHighlight(null); setAnimSel(null); }
     if (!landscape) try { localStorage.setItem(OPEN_KEY, next ? "1" : "0"); } catch { /* storage unavailable */ }
   };
 
@@ -103,7 +117,7 @@ export function MobileTimeline(p: Props) {
   const ppsRef = useRef(pps);
   ppsRef.current = pps;
 
-  useEffect(() => { if (video.playing) setHighlight(null); }, [video.playing]);
+  useEffect(() => { if (video.playing) { setHighlight(null); setAnimSel(null); } }, [video.playing]);
 
   // The waveform is only fetched once the Audio track is selected (it is optional: no ffmpeg means no waveform).
   useEffect(() => {
@@ -117,6 +131,7 @@ export function MobileTimeline(p: Props) {
     setChoice(c);
     saveTrack(format, c);
     setHighlight(null);
+    setAnimSel(null);
   };
 
   // ---- range
@@ -127,6 +142,12 @@ export function MobileTimeline(p: Props) {
   };
   const onRangePress = () => {
     if (range) { setRange(null); return; }
+    if (animSel && hasAnim) {
+      const id = animSel;
+      setAnimSel(null);
+      p.onComposeAnimation?.(id);
+      return;
+    }
     const bounds = rangeFromItem(highlight?.item);
     if (highlight && bounds) {
       const track = trackById(timeline, highlight.trackId);
@@ -138,6 +159,8 @@ export function MobileTimeline(p: Props) {
   };
 
   const highlightedRange = rangeFromItem(highlight?.item);
+  const pickedAnim = animSel ? animations.find((a) => a.id === animSel) : undefined;
+  const clearHighlight = (h: Highlight | null) => { setHighlight(h); setAnimSel(null); };
 
   return (
     <div className={`mt${open ? "" : " collapsed"}${landscape ? " ls" : ""}`} ref={rootRef}>
@@ -155,7 +178,7 @@ export function MobileTimeline(p: Props) {
       </div>
       {open && <Strip
         {...p} width={width} pps={pps} choice={choice} wave={wave} highlight={highlight} range={range} setRange={setRange}
-        setHighlight={setHighlight}
+        setHighlight={clearHighlight} animOn={animOn && hasAnim} animSel={animSel} setAnimSel={setAnimSel}
         onZoom={(next) => setUserPps(next)} ppsRef={ppsRef}
       />}
       {open && <div className="mt-bar">
@@ -164,13 +187,20 @@ export function MobileTimeline(p: Props) {
         ) : (
           <>
             <button
-              className={`mt-range${highlightedRange ? " has-target" : ""}`}
+              className={`mt-range${highlightedRange || pickedAnim ? " has-target" : ""}`}
               onClick={onRangePress}
               disabled={!p.editable}
-              title={highlightedRange ? "Comment on the highlighted block" : "Mark a range: drag the strip to set where it ends"}
+              title={highlightedRange || pickedAnim ? "Comment on the highlighted block" : "Mark a range: drag the strip to set where it ends"}
             >
-              <RangeGlyph /> Range{highlightedRange ? <small>this {highlight!.trackId === "captions" ? "caption" : highlight!.trackId === "words" ? "word" : "block"}</small> : null}
+              <RangeGlyph /> Range{pickedAnim ? <small>this animation</small> : highlightedRange ? <small>this {highlight!.trackId === "captions" ? "caption" : highlight!.trackId === "words" ? "word" : "block"}</small> : null}
             </button>
+            {hasAnim && (
+              <button
+                className={`mt-anim-toggle${animOn ? " on" : ""}`} aria-pressed={animOn}
+                onClick={() => { const next = !animOn; setAnimOn(next); saveAnimRow(next); if (!next) setAnimSel(null); }}
+                title={animOn ? "Hide the Animations row" : "Show the Animations row"}
+              ><AnimKindIcon kind="other" /> Animations</button>
+            )}
             <div className="mt-chips" role="group" aria-label="Optional track">
               {options.map((o) => (
                 <button key={o} className={choice === o ? "on" : ""} aria-pressed={choice === o} onClick={() => pickTrack(o)}>{TRACK_LABEL[o]}</button>
@@ -277,13 +307,16 @@ type StripProps = Props & {
   width: number; pps: number; choice: TrackChoice; wave: Waveform | null; highlight: Highlight | null;
   range: RangeDraft | null; setRange: (r: RangeDraft | null) => void; setHighlight: (h: Highlight | null) => void;
   onZoom: (pps: number) => void; ppsRef: React.MutableRefObject<number>;
+  animOn: boolean; animSel: string | null; setAnimSel: (id: string | null) => void;
 };
 
 const hueOf = (s: string) => [...s].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 7);
 
 function Strip(p: StripProps) {
   const { video, duration, fps, width, pps, choice, timeline } = p;
-  const { TICK_H, CM_H, FILM_H, LANE_H } = p.landscape ? LS : { TICK_H: BASE_TICK_H, CM_H: BASE_CM_H, FILM_H: BASE_FILM_H, LANE_H: BASE_LANE_H };
+  const { TICK_H, CM_H, FILM_H, LANE_H, ANIM_H: ANIM_ROW_H } = p.landscape ? LS : { TICK_H: BASE_TICK_H, CM_H: BASE_CM_H, FILM_H: BASE_FILM_H, LANE_H: BASE_LANE_H, ANIM_H: BASE_ANIM_H };
+  const animations = p.animations ?? [];
+  const animCounts = useMemo(() => animationCommentCounts(p.comments), [p.comments]);
   const now = useTime(video.time);
   const center = width / 2;
   const viewRef = useRef<HTMLDivElement>(null);
@@ -336,6 +369,20 @@ function Strip(p: StripProps) {
         if (d <= 22 && (!best || d < best.d)) best = { c, d };
       }
       if (best) { p.setHighlight(null); p.onFocusComment(best.c.id); return; }
+    } else if (p.animOn && y >= TICK_H + CM_H + FILM_H + (choice === "none" ? 0 : LANE_H)) {
+      // Animations row: the block under the finger (latest start wins when they overlap), else the nearest within reach.
+      const reach = 22 / p.ppsRef.current;
+      let hit: ScriptAnimation | undefined;
+      for (const a of animations) {
+        const end = animEnd(a) ?? a.start;
+        if (t >= a.start - reach && t <= end + reach && (!hit || a.start >= hit.start)) hit = a;
+      }
+      if (hit) {
+        p.setHighlight(null);
+        p.setAnimSel(hit.id);
+        p.onSeek(hit.start);
+        return;
+      }
     } else if (y >= TICK_H + CM_H) {
       const inLane = y >= TICK_H + CM_H + FILM_H;
       const idx = inLane ? laneIdx : cutsIdx;
@@ -422,7 +469,9 @@ function Strip(p: StripProps) {
   const selection = p.range ? { start: rangeStart, end: rangeStop } : p.selection && p.selection.end != null ? { start: p.selection.start, end: p.selection.end } : null;
   const hl = p.highlight ? rangeFromItem(p.highlight.item) : null;
   const laneH = choice === "none" ? 0 : LANE_H;
-  const height = TICK_H + CM_H + FILM_H + laneH;
+  const animH = p.animOn ? ANIM_ROW_H : 0;
+  const animTop = TICK_H + CM_H + FILM_H + laneH;
+  const height = animTop + animH;
 
   return (
     <div className="ms" style={{ height }}>
@@ -460,6 +509,27 @@ function Strip(p: StripProps) {
           {laneIdx && choice !== "none" && (
             <div className="ms-lane" style={{ top: TICK_H + CM_H + FILM_H, height: LANE_H }}>
               <LaneItems idx={laneIdx} choice={choice} t0={t0} t1={t1} pps={pps} />
+            </div>
+          )}
+          {p.animOn && (
+            <div className="ms-anims" style={{ top: animTop, height: animH }}>
+              {animations.filter((a) => (animEnd(a) ?? a.start) >= t0 && a.start <= t1).map((a) => {
+                const end = animEnd(a);
+                const w = Math.max(ANIM_ROW_H - 4, ((end ?? a.start) - a.start) * pps);
+                const n = animCounts.get(a.id) ?? 0;
+                const sel = p.animSel === a.id || p.animationId === a.id;
+                return (
+                  <i
+                    key={a.id} data-anim={a.id} title={animTitle(a)}
+                    className={`ms-anim k-${knownAnimKind(a.kind)}${end == null ? " point" : ""}${sel ? " selected" : ""}${n ? " has-comments" : ""}`}
+                    style={{ left: xOf(a.start), width: w }}
+                  >
+                    <AnimKindIcon kind={knownAnimKind(a.kind)} />
+                    {w > 52 && <span>{a.label}</span>}
+                    {n > 0 && <b className="anim-badge">{n}</b>}
+                  </i>
+                );
+              })}
             </div>
           )}
           {selection && (

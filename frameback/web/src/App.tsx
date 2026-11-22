@@ -18,7 +18,7 @@ import { useMediaQuery } from "./hooks/useMediaQuery";
 import { useReview, type ReviewApi } from "./hooks/useReview";
 import { useToasts } from "./hooks/useToasts";
 import { useVideo } from "./hooks/useVideo";
-import { buildAnchor, entityRef, type Draft, type Marks } from "./lib/anchor";
+import { buildAnchor, entityRef, objectTarget, type Draft, type Marks } from "./lib/anchor";
 import { canEdit, isResolved } from "./lib/comments";
 import { captureSnapshot } from "./lib/snapshot";
 import { LS_PANEL_MAX, LS_PANEL_RATIO, LS_TIMELINE_MAX_RATIO, DRAWER_QUERY, MOBILE_QUERY, SPLIT_MIN_WIDTH, SPLIT_QUERY, effectiveMode, layoutKey } from "./lib/layout";
@@ -32,6 +32,7 @@ import { commentOnScriptSelection } from "./lib/script-selection";
 import { getHighlightState, subscribeHighlight, unlockHighlight } from "./lib/script-highlight";
 import type { ScriptFocus } from "./components/ScriptComments";
 import { resolveScriptDoc } from "./lib/script-view";
+import { animationBlocks } from "./lib/animations";
 import { SplitLayout } from "./components/SplitLayout";
 import type { SheetSnap } from "./lib/sheet";
 import { FALLBACK_FPS, frameCenter, frameIndex } from "./lib/time";
@@ -323,6 +324,13 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
     else setDrawerOpen(true);
     focusComment(c);
   };
+  // ---- Animations row (BL-079): the script's animations (or the timeline-derived ones) as blocks to comment on
+  const animations = useMemo(() => animationBlocks(resolveScriptDoc(bundle.script, bundle.timeline)?.script), [bundle.script, bundle.timeline]);
+  const commentOnAnimation = (id: string) => {
+    if (!editable) { lockedHint(); return; }
+    const doc = resolveScriptDoc(bundle.script, bundle.timeline);
+    if (doc && doc.script.animations.some((a) => a.id === id)) commentOnTarget(objectTarget(doc.script, "animation", id, doc.auto));
+  };
   const scriptProps = {
     rid, script: bundle.script, status: bundle.scriptStatus, warnings: review.script?.warnings, timeline: bundle.timeline, fps, video, onSeek: seek,
     comments, editable, onComment: commentOnTarget, onFocusComment: showCommentFromScript, focus: scriptFocus,
@@ -571,6 +579,9 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
                 landscape={landscape}
                 onSeek={seek} onFocusComment={focusById}
                 onComposeRange={(start, end, entity) => startComposing({ start, end, ...(entity ? { entity } : {}) })}
+                animations={animations}
+                animationId={draft?.target?.kind === "animation" ? draft.target.id : null}
+                onComposeAnimation={commentOnAnimation}
               />
             </div>
           </main>
@@ -620,6 +631,9 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
             onPickEntity={onPickEntity}
             onRange={onRange}
             onFocusComment={focusById}
+            animations={animations}
+            animationId={draft?.target?.kind === "animation" ? draft.target.id : null}
+            onPickAnimation={(a) => commentOnAnimation(a.id)}
           />
           </div>
         </>

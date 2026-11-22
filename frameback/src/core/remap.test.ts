@@ -78,3 +78,16 @@ describe("remapAnchor", () => {
     expect(r.from).toEqual({ start: 15 });
   });
 });
+
+describe("animation targets carry by target (BL-079)", () => {
+  it("a comment on an animation follows the animation's new span in the next version's script", () => {
+    const script = { version: 2, sections: [], guidelines: [], decisions: [], directions: [], animations: [{ id: "a1", kind: "lower_third", label: "Name", start: 12, end: 15 }] } as unknown as import("./schema.js").Script;
+    const anchor = { time: { start: 2, end: 5 }, target: { kind: "animation" as const, id: "a1", scriptVersion: 1 } };
+    const r = remapAnchor(v1, v1, anchor, 30, script);
+    expect(r.remap.method).toBe("target");
+    expect(r.anchor.time).toEqual({ start: 12, end: 15 });
+    expect(r.anchor.target).toMatchObject({ kind: "animation", id: "a1", scriptVersion: 2 });
+    const gone = remapAnchor(v1, v1, anchor, 30, { ...script, animations: [] } as typeof script);
+    expect(gone.anchor.target?.missing).toBe(true);
+  });
+});

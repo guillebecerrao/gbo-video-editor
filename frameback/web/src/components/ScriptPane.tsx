@@ -9,6 +9,7 @@ import {
 import { formatSpan, formatTimecode, frameEndTime } from "../lib/time";
 import { HeightIndex, windowRows } from "../lib/virtual";
 import type { Comment, ScriptTarget, TimeSpan } from "@core/schema";
+import { animKindLabel, knownAnimKind } from "../lib/animations";
 import { indexScriptComments, textMarks, wordComments } from "../lib/script-comments";
 import { ObjectActions, Proposals, ScriptCommentsProvider, SelectionAffordance, buildApi, useScriptComments, useScriptFocus, type ScriptFocus } from "./ScriptComments";
 import { indexProposals } from "../lib/script-proposals";
@@ -477,12 +478,8 @@ function sourceLabel(view: ScriptView): string {
 // Objects carry `data-target-kind` / `data-target-id` (the Anchor.target of SPEC §4): hooks for commenting from the
 // script (BL-038) and showing proposals in place (BL-041). ScriptView.targets maps the same keys to rows.
 
-const KIND_LABELS: Record<string, string> = {
-  card: "Card", lower_third: "Lower third", title: "Title", chapter: "Chapter", zoom: "Zoom", punch: "Punch-in",
-  broll: "B-roll", caption: "Caption", end_card: "End card", sfx: "SFX", other: "Other",
-};
-const kindLabel = (k: string) => KIND_LABELS[k] ?? k.replace(/[_-]+/g, " ").replace(/^./, (c) => c.toUpperCase());
-const knownKind = (k: string) => (k in KIND_LABELS ? k : "other");
+const kindLabel = animKindLabel;
+const knownKind = knownAnimKind;
 
 function AnimChip({ anim, fps }: { anim: ScriptAnimation; fps: number }) {
   const n = useScriptComments()?.index.byKey.get(`animation:${anim.id}`)?.length ?? 0;
