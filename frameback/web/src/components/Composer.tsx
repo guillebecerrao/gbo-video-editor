@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ACTIONS, CATEGORIES, PRIORITIES, type Action, type Category, type Priority, type ReviewState, type Timeline } from "@core/schema";
-import { buildAnchor, suggestCategory, type Draft } from "../lib/anchor";
+import { buildAnchor, suggestCategory, targetChipText, targetKindLabel, type Draft } from "../lib/anchor";
 import { CATEGORY_ICON, PRIORITY_LABEL } from "../lib/comments";
 import { formatSpan, frameIndex } from "../lib/time";
 import { nudgeDraft } from "../lib/viewport";
@@ -50,7 +50,10 @@ export function Composer({ draft, fps, timeline, onChange, onSend, onCancel, onB
   }, [draft, touched]);
 
   const anchor = buildAnchor(draft, fps, timeline);
-  const isRange = anchor.time.end != null;
+  const isRange = anchor.time?.end != null;
+  const target = draft.target ?? null;
+  // a script target owns the time: derived from the object, not nudged or re-marked here
+  const timeLocked = target != null;
   const canSend = body.trim().length > 0 && !sending;
 
   const nudge = (delta: number) => {
@@ -73,11 +76,18 @@ export function Composer({ draft, fps, timeline, onChange, onSend, onCancel, onB
   const form = (
     <form className={`composer${compact ? " compact" : ""}`} onSubmit={(e) => { e.preventDefault(); void send(); }} aria-label="New comment">
       <div className="anchor-chips">
-        <Chip label={isRange ? "Range" : "Time"} onClear={isRange ? () => onChange({ ...draft, end: null }) : undefined}>
-          <span className="mono">{formatSpan(draft.start, anchor.time.end, fps)}</span>
-          <span className="muted"> · f{frameIndex(draft.start, fps)}</span>
-        </Chip>
-        {compact && (
+        {target && (
+          <Chip label={targetKindLabel(target.kind)} onClear={draft.timeless ? undefined : () => onChange({ ...draft, target: null })}>
+            <span className="anchor-target" data-target-chip>{targetChipText(target)}</span>
+          </Chip>
+        )}
+        {anchor.time && (
+          <Chip label={isRange ? "Range" : "Time"} onClear={isRange && !timeLocked ? () => onChange({ ...draft, end: null }) : undefined}>
+            <span className="mono">{formatSpan(draft.start, anchor.time.end, fps)}</span>
+            <span className="muted"> · f{frameIndex(draft.start, fps)}</span>
+          </Chip>
+        )}
+        {compact && !timeLocked && (
           <span className="nudge" role="group" aria-label="Adjust time">
             <button type="button" onClick={() => nudge(-1)} aria-label="Back one frame">−1f</button>
             <button type="button" onClick={() => nudge(1)} aria-label="Forward one frame">+1f</button>
@@ -97,7 +107,8 @@ export function Composer({ draft, fps, timeline, onChange, onSend, onCancel, onB
         )}
         {anchor.source && <Chip label="Source"><span className="mono">{anchor.source.name} @ {anchor.source.time.toFixed(2)}s</span></Chip>}
       </div>
-      {anchor.transcript && <blockquote className="transcript">“{anchor.transcript}”</blockquote>}
+      {target?.quote && <blockquote className="transcript">“{target.quote}”</blockquote>}
+      {anchor.transcript && !target?.quote && <blockquote className="transcript">“{anchor.transcript}”</blockquote>}
 
       {compact && (
         <button type="button" className="more-toggle" aria-expanded={more} onClick={() => setMore((v) => !v)}>

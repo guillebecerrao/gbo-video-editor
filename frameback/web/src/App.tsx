@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReviewBundle, ReviewSummary, Waveform } from "@core/api";
-import type { Comment, CommentPatch, HumanStatus, Review, TimelineItem } from "@core/schema";
+import type { Comment, CommentPatch, HumanStatus, Review, ScriptTarget, TimeSpan, TimelineItem } from "@core/schema";
+import { resolveTargetTime } from "@core/script";
 import { api } from "./api/client";
 import { Composer, LockedComposer, type ComposerPayload } from "./components/Composer";
 import { ActionBar } from "./components/ActionBar";
@@ -23,6 +24,7 @@ import { DRAWER_QUERY, MOBILE_QUERY, SPLIT_MIN_WIDTH, SPLIT_QUERY, effectiveMode
 import { usePhoneLayout } from "./hooks/usePhoneLayout";
 import { useLayoutState } from "./hooks/useLayoutState";
 import { ScriptPane } from "./components/ScriptPane";
+import type { ScriptFocus } from "./components/ScriptComments";
 import { resolveScriptDoc } from "./lib/script-view";
 import { SplitLayout } from "./components/SplitLayout";
 import type { SheetSnap } from "./lib/sheet";
@@ -138,6 +140,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   const [marks, setMarks] = useState<Marks>(NO_MARKS);
   const [regionTool, setRegionTool] = useState(false);
   const [focusId, setFocusId] = useState<string | null>(null);
+  const [scriptFocus, setScriptFocus] = useState<ScriptFocus | null>(null);
   const [hideResolved, setHideResolved] = useState(false);
   const [waveform, setWaveform] = useState<Waveform | null>(null);
   const [showHelp, setShowHelp] = useState(false);
@@ -179,15 +182,17 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
 
   // ---- navigation
   const seek = useCallback((t: number) => video.seek(frameCenter(frameIndex(t, fps), fps)), [video, fps]);
-  const scriptProps = { script: bundle.script, status: bundle.scriptStatus, warnings: review.script?.warnings, timeline: bundle.timeline, fps, video, onSeek: seek };
 
   // ---- anchoring
   const startComposing = (patch: Partial<Draft> = {}) => {
     if (!editable) return;
     video.pause();
-    // On the phone the composer lives in the Comments tab of the sheet: bring it into view.
-    setSheetTab("comments");
-    setSheetSnap((s) => (s === "peek" ? "half" : s));
+    // On the phone the composer lives in the Comments tab of the sheet: bring it into view. A comment started from
+    // the script keeps the Script tab: the phone composer is its own surface above the sheet.
+    if (!(mobile && patch.target)) {
+      setSheetTab("comments");
+      setSheetSnap((s) => (s === "peek" ? "half" : s));
+    }
     setDrawerOpen(true);
     setDraft((d) => {
       if (d) return { ...d, ...patch };
@@ -217,6 +222,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   const setMark = (which: "in" | "out") => {
     if (!editable) return;
     const t = video.time.get();
+    if (draft?.target) return; // a script target owns the time
     if (draft) {
       setDraft(which === "in"
         ? { ...draft, start: t, end: draft.end != null && draft.end > t ? draft.end : null }
@@ -231,6 +237,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
 
   const onRange = (start: number, end: number) => {
     if (!editable) return;
+    if (draft?.target) return seek(start);
     if (draft) setDraft({ ...draft, start, end });
     else setMarks({ in: start, out: end });
     seek(start);
@@ -241,11 +248,12 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
     seek(item.start);
     if (!track) return;
     if (!editable) { lockedHint(); return; }
+    if (draft?.target) return; // a script target owns the time: no entity on top of it
     startComposing({ start: item.start, end: item.end != null && item.end > item.start ? item.end : null, entity: entityRef(track, item) });
   };
 
   const onRegion = (region: Draft["region"]) => {
-    if (!editable) return;
+    if (!editable || draft?.timeless) return; // no time, no region
     if (region) {
       startComposing({ region });
       setRegionTool(false);
@@ -258,6 +266,32 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
     setFocusId(c.id);
     video.pause();
     if (c.anchor.time) seek(c.anchor.time.start);
+    const target = c.anchor.target;
+    if (target && !target.missing) setScriptFocus((f) => ({ n: (f?.n ?? 0) + 1, commentId: c.id, target, time: c.anchor.time ?? null }));
+  };
+
+  // ---- commenting from the script (BL-038)
+  const commentOnTarget = (target: ScriptTarget, selection?: TimeSpan | null) => {
+    if (!editable) { lockedHint(); return; }
+    const doc = resolveScriptDoc(bundle.script, bundle.timeline);
+    const span = doc ? resolveTargetTime(doc.script, target, { timeline: bundle.timeline, selection }) : null;
+    if (span) seek(span.start);
+    startComposing({
+      start: span?.start ?? 0, end: span && span.end != null && span.end > span.start ? span.end : null,
+      region: null, entity: null, target, timeless: !span,
+    });
+  };
+  /** A badge or a card was picked in the script: show the comment in the panel (drawer / sheet tab). */
+  const showCommentFromScript = (id: string) => {
+    const c = comments.find((x) => x.id === id);
+    if (!c) return;
+    if (mobile) { setSheetTab("comments"); setSheetSnap((s) => (s === "peek" ? "half" : s)); }
+    else setDrawerOpen(true);
+    focusComment(c);
+  };
+  const scriptProps = {
+    script: bundle.script, status: bundle.scriptStatus, warnings: review.script?.warnings, timeline: bundle.timeline, fps, video, onSeek: seek,
+    comments, editable, onComment: commentOnTarget, onFocusComment: showCommentFromScript, focus: scriptFocus,
   };
 
   // ---- mutations
@@ -274,8 +308,8 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
     if (!draft) return;
     const current = draft;
     video.pause();
-    await video.seekAndWait(current.start);
-    const snapshot = video.element ? captureSnapshot(video.element, current.region) : null;
+    if (!current.timeless) await video.seekAndWait(current.start);
+    const snapshot = video.element && !current.timeless ? captureSnapshot(video.element, current.region) : null;
     const created = await guard(() => api.createComment(rid, {
       comment: { anchor: buildAnchor(current, fps, bundle.timeline), ...payload },
       snapshotDataUrl: snapshot,
@@ -461,8 +495,8 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
       comments={comments}
       focusId={focusId}
       region={draft?.region ?? null}
-      regionTool={regionTool && editable}
-      canAnnotate={editable}
+      regionTool={regionTool && editable && !draft?.timeless}
+      canAnnotate={editable && !draft?.timeless}
       marks={marks}
       onRegion={onRegion}
       onToggleRegionTool={() => setRegionTool((on) => !on)}
