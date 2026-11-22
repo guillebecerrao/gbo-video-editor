@@ -24,3 +24,4 @@ export const SendIcon = () => <svg {...base}><path d="M13.5 2.5 2.5 7l4 1.8L8.3 
 export const LockIcon = () => <svg {...base}><rect x="3.5" y="7" width="9" height="6.5" rx="1.3" /><path d="M5.5 7V5.3a2.5 2.5 0 0 1 5 0V7" /></svg>;
 export const EditIcon = () => <svg {...base}><path d="m10.5 3 2.5 2.5L6 12.5l-3 .5.5-3z" /></svg>;
 export const TrashIcon = () => <svg {...base}><path d="M3 4.5h10M6.2 4.5V3h3.6v1.5M4.5 4.5l.6 8.2a1 1 0 0 0 1 .8h3.8a1 1 0 0 0 1-.8l.6-8.2" /></svg>;
+export const MoreIcon = () => <svg {...filled}><circle cx="3.5" cy="8" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle cx="12.5" cy="8" r="1.4" /></svg>;

@@ -110,7 +110,7 @@ export function Composer({ draft, fps, timeline, onChange, onSend, onCancel, onB
         aria-label="Comment text"
       />
       <div className="composer-actions">
-        <span className="hint"><kbd>⌘↵</kbd> send · <kbd>Esc</kbd> cancel</span>
+        <span className="hint kb-only"><kbd>⌘↵</kbd> send · <kbd>Esc</kbd> cancel</span>
         <button type="button" className="btn" onClick={onCancel}>Cancel</button>
         <button type="submit" className="btn primary" disabled={!canSend}><SendIcon />{sending ? "Sending…" : "Send"}</button>
       </div>

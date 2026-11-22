@@ -25,6 +25,8 @@ interface PlayerProps {
   onRegion: (r: Region | null) => void;
   onToggleRegionTool: () => void;
   onComment: () => void;
+  /** phone layout: a slimmer control row (Comment lives in the action bar) */
+  compact?: boolean;
 }
 
 const HANDLES: Handle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
@@ -192,8 +194,40 @@ function Timecode({ video, fps }: { video: VideoController; fps: number }) {
   );
 }
 
+function CompactControls(p: PlayerProps) {
+  const { video, fps } = p;
+  const cycleRate = () => video.setRate(SPEEDS[(SPEEDS.indexOf(video.rate as (typeof SPEEDS)[number]) + 1) % SPEEDS.length]);
+  return (
+    <div className="controls compact">
+      <div className="ctl-group">
+        <button className="icon-btn" onClick={() => video.nudge(-1)} aria-label="Back 1 second"><BackIcon /></button>
+        <button className="icon-btn play" onClick={video.toggle} aria-label={video.playing ? "Pause" : "Play"}>
+          {video.playing ? <PauseIcon /> : <PlayIcon />}
+        </button>
+        <button className="icon-btn" onClick={() => video.nudge(1)} aria-label="Forward 1 second"><ForwardIcon /></button>
+      </div>
+      <Timecode video={video} fps={fps} />
+      <div className="spacer" />
+      <button className="icon-btn rate" onClick={cycleRate} aria-label={`Playback speed ${video.rate}×`}>{video.rate}×</button>
+      <button className="icon-btn" onClick={video.toggleMute} aria-label={video.muted ? "Unmute" : "Mute"}>
+        {video.muted ? <MuteIcon /> : <VolumeIcon />}
+      </button>
+      <button
+        className={`icon-btn region${p.regionTool ? " on" : ""}`}
+        onClick={p.onToggleRegionTool}
+        disabled={!p.canAnnotate}
+        aria-pressed={p.regionTool}
+        aria-label="Draw a region on the frame"
+      >
+        <RegionIcon />
+      </button>
+    </div>
+  );
+}
+
 function Controls(p: PlayerProps) {
   const { video, fps } = p;
+  if (p.compact) return <CompactControls {...p} />;
   return (
     <div className="controls">
       <div className="ctl-group">

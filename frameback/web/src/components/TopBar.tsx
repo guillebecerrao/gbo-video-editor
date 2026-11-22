@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import type { ReviewBundle } from "@core/api";
 import type { Comment, Review } from "@core/schema";
 import { filterCounts } from "../lib/comments";
-import { ChevronIcon, HelpIcon, SendIcon } from "./icons";
+import { useMediaQuery } from "../hooks/useMediaQuery";
+import { NO_HOVER_QUERY } from "../lib/layout";
+import { ChevronIcon, HelpIcon, MoreIcon, SendIcon } from "./icons";
 
 interface TopBarProps {
   bundle: ReviewBundle;
@@ -11,6 +13,8 @@ interface TopBarProps {
   live: boolean;
   onProcess: () => void;
   onHelp: () => void;
+  /** phone layout: name + version, Live and an overflow menu (everything else lives in it) */
+  compact?: boolean;
 }
 
 const STATE_LABEL: Record<Review["state"], string> = {
@@ -21,9 +25,10 @@ const STATE_LABEL: Record<Review["state"], string> = {
   closed: "Closed",
 };
 
-export function TopBar({ bundle, review, comments, live, onProcess, onHelp }: TopBarProps) {
+export function TopBar({ bundle, review, comments, live, onProcess, onHelp, compact }: TopBarProps) {
   const counts = filterCounts(comments);
   const canProcess = review.state === "reviewing";
+  if (compact) return <CompactTopBar bundle={bundle} review={review} counts={counts} live={live} onHelp={onHelp} />;
   return (
     <header className="topbar">
       <div className="brand" aria-label="Frameback">
@@ -91,5 +96,65 @@ function VersionSwitcher({ bundle }: { bundle: ReviewBundle }) {
         </ul>
       )}
     </div>
+  );
+}
+
+// ------------------------------------------------------------------ phone layout ----
+
+function CompactTopBar({ bundle, review, counts, live, onHelp }: {
+  bundle: ReviewBundle;
+  review: Review;
+  counts: ReturnType<typeof filterCounts>;
+  live: boolean;
+  onHelp: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const touch = useMediaQuery(NO_HOVER_QUERY);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("keydown", esc);
+    return () => {
+      window.removeEventListener("pointerdown", close);
+      window.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+
+  return (
+    <header className="topbar compact">
+      <span className="brand-mark" aria-label="Frameback" role="img" />
+      <VersionSwitcher bundle={bundle} />
+      <span className="spacer" />
+      <span className={`live${live ? " on" : ""}`} title={live ? "Live: updates from the agent arrive instantly" : "Reconnecting to the server…"}>
+        <i /> {live ? "Live" : "Offline"}
+      </span>
+      <div className="overflow" ref={ref}>
+        <button className="icon-btn" onClick={() => setOpen((o) => !o)} aria-label="More" aria-haspopup="menu" aria-expanded={open}><MoreIcon /></button>
+        {open && (
+          <div className="menu overflow-menu" role="menu" aria-label="More">
+            <div className="overflow-status">
+              <span className={`state state-${review.state}`}>{STATE_LABEL[review.state]}</span>
+              {review.round > 1 && <span className="round">Round {review.round}</span>}
+            </div>
+            <dl className="overflow-counts" aria-label="Comment counts">
+              <div><dt>Comments</dt><dd>{counts.all}</dd></div>
+              <div><dt>Open</dt><dd className={counts.needs_action ? "c-action" : ""}>{counts.needs_action}</dd></div>
+              <div><dt>Prepared</dt><dd className={counts.prepared ? "c-prepared" : ""}>{counts.prepared}</dd></div>
+              <div><dt>Applied</dt><dd className={counts.applied ? "c-applied" : ""}>{counts.applied}</dd></div>
+              {counts.needs_info > 0 && <div><dt>Need info</dt><dd className="c-info">{counts.needs_info}</dd></div>}
+            </dl>
+            {!touch && (
+              <button className="menu-item" role="menuitem" onClick={() => { setOpen(false); onHelp(); }}>
+                <HelpIcon /> Keyboard shortcuts
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </header>
   );
 }
