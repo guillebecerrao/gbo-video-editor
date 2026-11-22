@@ -6,7 +6,9 @@ Frameback is a local tool for a single reviewer.
 
 - By default the server binds to `127.0.0.1` only (see "Share mode" below for the opt-in exception) and rejects requests whose `Host` or `Origin` is not local.
 - It serves only the video files you registered (by opening them) and the review data next to them. Other paths are
-  refused, and paths are checked against traversal.
+  refused, and paths are checked against traversal. With a projects root (`frameback serve --root <dir>` or
+  `FRAMEBACK_ROOT`, see "Projects root" below) it also lists and serves the files of the projects under that root, to
+  the trusted local client and to the owner only.
 - The optional script sidecar is read only from `<video stem>.script.json` next to the video (a regular file; a
   symbolic link only if it stays inside the video's folder) or from an explicit `--script` path given by the local
   user, and at most 2 MB. Paths written inside a script (`video.file`) are never opened. Every script string is shown
@@ -36,14 +38,47 @@ another computer on the network, another computer far away over Tailscale), so t
 The server knows three principals (EP-006 §9; the matrix is `CAPABILITY_MATRIX` in `src/core/api.ts`, checked by
 `mayCall`/`can` in `src/server/capabilities.ts` before every route, default deny):
 
-| Action | trusted local client | owner link | reviewer link |
-|---|---|---|---|
-| Review (the allowlist below) | yes, every review | yes, every review | only the review(s) the link was issued for |
-| Who am I (`/api/me`), previous version (`/media/:rid/previous`) | yes | yes | no |
-| Projects, files: list, preview, download; open a project video's review | yes | yes | no |
-| Upload to `raw/`, approve as final, adoption plan (read-only) | yes | yes | no |
-| Apply/undo an adoption, register arbitrary videos, `video-info`, `/api/share`, `/api/health` | yes | no | no |
-| Delete, move, rename files, run processes | no | no | no |
+| Action | trusted local client | owner link | paired device | reviewer link |
+|---|---|---|---|---|
+| Review (the allowlist below) | yes, every review | yes, every review | yes, every review | only the review(s) the link was issued for |
+| Who am I (`/api/me`), previous version (`/media/:rid/previous`) | yes | yes | yes | no |
+| Projects, files: list, preview, download; open a project video's review | yes | yes | yes | no |
+| Upload to `raw/`, approve as final, adoption plan (read-only) | yes | yes | yes | no |
+| Create a folder or a project under the root (BL-067) | yes | yes | yes | no |
+| Context notes, agent requests, publish package (EP-004/EP-005, when their routes ship) | yes | yes | yes | no |
+| Apply/undo an adoption, register arbitrary videos, `video-info`, `/api/share`, `/api/health` | yes | no | no | no |
+| Pair, list or revoke devices | CLI on this Mac only (`frameback devices`); no HTTP route | no | no | no |
+| Delete, move, rename files, run processes | no | no | no | no |
+
+A paired device is the owner principal (same column on purpose): it differs only in how it authenticates (a
+persistent, revocable cookie instead of a per-process key), see "Paired devices" below.
+
+### Routes
+
+Every route the server answers, the capability it needs and who gets it (`routeAction` in
+`src/server/capabilities.ts`; local = trusted local client, owner = owner link or paired device). A route that is not
+in this table is denied to every remote principal (403), and a remote request is also checked against the reviewer
+allowlist and scope when it carries only a reviewer key.
+
+| Route | Capability | local | owner | reviewer |
+|---|---|---|---|---|
+| `GET /api/reviews`, `GET /api/reviews/:rid` and its `video-status`, `timeline`, `waveform`, `events`, `comments`, `script-versions[/…]`, `presence` | `review` | yes | yes | in scope |
+| `POST /api/reviews/:rid/comments`, `GET/PATCH/DELETE …/comments/:id`, `POST …/comments/:id/{status,thread,accept-proposal}`, `PUT …/comments/:id/snapshot`, `POST /api/reviews/:rid/{submit,reopen}` | `review` | yes | yes | in scope |
+| `GET /media/:rid/video`, `/media/:rid/next`, `/media/:rid/snapshots/:file`, `/media/:rid/attachments/…` | `review` | yes | yes | in scope (`next`: stored `nextVideo` only) |
+| `GET /media/:rid/previous`, `GET /api/me` | `review` (not in the reviewer allowlist) | yes | yes | no |
+| `GET /api/projects`, `GET /api/project`, `GET /api/folders` | `projects.read` | yes | yes | no |
+| `POST /api/project/open-review` | `review.open` | yes | yes | no |
+| `GET /api/project/files`, `GET /media/project/file` | `files.read` | yes | yes | no |
+| `POST /api/project/uploads`, `GET/PUT/DELETE /api/uploads/:id` | `upload.raw` | yes | yes | no |
+| `POST /api/project/final` | `final.approve` | yes | yes | no |
+| `POST /api/project/adopt/plan` | `adopt.plan` | yes | yes | no |
+| `POST /api/project/adopt/apply`, `POST /api/project/adopt/undo` | `adopt.apply`, `adopt.undo` | yes | no | no |
+| `POST /api/folders` | `folder.create` | yes | yes | no |
+| `POST /api/projects` | `project.create` | yes | yes | no |
+| `POST /api/reviews`, `POST /api/reviews/:rid/video-info`, `GET /api/share`, `GET /api/health` | local-only functions | yes | no | no |
+| `GET /pair?code=` | (pairing link, before any key) | n/a | redeems a code once | n/a |
+| Icons and web manifest (below) | public | yes | yes | yes, also without a key |
+| The web UI (`GET /`, `/p/…`, `/assets/…`) | `review` | yes | yes | yes (the reviewer UI then calls only its allowlist) |
 
 App icons and the web manifest (`/favicon.svg`, `/favicon-32.png`, `/apple-touch-icon.png`, `/icon-192.png`,
 `/icon-512.png`, `/icon.svg`, `/manifest.webmanifest`) are public: answered without a key and never counted as a failed
@@ -51,8 +86,46 @@ attempt, because browsers fetch them without cookies. They come from the built U
 `$FRAMEBACK_HOME/icon/` (regular PNG/SVG files inside that folder, at most 1 MB); no part of the request becomes a path,
 so nothing else under `FRAMEBACK_HOME` (such as `devices.json`) can be served. SVGs carry a sandboxing CSP.
 
-Project routes arrive in later releases; until a route exists it answers 404 to whoever may call it and 403 to whoever
-may not. A route the owner is not explicitly allowed to call (including unknown ones) is 403.
+A capability whose route has not shipped yet answers 404 to whoever may call it and 403 to whoever may not. A route the
+owner is not explicitly allowed to call (including unknown ones) is 403.
+
+### Projects root (`serve --root`, EP-006)
+
+- The root is given only by the local user (`--root`, `FRAMEBACK_ROOT`); it never travels in a response, an error, a
+  log line or a link. Every path in the API is relative to the root (or to a project) and goes through `safeResolve`:
+  absolute paths, `..` (also URL-encoded, up to three rounds), NUL and control characters, `\`, empty and `.` segments
+  are refused (400); the real path must stay inside the real root **and** inside the project being addressed (a
+  symlink that leaves either → 403). Unicode look-alikes (`．．／`, `∕`, overlong `%c0%ae`) are never normalised into
+  separators or dots: they are names that do not exist (404).
+- Discovery walks at most 5 levels, 20 000 folders and 2 s, never follows symlinks and never enters dot-folders,
+  `node_modules` or a project. A manifest over 256 KB is invalid.
+- The server writes only: new files in `raw/` (uploads, never overwriting), `final/<piece>/` and `.frameback/`
+  (approve as final, under a lock, moving what it replaces to `.previous/`), a new folder or a new project (never
+  overwriting an existing name), and, for the trusted local client only, the moves of an adoption (with a log and
+  undo). It never deletes, renames or runs anything over the network.
+- Files are served with their type only for media, images and small text; `svg`, `html`, `xhtml`, `xml`, `js`, `css`,
+  `wasm` and similar are always `application/octet-stream` + `attachment` + `X-Content-Type-Options: nosniff` + a
+  `sandbox` CSP, whatever the request asks. Uploads refuse those extensions (allowlist of media, images and documents).
+- The version chain (`/media/:rid/next`, the script chain, attachments) looks for a project manifest up to 8 folders
+  above a video; with a root configured it never climbs above the root (BL-054), so a `proyecto.json` planted above
+  the root cannot pull in a video from outside it.
+- Without a root nothing of this applies: no project route answers (404 `no_root`) and Frameback behaves as before.
+
+### Limits
+
+| What | Limit | Above it |
+|---|---|---|
+| Comment `body` (create, edit) and thread reply `text`, from any principal over HTTP | 20 000 characters | 400 |
+| JSON body: review routes (snapshots travel inline) / open-review / upload, final, adopt, folder routes | 15 MB / 64 KB / 16 KB | 413 |
+| Upload chunk / file / open sessions / creations | 8 MiB / `--max-upload-gb` (default 8, max 50) / 4 per principal, 16 in total / 30 per minute | 413 / 413 / 429 / 429 |
+| Free space after an upload (counting the other open uploads) / after an approval as final | 2 GiB / 64 MiB | 507 |
+| Script sidecar / project manifest / app icon file | 2 MB / 256 KB / 1 MB | ignored or invalid |
+| Failed key, device or pairing attempts per address | 20 per minute | 429 for the rest of the minute |
+| Paired devices / pending pairing links | 20 / 10 | 409 / the oldest link is dropped |
+
+The number of comments and messages per review is not capped: a peer with a reviewer link can still add many
+comments, each bounded by the length limit. That is accepted for a bearer link meant for someone you trust; revoke it
+by restarting the server.
 
 **Whoever has the reviewer link can review, and nothing else.**
 
@@ -164,7 +237,12 @@ How it is enforced:
   notice is printed on stderr. The local UI keeps working. A new run makes new links; keys of an earlier run are worthless. The cookies' `Max-Age` matches.
 - **Interfaces.** The server listens on 127.0.0.1 plus this machine's private addresses only (RFC 1918 and
   100.64.0.0/10, Tailscale's range), never on `0.0.0.0` or a public address, and refuses requests that arrive on any other
-  local address. `--share tailscale` listens only on loopback and the Tailscale addresses.
+  local address. `--share tailscale` listens only on loopback and the Tailscale addresses. Plain `--share` (local
+  network) listens on **every** private address of this machine, and that includes virtual machine, container and VPN
+  bridges (a Mac with Docker or a VM can have several `192.168.x` interfaces): every device on those networks can reach
+  the port, key still required. On start it prints those addresses and recommends `--share tailscale` (BL-054). The
+  default of `--share` stays "Tailscale and the local network" because reviewing on the home wifi without Tailscale is
+  a supported use; prefer `--share tailscale` whenever Tailscale is available.
 - **Host and Origin.** The `Host` guard accepts loopback plus this machine's own names/addresses for the selected mode;
   any other `Host` is rejected (DNS rebinding). `Origin` must match `Host`.
 - **Brute force.** 20 failed key attempts (keys, device cookies, pairing codes) per minute from one address answer 429 for the rest of that minute. Wrong

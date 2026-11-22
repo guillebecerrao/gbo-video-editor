@@ -34,10 +34,10 @@ Parte N12 de `backlog/epicas/EP-006-navegacion-y-carpetas/SPEC.md` (§9 y N12 de
 
 ## Criterios de aceptación
 
-- [ ] Ataques rechazados (tests): traversal (`..`, encoded, absoluta, NUL, Unicode), symlink que escapa, reviewer en rutas de proyecto, owner en `adopt/apply`, parte > 8 MiB, svg/html servidos inline, CSRF con Origin ajeno.
-- [ ] Smoke cubre: serve con raíz demo → Inicio → Archivos → subir a raw → aprobar final → `/?r=` viejo redirige.
-- [ ] Sin raíz y sin gbo-video, el smoke actual pasa sin cambios.
-- [ ] Revisión de seguridad registrada en `backlog/revisiones/` antes de cualquier push; README/SECURITY documentan raíz, owner link y límites.
+- [x] Ataques rechazados (tests): traversal (`..`, encoded, absoluta, NUL, Unicode), symlink que escapa, reviewer en rutas de proyecto, owner en `adopt/apply`, parte > 8 MiB, svg/html servidos inline, CSRF con Origin ajeno.
+- [x] Smoke cubre: serve con raíz demo → Inicio → Archivos → subir a raw → aprobar final → `/?r=` viejo redirige.
+- [x] Sin raíz y sin gbo-video, el smoke actual pasa sin cambios.
+- [x] Revisión de seguridad registrada en `backlog/revisiones/` antes de cualquier push; README/SECURITY documentan raíz, owner link y límites.
 
 ## Fuera de alcance
 
@@ -46,3 +46,4 @@ Parte N12 de `backlog/epicas/EP-006-navegacion-y-carpetas/SPEC.md` (§9 y N12 de
 ## Registro
 
 - 2026-11-22 — creado (SPEC EP-006, decisiones de Guillermo 2026-11-22).
+- 2026-11-22 — implementado en `feat/bl-054-seguridad-nav`: suite de ataques E2E en `hardening.test.ts` (todos los principales), fase de navegación en `smoke.mjs`, I5 (límite 20 000 caracteres en comentarios/respuestas), I3 (la cadena no busca manifiesto sobre `--root`), I4 (aviso con las direcciones de `--share` LAN; default sin cambio), docs (SECURITY, README, PROTOCOL §9.10–9.12, INTEGRATION). Revisión: `backlog/revisiones/2026-11-22-seguridad-navegacion-cierre.md`.

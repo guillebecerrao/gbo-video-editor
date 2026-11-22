@@ -5,6 +5,17 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- Navigation close-out (BL-054): an end-to-end attack suite over every EP-006 route and principal (traversal with
+  encoded, absolute, NUL and Unicode look-alike paths, symlinks out of the root, reviewer on project routes, owner and
+  paired device on adopt apply/undo, upload parts over 8 MiB, svg/html never inline, foreign `Origin` on every write)
+  and a navigation flow in `npm run smoke` (serve --root → Home → Files → upload to raw/ → approve final → old `/?r=`
+  link → adopt dry-run). Comment bodies and thread replies sent over HTTP are limited to 20 000 characters (400 above).
+  With a projects root, the version chain never looks for a manifest above the root. `--share` on the local network
+  prints every address it listens on (VM and container bridges included) and recommends `--share tailscale`.
+  SECURITY.md has the full route table, the paired-device column and the limits.
+
 ### Changed
 
 - Every piece has its own folder (BL-090): `entregas/<piece>/` (current version + its covers, thumbs, post text,
@@ -23,7 +34,7 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
-- Context for the agent from the phone (BL-068, EP-005 R4; PROTOCOL §9.10): Files ▸ **Add context** (primary in the
+- Context for the agent from the phone (BL-068, EP-005 R4; PROTOCOL §9.13): Files ▸ **Add context** (primary in the
   Context folder) writes notes and link lists to `contexto/<YYYY-MM-DD_HHMMSS>_nota.md` / `_link.md`
   (`POST /api/project/context`, capability `context.write`; ≤ 64 KB, never overwrites, links validated as http(s) and
   never fetched), records voice notes in the browser (MediaRecorder: `audio/mp4` on iPhone, `audio/webm` elsewhere;

@@ -79,6 +79,37 @@ node examples/fake-agent.mjs examples/demo/edit/final_demo_v1.mp4   # in another
 ```
 
 The URL is printed on start. To use another port: `node dist/cli/index.js open examples/demo/edit/final_demo_v1.mp4 --port 4880`.
+## Projects and navigation (optional)
+
+Point Frameback at the folder that holds your video projects and browse them, from this Mac or your phone:
+
+```sh
+frameback serve --root ~/projects          # or FRAMEBACK_ROOT=~/projects frameback serve
+npm run demo:projects && frameback serve --root examples/projects-demo   # from a clone: a synthetic root to try it
+```
+
+- **Home** lists the projects under the root (5 levels deep), most recent activity first, with search. A project is a
+  folder with a `proyecto.json`, or a legacy one (a brief plus `raw/` or `edit/`), shown as "No template".
+- Each project has **Review** (its videos and their reviews, by piece), **Publish** and **Files**: list, preview and
+  download; upload from the phone into `raw/` (resumable, never overwrites); **Approve as final** copies a version into
+  `final/<piece>/` and records it in the manifest (the previous final moves to `.previous/`, nothing is deleted).
+- **Adopt the template** turns a legacy project into the folder template: `frameback adopt <dir>` shows the plan
+  (dry-run), `--apply <planHash>` moves (only moves: never renames, deletes or overwrites) and `--undo` reverts it. The
+  UI can show the plan; applying it is reserved to this Mac.
+- **New project / folder** from the phone creates `YYYY-MM-DD_<topic>_<situation>/` with `raw/`, `contexto/` and a
+  manifest.
+- Old review links (`/?r=<id>`) still work: a video inside a project opens in its project.
+
+The folder template and naming convention are in [`docs/PROTOCOL.md` §9](docs/PROTOCOL.md). Without a root everything
+works as before (`frameback open video.mp4`).
+
+**Security.** The root path never leaves your machine: the API and the UI show only paths relative to it, and every path
+is confined to the root and to its project (traversal and symlinks out are refused). Over the network
+(`serve --root --share tailscale`) only **YOUR link** (owner, printed on stderr) or a paired device can see the projects,
+upload, approve finals and create folders; a **reviewer link** never can, and adopting is local only. HTML and SVG files
+are never rendered, only downloaded; comments are limited to 20 000 characters. Details, the full route table and the
+limits: [SECURITY.md](SECURITY.md).
+
 ## Docker
 
 A `Dockerfile` and `docker-compose.yml` are included (Node 22 + ffmpeg). Point it at the folder with your videos:
@@ -285,8 +316,8 @@ Not using Claude Code? Point any agent at [`docs/INTEGRATION.md`](docs/INTEGRATI
 
 ## Privacy
 
-Everything runs on your machine. The server binds to `127.0.0.1`, serves only the videos you opened, and the review
-data lives in a `review/` folder next to each video. There is no telemetry, no account, and no network access, unless you opt in to the webhook push (see above).
+Everything runs on your machine. The server binds to `127.0.0.1`, serves only the videos you opened (and, with
+`serve --root`, the projects under that root), and the review data lives in a `review/` folder next to each video. There is no telemetry, no account, and no network access, unless you opt in to the webhook push (see above).
 
 ## Roadmap
 

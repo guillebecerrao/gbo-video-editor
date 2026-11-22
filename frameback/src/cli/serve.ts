@@ -5,7 +5,7 @@ import open from "open";
 import { DEV_UI_PORT } from "../server/app.js";
 import { startServer } from "../server/index.js";
 import { devicesNotice } from "./devices.js";
-import { DEFAULT_SHARE_TTL_HOURS, shareWarning, type ShareMode } from "../server/share.js";
+import { DEFAULT_SHARE_TTL_HOURS, exposureWarning, shareWarning, type ShareMode } from "../server/share.js";
 import { formatOwnerShare } from "./open.js";
 
 export interface ServeCommandOptions {
@@ -60,6 +60,7 @@ export async function serveCommand(opts: ServeCommandOptions): Promise<void> {
     if (server.share) {
       for (const line of formatOwnerShare(server.share.ownerLinks())) console.error(line);
       for (const line of shareWarning(opts.shareTtl ?? DEFAULT_SHARE_TTL_HOURS, false, "root")) console.error(line);
+      for (const line of exposureWarning(server.share.mode, server.share.listening)) console.error(line);
       console.error(await devicesNotice());
     }
     if (opts.dev) console.error(`frameback: dev mode — the API is served here, the UI comes from the Vite dev server (port ${DEV_UI_PORT})`);

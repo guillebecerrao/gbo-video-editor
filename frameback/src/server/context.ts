@@ -1,6 +1,6 @@
 /**
  * Context for the agent (EP-005 §5, BL-068): a note or a list of links written from the phone into the project's
- * `contexto/` folder as a plain-text Markdown file the agent reads at the start of its session (PROTOCOL §9.10).
+ * `contexto/` folder as a plain-text Markdown file the agent reads at the start of its session (PROTOCOL §9.13).
  *
  *  POST /api/project/context {path, kind:"note", text}              -> 201 ContextNoteResponse
  *  POST /api/project/context {path, kind:"link", urls[], text?}     -> 201 ContextNoteResponse

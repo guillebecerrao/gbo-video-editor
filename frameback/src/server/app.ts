@@ -6,6 +6,7 @@ import { ZodError, z } from "zod";
 import {
   HumanStatus,
   NewComment,
+  COMMENT_LIMITS,
   CommentPatch,
   StoreError,
   ChainAmbiguousError,
@@ -141,7 +142,7 @@ const RegisterBody = z.object({
 });
 const StatusBody = z.object({ status: HumanStatus });
 const ThreadBody = z.object({
-  text: z.string().min(1),
+  text: z.string().min(1).max(COMMENT_LIMITS.threadText),
   /** BL-089: the attachment (of an agent message of this thread) the reply is about */
   about: z.object({ path: z.string().min(1).max(1024) }).nullable().optional(),
 });

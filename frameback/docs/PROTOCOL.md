@@ -782,7 +782,9 @@ root; the root path is never written to the repo or to public logs.
 
 Every path received over HTTP is relative to the root (or to a project) and goes through `safeResolve(root, rel)`:
 absolute paths, `..` (also URL-encoded), NUL and control characters, `\` and empty or `.` segments are rejected (400),
-and the real path (`realpath`) must stay inside the real root — a symlink that leaves it is refused (403). Error
+and the real path (`realpath`) must stay inside the real root — a symlink that leaves it is refused (403). Paths are
+never Unicode-normalised into separators or dots: look-alikes (`．．／`, `∕`, overlong `%c0%ae`) are plain names that do
+not exist (404). Hidden names (`review/`, sidecars, `*.part`, dot-files) are compared in lowercase and NFC. Error
 messages never contain absolute paths. Who may call what is the capability matrix in `src/core/api.ts`
 (`CAPABILITY_MATRIX`, enforced by `can(principal, action)` in `src/server/capabilities.ts`; default deny).
 
@@ -863,7 +865,42 @@ acknowledgeOpen?, dryRun?}` → `ApproveFinalResponse {piece, artifact, final, r
 - `final/`, `final/<piece>/`, `final/<piece>/.previous/` and `.frameback/` must be plain folders inside the project (a symlink → 403); the source,
   its `.srt` and the manifest must be regular files. Errors `{error, code}` never contain absolute paths.
 
-### 9.10 Context for the agent — `contexto/` (EP-005 R4)
+### 9.10 Adopt the template (N10/N11)
+
+`frameback adopt <dir> [--json]` prints the plan (dry-run, nothing written); `--apply <planHash>` applies it, `--undo
+[log]` reverts it. Over HTTP:
+
+- `POST /api/project/adopt/plan {path, includeFinalNamed?}` → the plan with project-relative paths and its `planHash`
+  (capability `adopt.plan`: local and owner; read-only).
+- `POST /api/project/adopt/apply {path, planHash, onlyClean?, includeFinalNamed?}` and `POST /api/project/adopt/undo
+  {path, log}` (capabilities `adopt.apply`, `adopt.undo`: **the trusted local client only**; an owner link, a paired
+  device and a reviewer link get 403). A disk that changed since the plan → 409 `plan_stale`.
+
+Adopt only moves (never renames, deletes or overwrites), writes a log `.frameback/adopt/<iso>.json` with every op and
+its inverse, and keeps a `.bak` of any `review.json` whose paths it rewrites. Bodies are at most 16 KB.
+
+### 9.11 Create a folder or a project (EP-005 R3, BL-067)
+
+- `GET /api/folders?path=` → the sub-folders of `path` (relative to the root) for the folder picker; projects are
+  marked, never entered (capability `projects.read`).
+- `POST /api/folders {parent, name}` → 201 (capability `folder.create`); `POST /api/projects {parent, date, topic,
+  situation, pieces?}` → 201 with `YYYY-MM-DD_<topic>_<situation>/` holding `raw/`, `contexto/` and a valid
+  `proyecto.json` (capability `project.create`). Local and owner only.
+- `parent` goes through `safeResolve` and must be exactly the real path asked for (no symlink anywhere on it), outside
+  any project or code repository, at most 4 segments deep. Names: NFC, 1–80 characters, no separators, control or bidi
+  characters, no leading dot. An existing name → 409 with the first free `-N` suggestion; nothing is ever overwritten.
+
+### 9.12 Who may call what, and limits
+
+The principals (trusted local client, owner link, paired device = owner, reviewer link), the full route table and the
+limits are in [SECURITY.md](../SECURITY.md). In short: every project route of this section is local + owner; adopt
+apply/undo is local only; a reviewer link reaches only the review routes of §1–§8 for the reviews its key was issued
+for. Every write checks the `Origin` (a foreign one → 403). Limits that callers can hit: JSON bodies of the review
+routes ≤ 15 MB (snapshots; 16 KB on the upload, final, adopt and folder routes, 64 KB on open-review), a comment
+`body` and a thread reply ≤ 20 000 characters (400 above), upload chunks ≤ 8 MiB, a manifest ≤ 256 KB. When a projects
+root is configured, the manifest search of the version chain (§8.5) never climbs above it.
+
+### 9.13 Context for the agent — `contexto/` (EP-005 R4)
 
 The user leaves context from the phone (Files ▸ **Add context**, or the Context folder): notes, links, voice notes and
 files. Everything lands in the project's `contexto/` folder (`layout.context`), flat:

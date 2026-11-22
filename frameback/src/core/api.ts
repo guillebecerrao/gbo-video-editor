@@ -567,7 +567,7 @@ export type UploadDest = "raw" | "context";
 /**
  * EP-005 R4 (BL-068): a note or a list of links for the agent, written as plain-text Markdown into `contexto/`
  * (`<YYYY-MM-DD_HHMMSS>_nota.md` / `_link.md`; never overwrites: `-2`, `-3`…). The whole file ≤ 64 KB. Links: 1–50
- * absolute http(s) URLs, validated and **never fetched** by the server. PROTOCOL §9.10.
+ * absolute http(s) URLs, validated and **never fetched** by the server. PROTOCOL §9.13.
  */
 export type ContextNoteRequest =
   | { path: string; kind: "note"; text: string }

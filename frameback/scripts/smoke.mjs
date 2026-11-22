@@ -15,7 +15,16 @@
  *      v01 carried), comment on a region of variant b, unknown variant refused, choose b (choice.set), fetch variant b,
  *      an svg disguised as jpg is 415
  *
- * FRAMEBACK_SMOKE_PORT picks the port (default: a free one).
+ * Navigation (EP-006, BL-054), on a second server, after the loop above (which runs exactly as before: no root, no gbo-video):
+ *   8. `frameback serve --root` over the synthetic projects demo (examples/make-projects-demo.mjs) → Home lists the
+ *      projects (/api/projects) and the web UI answers /
+ *   9. Files: list raw/; upload a file to raw/ (resumable session, one chunk); it is listed; the name never overwrites
+ *  10. open the review of the current version (open-review), comment, approve it as final (409 with open comments,
+ *      then acknowledged): the copy lands in final/<piece>/, the manifest points at it
+ *  11. an old `/?r=<rid>` link: the page is served and the project detail resolves the rid to its project route
+ *  12. adopt dry-run on the legacy project (CLI `adopt --json` and HTTP plan): a plan, nothing moved
+ *
+ * FRAMEBACK_SMOKE_PORT picks the port (default: a free one); the navigation server takes the next one.
  * Exits 0 on PASS, 1 on FAIL.
  */
 import { spawn, execFile } from "node:child_process";
@@ -285,6 +294,72 @@ async function main() {
   check("an svg disguised as jpg is refused (415); an unknown variant is 404", disguised.status === 415 && (await fetch(`${base}/media/${arid}/asset/z`)).status === 404, `status=${disguised.status}`);
 }
 
+// ------------------------------------------------------------------------------------------- navigation --
+
+async function navigation() {
+  const projects = path.join(tmp, "projects");
+  await run(process.execPath, [path.join(root, "examples/make-projects-demo.mjs"), "--out", projects, "--no-media"]);
+  const P = "clientes/2026-11-20_ia_entrevista-calle";
+  const LEGACY = "2026-10-03_marca-personal_charla";
+  const proj = path.join(projects, ...P.split("/"));
+  const v07 = "entregas/ia_entrevista-calle_reel_v07.mp4";
+  // a real, playable video for the current version; its fixture review is dropped so the smoke starts clean
+  await copyFile(demoVideo, path.join(proj, ...v07.split("/")));
+  await rm(path.join(proj, "entregas", "review"), { recursive: true, force: true });
+
+  const wanted = (Number(process.env.FRAMEBACK_SMOKE_PORT) || 0) ? Number(process.env.FRAMEBACK_SMOKE_PORT) + 1 : await freePort();
+  const server = spawn(process.execPath, [cli, "serve", "--root", projects, "--no-open", "--port", String(wanted)], { stdio: ["ignore", "pipe", "inherit"] });
+  children.push(server);
+  let out = "";
+  server.stdout.on("data", (c) => (out += c));
+  const base = await waitFor(() => /Frameback: (http:\/\/127\.0\.0\.1:\d+)\//.exec(out)?.[1], "serve --root to listen");
+  const q = encodeURIComponent;
+
+  const page = await fetch(`${base}/`);
+  check("serve --root: the web UI answers /", page.status === 200 && (page.headers.get("content-type") ?? "").includes("text/html"));
+  const home = await api(base, "GET", "/api/projects");
+  check("Home lists the projects of the root (template, legacy), with relative paths only", home.root?.configured === true && home.projects.some((p) => p.path === P && p.template === "v1") && home.projects.some((p) => p.path === LEGACY && p.template === "none") && !JSON.stringify(home).includes(projects), JSON.stringify(home.projects?.map((p) => p.path)));
+
+  const rawBefore = await api(base, "GET", `/api/project/files?path=${q(P)}&dir=raw`);
+  check("Files: raw/ is listed (hidden .part uploads are not)", Array.isArray(rawBefore.entries) && rawBefore.entries.some((e) => e.name === "clip-0001.mov") && !rawBefore.entries.some((e) => e.name.endsWith(".part")), JSON.stringify(rawBefore.entries?.map((e) => e.name)));
+  const content = Buffer.from("smoke upload from the phone");
+  const session = await api(base, "POST", "/api/project/uploads", { path: P, dest: "raw", name: "clip-0001.mov", size: content.length, lastModified: Date.now() });
+  check("upload session: an existing name gets a suffix (never overwrites)", session.offset === 0 && session.finalName === "clip-0001-2.mov", JSON.stringify(session));
+  const put = await fetch(`${base}/api/uploads/${session.uploadId}`, { method: "PUT", headers: { "content-type": "application/octet-stream", "upload-offset": "0" }, body: content });
+  const putBody = await put.json();
+  check("upload: one chunk completes the file", put.status === 200 && putBody.done === true && putBody.offset === content.length, JSON.stringify(putBody));
+  const rawAfter = await api(base, "GET", `/api/project/files?path=${q(P)}&dir=raw`);
+  check("the uploaded file is listed in raw/ and matches byte for byte", rawAfter.entries.some((e) => e.name === "clip-0001-2.mov") && (await readFile(path.join(proj, "raw", "clip-0001-2.mov"))).equals(content));
+
+  const opened = await api(base, "POST", "/api/project/open-review", { path: P, file: v07 });
+  check("open-review registers the current version (no absolute path in the answer)", typeof opened.rid === "string" && !JSON.stringify(opened).includes(projects), JSON.stringify(opened));
+  const rid = opened.rid;
+  await waitFor(() => fetch(`${base}/api/reviews/${rid}`).then((r) => r.ok), "the opened review");
+  await api(base, "POST", `/api/reviews/${rid}/comments`, { comment: { anchor: { scope: "video" }, category: "other", body: "Smoke: one open note." } });
+  const blocked = await fetch(`${base}/api/project/final`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path: P, file: v07 }) });
+  check("approve as final with an open comment → 409 open_comments", blocked.status === 409 && (await blocked.json()).code === "open_comments");
+  const approved = await api(base, "POST", "/api/project/final", { path: P, file: v07, acknowledgeOpen: true });
+  const finalRel = "final/reel/ia_entrevista-calle_reel_final.mp4";
+  check("approve as final (acknowledged) copies to final/<piece>/", JSON.stringify(approved).includes(finalRel) && (await readFile(path.join(proj, ...finalRel.split("/")))).equals(await readFile(demoVideo)), JSON.stringify(approved));
+  const manifest = JSON.parse(await readFile(path.join(proj, "proyecto.json"), "utf8"));
+  check("the manifest points at the new final, from v07", manifest.finals?.reel?.video?.file === finalRel && manifest.finals.reel.video.from === v07, JSON.stringify(manifest.finals));
+
+  const old = await fetch(`${base}/?r=${q(rid)}`);
+  check("an old /?r=<rid> link still serves the page", old.status === 200 && (old.headers.get("content-type") ?? "").includes("text/html"));
+  const detail = await api(base, "GET", `/api/project?path=${q(P)}`);
+  const linked = detail.reviews.find((r) => r.rid === rid);
+  const piece = detail.reviewables?.find((r) => r.rid === rid || r.file === linked?.file)?.piece ?? null;
+  const target = `/p/${P.split("/").map(q).join("/")}/review${piece ? `/${q(piece)}` : ""}?r=${q(rid)}`;
+  const landed = await fetch(`${base}${target}`);
+  check("…and its rid resolves to the project route the UI redirects to (served by the SPA)", linked?.file === v07 && piece === "reel" && landed.status === 200 && (landed.headers.get("content-type") ?? "").includes("text/html"), `${target} piece=${piece}`);
+
+  const legacyDir = path.join(projects, LEGACY);
+  const plan = JSON.parse((await fb("adopt", legacyDir, "--json")).stdout);
+  const httpPlan = await api(base, "POST", "/api/project/adopt/plan", { path: LEGACY });
+  check("adopt dry-run: the CLI and the HTTP plan agree (same planHash), with moves", /^[0-9a-f]{64}$/.test(plan.planHash) && plan.planHash === httpPlan.planHash && (plan.ops?.length ?? plan.moves?.length ?? 0) > 0, JSON.stringify({ cli: plan.planHash, http: httpPlan.planHash }));
+  check("adopt dry-run moved nothing (RAW/ still there, no manifest written)", (await exists(path.join(legacyDir, "RAW"))) && !(await exists(path.join(legacyDir, "proyecto.json"))) && !(await exists(path.join(legacyDir, ".frameback"))));
+}
+
 function cleanup() {
   for (const child of children) if (child.exitCode === null) child.kill("SIGTERM");
 }
@@ -292,6 +367,7 @@ function cleanup() {
 let failed = false;
 try {
   await main();
+  await navigation();
 } catch (err) {
   failed = true;
   console.error(`\n${err.message}`);

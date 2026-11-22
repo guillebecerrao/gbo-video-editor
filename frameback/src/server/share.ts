@@ -399,6 +399,21 @@ export function shareWarning(ttlHours: number, reviewerLink = true, kind: "revie
   return out;
 }
 
+/**
+ * BL-054 (review I4): `--share` (local network) listens on every private address of this machine, and that includes
+ * VM, container and VPN bridges, not only the wifi. Say so with the addresses, and point at `--share tailscale`. Empty
+ * for `--share tailscale` or when no LAN address is listened on.
+ */
+export function exposureWarning(mode: ShareMode, listening: readonly string[]): string[] {
+  if (mode !== "lan") return [];
+  const lan = listening.filter((a) => isPrivateAddress(a) && !isTailscaleRange(a));
+  if (lan.length === 0) return [];
+  const n = lan.length === 1 ? "1 local network address" : `${lan.length} local network addresses`;
+  return [
+    `frameback: --share (local network) listens on ${n}: ${lan.join(", ")}. Every device on those networks can reach this port (wifi, and also virtual machine, container or VPN bridges of this computer); the key is still required. Prefer --share tailscale: it listens only on Tailscale.`,
+  ];
+}
+
 /** Pairing links (BL-065): same hosts as the other links, `/pair?code=`. Terminal (stderr) only, like owner links. */
 export function pairingLinks(links: ShareNetwork["links"], port: number, code: string): ShareLink[] {
   return links.map(({ host, kind }) => ({ url: `http://${host}:${port}/pair?code=${encodeURIComponent(code)}`, kind }));

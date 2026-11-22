@@ -245,6 +245,12 @@ export const Anchor = z
 export const ATTACHMENT_KINDS = ["image", "video", "audio", "text", "pdf", "other"] as const;
 export const AttachmentKind = z.enum(ATTACHMENT_KINDS);
 export const ATTACHMENT_LIMITS = { perMessage: 12, path: 1024, label: 200 } as const;
+/**
+ * Length limits of what a human (local UI, owner or reviewer link) writes over HTTP: a comment body and a thread reply.
+ * Generous for a note about a video, small enough that a remote peer cannot fill the disk with one request (BL-054,
+ * H8/I5). Only input is checked: comments already stored are read as they are.
+ */
+export const COMMENT_LIMITS = { body: 20_000, threadText: 20_000 } as const;
 
 const AttachmentPath = z
   .string()
@@ -388,7 +394,7 @@ export const NewComment = z.object({
   category: Category,
   action: Action.nullable().optional(),
   priority: Priority.default("should"),
-  body: z.string().trim().min(1),
+  body: z.string().trim().min(1).max(COMMENT_LIMITS.body),
   /** EP-004: optional request to the agent (image-set reviews only) */
   request: CommentRequest.nullable().optional(),
 });
@@ -399,7 +405,7 @@ export const CommentPatch = z.object({
   category: Category.optional(),
   action: Action.nullable().optional(),
   priority: Priority.optional(),
-  body: z.string().trim().min(1).optional(),
+  body: z.string().trim().min(1).max(COMMENT_LIMITS.body).optional(),
   /** EP-004: set, change or (null) remove the request; counts as a content edit */
   request: CommentRequest.nullable().optional(),
 });

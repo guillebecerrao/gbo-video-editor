@@ -56,7 +56,7 @@ Event envelope: `{"seq":12,"at":"…","type":"comment.created","review":"<stem>"
 
 ## Files
 
-Project context from the phone (PROTOCOL §9.10): `contexto/<YYYY-MM-DD_HHMMSS>_nota.md` · `…_link.md` · `…_voz.m4a|.webm`
+Project context from the phone (PROTOCOL §9.13): `contexto/<YYYY-MM-DD_HHMMSS>_nota.md` · `…_link.md` · `…_voz.m4a|.webm`
 · PDFs/images/audio with their own names. Read in name order; ignore dot-files.
 
 ```
