@@ -24,6 +24,8 @@ import {
   checkVideo,
   readTimeline,
   readScript,
+  listScriptVersions,
+  readScriptVersion,
   deriveAutoScript,
   validateTarget,
   type ScriptTarget,
@@ -240,6 +242,16 @@ export function createApp(opts: AppOptions): express.Express {
 
   app.get("/api/reviews/:rid/video-status", route(async (req, res) => {
     res.json(await checkVideo(entryOf(req).reviewDir));
+  }));
+
+  app.get("/api/reviews/:rid/script-versions", route(async (req, res) => {
+    res.json(await listScriptVersions(entryOf(req).reviewDir));
+  }));
+
+  app.get("/api/reviews/:rid/script-versions/:vid", route(async (req, res) => {
+    const doc = await readScriptVersion(entryOf(req).reviewDir, String(req.params.vid));
+    if (!doc) throw new HttpError(404, "unknown script version");
+    res.json(doc);
   }));
 
   app.get("/api/reviews/:rid/timeline", route(async (req, res) => {

@@ -8,6 +8,8 @@ import {
 } from "../lib/script-view";
 import { formatSpan, formatTimecode } from "../lib/time";
 import { HeightIndex, windowRows } from "../lib/virtual";
+import { TimeStore } from "../hooks/useVideo";
+import { useScriptVersions, VersionBanner, VersionSelector, type ScriptVersionsState } from "./ScriptVersions";
 
 /**
  * Script view (BL-037): the script of THIS version of the video, read next to it, with the transcript of the final
@@ -32,7 +34,19 @@ export interface ScriptPaneProps {
   onSeek: (t: number) => void;
   /** "column": desktop/tablet pane beside or instead of the video. "sheet": a tab of the phone bottom sheet. */
   surface: "column" | "sheet";
+  /** Review id: enables the version selector (BL-042). Without it the header shows the plain `vN` chip. */
+  rid?: string;
+  /**
+   * BL-042 gate for commenting/anchoring affordances (BL-038): true while an older version or the original is shown.
+   * The pane sets it itself when viewing one; a parent may also force it. Nothing may create comments when true.
+   */
+  readOnly?: boolean;
 }
+
+/** Playhead of nobody: older versions are not synced with the (current) video. */
+const FROZEN_TIME = new TimeStore();
+FROZEN_TIME.set(-1);
+const NO_SEEK = () => {};
 
 /** A manual scroll pauses following for at least this long. */
 const FOLLOW_PAUSE_MS = 3000;
@@ -40,6 +54,28 @@ const FOLLOW_PAUSE_MS = 3000;
 const BAND_TOP = 0.12, BAND_BOTTOM = 0.72, BAND_TARGET = 0.3;
 
 export function ScriptPane(props: ScriptPaneProps) {
+  const versions = useScriptVersions(props.rid, `${props.script?.scriptId}:${props.script?.version}:${props.script?.original ? 1 : 0}`);
+  const old = versions.viewing;
+  const frozenVideo = useMemo(() => ({ ...props.video, time: FROZEN_TIME, playing: false }), [props.video]);
+  if (versions.pending) {
+    return (
+      <div className={`script-pane ${props.surface}`} role="region" aria-label="Script">
+        <VersionBanner state={versions} />
+      </div>
+    );
+  }
+  if (old) {
+    return (
+      <ScriptDoc
+        {...props} key={old.info.id} script={old.script} timeline={old.timeline} status={old.status} warnings={old.warnings}
+        video={frozenVideo} onSeek={NO_SEEK} readOnly versions={versions}
+      />
+    );
+  }
+  return <ScriptDoc {...props} key="current" versions={versions} />;
+}
+
+function ScriptDoc(props: ScriptPaneProps & { versions: ScriptVersionsState }) {
   const { script, timeline, surface } = props;
   const view = useMemo(() => {
     const doc = resolveScriptDoc(script, timeline);
@@ -79,7 +115,7 @@ function prefersReducedMotion(): boolean {
   try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; }
 }
 
-function ScriptReader({ view, status, warnings, fps, video, onSeek, surface }: ScriptPaneProps & { view: ScriptView }) {
+function ScriptReader({ view, status, warnings, fps, video, onSeek, surface, versions, readOnly }: ScriptPaneProps & { view: ScriptView; versions: ScriptVersionsState }) {
   const { rows, words } = view;
   const scroller = useRef<HTMLDivElement>(null);
   const width = useRef(480);
@@ -335,13 +371,13 @@ function ScriptReader({ view, status, warnings, fps, video, onSeek, surface }: S
     <div className={`script-pane ${surface}`} role="region" aria-label={`Script: ${view.script.title}`}>
       <div className="sp-bar">
         <span className={`sp-source${view.auto ? " auto" : ""}`}>{sourceLabel(view)}</span>
-        {/* BL-042 puts the version selector here */}
-        {!view.auto && <span className="sp-version" data-script-version={view.script.version} title="Script version of this video">v{view.script.version}</span>}
+        {!view.auto && <VersionSelector state={versions} currentLabel={`v${versions.versions.find((v) => v.isCurrent)?.version ?? view.script.version}`} currentVersion={view.script.version} />}
         <span className="grow" />
-        <button className={`btn small sp-follow${follow ? " on" : ""}`} aria-pressed={follow} onClick={toggleFollow} title="Follow the playhead (F)">
+        {!(readOnly && versions.viewing) && <button className={`btn small sp-follow${follow ? " on" : ""}`} aria-pressed={follow} onClick={toggleFollow} title="Follow the playhead (F)">
           {follow && paused ? "Follow · paused" : "Follow"}
-        </button>
+        </button>}
       </div>
+      <VersionBanner state={versions} />
       {stale && (
         <div className="sp-banner warn" role="status">
           <strong>This script may not match this video.</strong> It was written for a different render, so its times and words can be off.

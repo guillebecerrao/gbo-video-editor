@@ -373,7 +373,9 @@ A `stale` script is still shown, with a persistent warning. Nothing is ever bloc
   producer script exists, only its `animations` are shown (timeline tracks are not mixed in).
 - **Latest by default.** The script shown is the one frozen for the version under review. **Prior versions** are not
   embedded anywhere: each review freezes its own `script.json`, and viewers list them by walking `review.previous`
-  (v1…vN). They are read-only and cannot be commented on.
+  (v1…vN). They are read-only and cannot be commented on. The UI lists them (and the original) through
+  `GET /api/reviews/:rid/script-versions` and reads one with `GET …/script-versions/:id`; ids are only those of the
+  review's own chain (or `original`), also for peers of a `--share` session.
 - **Original script.** A producer that wrote the script before recording may embed it as `original`: an object with
   `createdAt` (optional), `title`, `summary`, `sections`, `guidelines`, `decisions`, `animations`, `directions`
   (same shapes and rules as above, own id namespace; no nested `original`). Its times are ignored, nothing can be

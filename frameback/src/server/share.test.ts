@@ -130,6 +130,30 @@ describe("S1 · remote allowlist (peer with a valid key)", () => {
     expect((await send(`/api/reviews/${rid}/reopen`, { method: "POST" })).status).toBe(200);
     expect((await send(`/api/reviews/${rid}/comments/${id}`, { method: "DELETE" })).status).toBe(200);
   });
+  it("script versions (BL-042): readable only inside the shared review's chain, never writable", async () => {
+    const dir = path.join(tmp, "chain");
+    await fs.mkdir(dir);
+    const doc = JSON.stringify({
+      schemaVersion: 1, kind: "frameback.script", scriptId: "s", version: 1, source: "prewritten", producer: { name: "p" },
+      video: { file: "x.mp4" }, title: "T", sections: [{ id: "a", title: "A" }],
+    });
+    for (const [stem, byte] of [["vid_v1", 1], ["vid_v2", 2]] as const) {
+      await fs.writeFile(path.join(dir, `${stem}.mp4`), Buffer.alloc(3000, byte));
+      await fs.writeFile(path.join(dir, `${stem}.script.json`), doc);
+    }
+    await s.registry.register(path.join(dir, "vid_v1.mp4"), {});
+    const r2 = (await s.registry.register(path.join(dir, "vid_v2.mp4"), {})).entry.rid;
+    const list = JSON.parse((await send(`/api/reviews/${r2}/script-versions`)).body) as { versions: { id: string }[] };
+    expect(list.versions.map((v) => v.id)).toEqual(["vid_v1", "vid_v2"]);
+    expect((await send(`/api/reviews/${r2}/script-versions/vid_v1`)).status).toBe(200);
+    // the other review of the server (clip) is not part of this chain; neither are paths
+    expect((await send(`/api/reviews/${r2}/script-versions/${rid}`)).status).toBe(404);
+    expect((await send(`/api/reviews/${r2}/script-versions/..%2F..%2Fetc`)).status).toBe(404);
+    expect((await send(`/api/reviews/${r2}/script-versions`, { method: "POST", json: {} })).status).toBe(403);
+    expect((await send(`/api/reviews/${r2}/script-versions/vid_v1`, { method: "DELETE" })).status).toBe(403);
+    // no key, no versions
+    expect((await raw(s.port, `/api/reviews/${r2}/script-versions`, { Host: TS_NAME })).status).toBe(401);
+  });
   it("the allowlist itself", () => {
     expect(remoteAllowed("POST", "/api/reviews")).toBe(false);
     expect(remoteAllowed("GET", "/api/reviews")).toBe(true);

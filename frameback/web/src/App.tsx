@@ -179,7 +179,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
 
   // ---- navigation
   const seek = useCallback((t: number) => video.seek(frameCenter(frameIndex(t, fps), fps)), [video, fps]);
-  const scriptProps = { script: bundle.script, status: bundle.scriptStatus, warnings: review.script?.warnings, timeline: bundle.timeline, fps, video, onSeek: seek };
+  const scriptProps = { rid, script: bundle.script, status: bundle.scriptStatus, warnings: review.script?.warnings, timeline: bundle.timeline, fps, video, onSeek: seek };
 
   // ---- anchoring
   const startComposing = (patch: Partial<Draft> = {}) => {

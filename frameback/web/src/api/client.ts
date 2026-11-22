@@ -1,6 +1,6 @@
 /** Thin typed wrapper over the HTTP contract in src/core/api.ts. */
 import type {
-  Comment, CommentPatch, CreateCommentRequest, HumanStatus, Review, ReviewBundle, ReviewSummary, VideoInfo, VideoStatus, Waveform,
+  Comment, CommentPatch, CreateCommentRequest, HumanStatus, Review, ReviewBundle, ReviewSummary, ScriptVersionDoc, ScriptVersionList, VideoInfo, VideoStatus, Waveform,
 } from "@core/api";
 
 export class ApiError extends Error {
@@ -39,6 +39,8 @@ const c = (rid: string, id: string) => `${r(rid)}/comments/${id}`;
 export const api = {
   listReviews: () => request<ReviewSummary[]>("GET", "/api/reviews"),
   bundle: (rid: string) => request<ReviewBundle>("GET", r(rid)),
+  scriptVersions: (rid: string) => request<ScriptVersionList>("GET", `${r(rid)}/script-versions`),
+  scriptVersion: (rid: string, id: string) => request<ScriptVersionDoc>("GET", `${r(rid)}/script-versions/${encodeURIComponent(id)}`),
   videoStatus: (rid: string) => request<VideoStatus>("GET", `${r(rid)}/video-status`),
   comments: (rid: string) => request<Comment[]>("GET", `${r(rid)}/comments`),
   createComment: (rid: string, body: CreateCommentRequest) => request<Comment>("POST", `${r(rid)}/comments`, body),
