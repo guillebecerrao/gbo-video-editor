@@ -1,0 +1,579 @@
+/**
+ * "Approve as final" (EP-006 N9, SPEC §8.2, PROTOCOL §9.9). The human declares a versioned file final; Frameback
+ * COPIES it into the project's `final/` folder. Security-critical (reachable by the owner over the network): every rule
+ * below is tested in finals.test.ts.
+ *
+ *  POST /api/project/final {path, file, acknowledgeOpen?, dryRun?}
+ *       -> ApproveFinalResponse (200) | ApproveFinalPreview (dryRun, nothing written)
+ *
+ * Rules
+ * - Only projects of the template (valid `proyecto.json`, `template: v1`). A legacy project (no manifest) answers 409
+ *   `template_required` ("Adopt the template first"): approving never creates a manifest, adoption (N10/N11) does; an
+ *   invalid manifest answers 409 `invalid_manifest`.
+ * - `file` must be classified `current` or `previous` with a `_vNN` name (not a sidecar): else 400 `not_versioned`.
+ * - Its review (`<dir>/review/<stem>/`) with open comments → 409 `open_comments` {open} unless `acknowledgeOpen`.
+ * - Name: `finalNameOf` — the version becomes `final` and the variant letter is dropped. The `.srt` with the same stem
+ *   is copied alongside as `<final stem>.srt`.
+ * - Never overwrites, never deletes: whatever already sits under the final name (and the file the manifest pointer
+ *   named, if different) is MOVED to `final/.previous/<iso>/` (`:` → `-` in the folder name) before the new copy is
+ *   linked in. The source is never touched.
+ * - Atomic: bytes are copied into hidden temp files in `final/` (O_EXCL|O_NOFOLLOW, fsync) BEFORE the lock; the commit
+ *   (move previous → link temp to the final name → manifest → log) runs under the project lock
+ *   (`.frameback/.lock`, the store's mkdir lock) plus an in-process mutex, so it lasts milliseconds and two approvals
+ *   are serialized. `link()` fails on an existing name; without hard links: lstat + rename.
+ * - No space: free space is checked first (507 `no_space`); an ENOSPC at any step rolls back (temps removed, moved
+ *   finals restored, manifest bytes restored): no partial effects.
+ * - Confinement: paths go through `safeResolve`; source, sidecar and manifest must be regular files (not symlinks);
+ *   `final/`, `final/.previous/` and `.frameback/` must be plain directories inside the project with no symlink on any
+ *   segment (403), re-checked right before the commit.
+ * - Temp copies left by a crash mid-copy (`final/.<name>.<16 hex>.tmp`) are swept on the next approval once older
+ *   than 24 h.
+ * - Log: one line per approval in `.frameback/project.log.ndjson`
+ *   `{at, actor:"human", principal, action:"final", from, to, srt, replaced, moved}`.
+ */
+import { constants as FS, promises as fsp } from "node:fs";
+import type { FileHandle } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import path from "node:path";
+import express, { type Express, type Request, type Response } from "express";
+import { z } from "zod";
+import {
+  FRAMEBACK_DIR,
+  MAX_MANIFEST_BYTES,
+  checkRelPath,
+  classify,
+  finalNameOf,
+  listComments,
+  parseManifest,
+  safeResolve,
+  withLock,
+  REVIEW_DIR_NAME,
+  type ApproveFinalPreview,
+  type ApproveFinalResponse,
+  type ArtifactKey,
+  type AssetName,
+  type DiscoveredProject,
+  type FinalPointer,
+} from "../core/index.js";
+import { can, type Principal } from "./capabilities.js";
+import { resolveProject, type ProjectIndex } from "./projects.js";
+
+/** Free space that must remain after the copy (besides its own bytes). */
+export const FINAL_FREE_MARGIN = 64 * 1024 ** 2;
+export const PROJECT_LOG = "project.log.ndjson";
+export const PREVIOUS_DIR = ".previous";
+
+export class FinalError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+    message: string,
+    public extra: Record<string, unknown> = {},
+  ) {
+    super(message);
+  }
+}
+
+export interface FinalOptions {
+  /** free bytes of the file system holding `dir` (tests inject; default statfs) */
+  freeBytes?: (dir: string) => Promise<number>;
+  now?: () => Date;
+  /** hard-link support (tests can force the rename fallback) */
+  link?: (from: string, to: string) => Promise<void>;
+  /** tests: fault injection points (throw to simulate e.g. ENOSPC) */
+  faults?: {
+    copy?: (kind: "main" | "srt") => Promise<void> | void;
+    beforeManifest?: () => Promise<void> | void;
+  };
+}
+
+const NO_LINK = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EXDEV", "EMLINK"]);
+const errno = (e: unknown) => (e as NodeJS.ErrnoException)?.code ?? "";
+
+async function statfsFree(dir: string): Promise<number> {
+  const st = await fsp.statfs(dir);
+  return Number(st.bavail) * Number(st.bsize);
+}
+
+async function fsyncDir(dir: string): Promise<void> {
+  let fh: FileHandle | undefined;
+  try {
+    fh = await fsp.open(dir, FS.O_RDONLY);
+    await fh.sync();
+  } catch {
+    /* not supported everywhere */
+  } finally {
+    await fh?.close().catch(() => undefined);
+  }
+}
+
+async function lstatOrNull(p: string) {
+  try {
+    return await fsp.lstat(p);
+  } catch (e) {
+    if (errno(e) === "ENOENT" || errno(e) === "ENOTDIR") return null;
+    throw e;
+  }
+}
+
+/** `rel` (inside the project) as a plain directory: no symlink on any segment. Creates missing segments if asked. */
+async function plainDir(projectReal: string, rel: string, create: boolean): Promise<string | null> {
+  let cur = projectReal;
+  for (const seg of rel.split("/")) {
+    cur = path.join(cur, seg);
+    let st = await lstatOrNull(cur);
+    if (!st) {
+      if (!create) return null;
+      try {
+        await fsp.mkdir(cur);
+      } catch (e) {
+        if (errno(e) !== "EEXIST") throw e;
+      }
+      st = await fsp.lstat(cur);
+    }
+    if (st.isSymbolicLink()) throw new FinalError(403, "outside_root", `'${rel}' must not be a symlink`);
+    if (!st.isDirectory()) throw new FinalError(403, "outside_root", `'${rel}' is not a folder`);
+  }
+  return cur;
+}
+
+const POSIX = (p: string) => p.split(path.sep).join("/");
+
+// ------------------------------------------------------------------- plan ----
+
+interface Plan {
+  projectReal: string;
+  dp: DiscoveredProject;
+  manifestAbs: string;
+  asset: AssetName;
+  piece: string;
+  artifact: ArtifactKey;
+  fromRel: string;
+  srcAbs: string;
+  srcStat: { ino: number; size: number; mtimeMs: number };
+  srtSrcAbs: string | null;
+  srtSize: number;
+  finalDirRel: string;
+  toRel: string;
+  srtRel: string | null;
+  /** names directly in final/ that the commit moves to .previous (current final, its .srt, the old pointer's files) */
+  displaced: string[];
+  /** the main file among `displaced` (for `replaced`) */
+  replacesName: string | null;
+  openComments: number;
+}
+
+/** Validates the request against the disk. Writes nothing. */
+async function makePlan(projectAbs: string, dp: DiscoveredProject, file: string): Promise<Plan> {
+  if (dp.manifestError) throw new FinalError(409, "invalid_manifest", `the project manifest is invalid, fix it first (${dp.manifestError})`);
+  if (dp.template !== "v1" || !dp.manifestFile)
+    throw new FinalError(409, "template_required", "Adopt the template first: this project has no proyecto.json (run `frameback adopt <dir>`)");
+  const projectReal = await fsp.realpath(projectAbs);
+  const layout = dp.layout;
+
+  const lex = checkRelPath(file);
+  if (!lex.ok || lex.rel === "") throw new FinalError(400, "invalid_path", lex.ok ? "file is required" : lex.reason);
+  const cls = classify(lex.rel, { layout, template: dp.template });
+  const asset = cls.asset;
+  if ((cls.class !== "current" && cls.class !== "previous") || !asset || asset.final || asset.version == null || asset.sidecar)
+    throw new FinalError(400, "not_versioned", "only a current or previous versioned file (`…_vNN`) can be approved as final");
+  const r = await safeResolve(projectReal, lex.rel);
+  if (!r.ok) throw new FinalError(r.status, r.code === "outside_root" ? "outside_root" : r.status === 404 ? "not_found" : "invalid_path", r.reason);
+  // the lexical path itself (not its realpath) must be a regular file: no symlink to some other file of the project
+  const srcAbs = path.join(projectReal, ...lex.segments);
+  const st = await lstatOrNull(srcAbs);
+  if (!st) throw new FinalError(404, "not_found", "not found");
+  if (st.isSymbolicLink()) throw new FinalError(403, "outside_root", "the file must not be a symlink");
+  if (!st.isFile()) throw new FinalError(400, "not_versioned", "not a file");
+
+  const srcDir = path.dirname(srcAbs);
+  const srtCandidate = path.join(srcDir, `${asset.stem}.srt`);
+  const srtSt = asset.artifact === "video" ? await lstatOrNull(srtCandidate) : null;
+  const hasSrt = !!srtSt && srtSt.isFile() && !srtSt.isSymbolicLink();
+
+  const finalName = finalNameOf(asset);
+  const finalStem = finalName.slice(0, finalName.length - asset.ext.length - 1);
+  const finalDirRel = layout.final;
+  const toRel = `${finalDirRel}/${finalName}`;
+  const srtRel = hasSrt ? `${finalDirRel}/${finalStem}.srt` : null;
+
+  // what currently occupies the final names, and what the manifest pointer named
+  const finalDir = await plainDir(projectReal, finalDirRel, false);
+  const displaced = new Set<string>();
+  let replacesName: string | null = null;
+  const pointer = (dp.manifest?.finals?.[asset.piece] as Record<string, FinalPointer | undefined> | undefined)?.[asset.artifact];
+  const inFinal = (rel: string | undefined) => (rel && rel.startsWith(`${finalDirRel}/`) && !rel.slice(finalDirRel.length + 1).includes("/") ? rel.slice(finalDirRel.length + 1) : null);
+  if (finalDir) {
+    const consider = async (name: string | null, main: boolean) => {
+      if (!name || name.startsWith(".")) return;
+      const s = await lstatOrNull(path.join(finalDir, name));
+      if (!s || s.isDirectory()) return;
+      displaced.add(name);
+      if (main && !replacesName) replacesName = name;
+    };
+    await consider(finalName, true);
+    await consider(inFinal(pointer?.file), true);
+    await consider(`${finalStem}.srt`, false);
+    await consider(inFinal(pointer?.srt), false);
+  }
+
+  let openComments = 0;
+  if (asset.artifact === "video") {
+    const reviewRel = `${POSIX(path.relative(projectReal, srcDir)) || "."}/${REVIEW_DIR_NAME}/${asset.stem}`.replace(/^\.\//, "");
+    const rd = await safeResolve(projectReal, reviewRel);
+    if (rd.ok) {
+      const lst = await lstatOrNull(path.join(projectReal, ...reviewRel.split("/")));
+      if (lst?.isDirectory() && !lst.isSymbolicLink()) {
+        const comments = await listComments(rd.abs);
+        openComments = comments.filter((c) => c.human.status === "open" || c.human.status === "reopened").length;
+      }
+    }
+  }
+
+  return {
+    projectReal,
+    dp,
+    manifestAbs: path.join(projectReal, dp.manifestFile),
+    asset,
+    piece: asset.piece,
+    artifact: asset.artifact,
+    fromRel: lex.rel,
+    srcAbs,
+    srcStat: { ino: st.ino, size: st.size, mtimeMs: st.mtimeMs },
+    srtSrcAbs: hasSrt ? srtCandidate : null,
+    srtSize: hasSrt ? srtSt!.size : 0,
+    finalDirRel,
+    toRel,
+    srtRel,
+    displaced: [...displaced],
+    replacesName,
+    openComments,
+  };
+}
+
+// ----------------------------------------------------------------- commit ----
+
+/** Copies `src` into a new hidden temp file in `dir` (O_EXCL|O_NOFOLLOW), fsynced. Returns its path and inode. */
+async function copyToTemp(src: string, dir: string, name: string, expect: { ino: number; size: number } | null, fault?: () => Promise<void> | void): Promise<string> {
+  const tmp = path.join(dir, `.${name}.${randomBytes(8).toString("hex")}.tmp`);
+  const input = await fsp.open(src, FS.O_RDONLY | FS.O_NOFOLLOW);
+  let out: FileHandle | undefined;
+  try {
+    const st = await input.stat();
+    if (!st.isFile() || (expect && (st.ino !== expect.ino || st.size !== expect.size))) throw new FinalError(409, "conflict", "the file changed while approving; try again");
+    out = await fsp.open(tmp, FS.O_WRONLY | FS.O_CREAT | FS.O_EXCL | FS.O_NOFOLLOW, 0o644);
+    const buf = Buffer.allocUnsafe(1024 * 1024);
+    let pos = 0;
+    for (;;) {
+      const { bytesRead } = await input.read(buf, 0, buf.length, pos);
+      if (bytesRead === 0) break;
+      let off = 0;
+      while (off < bytesRead) off += (await out.write(buf, off, bytesRead - off, pos + off)).bytesWritten;
+      pos += bytesRead;
+    }
+    await fault?.();
+    if (pos !== st.size) throw new FinalError(409, "conflict", "the file changed while approving; try again");
+    await out.sync();
+    await out.close();
+    out = undefined;
+    return tmp;
+  } catch (e) {
+    await out?.close().catch(() => undefined);
+    await fsp.unlink(tmp).catch(() => undefined);
+    throw e;
+  } finally {
+    await input.close().catch(() => undefined);
+  }
+}
+
+/** Links `tmp` to `target` without ever replacing an existing name. */
+async function linkNoReplace(tmp: string, target: string, linkFn: (a: string, b: string) => Promise<void>): Promise<void> {
+  try {
+    await linkFn(tmp, target);
+    await fsp.unlink(tmp).catch(() => undefined);
+    return;
+  } catch (e) {
+    if (errno(e) === "EEXIST") throw new FinalError(409, "conflict", "a file appeared under the final name meanwhile; try again");
+    if (!NO_LINK.has(errno(e))) throw e;
+  }
+  if (await lstatOrNull(target)) throw new FinalError(409, "conflict", "a file appeared under the final name meanwhile; try again");
+  await fsp.rename(tmp, target);
+}
+
+async function writeFileSynced(file: string, data: string): Promise<void> {
+  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${randomBytes(6).toString("hex")}.tmp`);
+  const fh = await fsp.open(tmp, FS.O_WRONLY | FS.O_CREAT | FS.O_EXCL | FS.O_NOFOLLOW, 0o644);
+  try {
+    await fh.writeFile(data);
+    await fh.sync();
+  } catch (e) {
+    await fh.close().catch(() => undefined);
+    await fsp.unlink(tmp).catch(() => undefined);
+    throw e;
+  }
+  await fh.close();
+  try {
+    await fsp.rename(tmp, file);
+  } catch (e) {
+    await fsp.unlink(tmp).catch(() => undefined);
+    throw e;
+  }
+}
+
+/** Reads the manifest under the lock (fresh, not the index's copy). Regular file only. */
+async function readManifestRaw(file: string): Promise<{ text: string; raw: Record<string, unknown> }> {
+  const st = await lstatOrNull(file);
+  if (!st || st.isSymbolicLink() || !st.isFile()) throw new FinalError(409, "template_required", "Adopt the template first: the project manifest is missing");
+  if (st.size > MAX_MANIFEST_BYTES) throw new FinalError(409, "invalid_manifest", "the project manifest is too large");
+  const fh = await fsp.open(file, FS.O_RDONLY | FS.O_NOFOLLOW);
+  let text: string;
+  try {
+    text = await fh.readFile("utf8");
+  } finally {
+    await fh.close();
+  }
+  const parsed = parseManifest(text);
+  if (!parsed.ok) throw new FinalError(409, "invalid_manifest", `the project manifest is invalid, fix it first (${parsed.reason})`);
+  return { text, raw: JSON.parse(text.replace(/^﻿/, "")) as Record<string, unknown> };
+}
+
+/** Our own temp names (`.<name>.<16 hex>.tmp`) left behind by a crash mid-copy; removed once older than this. */
+export const STALE_TEMP_MS = 24 * 3_600_000;
+const TEMP_RE = /^\..+\.[0-9a-f]{16}\.tmp$/;
+
+/** Best effort: removes stale temp copies of earlier approvals that crashed (regular files only, never symlinks). */
+async function sweepStaleTemps(dir: string, nowMs: number): Promise<void> {
+  let names: string[];
+  try {
+    names = await fsp.readdir(dir);
+  } catch {
+    return;
+  }
+  for (const n of names) {
+    if (!TEMP_RE.test(n)) continue;
+    const p = path.join(dir, n);
+    const st = await lstatOrNull(p).catch(() => null);
+    if (st?.isFile() && nowMs - st.mtimeMs > STALE_TEMP_MS) await fsp.unlink(p).catch(() => undefined);
+  }
+}
+
+const isoDirName = (d: Date) => d.toISOString().replace(/:/g, "-");
+
+/** In-process serialization per project (the file lock covers other processes). */
+const mutexes = new Map<string, Promise<unknown>>();
+async function serialize<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const prev = mutexes.get(key) ?? Promise.resolve();
+  const run = prev.catch(() => undefined).then(fn);
+  const tail = run.catch(() => undefined);
+  mutexes.set(key, tail);
+  try {
+    return await run;
+  } finally {
+    if (mutexes.get(key) === tail) mutexes.delete(key);
+  }
+}
+
+export interface ApproveInput {
+  file: string;
+  acknowledgeOpen?: boolean;
+  dryRun?: boolean;
+  principal: Principal;
+}
+
+/** Approve `file` of the project `dp` (real dir `projectAbs`). Throws FinalError. */
+export async function approveFinal(projectAbs: string, dp: DiscoveredProject, input: ApproveInput, opts: FinalOptions = {}): Promise<ApproveFinalResponse | ApproveFinalPreview> {
+  const plan0 = await makePlan(projectAbs, dp, input.file);
+  if (plan0.openComments > 0 && !input.acknowledgeOpen && !input.dryRun)
+    throw new FinalError(409, "open_comments", `this version still has ${plan0.openComments} open comment${plan0.openComments === 1 ? "" : "s"}`, { open: plan0.openComments });
+  if (input.dryRun) {
+    return {
+      dryRun: true,
+      piece: plan0.piece,
+      artifact: plan0.artifact,
+      from: plan0.fromRel,
+      to: plan0.toRel,
+      srt: plan0.srtRel,
+      replaces: plan0.replacesName ? `${plan0.finalDirRel}/${plan0.replacesName}` : null,
+      openComments: plan0.openComments,
+    };
+  }
+
+  const { projectReal } = plan0;
+  const freeBytes = opts.freeBytes ?? statfsFree;
+  const linkFn = opts.link ?? ((a: string, b: string) => fsp.link(a, b));
+  const now = opts.now ?? (() => new Date());
+
+  // space first: nothing is created when it cannot fit
+  const needed = plan0.srcStat.size + plan0.srtSize;
+  const free = await freeBytes(projectReal);
+  if (free - needed < FINAL_FREE_MARGIN) throw new FinalError(507, "no_space", "not enough free space on the computer to copy this file to final/");
+
+  const finalDir = (await plainDir(projectReal, plan0.finalDirRel, true))!;
+  const fbDir = (await plainDir(projectReal, FRAMEBACK_DIR, true))!;
+  await sweepStaleTemps(finalDir, Date.now()); // file mtimes are wall-clock, not the injected `now`
+  const temps: string[] = [];
+  try {
+    // copy outside the lock (temps are private, hidden names): the lock is held only for the commit
+    const mainTmp = await copyToTemp(plan0.srcAbs, finalDir, path.basename(plan0.toRel), plan0.srcStat, () => opts.faults?.copy?.("main"));
+    temps.push(mainTmp);
+    const srtTmp = plan0.srtSrcAbs ? await copyToTemp(plan0.srtSrcAbs, finalDir, path.basename(plan0.srtRel!), null, () => opts.faults?.copy?.("srt")) : null;
+    if (srtTmp) temps.push(srtTmp);
+
+    return await serialize(projectReal, () =>
+      withLock(fbDir, async () => {
+        // re-plan under the lock: another approval may have committed meanwhile; the source must be the one we copied
+        const fresh = await findFresh(projectAbs, dp, input.file);
+        const plan = fresh;
+        if (plan.srcStat.ino !== plan0.srcStat.ino || plan.srcStat.size !== plan0.srcStat.size || plan.srcStat.mtimeMs !== plan0.srcStat.mtimeMs)
+          throw new FinalError(409, "conflict", "the file changed while approving; try again");
+        if (plan.toRel !== plan0.toRel || plan.srtRel !== plan0.srtRel) throw new FinalError(409, "conflict", "the project changed while approving; try again");
+        // TOCTOU: the folders are still plain directories inside the project
+        await plainDir(projectReal, plan.finalDirRel, false);
+        await plainDir(projectReal, FRAMEBACK_DIR, false);
+        const manifest = await readManifestRaw(plan.manifestAbs);
+
+        const at = now();
+        const moved: { from: string; to: string }[] = [];
+        const linked: string[] = [];
+        let manifestWritten = false;
+        let prevDirAbs: string | null = null;
+        try {
+          // 1. displaced finals → final/.previous/<iso>/ (moved, never deleted)
+          if (plan.displaced.length) {
+            const prevRoot = (await plainDir(projectReal, `${plan.finalDirRel}/${PREVIOUS_DIR}`, true))!;
+            const base = isoDirName(at);
+            for (let n = 1; n < 1000 && !prevDirAbs; n++) {
+              const cand = path.join(prevRoot, n === 1 ? base : `${base}-${n}`);
+              try {
+                await fsp.mkdir(cand);
+                prevDirAbs = cand;
+              } catch (e) {
+                if (errno(e) !== "EEXIST") throw e;
+              }
+            }
+            if (!prevDirAbs) throw new FinalError(409, "conflict", "cannot create a folder in final/.previous");
+            for (const name of plan.displaced) {
+              const from = path.join(finalDir, name);
+              const to = path.join(prevDirAbs, name);
+              await fsp.rename(from, to);
+              moved.push({ from, to });
+            }
+          }
+          // 2. the new copies under their final names (never over an existing name)
+          await linkNoReplace(mainTmp, path.join(finalDir, path.basename(plan.toRel)), linkFn);
+          linked.push(path.join(finalDir, path.basename(plan.toRel)));
+          if (srtTmp && plan.srtRel) {
+            await linkNoReplace(srtTmp, path.join(finalDir, path.basename(plan.srtRel)), linkFn);
+            linked.push(path.join(finalDir, path.basename(plan.srtRel)));
+          }
+          await fsyncDir(finalDir);
+          if (prevDirAbs) await fsyncDir(prevDirAbs);
+
+          // 3. the manifest pointer (unknown keys kept)
+          const pointer: FinalPointer = { file: plan.toRel, from: plan.fromRel, at: at.toISOString(), ...(plan.srtRel ? { srt: plan.srtRel } : {}) };
+          const raw = manifest.raw;
+          const finals = { ...((raw.finals as Record<string, Record<string, unknown>> | undefined) ?? {}) };
+          finals[plan.piece] = { ...(finals[plan.piece] ?? {}), [plan.artifact]: pointer };
+          const next = JSON.stringify({ ...raw, finals }, null, 2) + "\n";
+          if (Buffer.byteLength(next) > MAX_MANIFEST_BYTES) throw new FinalError(409, "invalid_manifest", "the project manifest would become too large");
+          await opts.faults?.beforeManifest?.();
+          await writeFileSynced(plan.manifestAbs, next);
+          manifestWritten = true;
+
+          // 4. the project log
+          const replaced = plan.replacesName && prevDirAbs ? POSIX(path.relative(projectReal, path.join(prevDirAbs, plan.replacesName))) : null;
+          const line = {
+            at: pointer.at,
+            actor: "human",
+            principal: input.principal,
+            action: "final",
+            from: plan.fromRel,
+            to: plan.toRel,
+            srt: plan.srtRel,
+            replaced,
+            moved: moved.map((m) => POSIX(path.relative(projectReal, m.to))),
+          };
+          const log = await fsp.open(path.join(fbDir, PROJECT_LOG), FS.O_WRONLY | FS.O_APPEND | FS.O_CREAT | FS.O_NOFOLLOW, 0o644);
+          try {
+            await log.write(JSON.stringify(line) + "\n");
+            await log.sync();
+          } finally {
+            await log.close();
+          }
+          return { piece: plan.piece, artifact: plan.artifact, final: pointer, replaced } satisfies ApproveFinalResponse;
+        } catch (e) {
+          // roll back: no partial effects
+          if (manifestWritten) await writeFileSynced(plan.manifestAbs, manifest.text).catch(() => undefined);
+          for (const l of linked.reverse()) await fsp.unlink(l).catch(() => undefined);
+          for (const m of moved.reverse()) await fsp.rename(m.to, m.from).catch(() => undefined);
+          if (prevDirAbs) await fsp.rmdir(prevDirAbs).catch(() => undefined);
+          throw e;
+        }
+      }),
+    );
+  } finally {
+    for (const t of temps) await fsp.unlink(t).catch(() => undefined);
+  }
+}
+
+/** The plan again, ignoring open comments (already checked) — used under the lock. */
+async function findFresh(projectAbs: string, dp: DiscoveredProject, file: string): Promise<Plan> {
+  // the manifest may have gained a pointer since the index read it: use the fresh one for `displaced`
+  const projectReal = await fsp.realpath(projectAbs);
+  let fresh = dp;
+  try {
+    const st = await fsp.lstat(path.join(projectReal, dp.manifestFile!));
+    if (st.isFile()) {
+      const parsed = parseManifest(await fsp.readFile(path.join(projectReal, dp.manifestFile!)));
+      if (parsed.ok) fresh = { ...dp, manifest: parsed.manifest };
+    }
+  } catch {
+    /* readManifestRaw reports it */
+  }
+  return makePlan(projectAbs, fresh, file);
+}
+
+// ------------------------------------------------------------------ routes ----
+
+export interface FinalRoutesOptions extends FinalOptions {
+  index: ProjectIndex | null;
+}
+
+const Body = z.object({
+  path: z.string().min(1).max(4096),
+  file: z.string().min(1).max(4096),
+  acknowledgeOpen: z.boolean().optional(),
+  dryRun: z.boolean().optional(),
+}).strict();
+
+function send(res: Response, e: FinalError): void {
+  res.status(e.status).json({ error: e.message, code: e.code, ...e.extra });
+}
+
+/** Mounts POST /api/project/final. Must be called before the `/api` catch-all; capabilities.ts maps it to `final.approve`. */
+export function mountFinalRoutes(app: Express, opts: FinalRoutesOptions): void {
+  app.post("/api/project/final", express.json({ limit: "16kb" }), (req: Request, res: Response, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    const principal = (res.locals.principal as Principal | undefined) ?? "reviewer";
+    // defense in depth: the app middleware already ran mayCall
+    if (!can(principal, "final.approve")) return send(res, new FinalError(403, "forbidden", "not available for this access"));
+    void (async () => {
+      const body = Body.safeParse(req.body);
+      if (!body.success) {
+        const issue = body.error.issues[0];
+        throw new FinalError(400, "invalid_path", `${issue?.path.join(".") || "body"}: ${issue?.message ?? "invalid"}`);
+      }
+      const found = await resolveProject(opts.index, res, body.data.path);
+      if (!found) return;
+      const out = await approveFinal(found.abs, found.dp, { file: body.data.file, acknowledgeOpen: body.data.acknowledgeOpen, dryRun: body.data.dryRun, principal }, opts);
+      res.json(out);
+    })().catch((e) => {
+      if (res.headersSent) return;
+      if (e instanceof FinalError) return send(res, e);
+      const code = errno(e);
+      if (code === "ENOSPC" || code === "EDQUOT") return send(res, new FinalError(507, "no_space", "the disk is full; nothing was changed"));
+      if (code === "EACCES" || code === "EPERM" || code === "ELOOP" || code === "EROFS") return send(res, new FinalError(403, "forbidden", "the final folder is not writable"));
+      next(e);
+    });
+  });
+}

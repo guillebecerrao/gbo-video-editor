@@ -32,6 +32,9 @@ export interface FrameContext {
   piece: string | null;
   pieces: { id: string; label: string; href: string }[];
   items: NavItem[];
+  /** BL-051: the project file of the review on screen (for "Approve as final"), and a reload of the project facts */
+  reviewFile?: string | null;
+  refresh?: () => void;
 }
 const Ctx = createContext<FrameContext | null>(null);
 /** null outside the frame (reviewer, bare `frameback open`): the TopBar then renders exactly as before. */
@@ -144,8 +147,10 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
   const mode = navMode({ landscape, width: w });
   const projectPath = route.kind === "project" ? route.project : null;
   const rid = search.get("r");
+  // BL-051: bumped after "Approve as final" (and once for a review opened after the facts were read)
+  const [tick, setTick] = useState(0);
   // re-read the project when the section or the open review changes, so the Review list shows reviews just opened
-  const detailState = useProjectDetail(projectPath, route.kind === "project" ? `${route.section}|${rid ?? ""}` : "");
+  const detailState = useProjectDetail(projectPath, route.kind === "project" ? `${route.section}|${rid ?? ""}|${tick}` : String(tick));
   const detail = detailState?.detail ?? null;
   const summary = projectPath ? data.projects.find((p) => p.path === projectPath) ?? detail?.project ?? null : null;
 
@@ -180,7 +185,19 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
     () => reviewablePieces(detail).map((p) => ({ id: p.id, label: p.label ?? p.id, href: formatRoute(projectPath ?? "", "review", [p.id]) })),
     [detail, projectPath],
   );
-  const ctx: FrameContext = { mode, homeHref: HOME, project: summary, piece, pieces, items };
+  // template projects: only current/previous versions (what the server approves); legacy ones (BL-086 reviewables) get
+  // the button too, disabled with "Adopt the template first"
+  const reviewFile = detail && rid
+    ? detail.reviews.find((r) => r.rid === rid)?.file ?? (detail.project.template !== "v1" ? detail.reviewables?.find((r) => r.rid === rid)?.file : null) ?? null
+    : null;
+  // a review registered after the project facts were read (opened on demand): read them again, once per rid
+  const refetchedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!detail || !rid || reviewFile || refetchedFor.current === rid) return;
+    refetchedFor.current = rid;
+    setTick((t) => t + 1);
+  }, [detail, rid, reviewFile]);
+  const ctx: FrameContext = { mode, homeHref: HOME, project: summary, piece, pieces, items, reviewFile, refresh: () => setTick((t) => t + 1) };
 
   // g p → Projects, g 1/2/3 → Review / Publish / Files. Capture phase so the `1/2/3` of the layout never also fires.
   const itemsRef = useRef(items);

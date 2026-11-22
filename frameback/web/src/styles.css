@@ -1435,3 +1435,21 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .adopt-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 6px; }
 .adopt-check { display: flex; gap: 8px; align-items: center; min-height: 44px; }
 .adopt-bar { margin: 0 0 8px; }
+
+/* ------------------------------------------------- approve as final (BL-051) ---- */
+
+.final-dialog .final-names { display: grid; gap: 8px; margin: 0; }
+.final-dialog .final-names div { display: grid; gap: 2px; padding: 8px 10px; background: var(--bg-3); border-radius: 8px; min-width: 0; }
+.final-dialog .final-names dt { color: var(--text-3); font-size: 11px; }
+.final-dialog .final-names dd { margin: 0; color: var(--text); font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 12px; overflow-wrap: anywhere; }
+.final-dialog .final-arrow { justify-self: center; color: var(--text-3); line-height: 1; }
+.final-dialog .ok-box { padding: 10px 12px; border-radius: 8px; background: rgba(76, 195, 138, 0.1); border: 1px solid rgba(76, 195, 138, 0.45); color: var(--ok); }
+.topbar .btn.big { white-space: nowrap; }
+.btn.approve-final { flex: none; }
+.files-btn--final { border-color: rgba(76, 195, 138, 0.6); color: var(--ok); }
+.files-btn--final:disabled { opacity: 0.55; color: var(--text-3); border-color: var(--line-2); }
+.files-hint--muted { color: var(--text-3); }
+@media (max-width: 700px) {
+  .modal-foot.final-dialog { flex-wrap: wrap; }
+  .modal-foot.final-dialog .btn { flex: 1 1 140px; min-height: 44px; }
+}

@@ -37,6 +37,7 @@ import {
 } from "../lib/files";
 import { UploadQueue } from "./UploadQueue";
 import { ChevronIcon, CloseIcon, FrameNextIcon, FramePrevIcon } from "./icons";
+import { ApproveFinalDialog, TEMPLATE_REQUIRED, TEMPLATE_REQUIRED_HINT } from "./ApproveFinalDialog";
 
 export interface FilesViewProps {
   /** project path, relative to the projects root */
@@ -98,11 +99,11 @@ export function FilesView({ projectPath, principal, dir: dirProp, onDirChange, o
   const [listing, setListing] = useState<Listing | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [project, setProject] = useState<{ name: string; unclassified: FileEntry[] } | null>(null);
+  const [project, setProject] = useState<{ name: string; unclassified: FileEntry[]; template?: "v1" | "none" } | null>(null);
   const [selected, setSelected] = useState<FileEntry | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const firstDir = useRef(true);
-  /** bumped when an upload finishes: the listing reloads (BL-050) */
+  /** bumped when an upload finishes (BL-050) or after "Approve as final" (BL-051): the listing and project facts reload */
   const [reload, setReload] = useState(0);
 
   // project facts: display name and the unclassified files (for the "Unclassified" access)
@@ -110,13 +111,13 @@ export function FilesView({ projectPath, principal, dir: dirProp, onDirChange, o
     if (principal === "reviewer") return;
     let live = true;
     api.project(projectPath).then(
-      (d) => live && setProject({ name: d.project.name, unclassified: d.unclassified }),
+      (d) => live && setProject({ name: d.project.name, unclassified: d.unclassified, template: d.project.template }),
       () => live && setProject({ name: projectPath.split("/").pop() ?? projectPath, unclassified: [] }),
     );
     return () => {
       live = false;
     };
-  }, [projectPath, principal]);
+  }, [projectPath, principal, reload]);
 
   // directory listing (first page); the unclassified pseudo-dir needs no request
   useEffect(() => {
@@ -272,6 +273,8 @@ export function FilesView({ projectPath, principal, dir: dirProp, onDirChange, o
           phone={phone}
           landscape={phone && landscape}
           env={env}
+          template={project?.template}
+          onApproved={() => setReload((n) => n + 1)}
           onClose={() => setSelected(null)}
           onOpenReview={onOpenReview}
           onPrev={selIndex > 0 ? () => setSelected(files[selIndex - 1]) : undefined}
@@ -359,13 +362,21 @@ interface PreviewProps {
   phone: boolean;
   landscape: boolean;
   env: { coarse: boolean; canShareFiles: boolean };
+  /** BL-051: the project's template (approving as final needs `v1`) */
+  template?: "v1" | "none";
+  onApproved?: () => void;
   onClose: () => void;
   onOpenReview?: (file: string, rid: string | null) => Promise<void>;
   onPrev?: () => void;
   onNext?: () => void;
 }
 
-function Preview({ projectPath, entry, phone, landscape, env, onClose, onOpenReview, onPrev, onNext }: PreviewProps) {
+/** A current or previous versioned file (not a sidecar) can be approved as final. */
+const approvable = (e: FileEntry) =>
+  e.type === "file" && (e.class === "current" || e.class === "previous") && !!e.asset && !e.asset.sidecar && !e.asset.final && e.asset.version != null;
+
+function Preview({ projectPath, entry, phone, landscape, env, template, onApproved, onClose, onOpenReview, onPrev, onNext }: PreviewProps) {
+  const [approving, setApproving] = useState(false);
   const kind = previewKind(entry);
   const src = fileUrl(projectPath, entry.path);
   const download = fileUrl(projectPath, entry.path, { download: true });
@@ -435,9 +446,16 @@ function Preview({ projectPath, entry, phone, landscape, env, onClose, onOpenRev
           <a className={offersSaveToPhone(entry, env) || canReview ? "files-btn" : "files-btn files-btn--primary"} href={download} download={entry.name}>
             Download
           </a>
+          {approvable(entry) && (
+            <button type="button" className="files-btn files-btn--final" disabled={template !== "v1"} onClick={() => setApproving(true)} title={template === "v1" ? "Copy this version to the project's final folder" : TEMPLATE_REQUIRED_HINT}>
+              Approve as final
+            </button>
+          )}
           {reviewState.error && <span className="files-hint files-hint--error" role="alert">{reviewState.error}</span>}
         </div>
+        {approvable(entry) && template === "none" && <p className="files-hint files-hint--muted">{TEMPLATE_REQUIRED_HINT}</p>}
       </div>
+      {approving && <ApproveFinalDialog projectPath={projectPath} file={entry.path} onClose={() => setApproving(false)} onApproved={onApproved} />}
     </aside>
   );
 }

@@ -1,0 +1,438 @@
+/**
+ * BL-051 / EP-006 N9 — "Approve as final" and the attacks on it. Generic, made-up names only (public repo).
+ */
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { promises as fs } from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { createApp } from "./app.js";
+import { startServer, type RunningServer } from "./index.js";
+import { Registry } from "./registry.js";
+import { ownerCookieName, shareCookieName, type ShareNetwork } from "./share.js";
+import type { FinalOptions } from "./finals.js";
+import { finalNameOf, parseAssetName } from "../core/project.js";
+import * as S from "../core/store.js";
+
+const PROJECT = "2026-11-20_demo_calle";
+const LEGACY = "2026-10-01_demo_antiguo";
+const MANIFEST = { schemaVersion: 1, kind: "frameback.project", name: "Demo", extraKey: { keep: true } };
+const V07 = "entregas/demo_calle_reel_v07.mp4";
+const V06 = "entregas/anteriores/demo_calle_reel_v06.mp4";
+const FINAL = "final/demo_calle_reel_final.mp4";
+const FINAL_SRT = "final/demo_calle_reel_final.srt";
+
+interface Res {
+  status: number;
+  body: string;
+  json: any; // eslint-disable-line @typescript-eslint/no-explicit-any
+}
+
+function request(port: number, method: string, p: string, headers: Record<string, string> = {}, body?: string): Promise<Res> {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: "127.0.0.1", port, path: p, method, headers: { Host: `127.0.0.1:${port}`, ...headers } }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (c) => chunks.push(c));
+      res.on("end", () => {
+        const text = Buffer.concat(chunks).toString();
+        let json: unknown = null;
+        try {
+          json = JSON.parse(text);
+        } catch {
+          /* not json */
+        }
+        resolve({ status: res.statusCode ?? 0, body: text, json });
+      });
+    });
+    req.on("error", reject);
+    if (body !== undefined) req.write(body);
+    req.end();
+  });
+}
+
+let tmp: string;
+let root: string;
+let proj: string;
+const closers: (() => Promise<void> | void)[] = [];
+const P = (rel: string) => path.join(proj, ...rel.split("/"));
+
+async function put(rel: string, data: string, base = proj) {
+  const abs = path.join(base, ...rel.split("/"));
+  await fs.mkdir(path.dirname(abs), { recursive: true });
+  await fs.writeFile(abs, data);
+}
+
+async function makeRoot(): Promise<void> {
+  tmp = await fs.mkdtemp(path.join(os.tmpdir(), "fb-finals-"));
+  root = path.join(tmp, "root");
+  proj = path.join(root, PROJECT);
+  await fs.mkdir(path.join(proj, "raw"), { recursive: true });
+  await fs.writeFile(path.join(proj, "proyecto.json"), JSON.stringify(MANIFEST, null, 2));
+  await put(V07, "video-v07");
+  await put("entregas/demo_calle_reel_v07.srt", "1\n00:00:00,000 --> 00:00:01,000\nhola\n");
+  await put(V06, "video-v06");
+  await put("entregas/demo_calle_reel_cover-9x16_b_v02.jpg", "cover-b");
+  await put("entregas/demo_calle_reel_cover-9x16_a_v02.jpg", "cover-a");
+  await put("entregas/Mi Video Final.mp4", "unclassified");
+  await put("raw/clip.mov", "raw");
+  // a legacy project (no manifest): brief + edit/
+  const legacy = path.join(root, LEGACY);
+  await put("brief.md", "# brief", legacy);
+  await put("edit/reel_v6.mp4", "legacy", legacy);
+}
+
+async function local(finals: FinalOptions = {}): Promise<number> {
+  const app = createApp({ registry: new Registry(), root, finals });
+  const server = http.createServer(app);
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  closers.push(
+    () =>
+      new Promise<void>((r) => {
+        server.close(() => r());
+        server.closeAllConnections();
+      }),
+  );
+  return (server.address() as AddressInfo).port;
+}
+
+const approve = (port: number, body: Record<string, unknown>, headers: Record<string, string> = {}) =>
+  request(port, "POST", "/api/project/final", { "Content-Type": "application/json", ...headers }, JSON.stringify({ path: PROJECT, ...body }));
+
+const read = (rel: string) => fs.readFile(P(rel), "utf8");
+const exists = (rel: string) => fs.lstat(P(rel)).then(() => true, () => false);
+const manifest = async () => JSON.parse(await read("proyecto.json"));
+const logLines = async () => (await read(".frameback/project.log.ndjson").catch(() => "")).split("\n").filter(Boolean).map((l) => JSON.parse(l));
+const ls = async (rel: string) => (await fs.readdir(P(rel)).catch(() => [] as string[])).sort();
+
+beforeEach(makeRoot);
+afterEach(async () => {
+  while (closers.length) await closers.pop()!();
+  await fs.rm(tmp, { recursive: true, force: true });
+});
+
+describe("finalNameOf", () => {
+  it("drops the version and the variant letter; the result parses as a final", () => {
+    for (const [from, to] of [
+      ["demo_calle_reel_v07.mp4", "demo_calle_reel_final.mp4"],
+      ["demo_calle_reel-2-backstage_cover-9x16_b_v02.jpg", "demo_calle_reel-2-backstage_cover-9x16_final.jpg"],
+      ["demo_calle_yt_b_v100.mov", "demo_calle_yt_final.mov"],
+      ["demo_calle_reel_post_v02.md", "demo_calle_reel_post_final.md"],
+    ]) {
+      const p = parseAssetName(from);
+      expect(p.ok).toBe(true);
+      const name = finalNameOf((p as { asset: Parameters<typeof finalNameOf>[0] }).asset);
+      expect(name).toBe(to);
+      const back = parseAssetName(name);
+      expect(back.ok && back.asset.final).toBe(true);
+    }
+  });
+});
+
+describe("AC1 · approve copies to final/ (+ .srt), writes the pointer and a log line", () => {
+  it("copies v07 and its .srt, keeps the source, records `finals` with `from`, logs, keeps unknown manifest keys", async () => {
+    const port = await local();
+    const r = await approve(port, { file: V07 });
+    expect(r.status, r.body).toBe(200);
+    expect(r.json).toMatchObject({ piece: "reel", artifact: "video", replaced: null, final: { file: FINAL, from: V07, srt: FINAL_SRT } });
+    expect(await read(FINAL)).toBe("video-v07");
+    expect(await read(FINAL_SRT)).toContain("hola");
+    expect(await read(V07)).toBe("video-v07"); // copied, not moved
+    expect(await ls("final")).toEqual(["demo_calle_reel_final.mp4", "demo_calle_reel_final.srt"]); // no temp left
+    const m = await manifest();
+    expect(m.finals.reel.video).toEqual({ file: FINAL, from: V07, at: r.json.final.at, srt: FINAL_SRT });
+    expect(m.extraKey).toEqual({ keep: true });
+    expect(m.name).toBe("Demo");
+    const log = await logLines();
+    expect(log).toHaveLength(1);
+    expect(log[0]).toMatchObject({ actor: "human", principal: "local", action: "final", from: V07, to: FINAL, srt: FINAL_SRT, replaced: null });
+    expect(r.body).not.toContain(tmp);
+    // GET /api/project shows the pointer
+    const d = await request(port, "GET", `/api/project?path=${PROJECT}`);
+    const reel = d.json.pieces.find((p: { id: string }) => p.id === "reel");
+    expect(reel.artifacts.find((a: { artifact: string }) => a.artifact === "video").final).toMatchObject({ file: FINAL, from: V07 });
+    expect(d.json.project.hasFinal).toBe(true);
+  });
+
+  it("a previous version can be approved too; a cover variant drops its letter and has no .srt", async () => {
+    const port = await local();
+    expect((await approve(port, { file: V06 })).json.final).toMatchObject({ file: FINAL, from: V06 });
+    expect(await read(FINAL)).toBe("video-v06");
+    const c = await approve(port, { file: "entregas/demo_calle_reel_cover-9x16_b_v02.jpg" });
+    expect(c.status, c.body).toBe(200);
+    expect(c.json).toMatchObject({ piece: "reel", artifact: "cover-9x16", final: { file: "final/demo_calle_reel_cover-9x16_final.jpg" } });
+    expect(c.json.final.srt).toBeUndefined();
+    expect(await read("final/demo_calle_reel_cover-9x16_final.jpg")).toBe("cover-b");
+    const m = await manifest();
+    expect(Object.keys(m.finals.reel).sort()).toEqual(["cover-9x16", "video"]);
+  });
+
+  it("dryRun says what would happen and writes nothing", async () => {
+    const port = await local();
+    const before = await read("proyecto.json");
+    const r = await approve(port, { file: V07, dryRun: true });
+    expect(r.status).toBe(200);
+    expect(r.json).toEqual({ dryRun: true, piece: "reel", artifact: "video", from: V07, to: FINAL, srt: FINAL_SRT, replaces: null, openComments: 0 });
+    expect(await exists("final")).toBe(false);
+    expect(await exists(".frameback")).toBe(false);
+    expect(await read("proyecto.json")).toBe(before);
+  });
+
+  it("works with the rename fallback when the file system has no hard links", async () => {
+    const port = await local({ link: async () => { throw Object.assign(new Error("no links"), { code: "EPERM" }); } });
+    expect((await approve(port, { file: V07 })).status).toBe(200);
+    expect(await read(FINAL)).toBe("video-v07");
+    expect(await ls("final")).toEqual(["demo_calle_reel_final.mp4", "demo_calle_reel_final.srt"]);
+  });
+});
+
+describe("stale temp copies", () => {
+  it("the next approval sweeps temp copies older than 24 h left by a crash; fresh ones and other dot-files stay", async () => {
+    await put("final/.demo_calle_reel_final.mp4.0123456789abcdef.tmp", "old");
+    await put("final/.demo_calle_reel_final.mp4.fedcba9876543210.tmp", "fresh");
+    await put("final/.keepme", "x");
+    const old = (Date.now() - 25 * 3_600_000) / 1000;
+    await fs.utimes(P("final/.demo_calle_reel_final.mp4.0123456789abcdef.tmp"), old, old);
+    const port = await local();
+    expect((await approve(port, { file: V07 })).status).toBe(200);
+    const names = await ls("final");
+    expect(names).not.toContain(".demo_calle_reel_final.mp4.0123456789abcdef.tmp");
+    expect(names).toContain(".demo_calle_reel_final.mp4.fedcba9876543210.tmp");
+    expect(names).toContain(".keepme");
+  });
+});
+
+describe("AC2 · re-approving moves the previous copy to final/.previous/<iso>/ (nothing is deleted)", () => {
+  it("v06 then v07: the v06 copy and its .srt move to .previous; the pointer and log name it", async () => {
+    let t = Date.parse("2026-11-22T10:00:00.000Z");
+    const port = await local({ now: () => new Date((t += 1000)) });
+    await put("entregas/anteriores/demo_calle_reel_v06.srt", "srt-v06");
+    expect((await approve(port, { file: V06 })).status).toBe(200);
+    const r = await approve(port, { file: V07 });
+    expect(r.status, r.body).toBe(200);
+    expect(r.json.replaced).toBe("final/.previous/2026-11-22T10-00-02.000Z/demo_calle_reel_final.mp4");
+    expect(await read(FINAL)).toBe("video-v07");
+    expect(await read(r.json.replaced)).toBe("video-v06");
+    expect(await read("final/.previous/2026-11-22T10-00-02.000Z/demo_calle_reel_final.srt")).toBe("srt-v06");
+    expect((await manifest()).finals.reel.video.from).toBe(V07);
+    const log = await logLines();
+    expect(log).toHaveLength(2);
+    expect(log[1].replaced).toBe(r.json.replaced);
+    expect(log[1].moved.sort()).toEqual(["final/.previous/2026-11-22T10-00-02.000Z/demo_calle_reel_final.mp4", "final/.previous/2026-11-22T10-00-02.000Z/demo_calle_reel_final.srt"]);
+    // the sources are untouched
+    expect(await read(V06)).toBe("video-v06");
+    expect(await read(V07)).toBe("video-v07");
+  });
+
+  it("a file the producer left under the final name is never overwritten: it moves to .previous", async () => {
+    const port = await local();
+    await put(FINAL, "hand-made");
+    const pre = await approve(port, { file: V07, dryRun: true });
+    expect(pre.json.replaces).toBe(FINAL);
+    const r = await approve(port, { file: V07 });
+    expect(r.status).toBe(200);
+    expect(await read(FINAL)).toBe("video-v07");
+    expect(await read(r.json.replaced)).toBe("hand-made");
+  });
+
+  it("the same second twice never collides: the .previous folder gets a suffix", async () => {
+    const fixed = new Date("2026-11-22T10:00:00.000Z");
+    const port = await local({ now: () => fixed });
+    for (const f of [V06, V07, V06]) expect((await approve(port, { file: f })).status).toBe(200);
+    expect(await ls("final/.previous")).toEqual(["2026-11-22T10-00-00.000Z", "2026-11-22T10-00-00.000Z-2"]);
+    expect(await read(FINAL)).toBe("video-v06");
+  });
+});
+
+describe("AC3 · open comments → 409 unless acknowledged", () => {
+  it("409 open_comments with the count; acknowledgeOpen proceeds; resolved comments do not block", async () => {
+    const { dir } = await S.openReview(P(V07));
+    const c1 = await S.createComment(dir, { anchor: { time: { start: 1 } }, category: "cut", body: "tighten" });
+    await S.createComment(dir, { anchor: { time: { start: 2 } }, category: "cut", body: "louder" });
+    const port = await local();
+    const r = await approve(port, { file: V07 });
+    expect(r.status).toBe(409);
+    expect(r.json).toMatchObject({ code: "open_comments", open: 2 });
+    expect(await exists("final")).toBe(false);
+    expect((await approve(port, { file: V07, dryRun: true })).json.openComments).toBe(2);
+    await S.setHumanStatus(dir, c1.id, "resolved");
+    expect((await approve(port, { file: V07 })).json).toMatchObject({ code: "open_comments", open: 1 });
+    const ok = await approve(port, { file: V07, acknowledgeOpen: true });
+    expect(ok.status, ok.body).toBe(200);
+    expect(await read(FINAL)).toBe("video-v07");
+  });
+});
+
+describe("AC4 · template required; only versioned files", () => {
+  it("a legacy project (no proyecto.json) → 409 template_required; nothing is created there", async () => {
+    const port = await local();
+    const r = await request(port, "POST", "/api/project/final", { "Content-Type": "application/json" }, JSON.stringify({ path: LEGACY, file: "edit/reel_v6.mp4" }));
+    expect(r.status).toBe(409);
+    expect(r.json.code).toBe("template_required");
+    expect(r.json.error).toMatch(/Adopt the template first/);
+    expect((await fs.readdir(path.join(root, LEGACY))).sort()).toEqual(["brief.md", "edit"]);
+  });
+
+  it("an invalid manifest → 409 invalid_manifest", async () => {
+    await fs.writeFile(P("proyecto.json"), JSON.stringify({ schemaVersion: 1, kind: "frameback.project", layout: { final: "../x" } }));
+    const port = await local();
+    const r = await approve(port, { file: V07 });
+    expect(r.status).toBe(409);
+    expect(r.json.code).toBe("invalid_manifest");
+  });
+
+  it("unclassified, final, sidecar, raw, workshop, missing → 400/404 and nothing written", async () => {
+    await put(FINAL, "existing-final");
+    await put("edit/demo_calle_reel_v03.mp4", "ws");
+    const port = await local();
+    for (const file of ["entregas/Mi Video Final.mp4", FINAL, "entregas/demo_calle_reel_v07.srt", "raw/clip.mov", "edit/demo_calle_reel_v03.mp4", "proyecto.json", "entregas"]) {
+      const r = await approve(port, { file });
+      expect(r.status, file).toBe(400);
+      expect(r.json.code, file).toBe("not_versioned");
+    }
+    expect((await approve(port, { file: "entregas/demo_calle_reel_v99.mp4" })).status).toBe(404);
+    expect(await ls("final")).toEqual(["demo_calle_reel_final.mp4"]);
+    expect(await read(FINAL)).toBe("existing-final");
+  });
+});
+
+describe("AC5 · lock, concurrency and no space", () => {
+  it("two simultaneous approvals are serialized: one wins, the other is kept in .previous, manifest matches the disk", async () => {
+    const port = await local();
+    const [a, b] = await Promise.all([approve(port, { file: V06 }), approve(port, { file: V07 })]);
+    expect(a.status, a.body).toBe(200);
+    expect(b.status, b.body).toBe(200);
+    const m = await manifest();
+    const winner = await read(FINAL);
+    expect(winner).toBe(m.finals.reel.video.from === V07 ? "video-v07" : "video-v06");
+    const prev = await ls("final/.previous");
+    expect(prev).toHaveLength(1);
+    const kept = await read(`final/.previous/${prev[0]}/demo_calle_reel_final.mp4`);
+    expect(new Set([winner, kept])).toEqual(new Set(["video-v06", "video-v07"]));
+    expect(await logLines()).toHaveLength(2);
+    expect((await ls("final")).filter((n) => n.endsWith(".tmp"))).toEqual([]);
+    expect(await exists(".frameback/.lock")).toBe(false);
+  });
+
+  it("not enough free space → 507 before anything is created", async () => {
+    const port = await local({ freeBytes: async () => 1024 });
+    const before = await read("proyecto.json");
+    const r = await approve(port, { file: V07 });
+    expect(r.status).toBe(507);
+    expect(r.json.code).toBe("no_space");
+    expect(await exists("final")).toBe(false);
+    expect(await exists(".frameback")).toBe(false);
+    expect(await read("proyecto.json")).toBe(before);
+  });
+
+  it("ENOSPC while copying the .srt → 507, no temp files, no final, manifest unchanged", async () => {
+    const enospc = () => { throw Object.assign(new Error("full"), { code: "ENOSPC" }); };
+    const port = await local({ faults: { copy: (k) => (k === "srt" ? enospc() : undefined) } });
+    const before = await read("proyecto.json");
+    const r = await approve(port, { file: V07 });
+    expect(r.status).toBe(507);
+    expect(await ls("final")).toEqual([]);
+    expect(await read("proyecto.json")).toBe(before);
+    expect(await logLines()).toEqual([]);
+  });
+
+  it("ENOSPC when writing the manifest → 507 and everything rolled back (previous final back in place)", async () => {
+    const good = await local();
+    expect((await approve(good, { file: V06 })).status).toBe(200);
+    const before = await read("proyecto.json");
+    const port = await local({ faults: { beforeManifest: () => { throw Object.assign(new Error("full"), { code: "ENOSPC" }); } } });
+    const r = await approve(port, { file: V07 });
+    expect(r.status).toBe(507);
+    expect(await read(FINAL)).toBe("video-v06");
+    expect(await ls("final/.previous")).toEqual([]);
+    expect(await read("proyecto.json")).toBe(before);
+    expect(await logLines()).toHaveLength(1);
+    expect((await ls("final")).filter((n) => n.startsWith("."))).toEqual([".previous"]);
+  });
+});
+
+describe("attacks", () => {
+  it("traversal, absolute, encoded, NUL and backslash paths → 400; nothing outside the project is written", async () => {
+    const port = await local();
+    for (const file of ["../2026-10-01_demo_antiguo/edit/reel_v6.mp4", "/etc/passwd", "entregas/%2e%2e/%2e%2e/x_v01.mp4", "entregas/a\u0000_v01.mp4", "entregas\\demo_calle_reel_v07.mp4", "./entregas/demo_calle_reel_v07.mp4", ""]) {
+      const r = await approve(port, { file });
+      expect(r.status, JSON.stringify(file)).toBe(400);
+    }
+    for (const p of ["..", "/tmp", "../root", `${PROJECT}/../${LEGACY}`, "nope"]) {
+      const r = await request(port, "POST", "/api/project/final", { "Content-Type": "application/json" }, JSON.stringify({ path: p, file: V07 }));
+      expect([400, 403, 404], p).toContain(r.status);
+    }
+    expect(await exists("final")).toBe(false);
+  });
+
+  it("a symlinked source or a final/ symlink that leaves the project → 403, nothing written outside", async () => {
+    const outside = path.join(tmp, "outside");
+    await fs.mkdir(outside, { recursive: true });
+    await fs.writeFile(path.join(outside, "secret.mp4"), "secret");
+    await fs.symlink(path.join(outside, "secret.mp4"), P("entregas/demo_calle_reel_v08.mp4"));
+    const port = await local();
+    expect((await approve(port, { file: "entregas/demo_calle_reel_v08.mp4" })).status).toBe(403);
+    // symlink inside the project pointing to another project file: refused too (only real files are approved)
+    await fs.symlink(P(V07), P("entregas/demo_calle_reel_v09.mp4"));
+    expect((await approve(port, { file: "entregas/demo_calle_reel_v09.mp4" })).status).toBe(403);
+    // final/ → outside
+    await fs.symlink(outside, P("final"));
+    const r = await approve(port, { file: V07 });
+    expect(r.status).toBe(403);
+    expect(r.body).not.toContain(tmp);
+    expect((await fs.readdir(outside)).sort()).toEqual(["secret.mp4"]);
+  });
+
+  it("a .frameback symlink is refused (the lock and log never land outside)", async () => {
+    const outside = path.join(tmp, "outside2");
+    await fs.mkdir(outside);
+    await fs.symlink(outside, P(".frameback"));
+    const port = await local();
+    expect((await approve(port, { file: V07 })).status).toBe(403);
+    expect(await fs.readdir(outside)).toEqual([]);
+  });
+
+  it("extra body keys, wrong types, non-JSON → 400; foreign Origin / Host → 403", async () => {
+    const port = await local();
+    expect((await approve(port, { file: V07, acknowledgeOpen: "yes" })).status).toBe(400);
+    expect((await approve(port, { file: V07, force: true })).status).toBe(400);
+    expect((await request(port, "POST", "/api/project/final", { "Content-Type": "text/plain" }, JSON.stringify({ path: PROJECT, file: V07 }))).status).toBe(400);
+    expect((await approve(port, { file: V07 }, { Origin: "http://evil.example" })).status).toBe(403);
+    expect((await approve(port, { file: V07 }, { Host: "evil.example" })).status).toBe(403);
+    expect(await exists("final")).toBe(false);
+  });
+
+  it("without a root → 404 no_root", async () => {
+    const app = createApp({ registry: new Registry() });
+    const server = http.createServer(app);
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    closers.push(() => new Promise<void>((r) => server.close(() => r())));
+    const r = await approve((server.address() as AddressInfo).port, { file: V07 });
+    expect(r.status).toBe(404);
+    expect(r.json.code).toBe("no_root");
+  });
+});
+
+describe("principals: owner and local approve; reviewer 403", () => {
+  const TS_NAME = "review-mac.example.ts.net";
+  const NET: ShareNetwork = { links: [{ host: TS_NAME, kind: "tailscale" }], accepted: [TS_NAME], listen: [] };
+  const servers: RunningServer[] = [];
+  afterAll(async () => {
+    await Promise.all(servers.map((s) => s.close()));
+  });
+
+  it("owner over the network → 200 (logged as owner); reviewer → 403; no key → 401", async () => {
+    const s = await startServer({ port: 0, serveWeb: false, share: "tailscale", shareNetwork: NET, root });
+    servers.push(s);
+    const owner = { Host: TS_NAME, Cookie: `${ownerCookieName(s.share!)}=${s.share!.ownerKey}` };
+    const reviewer = { Host: TS_NAME, Cookie: `${shareCookieName(s.share!)}=${s.share!.key}` };
+    expect((await approve(s.port, { file: V07 }, reviewer)).status).toBe(403);
+    expect((await approve(s.port, { file: V07, dryRun: true }, reviewer)).status).toBe(403);
+    expect((await approve(s.port, { file: V07 }, { Host: TS_NAME })).status).toBe(401);
+    expect(await exists("final")).toBe(false);
+    const r = await approve(s.port, { file: V07 }, owner);
+    expect(r.status, r.body).toBe(200);
+    expect(r.body).not.toContain(tmp);
+    expect((await logLines())[0].principal).toBe("owner");
+  });
+});

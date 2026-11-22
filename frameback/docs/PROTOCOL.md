@@ -739,3 +739,29 @@ too). `DELETE /api/uploads/:id` cancels an unfinished upload (removes only its p
   415 `bad_name`, 429 `too_many_uploads` (4 open sessions per principal, 16 in total, 30 creations per minute), 507
   `no_space` (less than 2 GiB would stay free). Sessions of another principal answer 404, like unknown ids.
 - A restarted server rebuilds the sessions from the `.part` files; a session idle for 24 h is discarded.
+
+### 9.9 Approve as final (N9)
+
+Capability `final.approve` (local and owner; a reviewer link gets 403). `POST /api/project/final {path, file,
+acknowledgeOpen?, dryRun?}` → `ApproveFinalResponse {piece, artifact, final, replaced}`; with `dryRun: true` →
+`ApproveFinalPreview {from, to, srt, replaces, openComments}` and nothing is written (the confirmation dialog shows it).
+
+- Only projects of the template (a valid manifest). A project without one answers 409 `template_required` ("Adopt the
+  template first"): approving never creates a manifest; adoption does (§8.3 of the EP-006 spec). An invalid manifest →
+  409 `invalid_manifest`.
+- `file` must be classified `current` or `previous` with a `_vNN` name and not be a sidecar (400 `not_versioned`). When
+  the review next to it (`<dir>/review/<stem>/`) has open or reopened comments → 409 `open_comments` with `open`, unless
+  `acknowledgeOpen: true`.
+- Frameback **copies** the file to `final/<topic>_<situation>_<piece>[_<artifact>]_final.<ext>` — the variant letter is
+  dropped (`finalNameOf`) — and the `.srt` with the same stem to `<final stem>.srt`. The source is never touched.
+- Nothing is overwritten or deleted: whatever sits under the final names, and the file the old pointer named, is moved
+  to `final/.previous/<iso>/` (`:` written as `-`; a second folder in the same instant gets `-2`) before the new copy
+  is linked in. `final/.previous/` is hidden (dot-dir).
+- Then `finals.<piece>.<artifact> = {file, from, at, srt?}` is written to the manifest (other keys kept) and one line is
+  appended to `.frameback/project.log.ndjson`: `{at, actor: "human", principal, action: "final", from, to, srt,
+  replaced, moved}`.
+- Atomic: the bytes go to hidden temp files in `final/` (fsynced; a crash leftover is swept by the next approval after 24 h) before the commit; the commit (move, link, manifest,
+  log) runs under the project lock `.frameback/.lock` (the store's mkdir lock), so two approvals are serialized. Free
+  space is checked first and any failure (507 `no_space` on ENOSPC) rolls everything back.
+- `final/`, `final/.previous/` and `.frameback/` must be plain folders inside the project (a symlink → 403); the source,
+  its `.srt` and the manifest must be regular files. Errors `{error, code}` never contain absolute paths.
