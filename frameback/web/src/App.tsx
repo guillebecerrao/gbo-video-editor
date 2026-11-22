@@ -290,7 +290,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
     focusComment(c);
   };
   const scriptProps = {
-    script: bundle.script, status: bundle.scriptStatus, warnings: review.script?.warnings, timeline: bundle.timeline, fps, video, onSeek: seek,
+    rid, script: bundle.script, status: bundle.scriptStatus, warnings: review.script?.warnings, timeline: bundle.timeline, fps, video, onSeek: seek,
     comments, editable, onComment: commentOnTarget, onFocusComment: showCommentFromScript, focus: scriptFocus,
   };
 

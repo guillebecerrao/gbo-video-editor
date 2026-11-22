@@ -180,3 +180,47 @@ describe("POST comment with a script target", () => {
     expect(await shape.json()).toMatchObject({ code: "invalid" });
   });
 });
+
+describe("script versions (BL-042)", () => {
+  /** v1 and v2 of one video in a folder; v2 is opened after v1, so `previous` links them */
+  async function chain() {
+    const doc = JSON.parse(await fixture("prewritten.script.json"));
+    const dir = path.join(tmp, `t${++n}`);
+    await fs.mkdir(dir);
+    const v1 = path.join(dir, "final_v1.mp4"), v2 = path.join(dir, "final_v2.mp4");
+    await fs.writeFile(v1, Buffer.alloc(2000, 5));
+    await fs.writeFile(v2, Buffer.alloc(2000, 6));
+    await fs.writeFile(path.join(dir, "final_v1.script.json"), JSON.stringify({ ...doc, version: 1, title: "First cut", original: undefined }));
+    await fs.writeFile(path.join(dir, "final_v2.script.json"), JSON.stringify(doc));
+    await register(v1);
+    return { r1: (await register(v1)).rid, r2: (await register(v2)).rid, dir };
+  }
+  it("lists v1, v2 and the original; fetches each one read-only", async () => {
+    const { r2 } = await chain();
+    const list = (await (await api(`/api/reviews/${r2}/script-versions`)).json()) as { versions: { id: string; kind: string; label: string; isCurrent: boolean; version: number | null; scriptId: string }[] };
+    expect(list.versions.map((v) => [v.id, v.label, v.isCurrent])).toEqual([["final_v1", "v1", false], ["final_v2", "v2", true], ["original", "Original", false]]);
+    expect(list.versions[0]).toMatchObject({ kind: "version", scriptId: "demo-video", version: 1 });
+    const v1 = (await (await api(`/api/reviews/${r2}/script-versions/final_v1`)).json()) as { script: { title: string }; status: string | null };
+    expect(v1.script.title).toBe("First cut");
+    const orig = (await (await api(`/api/reviews/${r2}/script-versions/original`)).json()) as { script: { sections: { ranges: unknown[] }[]; original: unknown }; timeline: unknown };
+    expect(orig.timeline).toBeNull();
+    expect(orig.script.original).toBeNull();
+    expect(orig.script.sections.every((s) => s.ranges.length === 0)).toBe(true);
+  });
+  it("is empty without previous versions or an original, and refuses ids outside the chain", async () => {
+    const doc = JSON.parse(await fixture("prewritten.script.json"));
+    delete doc.original;
+    const { rid } = await register(await video(JSON.stringify(doc), "solo_v1"));
+    expect(await (await api(`/api/reviews/${rid}/script-versions`)).json()).toEqual({ versions: [] });
+    expect((await api(`/api/reviews/${rid}/script-versions/original`)).status).toBe(404);
+    const { r2 } = await chain();
+    for (const bad of ["..%2F..%2Fetc", "solo_v1", "nope", "final_v9"]) {
+      expect((await api(`/api/reviews/${r2}/script-versions/${bad}`)).status, bad).toBe(404);
+    }
+  });
+  it("a lone version with an original is still a choice", async () => {
+    const { rid } = await register(await video(await fixture("prewritten.script.json")));
+    const list = (await (await api(`/api/reviews/${rid}/script-versions`)).json()) as { versions: { id: string }[] };
+    expect(list.versions.map((v) => v.id)).toEqual(["final_v2", "original"]);
+  });
+});

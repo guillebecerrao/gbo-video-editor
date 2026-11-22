@@ -1034,3 +1034,23 @@ mark.cm, .sp-para span[data-w].cm { background: rgba(107, 140, 255, 0.16); color
 .target-text { min-width: 0; overflow-wrap: anywhere; }
 .target-link.missing { opacity: 0.7; }
 /* ---- end BL-038 ---- */
+/* ---- BL-042 script versions ---- */
+.sp-vsel { position: relative; display: inline-flex; }
+.sp-version-btn { appearance: none; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; font-family: var(--mono); }
+.sp-version-btn:hover { color: var(--text); border-color: var(--text-3, var(--line-2)); }
+.sp-version-btn.old { color: var(--warn); border-color: rgba(242, 184, 75, 0.5); background: rgba(242, 184, 75, 0.12); }
+.sp-caret { font-size: 9px; opacity: 0.8; }
+.sp-vmenu { position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; min-width: 210px; max-width: min(320px, 86vw); max-height: min(60vh, 340px); overflow-y: auto; margin: 0; padding: 4px; list-style: none; background: var(--bg-2); border: 1px solid var(--line-2); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); }
+.sp-vopt { appearance: none; width: 100%; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 8px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.sp-vopt:hover { background: var(--bg-3); }
+.sp-vopt.on { background: var(--bg-3); font-weight: 600; }
+.sp-vopt-hint { font-size: 11px; color: var(--text-2); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-viewing { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: rgba(242, 184, 75, 0.14); color: #f6d48f; }
+.sp-viewing .btn { flex: none; }
+@media (pointer: coarse), (max-width: 700px) {
+  .sp-version-btn { min-height: 28px; }
+  .sp-vopt { min-height: 44px; font-size: 15px; }
+  .sp-viewing { flex-wrap: wrap; }
+  .sp-viewing .btn { min-height: 40px; }
+}
+/* ---- end BL-042 ---- */

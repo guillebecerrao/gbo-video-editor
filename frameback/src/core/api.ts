@@ -12,6 +12,8 @@
  *  GET    /api/reviews/:rid/video-status           -> VideoStatus                (has the file changed since it was opened?)
  *  GET    /api/reviews/:rid/timeline               -> Timeline | null
  *                                                     (the frozen script travels inside ReviewBundle: `script`, `scriptStatus`)
+ *  GET    /api/reviews/:rid/script-versions        -> ScriptVersionList          (script versions along the `previous` chain, oldest first, + "original"; empty when there is nothing to choose)
+ *  GET    /api/reviews/:rid/script-versions/:vid   -> ScriptVersionDoc           (read-only; `vid` = a listed id: a review id of the chain or "original"; 404 otherwise)
  *  GET    /api/reviews/:rid/comments               -> Comment[]                  (non-deleted)
  *  GET    /api/reviews/:rid/comments/:id           -> Comment
  *  POST   /api/reviews/:rid/comments   CreateCommentRequest (JSON, limit 15 MB) -> 201 Comment  (400 code `invalid_target` when anchor.target does not exist in the review's script)
@@ -44,6 +46,36 @@
 import type { Comment, Review, Script, ScriptStatus, Timeline, VideoInfo, VideoFingerprint, HumanStatus, CommentPatch, NewComment, Event } from "./schema.js";
 
 export type { Comment, Review, Script, ScriptStatus, Timeline, VideoInfo, HumanStatus, CommentPatch, NewComment, Event };
+
+/** One entry of the script version selector (BL-042). */
+export interface ScriptVersionInfo {
+  /** review id of the chain, or "original" */
+  id: string;
+  kind: "version" | "original";
+  /** "v3" (producer script version, else position in the chain) or "Original" */
+  label: string;
+  reviewId: string | null;
+  createdAt: string | null;
+  scriptId: string;
+  /** producer script version; null for the original */
+  version: number | null;
+  /** the version under review */
+  isCurrent: boolean;
+}
+
+export interface ScriptVersionList {
+  /** oldest first, the current version last, "original" after it; [] when there is no previous version and no original */
+  versions: ScriptVersionInfo[];
+}
+
+/** A script version to read next to the current video: its own frozen timeline (words), null for the original. */
+export interface ScriptVersionDoc {
+  info: ScriptVersionInfo;
+  script: Script;
+  timeline: Timeline | null;
+  status: ScriptStatus | null;
+  warnings: string[];
+}
 
 export interface VideoStatus {
   /** the file under the review's video path no longer matches what was opened */

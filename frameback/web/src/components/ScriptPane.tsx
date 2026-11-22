@@ -11,6 +11,8 @@ import { HeightIndex, windowRows } from "../lib/virtual";
 import type { Comment, ScriptTarget, TimeSpan } from "@core/schema";
 import { indexScriptComments, textMarks, wordComments } from "../lib/script-comments";
 import { ObjectActions, ScriptCommentsProvider, SelectionAffordance, buildApi, useScriptComments, useScriptFocus, type ScriptFocus } from "./ScriptComments";
+import { TimeStore } from "../hooks/useVideo";
+import { useScriptVersions, VersionBanner, VersionSelector, type ScriptVersionsState } from "./ScriptVersions";
 
 /**
  * Script view (BL-037): the script of THIS version of the video, read next to it, with the transcript of the final
@@ -37,7 +39,10 @@ export interface ScriptPaneProps {
   surface: "column" | "sheet";
   /** BL-038: the comments of the review (script-anchored ones are badged and underlined here) */
   comments?: readonly Comment[];
-  /** BL-042: an older script version or the Original is shown; BL-038: no script comment can be started */
+  /**
+   * BL-042: an older script version or the Original is shown (the pane sets it itself, a parent may also force it);
+   * BL-038: no script comment can be started. Nothing may create comments when true.
+   */
   readOnly?: boolean;
   /** BL-038: false = review locked (the comment buttons stay and explain why when pressed) */
   editable?: boolean;
@@ -47,7 +52,14 @@ export interface ScriptPaneProps {
   onFocusComment?: (id: string) => void;
   /** BL-038: a comment was picked in the panel: scroll to its object and flash it */
   focus?: ScriptFocus | null;
+  /** Review id: enables the version selector (BL-042). Without it the header shows the plain `vN` chip. */
+  rid?: string;
 }
+
+/** Playhead of nobody: older versions are not synced with the (current) video. */
+const FROZEN_TIME = new TimeStore();
+FROZEN_TIME.set(-1);
+const NO_SEEK = () => {};
 
 /** A manual scroll pauses following for at least this long. */
 const FOLLOW_PAUSE_MS = 3000;
@@ -55,6 +67,28 @@ const FOLLOW_PAUSE_MS = 3000;
 const BAND_TOP = 0.12, BAND_BOTTOM = 0.72, BAND_TARGET = 0.3;
 
 export function ScriptPane(props: ScriptPaneProps) {
+  const versions = useScriptVersions(props.rid, `${props.script?.scriptId}:${props.script?.version}:${props.script?.original ? 1 : 0}`);
+  const old = versions.viewing;
+  const frozenVideo = useMemo(() => ({ ...props.video, time: FROZEN_TIME, playing: false }), [props.video]);
+  if (versions.pending) {
+    return (
+      <div className={`script-pane ${props.surface}`} role="region" aria-label="Script">
+        <VersionBanner state={versions} />
+      </div>
+    );
+  }
+  if (old) {
+    return (
+      <ScriptDoc
+        {...props} key={old.info.id} script={old.script} timeline={old.timeline} status={old.status} warnings={old.warnings}
+        video={frozenVideo} onSeek={NO_SEEK} readOnly versions={versions}
+      />
+    );
+  }
+  return <ScriptDoc {...props} key="current" versions={versions} />;
+}
+
+function ScriptDoc(props: ScriptPaneProps & { versions: ScriptVersionsState }) {
   const { script, timeline, surface } = props;
   const view = useMemo(() => {
     const doc = resolveScriptDoc(script, timeline);
@@ -78,7 +112,7 @@ export function ScriptPane(props: ScriptPaneProps) {
 }
 
 /** Provides the comments index to the rows; the reader itself does not know about comments except through it. */
-function ScriptCommentsHost(props: ScriptPaneProps & { view: ScriptView }) {
+function ScriptCommentsHost(props: ScriptPaneProps & { view: ScriptView; versions: ScriptVersionsState }) {
   const { comments, editable = true, readOnly = false, onComment, onFocusComment, view } = props;
   const index = useMemo(() => indexScriptComments(comments ?? []), [comments]);
   const api = useMemo(
@@ -105,7 +139,7 @@ function prefersReducedMotion(): boolean {
   try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; }
 }
 
-function ScriptReader({ view, status, warnings, fps, video, onSeek, surface, focus }: ScriptPaneProps & { view: ScriptView }) {
+function ScriptReader({ view, status, warnings, fps, video, onSeek, surface, focus, versions, readOnly }: ScriptPaneProps & { view: ScriptView; versions: ScriptVersionsState }) {
   const { rows, words } = view;
   const scroller = useRef<HTMLDivElement>(null);
   const width = useRef(480);
@@ -370,13 +404,13 @@ function ScriptReader({ view, status, warnings, fps, video, onSeek, surface, foc
     <div className={`script-pane ${surface}`} role="region" aria-label={`Script: ${view.script.title}`}>
       <div className="sp-bar">
         <span className={`sp-source${view.auto ? " auto" : ""}`}>{sourceLabel(view)}</span>
-        {/* BL-042 puts the version selector here */}
-        {!view.auto && <span className="sp-version" data-script-version={view.script.version} title="Script version of this video">v{view.script.version}</span>}
+        {!view.auto && <VersionSelector state={versions} currentLabel={`v${versions.versions.find((v) => v.isCurrent)?.version ?? view.script.version}`} currentVersion={view.script.version} />}
         <span className="grow" />
-        <button className={`btn small sp-follow${follow ? " on" : ""}`} aria-pressed={follow} onClick={toggleFollow} title="Follow the playhead (F)">
+        {!(readOnly && versions.viewing) && <button className={`btn small sp-follow${follow ? " on" : ""}`} aria-pressed={follow} onClick={toggleFollow} title="Follow the playhead (F)">
           {follow && paused ? "Follow · paused" : "Follow"}
-        </button>
+        </button>}
       </div>
+      <VersionBanner state={versions} />
       {stale && (
         <div className="sp-banner warn" role="status">
           <strong>This script may not match this video.</strong> It was written for a different render, so its times and words can be off.
