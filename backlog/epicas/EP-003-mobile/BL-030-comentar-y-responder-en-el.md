@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Guillermo"
 padre: EP-003
-estado: en-curso
+estado: en-revision
 creado: 2026-11-21
 actualizado: 2026-11-21
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,7 @@ historial:
   - {estado: propuesto, fecha: 2026-11-21T22:37}
   - {estado: aprobado, fecha: 2026-11-21T22:37, por: "Guillermo"}
   - {estado: en-curso, fecha: 2026-11-21T22:50}
+  - {estado: en-revision, fecha: 2026-11-21T22:56}
 ---
 
 ## Problema / intención
@@ -49,3 +50,4 @@ Ver `backlog/epicas/EP-003-mobile/AUDITORIA.md` (hallazgos y layout). Uso real: 
 
 - 2026-11-21 — creado (auditoría mobile + referentes, aprobado por Guillermo 2026-11-21).
 - 2026-11-21 — el criterio de font-size 16px ya quedó hecho en BL-027 (styles.css, pointer: coarse); no rehacer.
+- 2026-11-21 — entregado d6a1284 (210 tests, smoke 7/7). Composer fijo que sube con el teclado (simulado: +330 px), opciones plegadas, ±1 frame, botones de 44 px, "Submit round" en una línea. Pendiente: comparación de escritorio píxel a píxel (se hará en la integración del lote) y teclado real de iOS (Guillermo).
