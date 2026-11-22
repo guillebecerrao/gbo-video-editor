@@ -43,8 +43,8 @@
  *  GET    /api/projects?q=&cursor=                 -> ProjectsResponse           (N2; owner/local: projects.read)
  *  GET    /api/project?path=                       -> ProjectDetail              (N2; projects.read)
  *  POST   /api/project/open-review  OpenReviewRequest -> OpenReviewResponse      (N2; review.open; only current|previous videos; no reviewDir)
- *  GET    /api/project/files?path=&dir=&cursor=    -> FilesListResponse          (N6; files.read)
- *  GET    /media/project/file?path=&file=[&download=1] -> bytes (Range; unsafe types always as attachment)  (N6; files.read)
+ *  GET    /api/project/files?path=&dir=&cursor=&sort=name|date -> FilesListResponse (N6; files.read; 2000 per page)
+ *  GET    /media/project/file?path=&file=[&download=1] -> bytes (Range; unsafe types always as attachment; text inline ≤ 1 MB)  (N6; files.read)
  *  POST   /api/project/uploads  CreateUploadRequest -> UploadSession             (N7; upload.raw / context.write)
  *  PUT    /api/uploads/:id  (Upload-Offset header, octet-stream ≤ 8 MiB) -> UploadProgress (409 offset_mismatch)
  *  GET    /api/uploads/:id                         -> UploadProgress
@@ -377,6 +377,20 @@ export interface ProjectDetail {
   reviews: ProjectReviewInfo[];
 }
 
+/** Fixed accesses of the Files section (EP-006 §7): Final · In review · Raw · Context, and the folded workshop. */
+export type FilesShortcutKey = "final" | "deliveries" | "raw" | "context" | "workshop";
+
+export interface FilesShortcut {
+  key: FilesShortcutKey;
+  /** directory relative to the project (from the layout; `RAW` for a legacy project that only has that) */
+  dir: string;
+  /** the folder exists (a missing one is still shown, disabled) */
+  exists: boolean;
+}
+
+/** Sort of `GET /api/project/files` (server side, so the cursor pages a stable order). Folders always come first. */
+export type FilesSort = "name" | "date";
+
 export interface FilesListResponse {
   /** project path */
   path: string;
@@ -385,6 +399,12 @@ export interface FilesListResponse {
   entries: FileEntry[];
   /** next page (directories with > 2000 entries) */
   cursor: string | null;
+  /** N6: the order of `entries` and of the pages */
+  sort?: FilesSort;
+  /** N6: listable entries in the whole directory (all pages) */
+  total?: number;
+  /** N6: the fixed accesses, resolved against the project's layout */
+  shortcuts?: FilesShortcut[];
 }
 
 export interface OpenReviewRequest {

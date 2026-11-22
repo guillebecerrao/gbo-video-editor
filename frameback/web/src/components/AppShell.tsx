@@ -11,6 +11,7 @@ import { HOME, formatRoute, navigate, onLinkClick, parseRoute, projectCandidates
 import { FolderIcon, HomeIcon, PublishNavIcon, ReviewNavIcon } from "./icons";
 import { NavRail } from "./NavRail";
 import { SectionBar } from "./SectionBar";
+import { FilesView } from "./FilesView";
 
 export interface NavItem {
   id: "home" | Section;
@@ -222,11 +223,22 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
     );
   } else if (route.section === "review") {
     body = <ReviewSection project={route.project} piece={urlPiece} rid={rid} v={search.get("v")} detail={detail} loadError={detailState?.error ?? null} renderReview={renderReview} />;
+  } else if (route.section === "files") {
+    // BL-048: the Files section; the sub-path after /files/ is the folder (the reviewer never gets the frame)
+    const project = route.project;
+    body = (
+      <FilesView
+        projectPath={project}
+        dir={route.rest.join("/")}
+        onDirChange={(d) => navigate(formatRoute(project, "files", d ? d.split("/") : []))}
+        onBack={mode === "bottom" ? () => navigate(HOME) : undefined}
+      />
+    );
   } else {
     body = (
       <div className="page">
-        <h2>{route.section === "publish" ? "Publish" : "Files"}</h2>
-        <p className="muted">{route.section === "publish" ? "Covers and text for this project will be prepared here." : "The files of this project will be listed here."} Coming soon.</p>
+        <h2>Publish</h2>
+        <p className="muted">Covers and text for this project will be prepared here. Coming soon.</p>
       </div>
     );
   }
