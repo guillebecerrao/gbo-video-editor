@@ -5,7 +5,7 @@ tipo: fix
 via: evidencia
 acepta: null
 padre: EP-006
-estado: propuesto
+estado: en-curso
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -14,7 +14,7 @@ riesgo: null          # bajo | medio | alto
 puntaje: null
 toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: []
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "bl085", worktree: "../gbo-video-editor-bl085", rama: "fix/bl-085-proyectos-antiguos"}
 lote: null
 trazabilidad: {objetivo: null, origen: "orquestador 2026-11-22: HelloWorld-Frameback no aparece en Projects del 4749", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -23,6 +23,8 @@ release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: propuesto, fecha: 2026-11-22T17:40}
+  - {estado: aprobado, fecha: 2026-11-22T17:42, por: "Guillermo 2026-11-22"}
+  - {estado: en-curso, fecha: 2026-11-22T17:42}
 ---
 
 ## Problema / intención
