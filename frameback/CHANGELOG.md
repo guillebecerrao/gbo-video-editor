@@ -16,6 +16,13 @@ versioning follows [SemVer](https://semver.org/).
   prints every address it listens on (VM and container bridges included) and recommends `--share tailscale`.
   SECURITY.md has the full route table, the paired-device column and the limits.
 
+### Added
+
+- Agent surface for cover and post-text reviews (BL-062): `frameback open` prints what it opened (image set, variants,
+  choice, previous), `list`/`show`/`export` carry `request` (`request(variants x3 based on b)`) and the asset header,
+  `review` prints `choice=`, MCP `frameback_open_asset` plus `asset`, `choice`, `request` in `frameback_get_review`,
+  `frameback_list_reviews` and comments. INTEGRATION.md, the skill and its reference explain the variants and choice loop.
+
 ### Changed
 
 - Every piece has its own folder (BL-090): `entregas/<piece>/` (current version + its covers, thumbs, post text,
