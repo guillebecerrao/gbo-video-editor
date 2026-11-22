@@ -14,6 +14,7 @@ import { NavRail } from "./NavRail";
 import { SectionBar } from "./SectionBar";
 import { FilesView } from "./FilesView";
 import { AdoptDialog } from "./AdoptDialog";
+import { HomeView } from "./HomeView";
 
 export interface NavItem {
   id: "home" | Section;
@@ -242,7 +243,7 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
     : `${summary?.name ?? route.project} · ${route.section === "review" ? "Review" : route.section === "publish" ? "Publish" : "Files"}`;
 
   let body: ReactNode;
-  if (route.kind === "home") body = <HomePage data={data} />;
+  if (route.kind === "home") body = <HomeView initial={data} />;
   else if (route.kind === "error") {
     body = (
       <NotFound
@@ -320,40 +321,6 @@ function NotFound({ title, text }: { title: string; text?: string }) {
       <h2>{title}</h2>
       {text && <p className="muted">{text}</p>}
       <p><a className="btn primary" href={HOME} onClick={(e) => onLinkClick(e, HOME)}>Back to Projects</a></p>
-    </div>
-  );
-}
-
-/** Inicio, minimal: the projects by recent activity. Search, activity and chips land with N5. */
-function HomePage({ data }: { data: ProjectsResponse }) {
-  const list = [...data.projects].sort((a, b) => (b.activityAt ?? "").localeCompare(a.activityAt ?? ""));
-  return (
-    <div className="page">
-      <h2>Projects</h2>
-      {list.length === 0 && <p className="muted">No projects found under the root yet.</p>}
-      <ul className="project-list">
-        {list.map((p) => {
-          const href = formatRoute(p.path, "review");
-          return (
-            <li key={p.path}>
-              <a href={href} onClick={(e) => onLinkClick(e, href)}>
-                <strong>{p.name}</strong>
-                <span className="muted">{p.path}{p.openComments ? ` · ${p.openComments} open` : ""}</span>
-              </a>
-            </li>
-          );
-        })}
-      </ul>
-      {data.otherReviews.length > 0 && (
-        <>
-          <h3>Other reviews</h3>
-          <ul className="project-list">
-            {data.otherReviews.map((r) => (
-              <li key={r.rid}><a href={`/?r=${encodeURIComponent(r.rid)}`}><strong>{r.videoName}</strong><span className="muted">{r.state} · {r.counts.total} comments</span></a></li>
-            ))}
-          </ul>
-        </>
-      )}
     </div>
   );
 }

@@ -54,7 +54,12 @@ const c = (rid: string, id: string) => `${r(rid)}/comments/${id}`;
 
 export const api = {
   /** Owner / local only: a reviewer link answers 403 (that is how the UI knows not to draw the project frame). */
-  projects: () => request<ProjectsResponse>("GET", "/api/projects"),
+  projects: (opts: { q?: string; cursor?: string | null } = {}) => {
+    const qs = new URLSearchParams();
+    if (opts.q) qs.set("q", opts.q);
+    if (opts.cursor) qs.set("cursor", opts.cursor);
+    return request<ProjectsResponse>("GET", `/api/projects${qs.size ? `?${qs}` : ""}`);
+  },
   project: (path: string) => request<ProjectDetail>("GET", `/api/project?path=${encodeURIComponent(path)}`),
   openReview: (body: OpenReviewRequest) => request<OpenReviewResponse>("POST", "/api/project/open-review", body),
   /** EP-006 N6: one page of a project directory (owner / local only). */
