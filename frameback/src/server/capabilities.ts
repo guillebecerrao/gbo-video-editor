@@ -1,11 +1,14 @@
 /**
  * Capabilities as pure code (EP-006 §9): `can(principal, action)`. The matrix is the contract in src/core/api.ts
- * (CAPABILITY_MATRIX), shared with the UI. N3 adds the middleware that maps each route to one action before the
- * route runs; the reviewer allowlist of share.ts (`remoteAllowed`) stays as is and is checked in addition.
+ * (CAPABILITY_MATRIX), shared with the UI. `routeAction` maps each HTTP route to one action and `mayCall` is what the
+ * app middleware checks before any route runs (N3); the reviewer allowlist of share.ts (`remoteAllowed`) stays as is
+ * and is checked in addition.
  *
- * Default: deny. Unknown principals, unknown actions and prototype keys are denied.
+ * Default: deny. Unknown principals, unknown actions and prototype keys are denied; a route without an action is
+ * denied to every remote principal (owner, reviewer).
  */
 import { CAPABILITY_ACTIONS, CAPABILITY_MATRIX, PRINCIPALS, type CapabilityAction, type Principal } from "../core/api.js";
+import { remoteAllowed } from "./share.js";
 
 export { CAPABILITY_ACTIONS, CAPABILITY_MATRIX, PRINCIPALS };
 export type { CapabilityAction, Principal };
@@ -27,4 +30,62 @@ export function can(principal: unknown, action: unknown): boolean {
 /** Every action `principal` may perform (for GET /api/me). */
 export function capabilitiesOf(principal: unknown): CapabilityAction[] {
   return CAPABILITY_ACTIONS.filter((a) => can(principal, a));
+}
+
+// ------------------------------------------------------------- route -> action --
+
+const SEG = "[^/]+";
+/**
+ * Routes outside the review allowlist, with their action. Project routes are the contract of src/core/api.ts (some land
+ * in later slices: until then they answer 404 after passing this check). Order matters only for readability: the
+ * patterns do not overlap.
+ */
+const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
+  // local-only server functions
+  [["POST"], /^\/api\/reviews\/?$/, "review.register"],
+  [["POST"], new RegExp(`^/api/reviews/${SEG}/video-info/?$`), "review.video-info"],
+  [["GET"], /^\/api\/share\/?$/, "share.links"],
+  [["GET"], /^\/api\/health\/?$/, "health"],
+  // projects and files (EP-006 N2/N6)
+  [["GET"], /^\/api\/projects\/?$/, "projects.read"],
+  [["GET"], /^\/api\/project\/?$/, "projects.read"],
+  [["POST"], /^\/api\/project\/open-review\/?$/, "review.open"],
+  [["GET"], /^\/api\/project\/files\/?$/, "files.read"],
+  [["GET"], /^\/media\/project\/file\/?$/, "files.read"],
+  // resumable upload to raw/ (N7); DELETE aborts the caller's own session (removes only its `.part`)
+  [["POST"], /^\/api\/project\/uploads\/?$/, "upload.raw"],
+  [["GET", "PUT", "DELETE"], new RegExp(`^/api/uploads/${SEG}/?$`), "upload.raw"],
+  // approve as final (N9)
+  [["POST"], /^\/api\/project\/final\/?$/, "final.approve"],
+  // adopt the template (N10/N11): plan for owner and local, apply/undo local only
+  [["POST"], /^\/api\/project\/adopt\/plan\/?$/, "adopt.plan"],
+  [["POST"], /^\/api\/project\/adopt\/apply\/?$/, "adopt.apply"],
+  [["POST"], /^\/api\/project\/adopt\/undo\/?$/, "adopt.undo"],
+];
+
+/**
+ * The capability action of an HTTP route, or undefined when the route is not mapped (denied to remote principals).
+ * Everything in the reviewer allowlist of share.ts (review routes and the web UI's static GETs) is `review`.
+ */
+export function routeAction(method: string, path: string): CapabilityAction | undefined {
+  const m = method === "HEAD" ? "GET" : method.toUpperCase();
+  if (remoteAllowed(m, path)) return "review";
+  for (const [methods, re, action] of ROUTES) if (methods.includes(m) && re.test(path)) return action;
+  return undefined;
+}
+
+/**
+ * May `principal` call `method path`? The single check the app runs before every route.
+ * - reviewer: the share.ts allowlist (unchanged) AND `can(reviewer, action)`.
+ * - owner: `can(owner, action)`; an unmapped route is denied.
+ * - local (the trusted local client): denied only what the matrix denies to it; an unmapped route keeps today's
+ *   behaviour (allowed), so routes added later do not break the local UI and agent.
+ * - anything else: denied.
+ */
+export function mayCall(principal: unknown, method: string, path: string): boolean {
+  if (!isPrincipal(principal)) return false;
+  const action = routeAction(method, path);
+  if (principal === "local") return action === undefined || can("local", action);
+  if (principal === "reviewer" && !remoteAllowed(method, path)) return false;
+  return action !== undefined && can(principal, action);
 }

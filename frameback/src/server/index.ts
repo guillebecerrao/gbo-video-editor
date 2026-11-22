@@ -11,7 +11,8 @@ import {
   MAX_SHARE_TTL_HOURS,
   detectNetwork,
   isLoopbackBind,
-  newShareKey,
+  newShareKeys,
+  ownerLinks,
   shareBindConflict,
   shareLinks,
   type ShareConfig,
@@ -46,7 +47,19 @@ export interface RunningServer {
   url: string;
   registry: Registry;
   /** set in share mode */
-  share?: { key: string; mode: ShareMode; expiresAt: number; listening: string[]; links(rid?: string): ShareLink[] };
+  share?: {
+    /** reviewer key (review links, `/api/share`) */
+    key: string;
+    /** owner key (EP-006 §9): print it only in the terminal, never hand it to a reviewer or an API response */
+    ownerKey: string;
+    mode: ShareMode;
+    expiresAt: number;
+    listening: string[];
+    /** reviewer links */
+    links(rid?: string): ShareLink[];
+    /** owner links (terminal only) */
+    ownerLinks(rid?: string): ShareLink[];
+  };
   close(): Promise<void>;
 }
 
@@ -88,7 +101,7 @@ export async function startServer(opts: StartServerOptions = {}): Promise<Runnin
     const mode: ShareMode = opts.share === true ? "lan" : opts.share;
     const ttl = Math.min(MAX_SHARE_TTL_HOURS, opts.shareTtlHours ?? DEFAULT_SHARE_TTL_HOURS);
     net = opts.shareNetwork ?? (await detectNetwork(mode));
-    shareConfig = { key: newShareKey(), hosts: net.accepted, listen: new Set([HOST]), expiresAt: Date.now() + ttl * 3_600_000, mode };
+    shareConfig = { ...newShareKeys(), hosts: net.accepted, listen: new Set([HOST]), expiresAt: Date.now() + ttl * 3_600_000, mode };
   }
   let port = 0;
   const cfg = shareConfig;
@@ -139,14 +152,22 @@ export async function startServer(opts: StartServerOptions = {}): Promise<Runnin
       }
     }
     expiryTimer = setTimeout(() => {
-      process.stderr.write("frameback: the share link expired: other computers now get 401. This computer keeps working; run `frameback open --share` again (after stopping this server) for a new link.\n");
+      process.stderr.write("frameback: the share links (reviewer and owner) expired: other computers now get 401. This computer keeps working; run `frameback open --share` again (after stopping this server) for a new link.\n");
     }, Math.max(0, cfg.expiresAt - Date.now()));
     expiryTimer.unref();
   }
 
   return {
     port,
-    share: cfg && { key: cfg.key, mode: cfg.mode, expiresAt: cfg.expiresAt, listening: [...cfg.listen], links: (rid) => shareLinks(net!.links, port, cfg.key, rid) },
+    share: cfg && {
+      key: cfg.key,
+      ownerKey: cfg.ownerKey!,
+      mode: cfg.mode,
+      expiresAt: cfg.expiresAt,
+      listening: [...cfg.listen],
+      links: (rid) => shareLinks(net!.links, port, cfg.key, rid),
+      ownerLinks: (rid) => ownerLinks(net!.links, port, cfg.ownerKey!, rid),
+    },
     url: `http://${HOST}:${port}`,
     registry,
     close: () => {

@@ -23,7 +23,26 @@ Frameback is a local tool for a single reviewer.
 Opt-in, for reviewing from another computer over Tailscale or a private wifi/LAN. Without `--share` none of this
 applies and the server behaves exactly as described above.
 
-**Whoever has the link can review, and nothing else.**
+Share mode prints **two links**, each with its own random key:
+
+- the **reviewer link** (stdout, also returned by `/api/share` to the local client): for the person who reviews;
+- the **owner link** (stderr of the terminal that started the server, and nowhere else): for your own devices.
+
+The server knows three principals (EP-006 §9; the matrix is `CAPABILITY_MATRIX` in `src/core/api.ts`, checked by
+`mayCall`/`can` in `src/server/capabilities.ts` before every route, default deny):
+
+| Action | trusted local client | owner link | reviewer link |
+|---|---|---|---|
+| Review (the allowlist below) | yes | yes | yes |
+| Projects, files: list, preview, download; open a project video's review | yes | yes | no |
+| Upload to `raw/`, approve as final, adoption plan (read-only) | yes | yes | no |
+| Apply/undo an adoption, register arbitrary videos, `video-info`, `/api/share`, `/api/health` | yes | no | no |
+| Delete, move, rename files, run processes | no | no | no |
+
+Project routes arrive in later releases; until a route exists it answers 404 to whoever may call it and 403 to whoever
+may not. A route the owner is not explicitly allowed to call (including unknown ones) is 403.
+
+**Whoever has the reviewer link can review, and nothing else.**
 
 | A person with the link can | A person with the link cannot |
 |---|---|
@@ -40,24 +59,44 @@ How it is enforced:
 - **Trusted local client.** Only a request whose socket is loopback **and** whose `Host` is `localhost`/`127.0.0.1`/`[::1]`
   **and** that carries no `X-Forwarded-For`/`Forwarded` header skips the key. Anything else, including requests relayed by
   a reverse proxy on this machine (`tailscale serve`, nginx…), is treated as remote.
-- **Key.** A random key (192 bits, regenerated on every start) is part of the link and is the only credential:
+- **Reviewer key.** A random key (192 bits, regenerated on every start) is part of the link and is the only credential:
   `?key=` once (answered with an HttpOnly, SameSite=Lax cookie and a redirect that removes the key from the URL), then
   the cookie. It is `Lax`, not `Strict`: a `Strict` cookie is not sent after a cross-site redirect, so a link opened from
   messaging or email would get 401. State changes (POST/PATCH/PUT/DELETE) stay protected by the foreign-`Origin` check,
   which browsers always send on cross-site writes, and the only remote GET with a side effect (`/media/:rid/next`) never
   takes a path from the peer. Keys are compared in constant time. The key is printed only on the command's stdout; it is never written to
   `review/`, events or logs.
-- **Allowlist.** Remote requests may only reach the review routes listed in `src/server/share.ts` (`remoteAllowed`);
-  everything else is 403. `GET /media/:rid/next` is allowed because it registers the path the local agent wrote in
+- **Owner key.** A second random key (192 bits, regenerated on every start, never equal to the reviewer key), with the
+  same expiry. It is printed only on the stderr of the terminal that started the server (never on stdout, so tools
+  that pass the review link along do not pick it up); it is never part of a review link, of `/api/share`, of any API
+  response, of `review/`, events or logs. `frameback open --share` attaching to a running server cannot reprint it.
+  Opening the owner link answers a small page that sets the `frameback_owner` cookie (**HttpOnly, SameSite=Strict**,
+  `Max-Age` = what is left of the TTL) and moves on to the same URL without the key. It is not a 302 on purpose: a
+  `Strict` cookie is not sent on a redirect chain that started on another site (a link tapped in a chat app), so a
+  redirect would loop into 401; the page's own refresh is a same-site navigation. An owner link also upgrades a browser
+  that holds a reviewer cookie. The owner is still a remote peer: no absolute paths, `no-store`, redacted errors, and a
+  request relayed by a local proxy with the owner cookie is the owner, never the trusted local client. EP-005 replaces
+  this per-process key with paired, revocable devices.
+- **Keys are not interchangeable.** The reviewer key works only in `frameback_key`, the owner key only in
+  `frameback_owner`. An owner cookie that does not match (forged, or left over from an earlier run) counts as a failed
+  attempt and is cleared; if the request also carries a valid reviewer cookie it continues as the reviewer, never as
+  the owner. All key comparisons are constant time over SHA-256 digests (neither content nor length leaks).
+- **Allowlist.** Reviewer requests may only reach the review routes listed in `src/server/share.ts` (`remoteAllowed`);
+  everything else is 403. Express matches routes case-insensitively, so `/API/…` and `/Media/…` paths are classified
+  as API paths too (and denied unless they match the allowlist exactly), never as a web UI GET. `GET /media/:rid/next` is allowed because it registers the path the local agent wrote in
   `review.json`, never a path sent by the peer.
-- **Expiry.** The key stops working after 12 hours (`--share-ttl <hours>`, max 24); then remote requests get 401 and a
-  notice is printed on stderr. The local UI keeps working. A new run makes a new link. The cookie's `Max-Age` matches.
+- **Expiry.** Both keys stop working after 12 hours (`--share-ttl <hours>`, max 24); then remote requests get 401 and a
+  notice is printed on stderr. The local UI keeps working. A new run makes new links; keys of an earlier run are worthless. The cookies' `Max-Age` matches.
 - **Interfaces.** The server listens on 127.0.0.1 plus this machine's private addresses only (RFC 1918 and
   100.64.0.0/10, Tailscale's range), never on `0.0.0.0` or a public address, and refuses requests that arrive on any other
   local address. `--share tailscale` listens only on loopback and the Tailscale addresses.
 - **Host and Origin.** The `Host` guard accepts loopback plus this machine's own names/addresses for the selected mode;
   any other `Host` is rejected (DNS rebinding). `Origin` must match `Host`.
-- **Brute force.** 20 failed key attempts per minute from one address answer 429 for the rest of that minute.
+- **Brute force.** 20 failed key attempts per minute from one address answer 429 for the rest of that minute. Wrong
+  owner keys (in the link or in the cookie) count the same as wrong reviewer keys, and a limited address cannot use
+  either key, even a right one, until the minute is over.
+- **CSRF.** Writes from both principals keep the foreign-`Origin` check (403); the owner cookie is also `Strict`.
+  Redirects after a key never point to another host (a path normalised to `//host` is collapsed to `/host`).
 - Remote responses are sent with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
 
 - **Webhook.** With `--share` and a webhook configured, comments, replies and submits written by the remote reviewer
@@ -73,8 +112,9 @@ Transport: Tailscale traffic is encrypted end to end by Tailscale. Local network
 wifi can read the key and the video. Use them only on a network you trust (home/office), and `--share tailscale` anywhere
 else.
 
-Out of scope: HTTPS, accounts, exposure to the open internet, a peer who already has the link (it is a bearer
-credential: treat it like a password), and IPv6 link-local addresses.
+Out of scope: HTTPS, accounts, exposure to the open internet, a peer who already has a link (both are bearer
+credentials: treat them like passwords; the owner link is the stronger one and is for your own devices only), and IPv6
+link-local addresses.
 
 ## Reporting a vulnerability
 
