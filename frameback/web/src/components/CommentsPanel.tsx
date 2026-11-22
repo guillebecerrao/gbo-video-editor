@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { CATEGORIES, PRIORITIES, type Category, type Comment, type CommentPatch, type HumanStatus, type Priority, type ReviewState } from "@core/schema";
+import { CATEGORIES, PRIORITIES, type Category, type Comment, type CommentPatch, type HumanStatus, type Priority, type ReviewState, type Script } from "@core/schema";
 import { snapshotUrl } from "../api/client";
 import {
   AGENT_LABEL, CATEGORY_ICON, FILTERS, PRIORITY_LABEL, canEdit, filterCounts, hasUnansweredQuestion, isAnsweredWaiting, isCarriedOpen, isStale, matchesFilter,
@@ -9,6 +9,8 @@ import { formatSpan, formatTimecode } from "../lib/time";
 import { targetChipText, targetKindLabel } from "../lib/anchor";
 import { CheckIcon, EditIcon, RegionIcon, TrashIcon } from "./icons";
 import { Modal } from "./Modal";
+import { ProposalView } from "./ProposalView";
+import { canAcceptInState, isCurrentProposal } from "../lib/script-proposals";
 
 interface PanelProps {
   rid: string;
@@ -28,6 +30,10 @@ interface PanelProps {
   onReply: (id: string, text: string) => Promise<void>;
   /** inside the mobile sheet: the tab already names and counts the panel, so no title and no side border */
   embedded?: boolean;
+  /** BL-041: the producer script under review (null = none / auto-script): decides whether a proposal is current */
+  script?: Script | null;
+  /** BL-041: accept an agent's script change proposal */
+  onAcceptProposal?: (id: string, revision: number) => Promise<void>;
 }
 
 export function CommentsPanel(p: PanelProps) {
@@ -152,7 +158,7 @@ function EmptyState() {
 
 type CardProps = PanelProps & { comment: Comment; focused: boolean };
 
-function CommentCard({ comment: c, rid, fps, state, focused, onFocus, onPatch, onDelete, onStatus, onReply }: CardProps) {
+function CommentCard({ comment: c, rid, fps, state, focused, onFocus, onPatch, onDelete, onStatus, onReply, script, onAcceptProposal }: CardProps) {
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [replying, setReplying] = useState(false);
@@ -233,6 +239,19 @@ function CommentCard({ comment: c, rid, fps, state, focused, onFocus, onPatch, o
           {c.agent.appliedIn && <p className="muted small">Applied in {c.agent.appliedIn}</p>}
         </div>
       )}
+
+      {c.agent.proposal && c.human.status !== "deleted" && (() => {
+        const current = isCurrentProposal(c.agent.proposal, script ?? null);
+        const open = canAcceptInState(state);
+        return (
+          <ProposalView
+            comment={c} where="card" outdated={!current}
+            canAccept={current && open && !!onAcceptProposal}
+            lockedReason={current && !open ? "The next version is already delivered." : null}
+            onAccept={onAcceptProposal ? (id, rev) => void onAcceptProposal(id, rev) : undefined}
+          />
+        );
+      })()}
 
       {verify && (
         <div className="verify">

@@ -10,7 +10,8 @@ import { formatSpan, formatTimecode } from "../lib/time";
 import { HeightIndex, windowRows } from "../lib/virtual";
 import type { Comment, ScriptTarget, TimeSpan } from "@core/schema";
 import { indexScriptComments, textMarks, wordComments } from "../lib/script-comments";
-import { ObjectActions, ScriptCommentsProvider, SelectionAffordance, buildApi, useScriptComments, useScriptFocus, type ScriptFocus } from "./ScriptComments";
+import { ObjectActions, Proposals, ScriptCommentsProvider, SelectionAffordance, buildApi, useScriptComments, useScriptFocus, type ScriptFocus } from "./ScriptComments";
+import { indexProposals } from "../lib/script-proposals";
 import { TimeStore } from "../hooks/useVideo";
 import { useScriptVersions, VersionBanner, VersionSelector, type ScriptVersionsState } from "./ScriptVersions";
 
@@ -54,6 +55,10 @@ export interface ScriptPaneProps {
   focus?: ScriptFocus | null;
   /** Review id: enables the version selector (BL-042). Without it the header shows the plain `vN` chip. */
   rid?: string;
+  /** BL-041: accept an agent's script change proposal (shown in place); never offered when readOnly */
+  onAcceptProposal?: (id: string, revision: number) => void;
+  /** BL-041: the review state still allows accepting proposals (before the next version is delivered) */
+  canAcceptProposals?: boolean;
 }
 
 /** Playhead of nobody: older versions are not synced with the (current) video. */
@@ -113,11 +118,19 @@ function ScriptDoc(props: ScriptPaneProps & { versions: ScriptVersionsState }) {
 
 /** Provides the comments index to the rows; the reader itself does not know about comments except through it. */
 function ScriptCommentsHost(props: ScriptPaneProps & { view: ScriptView; versions: ScriptVersionsState }) {
-  const { comments, editable = true, readOnly = false, onComment, onFocusComment, view } = props;
+  const { comments, editable = true, readOnly = false, onComment, onFocusComment, view, onAcceptProposal, canAcceptProposals = false } = props;
   const index = useMemo(() => indexScriptComments(comments ?? []), [comments]);
+  // BL-041: proposals belong to the script under review; an older version (readOnly) shows none
+  const proposals = useMemo(
+    () => (readOnly || view.auto ? new Map<string, Comment[]>() : indexProposals(comments ?? [], view.script)),
+    [comments, readOnly, view],
+  );
   const api = useMemo(
-    () => (onComment ? buildApi({ index, editable, readOnly, onComment, onFocusComment: onFocusComment ?? (() => {}), view }) : null),
-    [index, editable, readOnly, onComment, onFocusComment, view],
+    () => (onComment ? buildApi({
+      index, editable, readOnly, onComment, onFocusComment: onFocusComment ?? (() => {}), view,
+      proposals, canAcceptProposals: canAcceptProposals && !readOnly, onAcceptProposal: readOnly ? undefined : onAcceptProposal,
+    }) : null),
+    [index, editable, readOnly, onComment, onFocusComment, view, proposals, canAcceptProposals, onAcceptProposal],
   );
   return <ScriptCommentsProvider value={api}><ScriptReader {...props} /></ScriptCommentsProvider>;
 }
@@ -470,6 +483,7 @@ function AnimChip({ anim, fps }: { anim: ScriptAnimation; fps: number }) {
         <span className="sp-anim-tc">{formatSpan(anim.start, anim.end, fps)}</span>
       </button>
       <ObjectActions kind="animation" id={anim.id} noun="animation" />
+      <Proposals k={`animation:${anim.id}`} />
     </span>
   );
 }
@@ -481,6 +495,7 @@ function ItemLi({ kind, id, noun, className, children }: { kind: "guideline" | "
     <li className={`${className ?? ""}${n ? " has-comments" : ""}`.trim() || undefined} data-target-kind={kind} data-target-id={id}>
       {children}
       <ObjectActions kind={kind} id={id} noun={noun} />
+      <Proposals k={`${kind}:${id}`} />
     </li>
   );
 }
@@ -570,12 +585,15 @@ const SectionRow = memo(function SectionRow({ idx, row, fps }: { idx: number; ro
       </h2>
       <ObjectActions kind="section" id={s.id} noun="section" />
       </div>
+      <Proposals k={`text:${s.id}:title`} />
+      <Proposals k={`section:${s.id}`} />
       <div className="sp-sec-meta">
         {s.omitted ? <span className="sp-chip">Not in this cut</span>
           : !row.placed ? <span className="sp-chip">Not placed in the video</span>
           : ranges.map((r, i) => <button key={i} className="sp-tc" data-seek={r.start}>{formatTimecode(r.start, fps)}–{formatTimecode(r.end, fps)}</button>)}
       </div>
       {s.purpose && <p className="sp-purpose" data-target-kind="text" data-target-id={s.id} data-target-field="purpose"><MarkedText text={s.purpose} sectionId={s.id} field="purpose" /></p>}
+      <Proposals k={`text:${s.id}:purpose`} />
       <Guidelines items={row.guidelines} />
       <Decisions items={row.decisions} />
       <Directions items={row.directions} />
@@ -585,6 +603,7 @@ const SectionRow = memo(function SectionRow({ idx, row, fps }: { idx: number; ro
           <p className="sp-written" data-target-kind="text" data-target-id={s.id} data-target-field="text"><MarkedText text={s.text} sectionId={s.id} field="text" /></p>
         </details>
       )}
+      <Proposals k={`text:${s.id}:text`} />
     </div>
   );
 });

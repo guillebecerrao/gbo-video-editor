@@ -274,3 +274,44 @@ describe("watch human-view notice", () => {
     expect(humanViewNotice(false, false)).toBeNull();
   });
 });
+
+describe("frameback update: script change proposals (BL-041)", () => {
+  const FIX = path.join(root, "src", "core", "__fixtures__", "script", "proposal-v1.script.json");
+  async function scripted() {
+    const { parseScript } = await import("../core/script.js");
+    const parsed = parseScript(await fs.readFile(FIX, "utf8"));
+    if (!parsed.ok) throw new Error(parsed.errors.join("; "));
+    const { dir } = await S.openReview(video, { script: { script: parsed.script, status: "unverified" } });
+    const c = await S.createComment(dir, { anchor: { target: { kind: "section", id: "s-hook" } }, category: "other", body: "Sharper hook" });
+    return { dir, c };
+  }
+
+  it("--propose-* writes it, a wrong --propose-before is rejected, --clear-proposal removes it, watch --json shows the acceptance", async () => {
+    const { dir, c } = await scripted();
+    const okRun = run("update", dir, c.id, "--status", "prepared", "--propose-target", "text:s-hook:text", "--propose-before", "costs you a day", "--propose-after", "burns a full day");
+    expect(okRun.stderr).toBe("");
+    expect(okRun.stdout.trim()).toBe(`${c.id} agent=prepared proposal=rev1`);
+    expect((await S.readComment(dir, c.id)).agent.proposal).toMatchObject({ revision: 1, before: "costs you a day", target: { kind: "text", id: "s-hook", field: "text", scriptVersion: 1 } });
+
+    const bad = run("update", dir, c.id, "--propose-target", "text:s-hook:text", "--propose-before", "costs a day", "--propose-after", "x");
+    expect(bad.status).toBe(1);
+    expect(bad.stderr).toMatch(/invalid proposal: before does not match the frozen script/);
+    expect(run("update", dir, c.id, "--propose-target", "nope:s-hook", "--propose-before", "", "--propose-after", "x").status).toBe(1);
+    expect(run("update", dir, c.id, "--propose-target", "section:s-hook", "--propose-after", "x").stderr).toMatch(/needs --propose-target, --propose-before and --propose-after/);
+
+    const file = path.join(tmp, "p.json");
+    await fs.writeFile(file, JSON.stringify({ target: { kind: "animation", id: "a-lt-1" }, before: "Name + role", after: "Name only" }));
+    expect(run("update", dir, c.id, "--proposal-file", file).stdout.trim()).toBe(`${c.id} agent=prepared proposal=rev2`);
+
+    await S.acceptProposal(dir, c.id, 2);
+    const w = start("watch", dir, "--json", "--actor", "human", "--since", "0", "--exit-on", "review.submitted");
+    await w.waitFor(() => w.lines().some((l) => JSON.parse(l).type === "comment.proposal_accepted"));
+    const ev = w.lines().map((l) => JSON.parse(l)).find((e) => e.type === "comment.proposal_accepted");
+    expect(ev).toMatchObject({ actor: "human", commentId: c.id, data: { revision: 2, before: "Name + role", after: "Name only" } });
+    await S.submitReview(dir);
+    await w.exited;
+
+    expect(run("update", dir, c.id, "--clear-proposal").stdout.trim()).toBe(`${c.id} agent=prepared`);
+    expect((await S.readComment(dir, c.id)).agent.proposal).toBeNull();
+  }, 60_000);
+});

@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import type { VideoStatus } from "./api.js";
 import { remapAnchor } from "./remap.js";
+import { resolveProposal } from "./script.js";
 import {
   SCHEMA_VERSION,
   Comment,
@@ -768,14 +769,38 @@ export async function setHumanStatus(reviewDir: string, id: string, status: Huma
   });
 }
 
-/** Agent updates its own fields. Allowed in any review state. */
+/**
+ * Agent updates its own fields. Allowed in any review state.
+ * `proposal` (BL-041) is validated against the review's frozen producer script (see `resolveProposal`); writing a
+ * different proposal bumps its `revision` (so an earlier acceptance no longer matches), the same one is a no-op for it,
+ * and null removes it. The frozen script itself is never touched.
+ */
 export async function updateCommentAgent(reviewDir: string, id: string, patch: AgentPatch): Promise<Comment> {
   const parsed = AgentPatch.parse(patch);
   return withLock(reviewDir, async () => {
     const r = Review.parse(await readJson(p.review(reviewDir)));
     const c = await readComment(reviewDir, id);
     const agent = { ...c.agent };
-    for (const [k, v] of Object.entries(parsed)) if (v !== undefined) (agent as any)[k] = v;
+    const { proposal: proposalInput, ...fields } = parsed;
+    for (const [k, v] of Object.entries(fields)) if (v !== undefined) (agent as any)[k] = v;
+    let proposalChanged = false;
+    if (proposalInput === null) {
+      proposalChanged = c.agent.proposal != null;
+      agent.proposal = null;
+    } else if (proposalInput !== undefined) {
+      if (c.human.status === "deleted") throw new StoreError("conflict", `comment ${id} was deleted by the reviewer`);
+      const script = r.script ? await readScript(reviewDir) : null;
+      if (!script) throw new StoreError("invalid", "this review has no frozen script from the producer, so there is nothing to propose a change to");
+      const res = resolveProposal(script, proposalInput);
+      if (!res.ok) throw new StoreError("invalid", `invalid proposal: ${res.error}`);
+      const prev = c.agent.proposal;
+      const same = prev && prev.before === proposalInput.before && prev.after === proposalInput.after && sameJson(prev.target, res.target);
+      if (!same) {
+        const revision = Math.max(prev?.revision ?? 0, c.human.acceptedProposal?.revision ?? 0) + 1;
+        agent.proposal = { revision, target: res.target, before: proposalInput.before, after: proposalInput.after, at: now() };
+        proposalChanged = true;
+      }
+    }
     // acting on a comment implies the agent has seen its current revision unless told otherwise
     if (parsed.status && parsed.seenRevision === undefined && parsed.status !== "pending") {
       agent.seenRevision = c.human.revision;
@@ -785,7 +810,52 @@ export async function updateCommentAgent(reviewDir: string, id: string, patch: A
     await atomicWriteJson(p.comment(reviewDir, id), next);
     await appendEventLocked(reviewDir, {
       type: "comment.agent_status", review: r.id, actor: "agent", commentId: id,
-      data: { status: agent.status, plan: agent.plan ?? null, reply: agent.reply ?? null, appliedIn: agent.appliedIn ?? null },
+      data: {
+        status: agent.status, plan: agent.plan ?? null, reply: agent.reply ?? null, appliedIn: agent.appliedIn ?? null,
+        proposal: agent.proposal ?? null, ...(proposalChanged ? { proposalChanged: true } : {}),
+      },
+    });
+    return next;
+  });
+}
+
+/** Deep equality of plain JSON values, independent of key order. */
+function sameJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a == null || b == null || typeof a !== "object" || typeof b !== "object") return (a ?? null) === (b ?? null);
+  const ka = Object.keys(a).filter((k) => (a as any)[k] != null), kb = Object.keys(b).filter((k) => (b as any)[k] != null);
+  return ka.length === kb.length && ka.every((k) => sameJson((a as any)[k], (b as any)[k]));
+}
+
+/** Review states in which the reviewer may accept a proposal: before the next version is delivered. */
+const ACCEPT_STATES: readonly ReviewState[] = ["reviewing", "submitted", "processing"];
+
+/**
+ * The reviewer accepts the agent's proposal on a comment (BL-041): records `human.acceptedProposal = {revision, at}`
+ * and emits `comment.proposal_accepted` (actor human) so the agent sees it by `watch`. `revision` must be the
+ * current proposal's (409 otherwise: the agent rewrote it meanwhile). Idempotent. Does not bump `human.revision`
+ * (the comment's content did not change) and never touches the frozen script: the change lands in the next version.
+ */
+export async function acceptProposal(reviewDir: string, id: string, revision: number): Promise<Comment> {
+  return withLock(reviewDir, async () => {
+    const r = Review.parse(await readJson(p.review(reviewDir)));
+    const c = await readComment(reviewDir, id);
+    if (!ACCEPT_STATES.includes(r.state)) {
+      throw new StoreError("conflict", `review is '${r.state}': the next version is already delivered, proposals can no longer be accepted`);
+    }
+    if (c.human.status === "deleted") throw new StoreError("conflict", `comment ${id} was deleted`);
+    const prop = c.agent.proposal;
+    if (!prop) throw new StoreError("conflict", `comment ${id} has no proposal`);
+    if (prop.revision !== revision) {
+      throw new StoreError("conflict", `the proposal changed (now revision ${prop.revision}, you accepted ${revision}): read it again`);
+    }
+    if (c.human.acceptedProposal?.revision === revision) return c;
+    const at = now();
+    const next: Comment = Comment.parse({ ...c, human: { ...c.human, acceptedProposal: { revision, at } }, updatedAt: at });
+    await atomicWriteJson(p.comment(reviewDir, id), next);
+    await appendEventLocked(reviewDir, {
+      type: "comment.proposal_accepted", review: r.id, actor: "human", commentId: id,
+      data: { revision, target: prop.target, before: prop.before, after: prop.after, body: c.body, time: c.anchor.time },
     });
     return next;
   });

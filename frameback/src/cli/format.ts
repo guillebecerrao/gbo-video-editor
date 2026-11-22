@@ -10,6 +10,12 @@ const quote = (text: string) => `"${truncate(text)}"`;
 
 type Data = Record<string, any>;
 
+/** `text s-hook/text "Every review round…" → "Every extra round…"` */
+function proposalText(p: Data): string {
+  const t = p.target ?? {};
+  return `${t.kind} ${t.id}${t.field ? `/${t.field}` : ""} ${quote(String(p.before ?? ""))} → ${quote(String(p.after ?? ""))}`;
+}
+
 function commentSummary(d: Data, reviewDir: string): string {
   const parts: string[] = [];
   if (d.priority || d.category) parts.push(`[${[d.priority, d.category].filter(Boolean).join("/")}]`);
@@ -45,9 +51,15 @@ export function formatEventText(ev: Event, reviewDir: string): string {
       detail = `human=${d.status}`;
       break;
     case "comment.agent_status":
-      detail = [`agent=${d.status}`, d.plan ? `plan=${quote(d.plan)}` : "", d.reply ? `reply=${quote(d.reply)}` : "", d.appliedIn ? `applied-in=${d.appliedIn}` : ""]
+      detail = [
+        `agent=${d.status}`, d.plan ? `plan=${quote(d.plan)}` : "", d.reply ? `reply=${quote(d.reply)}` : "", d.appliedIn ? `applied-in=${d.appliedIn}` : "",
+        d.proposalChanged ? (d.proposal ? `proposal=rev${d.proposal.revision} ${proposalText(d.proposal)}` : "proposal=removed") : "",
+      ]
         .filter(Boolean)
         .join(" ");
+      break;
+    case "comment.proposal_accepted":
+      detail = `proposal accepted rev=${d.revision} ${proposalText(d)}`;
       break;
     case "thread.message":
       detail = `${d.author}: ${quote(String(d.text ?? ""))}`;

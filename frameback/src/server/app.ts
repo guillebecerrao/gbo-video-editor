@@ -10,6 +10,7 @@ import {
   StoreError,
   VERSION,
   VideoInfo,
+  acceptProposal,
   addThreadMessage,
   computeWaveform,
   countComments,
@@ -101,6 +102,7 @@ const RegisterBody = z.object({
 });
 const StatusBody = z.object({ status: HumanStatus });
 const ThreadBody = z.object({ text: z.string().min(1) });
+const AcceptProposalBody = z.object({ revision: z.number().int().positive() });
 const VideoInfoBody = VideoInfo.omit({ file: true, fingerprint: true }).partial();
 
 type Handler = (req: Request, res: Response) => Promise<unknown> | unknown;
@@ -340,6 +342,12 @@ export function createApp(opts: AppOptions): express.Express {
 
   app.delete("/api/reviews/:rid/comments/:id", route(async (req, res) => {
     res.json(await setHumanStatus(entryOf(req).reviewDir, commentId(req), "deleted"));
+  }));
+
+  // BL-041: the reviewer accepts the agent's script change proposal (the frozen script never changes)
+  app.post("/api/reviews/:rid/comments/:id/accept-proposal", json, route(async (req, res) => {
+    const { revision } = AcceptProposalBody.parse(req.body);
+    res.json(await acceptProposal(entryOf(req).reviewDir, commentId(req), revision));
   }));
 
   app.post("/api/reviews/:rid/comments/:id/thread", json, route(async (req, res) => {

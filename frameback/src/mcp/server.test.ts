@@ -100,6 +100,23 @@ describe("frameback MCP server", () => {
     expect(stored.thread).toMatchObject([{ author: "agent", text: "Which side?" }]);
   });
 
+  it("writes a script change proposal (BL-041) and reports it in the compact view; a bad one is an error", async () => {
+    const { parseScript } = await import("../core/script.js");
+    const fix = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "core", "__fixtures__", "script", "proposal-v1.script.json");
+    const parsed = parseScript(await fs.readFile(fix, "utf8"));
+    if (!parsed.ok) throw new Error(parsed.errors.join("; "));
+    const v = path.join(tmp, "scripted_v1.mp4");
+    await fs.writeFile(v, "x");
+    const { dir: sd } = await S.openReview(v, { script: { script: parsed.script, status: "unverified" } });
+    const c = await S.createComment(sd, nc("sharper hook"));
+    const proposal = { target: { kind: "guideline", id: "g-palette" }, before: "Two accent colors max", after: "One accent color" };
+    const upd = (await call("frameback_update_comment", { review: sd, id: c.id, status: "prepared", proposal })).json();
+    expect(upd).toMatchObject({ proposal: { revision: 1, after: "One accent color", target: { kind: "guideline", scriptVersion: 1 } }, proposalAccepted: false });
+    const res = await client.callTool({ name: "frameback_update_comment", arguments: { review: sd, id: c.id, proposal: { ...proposal, before: "Three colors" } } });
+    expect(res.isError).toBe(true);
+    expect(JSON.stringify(res.content)).toMatch(/before does not match/);
+  });
+
   it("never reads a snapshot outside the review folder, and clamps a foreign sinceSeq", async () => {
     const c = await S.createComment(dir, nc("a"));
     const secret = path.join(tmp, "secret.txt");

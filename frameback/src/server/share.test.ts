@@ -158,6 +158,7 @@ describe("S1 · remote allowlist (peer with a valid key)", () => {
     expect(remoteAllowed("POST", "/api/reviews")).toBe(false);
     expect(remoteAllowed("GET", "/api/reviews")).toBe(true);
     expect(remoteAllowed("POST", "/api/reviews/x/video-info")).toBe(false);
+    expect(remoteAllowed("POST", "/api/reviews/x/comments/c-0001/accept-proposal")).toBe(true); // BL-041: reviewer action
     expect(remoteAllowed("GET", "/api/share")).toBe(false);
     expect(remoteAllowed("HEAD", "/media/x/video")).toBe(true);
     expect(remoteAllowed("POST", "/media/x/video")).toBe(false);

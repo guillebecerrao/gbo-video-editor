@@ -64,13 +64,24 @@ export function relativeReviewDir(reviewDir: string): string {
 
 export const WEBHOOK_QUOTE_MAX = 280;
 
-/** Event data with `target.quote` cut to 280 characters (the full text stays in the review; see PROTOCOL §8.6). */
+const cut = (v: unknown): unknown => {
+  if (typeof v !== "string") return v;
+  const chars = Array.from(v);
+  return chars.length <= WEBHOOK_QUOTE_MAX ? v : `${chars.slice(0, WEBHOOK_QUOTE_MAX - 1).join("")}…`;
+};
+
+/**
+ * Event data with `target.quote` cut to 280 characters (the full text stays in the review; see PROTOCOL §8.6), and
+ * likewise a proposal's `before` / `after` (`comment.proposal_accepted`, §8.7).
+ */
 export function truncateTargetQuote(data: Record<string, unknown>): Record<string, unknown> {
+  let out = data;
   const t = data.target as { quote?: unknown } | null | undefined;
-  if (!t || typeof t.quote !== "string") return data;
-  const chars = Array.from(t.quote);
-  if (chars.length <= WEBHOOK_QUOTE_MAX) return data;
-  return { ...data, target: { ...t, quote: `${chars.slice(0, WEBHOOK_QUOTE_MAX - 1).join("")}…` } };
+  if (t && typeof t.quote === "string" && cut(t.quote) !== t.quote) out = { ...out, target: { ...t, quote: cut(t.quote) } };
+  for (const k of ["before", "after"] as const) {
+    if (typeof data[k] === "string" && cut(data[k]) !== data[k]) out = { ...out, [k]: cut(data[k]) };
+  }
+  return out;
 }
 
 export function fireWebhook(ev: Event, reviewDir: string): void {

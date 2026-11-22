@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReviewBundle, ReviewSummary, Waveform } from "@core/api";
 import type { Comment, CommentPatch, HumanStatus, Review, ScriptTarget, TimeSpan, TimelineItem } from "@core/schema";
 import { resolveTargetTime } from "@core/script";
+import { canAcceptInState } from "./lib/script-proposals";
 import { api } from "./api/client";
 import { Composer, LockedComposer, type ComposerPayload } from "./components/Composer";
 import { ActionBar } from "./components/ActionBar";
@@ -293,6 +294,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   const scriptProps = {
     rid, script: bundle.script, status: bundle.scriptStatus, warnings: review.script?.warnings, timeline: bundle.timeline, fps, video, onSeek: seek,
     comments, editable, onComment: commentOnTarget, onFocusComment: showCommentFromScript, focus: scriptFocus,
+    onAcceptProposal: (id: string, revision: number) => void acceptProposal(id, revision), canAcceptProposals: canAcceptInState(review.state),
   };
 
   // ---- mutations
@@ -338,6 +340,11 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   const reply = async (id: string, text: string) => {
     const c = await guard(() => api.reply(rid, id, text));
     if (c) store.applyComment(c);
+  };
+  /** BL-041: the reviewer accepts a script change proposal (it lands in the next version; the frozen script stays) */
+  const acceptProposal = async (id: string, revision: number) => {
+    const c = await guard(() => api.acceptProposal(rid, id, revision));
+    if (c) { store.applyComment(c); toasts.info(`Accepted. The agent will apply it in the next version.`); }
   };
 
   const submit = async () => {
@@ -455,6 +462,8 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
       onStatus={setStatus}
       onReply={reply}
       embedded={mobile}
+      script={bundle.script}
+      onAcceptProposal={acceptProposal}
     />
   );
 

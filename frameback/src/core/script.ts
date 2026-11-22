@@ -7,6 +7,7 @@
  * - sectionWords: the transcript of each section, taken from the frozen timeline's `words` track (never duplicated).
  * - deriveRangesFromBeats / deriveAutoScript: placement and fallback built from the timeline.
  * - resolveTargetTime / validateTarget / findTarget / sectionAt: everything an anchor `target` needs.
+ * - proposalFields / resolveProposal: script change proposals (BL-041, PROTOCOL §8.7).
  */
 import { z } from "zod";
 import {
@@ -22,6 +23,7 @@ import {
   type ScriptRange,
   type ScriptSection,
   type ScriptStatus,
+  type ProposalInput,
   type ScriptTarget,
   type TimeSpan,
   type Timeline,
@@ -524,4 +526,82 @@ function findQuote(words: TimelineItem[], quote: string): TimeSpan | null {
     return { start: words[i].start, end: last.end ?? last.start };
   }
   return null;
+}
+
+// --------------------------------------------------------------- proposals ----
+
+/** The texts a proposal on `target` may replace, as `[field, value]`, in display order (only non-empty ones). */
+export function proposalFields(script: Script, target: Pick<ScriptTarget, "kind" | "id" | "field">): [string, string][] {
+  const obj = findTarget(script, target);
+  if (!obj) return [];
+  const pick = (pairs: [string, string | null | undefined][]) => pairs.filter((p): p is [string, string] => !!p[1]);
+  switch (obj.kind) {
+    case "section":
+      if (target.kind === "text") return target.field ? pick([[target.field, obj.section[target.field]]]) : [];
+      return pick([["title", obj.section.title], ["purpose", obj.section.purpose], ["text", obj.section.text]]);
+    case "animation":
+      return pick([["label", obj.animation.label], ["text", obj.animation.text]]);
+    case "decision":
+      return pick([["text", obj.decision.text]]);
+    case "guideline":
+      return pick([["text", obj.guideline.text]]);
+    case "direction":
+      return pick([["text", obj.direction.text]]);
+  }
+}
+
+/** Where a proposal's `before` sits in the frozen script: the field and its UTF-16 offsets; null if it is not there. */
+export function locateProposal(script: Script, p: { target: Pick<ScriptTarget, "kind" | "id" | "field">; before: string }): { field: string; start: number; end: number } | null {
+  for (const [field, value] of proposalFields(script, p.target)) {
+    if (p.before === "") return { field, start: value.length, end: value.length };
+    const i = value.indexOf(p.before);
+    if (i >= 0) return { field, start: i, end: i + p.before.length };
+  }
+  return null;
+}
+
+const firstChars = (s: string, n: number) => Array.from(s).slice(0, n).join("");
+
+/**
+ * Validate a proposal against the review's frozen (producer) script and complete its target (BL-041).
+ * Rules: the target exists (same rule as `invalid_target`); `transcript` targets are refused (the transcript is what
+ * was said, a proposal changes the written script: target the section `text` instead); `after` differs from
+ * `before`; and `before` is the current text of the target or an exact part of it ("" = an addition). A `before`
+ * that does not match is REJECTED, not warned: the UI places the suggestion by finding `before` in the frozen text,
+ * so a mismatch could not be shown in place and would mislead the reviewer.
+ * The completed target gets `scriptVersion`, a `label` and, for `text`, `quote` (the replaced text, ≤ 500) and
+ * `offsets`.
+ */
+export function resolveProposal(script: Script, input: ProposalInput): { ok: true; target: ScriptTarget } | { ok: false; error: string } {
+  const t = input.target;
+  const fail = (error: string) => ({ ok: false as const, error });
+  if (t.kind === "transcript") return fail("a proposal cannot target the transcript (what was said): target the section text (kind text, field text) instead");
+  if (t.kind === "text" && t.field == null) return fail("kind=text requires field (title | purpose | text)");
+  if (t.kind !== "text" && t.field != null) return fail("field is only allowed for kind=text");
+  if (input.after === input.before) return fail("after is the same as before: nothing to propose");
+  const obj = findTarget(script, t);
+  if (!obj) return fail(`${t.kind} "${t.id}" does not exist in script version ${script.version}`);
+  const fields = proposalFields(script, t);
+  if (t.kind === "text" && !fields.length) return fail(`section "${t.id}" has no ${t.field}`);
+  const at = locateProposal(script, { target: t, before: input.before });
+  if (!at) {
+    const where = t.kind === "text" ? `${t.field} of section "${t.id}"` : `text of ${t.kind} "${t.id}"`;
+    return fail(`before does not match the frozen script: it must be the current ${where} (or an exact part of it), copied exactly`);
+  }
+  const label =
+    t.label ??
+    (obj.kind === "section" ? obj.section.title : obj.kind === "animation" ? obj.animation.label : null);
+  const target: ScriptTarget = { kind: t.kind, id: t.id, scriptVersion: script.version, ...(label ? { label: firstChars(label, SCRIPT_LIMITS.label) } : {}) };
+  if (t.kind === "text") {
+    const value = fields[0][1];
+    target.field = t.field;
+    if (input.before) {
+      target.quote = firstChars(input.before, SCRIPT_LIMITS.quote);
+      target.offsets = { start: at.start, end: at.end };
+    } else {
+      target.quote = t.quote ?? firstChars(value, SCRIPT_LIMITS.quote);
+    }
+  }
+  const problem = validateTarget(script, target);
+  return problem ? fail(problem) : { ok: true, target };
 }

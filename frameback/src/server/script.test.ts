@@ -224,3 +224,32 @@ describe("script versions (BL-042)", () => {
     expect(list.versions.map((v) => v.id)).toEqual(["final_v2", "original"]);
   });
 });
+
+describe("BL-041 · script change proposals over HTTP", () => {
+  it("the bundle carries the proposal; accept-proposal records it (409 on a stale revision) and the frozen script stays", async () => {
+    const v = await video(await fixture("proposal-v1.script.json"), "final_v1");
+    const { rid } = await register(v);
+    const dir = path.join(path.dirname(v), "review", "final_v1");
+    const created = (await (await api(`/api/reviews/${rid}/comments`, {
+      comment: { anchor: { target: { kind: "section", id: "s-hook" } }, category: "other", body: "Sharper hook" },
+    })).json()) as Comment;
+    const frozen = await fs.readFile(path.join(dir, "script.json"), "utf8");
+    await S.updateCommentAgent(dir, created.id, {
+      status: "prepared",
+      proposal: { target: { kind: "text", id: "s-hook", field: "text" }, before: "costs you a day", after: "<b>burns</b> a full day" },
+    });
+    const b = await bundle(rid);
+    expect(b.comments.find((c) => c.id === created.id)?.agent.proposal).toMatchObject({ revision: 1, after: "<b>burns</b> a full day" });
+
+    const stale = await api(`/api/reviews/${rid}/comments/${created.id}/accept-proposal`, { revision: 2 });
+    expect(stale.status).toBe(409);
+    const bad = await api(`/api/reviews/${rid}/comments/${created.id}/accept-proposal`, { revision: "1" });
+    expect(bad.status).toBe(400);
+    const ok = await api(`/api/reviews/${rid}/comments/${created.id}/accept-proposal`, { revision: 1 });
+    expect(ok.status).toBe(200);
+    expect(((await ok.json()) as Comment).human.acceptedProposal?.revision).toBe(1);
+    expect((await S.readEvents(dir)).at(-1)).toMatchObject({ type: "comment.proposal_accepted", actor: "human", commentId: created.id });
+    expect(await fs.readFile(path.join(dir, "script.json"), "utf8")).toBe(frozen);
+    expect((await bundle(rid)).script?.sections.find((s) => s.id === "s-hook")?.text).toBe("Every review round costs you a day.");
+  });
+});

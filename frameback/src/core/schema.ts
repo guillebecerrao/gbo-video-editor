@@ -28,6 +28,7 @@ export const EVENT_TYPES = [
   "comment.deleted",
   "comment.human_status",
   "comment.agent_status",
+  "comment.proposal_accepted",
   "thread.message",
   "review.submitted",
   "review.state",
@@ -180,7 +181,7 @@ export const ThreadMessage = z.object({
 
 /**
  * A point change the agent proposes for the NEXT version of the script, attached to a comment (the frozen script is
- * never edited). Reserved for the proposals slice: no Frameback command writes it yet.
+ * never edited). Written with `AgentPatch.proposal` (BL-041): Frameback fills `revision`, `at` and completes `target`.
  */
 export const ScriptProposal = z.object({
   /** starts at 1; the agent increments it every time it rewrites the proposal */
@@ -193,7 +194,7 @@ export const ScriptProposal = z.object({
   at: Iso,
 });
 
-/** The reviewer accepted a proposal; `revision` ties the acceptance to the exact proposal text. Reserved, see above. */
+/** The reviewer accepted a proposal; `revision` ties the acceptance to the exact proposal text. */
 export const ProposalAcceptance = z.object({
   revision: z.number().int().positive(),
   at: Iso,
@@ -201,7 +202,7 @@ export const ProposalAcceptance = z.object({
 
 export const AgentFields = z.object({
   status: AgentStatus,
-  /** optional script change proposal (reserved; see ScriptProposal) */
+  /** optional script change proposal (see ScriptProposal, docs/PROTOCOL.md §8.7) */
   proposal: ScriptProposal.nullable().optional(),
   plan: z.string().nullable().optional(),
   reply: z.string().nullable().optional(),
@@ -240,7 +241,7 @@ export const Comment = z.object({
     status: HumanStatus,
     /** increments on every human edit of body/anchor/category/action/priority (starts at 1) */
     revision: z.number().int().positive(),
-    /** the reviewer accepted `agent.proposal` (reserved; see ProposalAcceptance) */
+    /** the reviewer accepted `agent.proposal` (see ProposalAcceptance) */
     acceptedProposal: ProposalAcceptance.nullable().optional(),
   }),
   agent: AgentFields,
@@ -266,9 +267,30 @@ export const CommentPatch = z.object({
   body: z.string().trim().min(1).optional(),
 });
 
+/**
+ * What the agent sends to write a proposal (BL-041). `target` may be given loosely (`kind`, `id`, `field` for text):
+ * Frameback validates it against the review's frozen script and completes `quote`, `offsets`, `label` and
+ * `scriptVersion`. `before` must be the current text of the target, or an exact part of it ("" = an addition).
+ */
+export const ProposalInput = z.object({
+  target: z.object({
+    kind: ScriptTargetKind,
+    id: ScriptObjectId,
+    field: ScriptTextField.nullable().optional(),
+    quote: plainText(SCRIPT_LIMITS.quote).min(1).nullable().optional(),
+    offsets: z.object({ start: z.number().int().nonnegative(), end: z.number().int().nonnegative() }).nullable().optional(),
+    label: plainText(SCRIPT_LIMITS.label).nullable().optional(),
+    scriptVersion: z.number().int().positive().nullable().optional(),
+  }),
+  before: plainText(SCRIPT_LIMITS.proposalText),
+  after: plainText(SCRIPT_LIMITS.proposalText),
+});
+
 /** Agent-editable fields. */
 export const AgentPatch = z.object({
   status: AgentStatus.optional(),
+  /** write (or rewrite: revision + 1) the script change proposal; null removes it */
+  proposal: ProposalInput.nullable().optional(),
   seenRevision: z.number().int().nonnegative().nullable().optional(),
   plan: z.string().nullable().optional(),
   reply: z.string().nullable().optional(),
@@ -556,6 +578,7 @@ export type ScriptTextField = z.infer<typeof ScriptTextField>;
 export type ScriptTarget = z.infer<typeof ScriptTarget>;
 export type ScriptProposal = z.infer<typeof ScriptProposal>;
 export type ProposalAcceptance = z.infer<typeof ProposalAcceptance>;
+export type ProposalInput = z.infer<typeof ProposalInput>;
 export type ScriptSource = z.infer<typeof ScriptSource>;
 export type ScriptStatus = z.infer<typeof ScriptStatus>;
 export type DecisionStatus = z.infer<typeof DecisionStatus>;
