@@ -21,6 +21,7 @@ import {
 } from "./share.js";
 
 export { Registry } from "./registry.js";
+export { ProjectIndex } from "./projects.js";
 export type { RegistryEntry } from "./registry.js";
 export { assertVideoFile, prepareReview, splitVersion, InvalidVideoError, VideoChangedError } from "./prepare.js";
 
@@ -36,6 +37,8 @@ export interface StartServerOptions {
   shareTtlHours?: number;
   /** tests: use this network plan instead of detecting interfaces and Tailscale */
   shareNetwork?: ShareNetwork;
+  /** projects root (EP-006); default: FRAMEBACK_ROOT. Without one the project API reports `root.configured: false` */
+  root?: string;
 }
 
 export interface RunningServer {
@@ -94,6 +97,7 @@ export async function startServer(opts: StartServerOptions = {}): Promise<Runnin
     webDir: opts.serveWeb === false ? undefined : findWebDir(),
     dev: opts.dev,
     share: cfg,
+    root: opts.root ?? (process.env.FRAMEBACK_ROOT || undefined),
     shareLinks: net && cfg ? (rid) => shareLinks(net!.links, port, cfg.key, rid) : undefined,
   });
 
