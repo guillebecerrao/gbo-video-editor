@@ -21,11 +21,14 @@ import {
   AgentPatch,
   Review,
   Event,
+  Script,
+  SCRIPT_LIMITS,
   type Actor,
   type AgentStatus,
   type EventType,
   type HumanStatus,
   type ReviewState,
+  type ScriptStatus,
   type Timeline,
   type VideoFingerprint,
   type VideoInfo,
@@ -36,6 +39,7 @@ import {
 export const REVIEW_DIR_NAME = "review";
 export const REVIEW_FILE = "review.json";
 export const TIMELINE_FILE = "timeline.json";
+export const SCRIPT_FILE = "script.json";
 export const EVENTS_FILE = "events.ndjson";
 const SEQ_FILE = ".seq";
 const LOCK_DIR = ".lock";
@@ -64,6 +68,7 @@ export async function resolveReviewDir(arg: string): Promise<string> {
 export const p = {
   review: (dir: string) => path.join(dir, REVIEW_FILE),
   timeline: (dir: string) => path.join(dir, TIMELINE_FILE),
+  script: (dir: string) => path.join(dir, SCRIPT_FILE),
   events: (dir: string) => path.join(dir, EVENTS_FILE),
   comments: (dir: string) => path.join(dir, "comments"),
   comment: (dir: string, id: string) => path.join(dir, "comments", `${id}.json`),
@@ -252,6 +257,15 @@ export interface FrozenTimeline {
   warnings?: string[];
 }
 
+/** A resolved script ready to freeze (see resolveScript in script-source.ts). */
+export interface FrozenScript {
+  script: Script;
+  status: ScriptStatus;
+  sourceFile?: string | null; // absolute path of the sidecar used
+  sourceMtime?: string | null;
+  warnings?: string[];
+}
+
 export interface OpenReviewOptions {
   /** metadata known about the video (duration/fps/size); merged into review.video */
   videoInfo?: Partial<Omit<VideoInfo, "file">>;
@@ -259,6 +273,10 @@ export interface OpenReviewOptions {
   timeline?: FrozenTimeline | null;
   /** re-freeze `timeline` into an existing review (explicit --edl / --timeline); the timeline is advisory */
   refreshTimeline?: boolean;
+  /** resolved script to freeze into the review dir — used when the review is created, or when `refreshScript` is set */
+  script?: FrozenScript | null;
+  /** re-freeze `script` into an existing review (explicit --script); advisory, like the timeline */
+  refreshScript?: boolean;
   /** stem of the version this review was carried from */
   previous?: string | null;
 }
@@ -295,8 +313,24 @@ export async function openReview(videoPath: string, opts: OpenReviewOptions = {}
         warnings: tl.warnings ?? [],
       };
     };
+    const freezeScript = async (sc: FrozenScript): Promise<NonNullable<Review["script"]>> => {
+      await atomicWriteJson(p.script(dir), sc.script);
+      return {
+        file: SCRIPT_FILE,
+        sourceFile: sc.sourceFile ? relToReview(dir, sc.sourceFile) : null,
+        sourceMtime: sc.sourceMtime ?? null,
+        status: sc.status,
+        warnings: sc.warnings ?? [],
+        scriptId: sc.script.scriptId,
+        version: sc.script.version,
+      };
+    };
     if (await exists(p.review(dir))) {
       let review = Review.parse(await readJson(p.review(dir)));
+      if (opts.refreshScript && opts.script) {
+        review = { ...review, script: await freezeScript(opts.script), updatedAt: now() };
+        await atomicWriteJson(p.review(dir), review);
+      }
       if (opts.refreshTimeline && opts.timeline) {
         review = { ...review, timeline: await freeze(opts.timeline), updatedAt: now() };
         await atomicWriteJson(p.review(dir), review);
@@ -318,6 +352,8 @@ export async function openReview(videoPath: string, opts: OpenReviewOptions = {}
     if (opts.timeline) {
       timelineRef = await freeze(opts.timeline);
     }
+    let scriptRef: Review["script"] = null;
+    if (opts.script) scriptRef = await freezeScript(opts.script);
     const review: Review = Review.parse({
       schemaVersion: SCHEMA_VERSION,
       id: path.basename(dir),
@@ -330,6 +366,7 @@ export async function openReview(videoPath: string, opts: OpenReviewOptions = {}
         fingerprint: await fingerprintVideo(videoPath).catch(() => null),
       },
       timeline: timelineRef,
+      script: scriptRef,
       state: "reviewing",
       round: 1,
       previous: opts.previous ?? null,
@@ -417,6 +454,21 @@ export async function readTimeline(reviewDir: string): Promise<Timeline | null> 
     const file = insideReview(reviewDir, r.timeline.file);
     if (!file) return null;
     return await readJson<Timeline>(file);
+  } catch {
+    return null;
+  }
+}
+
+/** The frozen script of a review, or null (none, unreadable, over the size limit or invalid). */
+export async function readScript(reviewDir: string): Promise<Script | null> {
+  const r = await readReview(reviewDir);
+  if (!r.script) return null;
+  try {
+    const file = insideReview(reviewDir, r.script.file);
+    if (!file) return null;
+    if ((await fs.stat(file)).size > SCRIPT_LIMITS.maxBytes) return null;
+    const parsed = Script.safeParse(await readJson(file));
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }

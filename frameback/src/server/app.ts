@@ -23,6 +23,10 @@ import {
   readReview,
   checkVideo,
   readTimeline,
+  readScript,
+  deriveAutoScript,
+  validateTarget,
+  type ScriptTarget,
   reopenReview,
   setHumanStatus,
   setSnapshot,
@@ -79,7 +83,7 @@ const LOCAL_HOST = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/;
 const DEV_ORIGIN = new RegExp(`^http://(127\\.0\\.0\\.1|localhost|\\[::1\\]):${DEV_UI_PORT}$`);
 
 class HttpError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public code?: string) {
     super(message);
   }
 }
@@ -88,6 +92,8 @@ const RegisterBody = z.object({
   video: z.string().min(1),
   edl: z.string().optional(),
   timeline: z.string().optional(),
+  script: z.string().optional(),
+  noScript: z.boolean().optional(),
   carry: z.boolean().optional(),
   force: z.boolean().optional(),
 });
@@ -201,16 +207,17 @@ export function createApp(opts: AppOptions): express.Express {
 
   app.post("/api/reviews", json, route(async (req, res) => {
     const body = RegisterBody.parse(req.body);
-    const { entry, prepared } = await registry.register(body.video, { edlPath: body.edl, timelinePath: body.timeline, carry: body.carry, force: body.force });
+    const { entry, prepared } = await registry.register(body.video, { edlPath: body.edl, timelinePath: body.timeline, scriptPath: body.script, noScript: body.noScript, carry: body.carry, force: body.force });
     const response: RegisterReviewResponse = { ...(await summary(entry)), carried: prepared.carried, warnings: prepared.warnings };
     res.json(response);
   }));
 
   app.get("/api/reviews/:rid", route(async (req, res) => {
     const entry = entryOf(req);
-    const [review, timeline, comments, seq] = await Promise.all([
+    const [review, timeline, script, comments, seq] = await Promise.all([
       readReview(entry.reviewDir),
       readTimeline(entry.reviewDir),
+      readScript(entry.reviewDir),
       listComments(entry.reviewDir),
       lastSeq(entry.reviewDir),
     ]);
@@ -220,6 +227,8 @@ export function createApp(opts: AppOptions): express.Express {
       videoUrl: `/media/${entry.rid}/video`,
       videoName: path.basename(entry.videoPath),
       timeline,
+      script,
+      scriptStatus: script ? review.script?.status ?? null : null,
       comments,
       lastSeq: seq,
       versions: await listVersions(entry, registry),
@@ -294,7 +303,8 @@ export function createApp(opts: AppOptions): express.Express {
     const comment = NewComment.parse(body?.comment);
     const snapshot = decodeSnapshot(body?.snapshotDataUrl);
     assertAnchorFits(comment.anchor, (await readReview(entry.reviewDir)).video.duration);
-    res.json(await createComment(entry.reviewDir, comment, { snapshot }));
+    if (comment.anchor.target) await assertTargetExists(entry.reviewDir, comment.anchor.target);
+    res.status(201).json(await createComment(entry.reviewDir, comment, { snapshot }));
   }));
 
   app.patch("/api/reviews/:rid/comments/:id", json, route(async (req, res) => {
@@ -385,7 +395,7 @@ export function createApp(opts: AppOptions): express.Express {
 // ----------------------------------------------------------------- helpers ----
 
 function toHttpError(err: unknown): { status: number; body: { error: string; code?: string } } {
-  if (err instanceof HttpError) return { status: err.status, body: { error: err.message } };
+  if (err instanceof HttpError) return { status: err.status, body: err.code ? { error: err.message, code: err.code } : { error: err.message } };
   if (err instanceof StoreError) {
     const status = err.code === "not_found" ? 404 : err.code === "conflict" ? 409 : 400;
     return { status, body: { error: err.message, code: err.code } };
@@ -441,6 +451,14 @@ function assertAnchorFits(anchor: NewComment["anchor"], duration: number | null 
   if (r && r.shape === "rect" && (r.x + r.w > 1.0001 || r.y + r.h > 1.0001)) {
     throw new HttpError(400, "region extends outside the frame (x+w and y+h must be <= 1)");
   }
+}
+
+/** The target must exist in the review's frozen script (or, without one, in the auto-script the UI derives). */
+async function assertTargetExists(reviewDir: string, target: ScriptTarget): Promise<void> {
+  const script = (await readScript(reviewDir)) ?? deriveAutoScript(await readTimeline(reviewDir));
+  if (!script) throw new HttpError(400, "this review has no script, so a script target cannot be used", "invalid_target");
+  const problem = validateTarget(script, target);
+  if (problem) throw new HttpError(400, problem, "invalid_target");
 }
 
 async function sendRegisteredFile(res: Response, file: string): Promise<void> {

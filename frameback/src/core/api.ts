@@ -11,9 +11,10 @@
  *  GET    /api/reviews/:rid                        -> ReviewBundle
  *  GET    /api/reviews/:rid/video-status           -> VideoStatus                (has the file changed since it was opened?)
  *  GET    /api/reviews/:rid/timeline               -> Timeline | null
+ *                                                     (the frozen script travels inside ReviewBundle: `script`, `scriptStatus`)
  *  GET    /api/reviews/:rid/comments               -> Comment[]                  (non-deleted)
  *  GET    /api/reviews/:rid/comments/:id           -> Comment
- *  POST   /api/reviews/:rid/comments   CreateCommentRequest (JSON, limit 15 MB) -> Comment
+ *  POST   /api/reviews/:rid/comments   CreateCommentRequest (JSON, limit 15 MB) -> 201 Comment  (400 code `invalid_target` when anchor.target does not exist in the review's script)
  *  PATCH  /api/reviews/:rid/comments/:id   CommentPatch            -> Comment     (human fields only)
  *  PUT    /api/reviews/:rid/comments/:id/snapshot  (image/jpeg body) -> Comment
  *  POST   /api/reviews/:rid/comments/:id/status  {status: HumanStatus} -> Comment (verified|reopened|resolved_by_human|open)
@@ -40,9 +41,9 @@
  * src/server/share.ts: read the review, comment, submit, reopen); anything else is 403. For them `reviewDir` is left
  * out of ReviewSummary and absolute paths are removed from error messages.
  */
-import type { Comment, Review, Timeline, VideoInfo, VideoFingerprint, HumanStatus, CommentPatch, NewComment, Event } from "./schema.js";
+import type { Comment, Review, Script, ScriptStatus, Timeline, VideoInfo, VideoFingerprint, HumanStatus, CommentPatch, NewComment, Event } from "./schema.js";
 
-export type { Comment, Review, Timeline, VideoInfo, HumanStatus, CommentPatch, NewComment, Event };
+export type { Comment, Review, Script, ScriptStatus, Timeline, VideoInfo, HumanStatus, CommentPatch, NewComment, Event };
 
 export interface VideoStatus {
   /** the file under the review's video path no longer matches what was opened */
@@ -81,6 +82,10 @@ export interface ReviewBundle {
   videoUrl: string; // "/media/<rid>/video"
   videoName: string;
   timeline: Timeline | null;
+  /** the frozen (resolved) script of this version; null when the review has none (the UI may derive an auto-script) */
+  script: Script | null;
+  /** did the script match the video when it was frozen? null when there is no script */
+  scriptStatus: ScriptStatus | null;
   comments: Comment[];
   lastSeq: number;
   /** sibling versions found next to the video (same stem without _vN suffix), oldest first */
@@ -104,6 +109,10 @@ export interface RegisterReviewRequest {
   /** explicit EDL / timeline sidecar (same as `frameback open --edl/--timeline`) */
   edl?: string;
   timeline?: string;
+  /** explicit script sidecar (same as `frameback open --script`); re-freezes an existing review's script */
+  script?: string;
+  /** `frameback open --no-script` */
+  noScript?: boolean;
   /** false disables carrying comments over from the previous `_vN` version (default true) */
   carry?: boolean;
   /** accept a video that changed since it was opened (`frameback open --force`) */

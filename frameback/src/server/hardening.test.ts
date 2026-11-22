@@ -51,7 +51,7 @@ describe("hardening", () => {
     expect((await post(ok, "data:image/jpeg;base64,@@@")).status).toBe(400); // not base64
     expect((await post({ ...ok, body: "   " })).status).toBe(400);
     expect((await post({ ...ok, anchor: { region: { shape: "rect", x: 0.9, y: 0, w: 0.9, h: 0.1 }, time: { start: 1 } } })).status).toBe(400);
-    expect((await post(ok, dataUrl)).status).toBe(200);
+    expect((await post(ok, dataUrl)).status).toBe(201);
     await api("/api/reviews/clip/video-info", { method: "POST", json: { duration: 10 } });
     expect((await post({ ...ok, anchor: { time: { start: 99999 } } })).status).toBe(400);
   });

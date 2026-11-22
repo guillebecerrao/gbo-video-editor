@@ -11,6 +11,9 @@ import {
   resolveTimeline,
   reviewDirForVideo,
   readReview,
+  readTimeline,
+  resolveScript,
+  fingerprintVideo,
   reviewExists,
   type Review,
 } from "../core/index.js";
@@ -20,6 +23,10 @@ export const VIDEO_EXTENSIONS = [".mp4", ".mov", ".m4v", ".webm", ".mkv"] as con
 export interface PrepareOptions {
   timelinePath?: string;
   edlPath?: string;
+  /** explicit script sidecar (`--script`): also re-freezes the script of an existing review */
+  scriptPath?: string;
+  /** `--no-script`: do not look for or freeze a script */
+  noScript?: boolean;
   /** carry comments over from the previous version when this review is new (default true) */
   carry?: boolean;
   /** accept a video that changed since it was opened for review (`frameback open --force`) */
@@ -122,7 +129,27 @@ export async function prepareReview(videoPath: string, opts: PrepareOptions = {}
       ? null
       : await resolveTimeline(video, { timelinePath: opts.timelinePath, edlPath: opts.edlPath, videoDuration: videoInfo?.duration });
 
-  const { dir, review, created } = await openReview(video, { videoInfo, timeline, refreshTimeline: explicitTimeline });
+  // script: explicit --script always (re-)freezes; otherwise only when the review is created
+  const explicitScript = Boolean(opts.scriptPath) && !opts.noScript;
+  let script: Awaited<ReturnType<typeof resolveScript>> = { frozen: null, warnings: [] };
+  if (!opts.noScript && (!existing || explicitScript)) {
+    const timelineForScript = timeline?.timeline ?? (existing ? await readTimeline(reviewDirForVideo(video)).catch(() => null) : null);
+    const hash = (await fingerprintVideo(video).catch(() => null))?.hash ?? null;
+    script = await resolveScript(video, {
+      scriptPath: opts.scriptPath,
+      timeline: timelineForScript,
+      videoDuration: videoInfo?.duration ?? null,
+      videoHash: hash,
+    });
+  }
+
+  const { dir, review, created } = await openReview(video, {
+    videoInfo,
+    timeline,
+    refreshTimeline: explicitTimeline,
+    script: script.frozen,
+    refreshScript: explicitScript,
+  });
   let current = review;
   const warnings: string[] = [];
   if (!created) {
@@ -147,5 +174,5 @@ export async function prepareReview(videoPath: string, opts: PrepareOptions = {}
       current = await readReview(dir); // carryComments records `previous`
     }
   }
-  return { dir, review: current, created, carried, warnings: [...(current.timeline?.warnings ?? []), ...extra, ...warnings] };
+  return { dir, review: current, created, carried, warnings: [...(current.timeline?.warnings ?? []), ...script.warnings, ...extra, ...warnings] };
 }

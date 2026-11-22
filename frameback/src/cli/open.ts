@@ -12,6 +12,10 @@ export interface OpenCommandOptions {
   open: boolean;
   edl?: string;
   timeline?: string;
+  /** explicit script sidecar; re-freezes an existing review's script */
+  script?: string;
+  /** commander turns `--no-script` into script === false */
+  noScript?: boolean;
   carry: boolean;
   force?: boolean;
   dev?: boolean;
@@ -127,6 +131,8 @@ export async function openCommand(videoArg: string, opts: OpenCommandOptions): P
     video,
     edl: opts.edl ? path.resolve(opts.edl) : undefined,
     timeline: opts.timeline ? path.resolve(opts.timeline) : undefined,
+    script: opts.script ? path.resolve(opts.script) : undefined,
+    noScript: opts.noScript || undefined,
     carry: opts.carry,
     force: opts.force,
   };
@@ -181,7 +187,7 @@ export async function openCommand(videoArg: string, opts: OpenCommandOptions): P
       }
       let result;
       try {
-        result = await server.registry.register(video, { edlPath: request.edl, timelinePath: request.timeline, carry: opts.carry, force: opts.force });
+        result = await server.registry.register(video, { edlPath: request.edl, timelinePath: request.timeline, scriptPath: request.script, noScript: request.noScript, carry: opts.carry, force: opts.force });
       } catch (e) {
         await server.close(); // never leave an empty server (and a taken port) behind
         throw e;
