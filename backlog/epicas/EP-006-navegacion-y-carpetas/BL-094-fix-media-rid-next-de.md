@@ -5,7 +5,7 @@ tipo: fix
 via: mantenimiento
 acepta: null
 padre: EP-006
-estado: aprobado
+estado: en-curso
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -14,7 +14,7 @@ riesgo: null          # bajo | medio | alto
 puntaje: null
 toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: []
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "bl094", worktree: "../gbo-video-editor-bl094", rama: "fix/bl-094-next-tras-archivar"}
 lote: null
 trazabilidad: {objetivo: null, origen: "gbo-video-method-b8 2026-11-22 (prueba 0.5.0 contra main a977a69)", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -23,6 +23,7 @@ release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: aprobado, fecha: 2026-11-22T20:19}
+  - {estado: en-curso, fecha: 2026-11-22T20:19}
 ---
 
 ## Problema / intención
