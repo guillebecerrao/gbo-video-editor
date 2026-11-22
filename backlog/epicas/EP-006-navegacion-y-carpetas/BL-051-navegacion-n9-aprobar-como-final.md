@@ -5,7 +5,7 @@ tipo: historia
 via: apuesta
 acepta: "Guillermo"
 padre: EP-006
-estado: aprobado
+estado: en-curso
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -14,7 +14,7 @@ riesgo: null          # bajo | medio | alto
 puntaje: null
 toca: ["frameback/src/server/finals.ts", "frameback/src/server/finals.test.ts", "frameback/src/server/app.ts", "frameback/src/core/project.ts", "frameback/web/src/components/ApproveFinalDialog.tsx", "frameback/web/src/components/TopBar.tsx", "frameback/web/src/components/FilesView.tsx"]              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: [BL-044, BL-045, BL-048]
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "bl051", worktree: "../gbo-video-editor-bl051", rama: "feat/bl-051-aprobar-final"}
 lote: nav-1
 trazabilidad: {objetivo: null, origen: "SPEC EP-006, decisiones de Guillermo 2026-11-22", evidencia: [], spec: "backlog/epicas/EP-006-navegacion-y-carpetas/SPEC.md"}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -24,6 +24,7 @@ resultado: {senal: "Guillermo declara final un video desde el teléfono y lo enc
 historial:
   - {estado: propuesto, fecha: 2026-11-22T10:56}
   - {estado: aprobado, fecha: 2026-11-22T13:24, por: "Guillermo"}
+  - {estado: en-curso, fecha: 2026-11-22T17:54}
 ---
 
 ## Problema / intención

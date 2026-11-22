@@ -30,7 +30,7 @@ historial:
 
 ## Problema / intención
 
-Las cookies no distinguen puerto. `frameback_owner` y `frameback_share` son las mismas para todos los servidores Frameback en el mismo host (p. ej. 4747, 4748 y 4749 en 100.x.y.z). Al abrir el link de otro servidor, la cookie se reemplaza; al volver a la primera pestaña, la cookie no coincide, el servidor la borra, cuenta un intento fallido y responde 401 ("This review is private"). Reproducido el 2026-11-22: 4749 da 200, visitar el link de dueño de 4748 y volver deja a 4749 en 401.
+Las cookies no distinguen puerto. `frameback_owner` y `frameback_share` son las mismas para todos los servidores Frameback en el mismo host (p. ej. 4747, 4748 y 4749 en <ip-tailscale>). Al abrir el link de otro servidor, la cookie se reemplaza; al volver a la primera pestaña, la cookie no coincide, el servidor la borra, cuenta un intento fallido y responde 401 ("This review is private"). Reproducido el 2026-11-22: 4749 da 200, visitar el link de dueño de 4748 y volver deja a 4749 en 401.
 
 ## Resultado esperado
 

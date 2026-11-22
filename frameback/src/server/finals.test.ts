@@ -186,6 +186,22 @@ describe("AC1 · approve copies to final/ (+ .srt), writes the pointer and a log
   });
 });
 
+describe("stale temp copies", () => {
+  it("the next approval sweeps temp copies older than 24 h left by a crash; fresh ones and other dot-files stay", async () => {
+    await put("final/.demo_calle_reel_final.mp4.0123456789abcdef.tmp", "old");
+    await put("final/.demo_calle_reel_final.mp4.fedcba9876543210.tmp", "fresh");
+    await put("final/.keepme", "x");
+    const old = (Date.now() - 25 * 3_600_000) / 1000;
+    await fs.utimes(P("final/.demo_calle_reel_final.mp4.0123456789abcdef.tmp"), old, old);
+    const port = await local();
+    expect((await approve(port, { file: V07 })).status).toBe(200);
+    const names = await ls("final");
+    expect(names).not.toContain(".demo_calle_reel_final.mp4.0123456789abcdef.tmp");
+    expect(names).toContain(".demo_calle_reel_final.mp4.fedcba9876543210.tmp");
+    expect(names).toContain(".keepme");
+  });
+});
+
 describe("AC2 · re-approving moves the previous copy to final/.previous/<iso>/ (nothing is deleted)", () => {
   it("v06 then v07: the v06 copy and its .srt move to .previous; the pointer and log name it", async () => {
     let t = Date.parse("2026-11-22T10:00:00.000Z");

@@ -708,13 +708,18 @@ Served only when a root is configured (`frameback serve --root <dir>` or `FRAMEB
   discovery budget ran out. `q` filters by name and path (case and accent insensitive). The discovery result is cached
   in memory and re-walked when the mtime of a directory it read changes; activity is recomputed on every call.
 - `GET /api/project?path=` → `ProjectDetail`: pieces → artifacts → current / previous versions + final pointer, files
-  outside the naming convention (`unclassified`) and the reviews found next to the videos (`reviews`, with `rid` when
-  registered). A `path` that is not an indexed project is 404; a lexically unsafe one is 400; a symlink out of the root
+  outside the naming convention (`unclassified`), the reviews found next to the videos (`reviews`, with `rid` when
+  registered; every `review/<stem>/` of the project, legacy names included) and `reviewables` (BL-086): what the Review
+  section lists, most recent first — every existing review (state, round, counts, `missing` when its video is gone)
+  plus the videos open-review accepts that have no review yet. A `path` that is not an indexed project is 404; a lexically unsafe one is 400; a symlink out of the root
   is 403. Symlinks inside the showcase folders and `review/` directories that leave the project are never followed or
   listed.
 - `POST /api/project/open-review { path, file }` → `OpenReviewResponse` (the review summary without `reviewDir`).
-  Registers only videos classified `current` or `previous` (not sidecars, covers, `_final`, raw, workshop); anything
-  else is 400, a file that resolves outside the project is 403.
+  Registers only videos classified `current` or `previous` (not sidecars, covers, `_final`, raw, workshop) and, in a
+  project without template (legacy, BL-086), also videos with a free name directly in the project root, `edit/` or the
+  deliveries — never `raw/`/`RAW/`, context, `final/`, `review/`, dot-files, sub-folders, sidecars, non-video extensions
+  or a path with a symlink anywhere in it. Anything else is 400, a file that resolves outside the project is 403.
+  `GET /api/project/files` marks those videos with `reviewable: true` ("Open in review").
 
 ### 9.8 Upload to `raw/` (N7)
 
@@ -755,7 +760,7 @@ acknowledgeOpen?, dryRun?}` → `ApproveFinalResponse {piece, artifact, final, r
 - Then `finals.<piece>.<artifact> = {file, from, at, srt?}` is written to the manifest (other keys kept) and one line is
   appended to `.frameback/project.log.ndjson`: `{at, actor: "human", principal, action: "final", from, to, srt,
   replaced, moved}`.
-- Atomic: the bytes go to hidden temp files in `final/` (fsynced) before the commit; the commit (move, link, manifest,
+- Atomic: the bytes go to hidden temp files in `final/` (fsynced; a crash leftover is swept by the next approval after 24 h) before the commit; the commit (move, link, manifest,
   log) runs under the project lock `.frameback/.lock` (the store's mkdir lock), so two approvals are serialized. Free
   space is checked first and any failure (507 `no_space` on ENOSPC) rolls everything back.
 - `final/`, `final/.previous/` and `.frameback/` must be plain folders inside the project (a symlink → 403); the source,

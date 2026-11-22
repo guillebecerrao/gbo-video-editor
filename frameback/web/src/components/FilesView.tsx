@@ -35,6 +35,7 @@ import {
   workshopShortcut,
   type ShareNavigator,
 } from "../lib/files";
+import { UploadQueue } from "./UploadQueue";
 import { ChevronIcon, CloseIcon, FrameNextIcon, FramePrevIcon } from "./icons";
 import { ApproveFinalDialog, TEMPLATE_REQUIRED } from "./ApproveFinalDialog";
 
@@ -48,6 +49,8 @@ export interface FilesViewProps {
   onDirChange?: (dir: string) => void;
   /** "‹ Projects" back link (the frame or the temporary entry decides where it goes) */
   onBack?: () => void;
+  /** BL-086: "Open in review" on a reviewable video (`entry.reviewable`); the frame opens it and goes to the editor */
+  onOpenReview?: (file: string, rid: string | null) => Promise<void>;
 }
 
 interface Listing {
@@ -72,7 +75,7 @@ function errorText(e: unknown): string {
   return (e as Error)?.message ?? "Something went wrong.";
 }
 
-export function FilesView({ projectPath, principal, dir: dirProp, onDirChange, onBack }: FilesViewProps) {
+export function FilesView({ projectPath, principal, dir: dirProp, onDirChange, onBack, onOpenReview }: FilesViewProps) {
   const [dirState, setDirState] = useState(dirProp ?? "");
   const dir = dirProp ?? dirState;
   /** the "Unclassified" access: files in the showcase folders whose names break the convention (not a folder) */
@@ -97,11 +100,11 @@ export function FilesView({ projectPath, principal, dir: dirProp, onDirChange, o
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [project, setProject] = useState<{ name: string; unclassified: FileEntry[]; template?: "v1" | "none" } | null>(null);
-  /** BL-051: bumped after "Approve as final" so the listing and the project facts reload */
-  const [reload, setReload] = useState(0);
   const [selected, setSelected] = useState<FileEntry | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const firstDir = useRef(true);
+  /** bumped when an upload finishes (BL-050) or after "Approve as final" (BL-051): the listing and project facts reload */
+  const [reload, setReload] = useState(0);
 
   // project facts: display name and the unclassified files (for the "Unclassified" access)
   useEffect(() => {
@@ -225,6 +228,8 @@ export function FilesView({ projectPath, principal, dir: dirProp, onDirChange, o
           ))}
         </nav>
 
+        <UploadQueue projectPath={projectPath} principal={principal} onUploaded={() => setReload((n) => n + 1)} />
+
         <div className="files-scroll">
           {error && (
             <div className="files-empty" role="alert">
@@ -271,6 +276,7 @@ export function FilesView({ projectPath, principal, dir: dirProp, onDirChange, o
           template={project?.template}
           onApproved={() => setReload((n) => n + 1)}
           onClose={() => setSelected(null)}
+          onOpenReview={onOpenReview}
           onPrev={selIndex > 0 ? () => setSelected(files[selIndex - 1]) : undefined}
           onNext={selIndex >= 0 && selIndex < files.length - 1 ? () => setSelected(files[selIndex + 1]) : undefined}
         />
@@ -360,6 +366,7 @@ interface PreviewProps {
   template?: "v1" | "none";
   onApproved?: () => void;
   onClose: () => void;
+  onOpenReview?: (file: string, rid: string | null) => Promise<void>;
   onPrev?: () => void;
   onNext?: () => void;
 }
@@ -368,12 +375,22 @@ interface PreviewProps {
 const approvable = (e: FileEntry) =>
   e.type === "file" && (e.class === "current" || e.class === "previous") && !!e.asset && !e.asset.sidecar && !e.asset.final && e.asset.version != null;
 
-function Preview({ projectPath, entry, phone, landscape, env, template, onApproved, onClose, onPrev, onNext }: PreviewProps) {
+function Preview({ projectPath, entry, phone, landscape, env, template, onApproved, onClose, onOpenReview, onPrev, onNext }: PreviewProps) {
   const [approving, setApproving] = useState(false);
   const kind = previewKind(entry);
   const src = fileUrl(projectPath, entry.path);
   const download = fileUrl(projectPath, entry.path, { download: true });
   const closeRef = useRef<HTMLButtonElement>(null);
+  const [reviewState, setReviewState] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
+  const canReview = !!onOpenReview && entry.type === "file" && !!entry.reviewable;
+  const openInReview = () => {
+    if (!onOpenReview || reviewState.busy) return;
+    setReviewState({ busy: true, error: null });
+    onOpenReview(entry.path, entry.rid ?? null).then(
+      () => setReviewState({ busy: false, error: null }),
+      (e) => setReviewState({ busy: false, error: errorText(e) }),
+    );
+  };
 
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
@@ -420,8 +437,13 @@ function Preview({ projectPath, entry, phone, landscape, env, template, onApprov
           {entry.reason && <div><dt>Name</dt><dd className="files-reason">{entry.reason}</dd></div>}
         </dl>
         <div className="files-actions">
+          {canReview && (
+            <button type="button" className="files-btn files-btn--primary" onClick={openInReview} disabled={reviewState.busy} aria-busy={reviewState.busy || undefined}>
+              <span className="files-btn-label">{reviewState.busy ? "Opening…" : "Open in review"}</span>
+            </button>
+          )}
           {offersSaveToPhone(entry, env) && <SaveToPhone projectPath={projectPath} entry={entry} env={env} downloadUrl={download} />}
-          <a className={offersSaveToPhone(entry, env) ? "files-btn" : "files-btn files-btn--primary"} href={download} download={entry.name}>
+          <a className={offersSaveToPhone(entry, env) || canReview ? "files-btn" : "files-btn files-btn--primary"} href={download} download={entry.name}>
             Download
           </a>
           {approvable(entry) && (
@@ -429,6 +451,7 @@ function Preview({ projectPath, entry, phone, landscape, env, template, onApprov
               Approve as final
             </button>
           )}
+          {reviewState.error && <span className="files-hint files-hint--error" role="alert">{reviewState.error}</span>}
         </div>
         {approvable(entry) && template === "none" && <p className="files-hint files-hint--muted">{TEMPLATE_REQUIRED} to approve finals.</p>}
       </div>

@@ -5,7 +5,7 @@ tipo: historia
 via: apuesta
 acepta: "Guillermo"
 padre: EP-006
-estado: aprobado
+estado: en-curso
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -14,7 +14,7 @@ riesgo: null          # bajo | medio | alto
 puntaje: null
 toca: ["frameback/src/core/adopt.ts", "frameback/src/server/app.ts", "frameback/src/server/projects.ts", "frameback/src/cli/adopt.ts", "frameback/web/src/components/AdoptDialog.tsx", "frameback/web/src/components/HomeView.tsx"]              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: [BL-052, BL-044, BL-048]
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "bl053", worktree: "../gbo-video-editor-bl053", rama: "feat/bl-053-adoptar-aplicar"}
 lote: nav-1
 trazabilidad: {objetivo: null, origen: "SPEC EP-006, decisiones de Guillermo 2026-11-22", evidencia: [], spec: "backlog/epicas/EP-006-navegacion-y-carpetas/SPEC.md"}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -24,6 +24,7 @@ resultado: {senal: "Guillermo adopta la plantilla en un proyecto existente y lo 
 historial:
   - {estado: propuesto, fecha: 2026-11-22T10:56}
   - {estado: aprobado, fecha: 2026-11-22T13:24, por: "Guillermo"}
+  - {estado: en-curso, fecha: 2026-11-22T17:54}
 ---
 
 ## Problema / intención

@@ -26,6 +26,8 @@
  * - Confinement: paths go through `safeResolve`; source, sidecar and manifest must be regular files (not symlinks);
  *   `final/`, `final/.previous/` and `.frameback/` must be plain directories inside the project with no symlink on any
  *   segment (403), re-checked right before the commit.
+ * - Temp copies left by a crash mid-copy (`final/.<name>.<16 hex>.tmp`) are swept on the next approval once older
+ *   than 24 h.
  * - Log: one line per approval in `.frameback/project.log.ndjson`
  *   `{at, actor:"human", principal, action:"final", from, to, srt, replaced, moved}`.
  */
@@ -335,6 +337,26 @@ async function readManifestRaw(file: string): Promise<{ text: string; raw: Recor
   return { text, raw: JSON.parse(text.replace(/^﻿/, "")) as Record<string, unknown> };
 }
 
+/** Our own temp names (`.<name>.<16 hex>.tmp`) left behind by a crash mid-copy; removed once older than this. */
+export const STALE_TEMP_MS = 24 * 3_600_000;
+const TEMP_RE = /^\..+\.[0-9a-f]{16}\.tmp$/;
+
+/** Best effort: removes stale temp copies of earlier approvals that crashed (regular files only, never symlinks). */
+async function sweepStaleTemps(dir: string, nowMs: number): Promise<void> {
+  let names: string[];
+  try {
+    names = await fsp.readdir(dir);
+  } catch {
+    return;
+  }
+  for (const n of names) {
+    if (!TEMP_RE.test(n)) continue;
+    const p = path.join(dir, n);
+    const st = await lstatOrNull(p).catch(() => null);
+    if (st?.isFile() && nowMs - st.mtimeMs > STALE_TEMP_MS) await fsp.unlink(p).catch(() => undefined);
+  }
+}
+
 const isoDirName = (d: Date) => d.toISOString().replace(/:/g, "-");
 
 /** In-process serialization per project (the file lock covers other processes). */
@@ -388,6 +410,7 @@ export async function approveFinal(projectAbs: string, dp: DiscoveredProject, in
 
   const finalDir = (await plainDir(projectReal, plan0.finalDirRel, true))!;
   const fbDir = (await plainDir(projectReal, FRAMEBACK_DIR, true))!;
+  await sweepStaleTemps(finalDir, Date.now()); // file mtimes are wall-clock, not the injected `now`
   const temps: string[] = [];
   try {
     // copy outside the lock (temps are private, hidden names): the lock is held only for the commit

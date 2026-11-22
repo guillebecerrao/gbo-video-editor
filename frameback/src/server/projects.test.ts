@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -45,6 +45,21 @@ beforeAll(async () => {
     video(TEMPLATE, ...f.split("/"));
   }
   video(LEGACY, "edit", "reel_v2.mp4");
+  // BL-086: free-named legacy videos (root, edit/), and the traps around them
+  rmSync(path.join(root, LEGACY, "edit/review"), { recursive: true });
+  for (const f of ["edit/preview_madre_v3.mp4", "edit/reel_v1.mp4", "edit/final_charla_v4.mp4", "Video final.mp4", "RAW/cam-a-001.mp4", "edit/_reemplazados/reel_v0.mp4"]) video(LEGACY, ...f.split("/"));
+  video(LEGACY, "edit", ".hidden_v1.mp4");
+  mkdirSync(path.join(root, LEGACY, "edit", "review", "x"), { recursive: true });
+  video(LEGACY, "edit", "review", "x", "inside_review.mp4");
+  video(LEGACY, "edit", "review", "loose.mp4");
+  mkdirSync(path.join(root, LEGACY, "edit", "work_preview"));
+  video(LEGACY, "edit", "work_preview", "seg_01.mp4");
+  mkdirSync(path.join(root, LEGACY, "final"));
+  video(LEGACY, "final", "entrega.mp4");
+  symlinkSync(path.join(root, LEGACY, "RAW", "cam-a-001.mp4"), path.join(root, LEGACY, "edit", "raw_link.mp4"));
+  symlinkSync(path.join(tmp, "outside", "secret_v01.mp4"), path.join(root, LEGACY, "edit", "outside_link.mp4"));
+  symlinkSync(path.join(root, LEGACY, "RAW"), path.join(root, LEGACY, "edit", "rawdir"));
+  writeFileSync(path.join(root, LEGACY, "edit", "fake.mp4.srt"), "1\n");
   mkdirSync(path.join(tmp, "outside"));
   writeFileSync(path.join(tmp, "outside", "secret_v01.mp4"), Buffer.alloc(2000, 9));
   writeFileSync(path.join(tmp, "outside", "proyecto.json"), "{}");
@@ -371,7 +386,6 @@ describe("POST /api/project/open-review", () => {
       [TEMPLATE, "entregas/ia_entrevista-calle_reel_post_v02.md"],
       [TEMPLATE, "entregas/anteriores"],
       [TEMPLATE, "brief.md"],
-      [LEGACY, "edit/reel_v2.mp4"],
     ];
     for (const [p, f] of bad) {
       const res = await openReview(p, f);
@@ -387,6 +401,108 @@ describe("POST /api/project/open-review", () => {
   it("missing file → 404, non-project path → 404", async () => {
     expect((await openReview(TEMPLATE, "entregas/ia_entrevista-calle_reel_v99.mp4")).status).toBe(404);
     expect((await openReview("notas", "ideas.md")).status).toBe(404);
+  });
+});
+
+describe("legacy projects (BL-086)", () => {
+  it("open-review accepts free-named videos in edit/ and the project root, and lists them in the detail", async () => {
+    for (const f of ["edit/preview_madre_v3.mp4", "Video final.mp4", "edit/reel_v2.mp4"]) {
+      const res = await openReview(LEGACY, f);
+      expect(res.status, f).toBe(200);
+      const text = await res.text();
+      expect(text).not.toContain(tmp);
+      expect((JSON.parse(text) as OpenReviewResponse).videoName).toBe(f.split("/").pop());
+    }
+    const d = await detail(LEGACY);
+    const files = d.reviewables.map((r) => r.file);
+    expect(files).toEqual(expect.arrayContaining(["edit/preview_madre_v3.mp4", "edit/reel_v1.mp4", "edit/reel_v2.mp4", "edit/final_charla_v4.mp4", "Video final.mp4"]));
+    for (const f of files) expect(f, f).not.toMatch(/RAW\/|_reemplazados|work_preview|review\/|\.hidden|_link|rawdir|^final\/|\.srt$|\.wav$/);
+    const madre = d.reviewables.find((r) => r.file === "edit/preview_madre_v3.mp4")!;
+    expect(madre).toMatchObject({ dir: "edit", name: "preview_madre_v3.mp4", version: 3, piece: null, missing: false, openable: true, review: { state: "reviewing", round: 1, counts: { total: 0, open: 0 } } });
+    expect(madre.rid).toBeTruthy();
+    expect(d.reviewables.find((r) => r.file === "edit/reel_v1.mp4")).toMatchObject({ review: null, rid: null, openable: true, version: 1 });
+    // the reviews of a legacy project are in `reviews` too (the `/?r=` compat link finds its project)
+    expect(d.reviews.map((r) => r.file).sort()).toEqual(["Video final.mp4", "edit/preview_madre_v3.mp4", "edit/reel_v2.mp4"]);
+    // most recent first
+    const times = d.reviewables.map((r) => r.activityAt ?? "");
+    expect([...times].sort().reverse()).toEqual(times);
+    expect(JSON.stringify(d)).not.toContain(tmp);
+  });
+
+  it("a review whose video is gone is listed as missing and not openable", async () => {
+    const src = path.join(root, LEGACY, "edit", "review", "reel_v2");
+    const dst = path.join(root, LEGACY, "edit", "review", "ghost_v9");
+    cpSync(src, dst, { recursive: true });
+    const rj = path.join(dst, "review.json");
+    const json = JSON.parse(readFileSync(rj, "utf8"));
+    json.id = "ghost_v9";
+    json.video.file = "../../ghost_v9.mp4";
+    writeFileSync(rj, JSON.stringify(json));
+    const row = (await detail(LEGACY)).reviewables.find((r) => r.file === "edit/ghost_v9.mp4");
+    expect(row).toMatchObject({ missing: true, openable: false, rid: null, mtime: null });
+    rmSync(dst, { recursive: true });
+  });
+
+  it("open-review in a legacy project still refuses everything else (attacks)", async () => {
+    const bad: [string, number[]][] = [
+      ["RAW/cam-a-001.mp4", [400]],
+      ["edit/_reemplazados/reel_v0.mp4", [400]],
+      ["edit/work_preview/seg_01.mp4", [400]],
+      ["edit/review/x/inside_review.mp4", [400]],
+      ["edit/review/loose.mp4", [400]],
+      ["edit/review/preview_madre_v3/review.json", [400]],
+      ["edit/review/preview_madre_v3/events.ndjson", [400, 404]],
+      ["edit/.hidden_v1.mp4", [400]],
+      ["edit/preview_madre_v3.srt", [400]],
+      ["edit/fake.mp4.srt", [400]],
+      ["edit/voice.wav", [400]],
+      ["edit/notes.txt", [400]],
+      ["edit/edl.json", [400]],
+      ["edit/transcript.json", [400]],
+      ["final/entrega.mp4", [400]],
+      ["brief.md", [400]],
+      ["edit", [400]],
+      ["edit/raw_link.mp4", [400]], // symlink inside the project → raw
+      ["edit/rawdir/cam-a-001.mp4", [400]], // symlinked folder inside the project
+      ["edit/outside_link.mp4", [403]], // symlink out of the project
+      ["edit/../RAW/cam-a-001.mp4", [400]],
+      ["edit/%2e%2e/RAW/cam-a-001.mp4", [400]],
+      ["edit/..%252fRAW/cam-a-001.mp4", [400, 404]],
+      ["/etc/passwd", [400]],
+      ["edit\\reel_v1.mp4", [400]],
+      ["edit/reel_v1.mp4\u0000.txt", [400]],
+      ["./edit/reel_v1.mp4", [400]],
+      ["edit//reel_v1.mp4", [400]],
+      ["EDIT/reel_v1.mp4", [400, 404]],
+      ["Edit/reel_v1.mp4", [400, 404]],
+      ["raw/cam-a-001.mp4", [400, 404]],
+      ["edit/missing_v1.mp4", [404]],
+    ];
+    for (const [f, statuses] of bad) {
+      const res = await openReview(LEGACY, f);
+      expect(statuses, `${JSON.stringify(f)} → ${res.status}`).toContain(res.status);
+      expect(await res.text()).not.toContain(tmp);
+    }
+    // a project with template keeps the strict rule: free names are refused even in edit/ or its root
+    video(TEMPLATE, "edit", "libre_v1.mp4");
+    video(TEMPLATE, "suelto.mp4");
+    for (const f of ["edit/libre_v1.mp4", "suelto.mp4", "entregas/Video Final.mp4"]) expect((await openReview(TEMPLATE, f)).status, f).toBe(400);
+    expect((await detail(TEMPLATE)).reviewables.map((r) => r.file)).not.toEqual(expect.arrayContaining(["edit/libre_v1.mp4"]));
+  });
+
+  it("Files marks the reviewable videos (\"Open in review\") and only those", async () => {
+    const ls = async (dir: string) => ((await (await get(`/api/project/files?path=${encodeURIComponent(LEGACY)}&dir=${encodeURIComponent(dir)}`)).json()) as { entries: { path: string; reviewable?: boolean; rid?: string | null }[] }).entries;
+    const edit = await ls("edit");
+    const flag = (p: string) => edit.find((e) => e.path === p)?.reviewable ?? false;
+    expect(flag("edit/reel_v1.mp4")).toBe(true);
+    expect(flag("edit/preview_madre_v3.mp4")).toBe(true);
+    expect(edit.find((e) => e.path === "edit/preview_madre_v3.mp4")?.rid).toBeTruthy();
+    expect(flag("edit/preview_madre_v3.srt")).toBe(false);
+    expect(flag("edit/voice.wav")).toBe(false);
+    expect(edit.some((e) => e.path.includes("_link"))).toBe(false);
+    expect((await ls("")).find((e) => e.path === "Video final.mp4")?.reviewable).toBe(true);
+    expect((await ls("RAW")).every((e) => !e.reviewable)).toBe(true);
+    expect((await ls("edit/_reemplazados")).every((e) => !e.reviewable)).toBe(true);
   });
 });
 
