@@ -48,6 +48,7 @@ import type { Registry, RegistryEntry } from "./registry.js";
 import {
   EXPIRED_PAGE,
   FailureLimiter,
+  OWNER_COOKIE,
   SHARE_COOKIE,
   TOO_MANY_PAGE,
   UNAUTHORIZED_PAGE,
@@ -55,11 +56,14 @@ import {
   hostnameOf,
   isTrustedLocal,
   keyMatches,
+  ownerLandingPage,
   plainAddress,
-  remoteAllowed,
+  redirectPathWithoutKey,
   type ShareConfig,
   type ShareLink,
 } from "./share.js";
+import { mayCall, type Principal } from "./capabilities.js";
+import { mountProjectRoutes } from "./projects.js";
 import { streamEvents } from "./sse.js";
 
 export interface AppOptions {
@@ -74,6 +78,8 @@ export interface AppOptions {
   shareLinks?: (rid?: string) => ShareLink[];
   /** override the share-mode failure limiter (tests) */
   limiter?: FailureLimiter;
+  /** projects root (`frameback serve --root`); without it GET /api/projects answers `root.configured: false` */
+  root?: string;
 }
 
 const COMMENT_ID = /^c-\d{4,}$/;
@@ -127,10 +133,12 @@ export function createApp(opts: AppOptions): express.Express {
     }
     next();
   });
-  // Share mode (see share.ts / SECURITY.md): trusted local clients keep full access; everyone else needs the key and
-  // only reaches the review routes in the allowlist.
+  // Share mode (see share.ts / SECURITY.md): trusted local clients keep full access; everyone else needs a key. The
+  // reviewer key (in review links) reaches only the review routes; the owner key (terminal only) is the `owner`
+  // principal of EP-006 §9. Which principal may call which route is decided below by `mayCall` (capabilities.ts).
   if (share) {
     const limiter = opts.limiter ?? new FailureLimiter();
+    const clearOwner = `${OWNER_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`;
     app.use((req, res, next) => {
       // S3: only the addresses we chose to listen on (a socket on any other interface is refused)
       if (!share.listen.has(plainAddress(req.socket.localAddress))) return next(new HttpError(403, "forbidden interface"));
@@ -141,21 +149,46 @@ export function createApp(opts: AppOptions): express.Express {
       const peer = plainAddress(req.socket.remoteAddress);
       if (limiter.blocked(peer)) return res.status(429).setHeader("Retry-After", "60").type("html").send(TOO_MANY_PAGE);
       if (Date.now() >= share.expiresAt) return res.status(401).type("html").send(EXPIRED_PAGE);
-      if (!keyMatches(share.key, cookieValue(req.headers.cookie, SHARE_COOKIE))) {
-        if (req.method === "GET" && keyMatches(share.key, req.query.key)) {
-          const maxAge = Math.max(1, Math.floor((share.expiresAt - Date.now()) / 1000));
-          res.append("Set-Cookie", `${SHARE_COOKIE}=${share.key}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}`);
-          const url = new URL(req.originalUrl, "http://x");
-          url.searchParams.delete("key");
-          return res.redirect(302, url.pathname + url.search);
+      const maxAge = () => Math.max(1, Math.floor((share.expiresAt - Date.now()) / 1000));
+      // owner link (`?key=<owner key>`): upgrades this browser even if it already holds a reviewer cookie
+      if (req.method === "GET" && keyMatches(share.ownerKey, req.query.key)) {
+        res.append("Set-Cookie", `${OWNER_COOKIE}=${share.ownerKey}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge()}`);
+        res.setHeader("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+        res.setHeader("X-Frame-Options", "DENY");
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        return res.status(200).type("html").send(ownerLandingPage(redirectPathWithoutKey(req.originalUrl)));
+      }
+      let principal: Principal | undefined;
+      const ownerCookie = cookieValue(req.headers.cookie, OWNER_COOKIE);
+      if (ownerCookie !== undefined) {
+        if (keyMatches(share.ownerKey, ownerCookie)) principal = "owner";
+        else {
+          // forged, or left over from an earlier run: counts as a failed attempt (so a reviewer cannot guess the owner
+          // key without limit) and is cleared, so a stale cookie does not keep failing
+          limiter.fail(peer);
+          res.append("Set-Cookie", clearOwner);
         }
-        limiter.fail(peer);
+      }
+      if (!principal && keyMatches(share.key, cookieValue(req.headers.cookie, SHARE_COOKIE))) principal = "reviewer";
+      if (!principal) {
+        if (req.method === "GET" && keyMatches(share.key, req.query.key)) {
+          res.append("Set-Cookie", `${SHARE_COOKIE}=${share.key}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge()}`);
+          return res.redirect(302, redirectPathWithoutKey(req.originalUrl));
+        }
+        if (ownerCookie === undefined) limiter.fail(peer); // a bad owner cookie was already counted
         return res.status(401).type("html").send(UNAUTHORIZED_PAGE);
       }
-      if (!remoteAllowed(req.method, req.path)) return next(new HttpError(403, "not available from another computer"));
+      res.locals.principal = principal;
       next();
     });
   }
+  // EP-006 §9: one capability check before every route. Without --share every client is the trusted local one.
+  app.use((req, res, next) => {
+    const principal: Principal = res.locals.principal ?? "local";
+    res.locals.principal = principal; // route handlers (projects.ts) authorize with the same principal
+    if (!mayCall(principal, req.method, req.path)) return next(new HttpError(403, "not available from another computer", "forbidden"));
+    next();
+  });
   app.use((_req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
     // the UI is never meant to be framed: a hostile page could clickjack "Process review" or deletes
@@ -383,6 +416,10 @@ export function createApp(opts: AppOptions): express.Express {
     const { entry: next } = await registry.register(fromReview(entry.reviewDir, review.nextVideo), { carryFrom: entry.reviewDir });
     res.redirect(302, `/?r=${encodeURIComponent(next.rid)}`);
   }));
+
+  // ---------------------------------------------------------------- projects --
+
+  mountProjectRoutes(app, { registry, root: opts.root, summary });
 
   // --------------------------------------------------------------- static UI --
 

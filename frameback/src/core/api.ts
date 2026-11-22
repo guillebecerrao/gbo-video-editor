@@ -42,7 +42,7 @@
  *  GET    /api/me                                  -> WhoAmI                     (every principal; proposed for N3)
  *  GET    /api/projects?q=&cursor=                 -> ProjectsResponse           (N2; owner/local: projects.read)
  *  GET    /api/project?path=                       -> ProjectDetail              (N2; projects.read)
- *  POST   /api/project/open-review  OpenReviewRequest -> RegisterReviewResponse  (N2; review.open)
+ *  POST   /api/project/open-review  OpenReviewRequest -> OpenReviewResponse      (N2; review.open; only current|previous videos; no reviewDir)
  *  GET    /api/project/files?path=&dir=&cursor=    -> FilesListResponse          (N6; files.read)
  *  GET    /media/project/file?path=&file=[&download=1] -> bytes (Range; unsafe types always as attachment)  (N6; files.read)
  *  POST   /api/project/uploads  CreateUploadRequest -> UploadSession             (N7; upload.raw / context.write)
@@ -298,19 +298,23 @@ export interface ProjectSummary {
   thumbUrl?: string | null;
 }
 
-export interface ProjectsResponse {
+export interface ProjectsRoot {
   /** false: no `--root`/FRAMEBACK_ROOT; projects is empty and the UI shows the hint */
-  root: boolean;
+  configured: boolean;
   /** set when the root is not accessible; shown as "(root)" — never an absolute path */
-  rootError?: string | null;
+  error?: string | null;
+}
+
+export interface ProjectsResponse {
+  root: ProjectsRoot;
   projects: ProjectSummary[];
   /** the discovery budget ran out; the list is partial */
   truncated: boolean;
   /** projects matching the query in total (the page holds ≤ 200) */
   total: number;
   cursor: string | null;
-  /** registered reviews outside every project ("Other reviews") */
-  otherReviews: ReviewSummary[];
+  /** registered reviews outside every project ("Other reviews"); never with `reviewDir` (absolute) */
+  otherReviews: Omit<ReviewSummary, "reviewDir">[];
 }
 
 export interface FileEntry {
@@ -350,6 +354,17 @@ export interface PieceSummary {
   artifacts: ArtifactState[];
 }
 
+/** A review that lives next to a project video (`<dir>/review/<stem>/`). */
+export interface ProjectReviewInfo {
+  /** the video, relative to the project */
+  file: string;
+  /** set when the review is registered in this server (openable with `rid`) */
+  rid: string | null;
+  state: Review["state"];
+  /** live comments, and those still open (human status open|reopened) */
+  counts: { total: number; open: number };
+}
+
 export interface ProjectDetail {
   project: ProjectSummary;
   layout: ProjectLayout;
@@ -358,6 +373,8 @@ export interface ProjectDetail {
   pieces: PieceSummary[];
   /** showcase files whose names do not follow the convention */
   unclassified: FileEntry[];
+  /** reviews found next to the current and previous videos */
+  reviews: ProjectReviewInfo[];
 }
 
 export interface FilesListResponse {
@@ -375,6 +392,9 @@ export interface OpenReviewRequest {
   /** video relative to the project */
   file: string;
 }
+
+/** The registered review, without the absolute `reviewDir`. */
+export type OpenReviewResponse = Omit<RegisterReviewResponse, "reviewDir">;
 
 /** Upload destination folder (layout key). `context` is used from EP-005 (voice notes, PDFs). */
 export type UploadDest = "raw" | "context";

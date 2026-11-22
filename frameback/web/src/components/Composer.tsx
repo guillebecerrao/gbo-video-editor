@@ -32,9 +32,13 @@ interface ComposerProps {
   onNudge?: (t: number) => void;
   /** desktop: a card anchored under the highlighted script text instead of the comments panel (never over the text) */
   floating?: boolean;
+  /** phone: collapsed to a pill that shows the draft, so the region behind can be adjusted (BL-029 r2) */
+  minimized?: boolean;
+  onMinimize?: () => void;
+  onRestore?: () => void;
 }
 
-export function Composer({ draft, fps, timeline, onChange, onSend, onCancel, onBody, compact = false, duration = Infinity, onNudge, floating = false }: ComposerProps) {
+export function Composer({ draft, fps, timeline, onChange, onSend, onCancel, onBody, compact = false, duration = Infinity, onNudge, floating = false, minimized = false, onMinimize, onRestore }: ComposerProps) {
   const [category, setCategory] = useState<Category>(() => suggestCategory(draft));
   const [touched, setTouched] = useState(false);
   const [action, setAction] = useState<Action | null>(null);
@@ -44,9 +48,16 @@ export function Composer({ draft, fps, timeline, onChange, onSend, onCancel, onB
   const [more, setMore] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const surface = useRef<HTMLDivElement>(null);
-  useComposeSurface(compact, surface);
   const card = useRef<HTMLDivElement>(null);
   useAnchoredCard(floating && !compact, card);
+  useComposeSurface(compact && !minimized, surface);
+  const wasMin = useRef(false);
+  useEffect(() => {
+    const el = surface.current;
+    if (minimized && el) { el.style.top = ""; el.style.height = ""; el.classList.remove("kb", "short"); area.current?.blur(); }
+    if (!minimized && wasMin.current) area.current?.focus({ preventScroll: true });
+    wasMin.current = minimized;
+  }, [minimized]);
 
   useEffect(() => { area.current?.focus({ preventScroll: true }); }, []);
   useEffect(() => { onBody?.(body); }, [body, onBody]);
@@ -156,6 +167,7 @@ export function Composer({ draft, fps, timeline, onChange, onSend, onCancel, onB
       />
       <div className="composer-actions">
         <span className="hint kb-only"><kbd>⌘↵</kbd> send · <kbd>Esc</kbd> cancel</span>
+        {compact && onMinimize && <button type="button" className="btn min-btn" onClick={onMinimize} aria-label="Minimize to adjust the region">Minimize</button>}
         <button type="button" className="btn" onClick={onCancel}>Cancel</button>
         <button type="submit" className="btn primary" disabled={!canSend}><SendIcon />{sending ? "Sending…" : "Send"}</button>
       </div>
@@ -170,7 +182,15 @@ export function Composer({ draft, fps, timeline, onChange, onSend, onCancel, onB
   // viewport so Cancel/Send sit right above the keyboard however the browser handles it. Outside the sheet, so no
   // ancestor's overflow, transform or re-render can hide or clip it.
   return createPortal(
-    <div className="fb-compose" ref={surface}>
+    <div className={`fb-compose${minimized ? " min" : ""}`} ref={surface}>
+      {minimized && (
+        <div className="fb-compose-pill" role="group" aria-label="Comment draft">
+          <button type="button" className="pill-main" onClick={onRestore} aria-label="Resume the comment">
+            <span className="pill-text">{body.trim() || "Comment draft"}</span>
+          </button>
+          <button type="button" className="pill-x" onClick={onCancel} aria-label="Discard the comment">×</button>
+        </div>
+      )}
       <div className="fb-compose-backdrop" aria-hidden onClick={() => area.current?.blur()} />
       {form}
     </div>,

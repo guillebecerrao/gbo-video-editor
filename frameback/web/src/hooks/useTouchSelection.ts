@@ -49,6 +49,8 @@ export function useTouchSelection(p: { scroller: RefObject<HTMLDivElement | null
     let mode: "idle" | "armed" | "drag" = "idle";
     let x0 = 0, y0 = 0, x = 0, y = 0;
     let armed: { gi: number; sid: string } | null = null;
+    /** the finger moved since the press matured: only then does the pane auto-scroll at its edges */
+    let dragged = false;
 
     const wordAt = (el: Element | null): HTMLElement | null => el?.closest<HTMLElement>("[data-w]") ?? null;
     const sidOf = (w: HTMLElement) => w.closest<HTMLElement>('[data-target-kind="transcript"]')?.dataset.targetId ?? null;
@@ -77,6 +79,7 @@ export function useTouchSelection(p: { scroller: RefObject<HTMLDivElement | null
     const edgeScroll = () => {
       raf = 0;
       if (mode !== "drag") return;
+      if (!dragged) { raf = requestAnimationFrame(edgeScroll); return; }
       const box = sc.getBoundingClientRect();
       const dy = y < box.top + EDGE ? -Math.ceil((box.top + EDGE - y) / 6) : y > box.bottom - EDGE ? Math.ceil((y - (box.bottom - EDGE)) / 6) : 0;
       if (dy) { sc.scrollTop += Math.max(-24, Math.min(24, dy)); update(); }
@@ -96,6 +99,7 @@ export function useTouchSelection(p: { scroller: RefObject<HTMLDivElement | null
       timer = window.setTimeout(() => {
         if (mode !== "armed" || !armed) return;
         mode = "drag";
+        dragged = false;
         suppressUntil.current = performance.now() + 60_000; // until the touch ends
         apply.current(armed.gi, armed.gi, armed.sid);
         try { navigator.vibrate?.(8); } catch { /* not supported */ }
@@ -113,6 +117,7 @@ export function useTouchSelection(p: { scroller: RefObject<HTMLDivElement | null
       }
       if (mode === "drag") {
         if (e.cancelable) e.preventDefault(); // the finger now selects: the pane must not scroll under it
+        if (Math.hypot(x - x0, y - y0) > SLOP) dragged = true;
         update();
       }
     };

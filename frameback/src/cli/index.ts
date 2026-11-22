@@ -37,7 +37,9 @@ import {
 } from "../core/index.js";
 import { InvalidVideoError, VideoChangedError, packageRoot, prepareReview } from "../server/index.js";
 import { formatCommentRow } from "./format.js";
+import { adoptCommand } from "./adopt.js";
 import { openCommand } from "./open.js";
+import { serveCommand } from "./serve.js";
 import { checkScriptFile, printFrozenScript } from "./script.js";
 import { MAX_SHARE_TTL_HOURS, parseShareTtl } from "../server/share.js";
 import { humanViewNotice, parseActors, parseCursorName, parseEventType, watchReview } from "./watch.js";
@@ -145,6 +147,15 @@ program
       return openCommand(video, { ...o, script: typeof o.script === "string" ? o.script : undefined, noScript: o.script === false, share: o.share === true ? "lan" : o.share });
     }),
   );
+
+program
+  .command("serve")
+  .description("start Frameback without a video, over a projects root (projects index at /api/projects)")
+  .option("--root <dir>", "folder that holds the projects (default: FRAMEBACK_ROOT)")
+  .option("--port <n>", "preferred port; the next 10 are tried if it is taken", intArg("port"), DEFAULT_PORT)
+  .option("--no-open", "do not open a browser")
+  .option("--dev", "API only; the Vite dev server serves the UI")
+  .action(action((o) => serveCommand(o)));
 
 program
   .command("watch")
@@ -419,6 +430,13 @@ function printTimeline(timeline: Timeline, origin: string, approximate: boolean 
   for (const t of timeline.tracks) out(`  ${t.id.padEnd(12)} ${String(t.items.length).padStart(5)} ${t.kind === "markers" ? "markers" : "segments"}  ${t.label}`);
   for (const w of warnings ?? []) out(`warning: ${w}`);
 }
+
+program
+  .command("adopt")
+  .argument("<dir>", "a project folder to move into the template")
+  .description("print the plan (dry-run) to adopt the project template: moves only, never renames, deletes or overwrites; writes nothing")
+  .option("--json", "print the plan as JSON")
+  .action(action(async (dir: string, o: { json?: boolean }) => adoptCommand(dir, o)));
 
 program
   .command("mcp")

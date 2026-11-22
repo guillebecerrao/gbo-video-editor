@@ -14,7 +14,7 @@ riesgo: null          # bajo | medio | alto
 puntaje: null
 toca: ["frameback/web/src/styles.css", "frameback/web/src/components/Player.tsx", "frameback/web/src/components/Timeline.tsx"]              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: [BL-027]
-asignacion: {carril: null, agente: "bl029", worktree: "../gbo-video-editor-bl029", rama: "feat/bl-029-touch-gestures"}
+asignacion: {carril: null, agente: "mobr3", worktree: "../gbo-video-editor-mobr3", rama: "feat/bl-028-029-r-horizontal-region"}
 lote: mobile-1
 trazabilidad: {objetivo: null, origen: "auditoría mobile + referentes, aprobado por Guillermo 2026-11-21", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 1
@@ -27,6 +27,9 @@ historial:
   - {estado: en-curso, fecha: 2026-11-21T22:50}
   - {estado: en-revision, fecha: 2026-11-21T22:55}
   - {estado: en-validacion, fecha: 2026-11-21T23:11}
+  - {estado: en-curso, fecha: 2026-11-22T16:12}
+  - {estado: en-revision, fecha: 2026-11-22T16:25}
+  - {estado: en-validacion, fecha: 2026-11-22T16:25, por: "orquestador: integrado en main dd8baba, 638 tests, smoke 16/16"}
 ---
 
 ## Problema / intención

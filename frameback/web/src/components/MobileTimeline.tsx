@@ -6,6 +6,7 @@ import type { Waveform } from "@core/api";
 import type { Comment, EntityRef, Timeline, TimelineItem } from "@core/schema";
 import { api } from "../api/client";
 import { useTime, type VideoController } from "../hooks/useVideo";
+import { timelineOpenFor } from "../lib/layout";
 import { entityRef } from "../lib/anchor";
 import { isResolved, spanOf } from "../lib/comments";
 import {
@@ -19,10 +20,12 @@ import { formatClock, formatTimecode } from "../lib/time";
 import { indexTrack, itemEnd, mergeRuns, tickStep, visibleItems } from "../lib/virtual";
 
 // Strip rows, top to bottom (px).
-const TICK_H = 18;
-const CM_H = 14;
-const FILM_H = 52;
-const LANE_H = 34;
+const BASE_TICK_H = 18;
+const BASE_CM_H = 14;
+const BASE_FILM_H = 52;
+const BASE_LANE_H = 34;
+/** Landscape (BL-028 r3): the whole expanded timeline has to fit a ~35 % strip, so every row is thinner. */
+const LS = { TICK_H: 14, CM_H: 10, FILM_H: 28, LANE_H: 24 };
 const DRAG_SLOP_PX = 6;
 const DENSE_ITEMS = 60;
 const TRACK_KEY = "frameback.mobileTrack";
@@ -40,6 +43,8 @@ interface Props {
   /** range being commented on (shown as a band on the strip) */
   selection: { start: number; end: number | null } | null;
   editable: boolean;
+  /** phone held sideways: starts collapsed on every rotation, thinner rows */
+  landscape?: boolean;
   onSeek: (t: number) => void;
   onFocusComment: (id: string) => void;
   /** open the composer anchored to a range; `entity` is set when the bounds come from a highlighted cut/caption */
@@ -74,12 +79,16 @@ export function MobileTimeline(p: Props) {
   });
   const [wave, setWave] = useState<Waveform | null>(null);
   // Compact by default (mini-map only) so the video keeps most of the screen; the choice is remembered per browser.
-  const [open, setOpen] = useState(() => { try { return localStorage.getItem(OPEN_KEY) === "1"; } catch { return false; } });
+  // Landscape (BL-028 r3): never carries the expanded state over from portrait; it starts collapsed on every rotation.
+  const landscape = !!p.landscape;
+  const storedOpen = () => { try { return localStorage.getItem(OPEN_KEY) === "1"; } catch { return false; } };
+  const [open, setOpen] = useState(() => timelineOpenFor(landscape, storedOpen()));
+  useEffect(() => { setOpen(timelineOpenFor(landscape, storedOpen())); setRange(null); setHighlight(null); }, [landscape]);
   const toggleOpen = () => {
     const next = !open;
     setOpen(next);
     if (!next) { setRange(null); setHighlight(null); }
-    try { localStorage.setItem(OPEN_KEY, next ? "1" : "0"); } catch { /* storage unavailable */ }
+    if (!landscape) try { localStorage.setItem(OPEN_KEY, next ? "1" : "0"); } catch { /* storage unavailable */ }
   };
 
   useEffect(() => {
@@ -131,7 +140,7 @@ export function MobileTimeline(p: Props) {
   const highlightedRange = rangeFromItem(highlight?.item);
 
   return (
-    <div className={`mt${open ? "" : " collapsed"}`} ref={rootRef}>
+    <div className={`mt${open ? "" : " collapsed"}${landscape ? " ls" : ""}`} ref={rootRef}>
       <div className="mt-top">
         <MiniMap
           video={video} duration={duration} width={width} pps={pps} comments={p.comments} focusId={p.focusId} selection={p.selection}
@@ -274,6 +283,7 @@ const hueOf = (s: string) => [...s].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)
 
 function Strip(p: StripProps) {
   const { video, duration, fps, width, pps, choice, timeline } = p;
+  const { TICK_H, CM_H, FILM_H, LANE_H } = p.landscape ? LS : { TICK_H: BASE_TICK_H, CM_H: BASE_CM_H, FILM_H: BASE_FILM_H, LANE_H: BASE_LANE_H };
   const now = useTime(video.time);
   const center = width / 2;
   const viewRef = useRef<HTMLDivElement>(null);

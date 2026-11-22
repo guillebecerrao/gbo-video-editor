@@ -21,8 +21,9 @@ import { useVideo } from "./hooks/useVideo";
 import { buildAnchor, entityRef, type Draft, type Marks } from "./lib/anchor";
 import { canEdit, isResolved } from "./lib/comments";
 import { captureSnapshot } from "./lib/snapshot";
-import { DRAWER_QUERY, MOBILE_QUERY, SPLIT_MIN_WIDTH, SPLIT_QUERY, effectiveMode, layoutKey } from "./lib/layout";
+import { LS_PANEL_MAX, LS_PANEL_RATIO, LS_TIMELINE_MAX_RATIO, DRAWER_QUERY, MOBILE_QUERY, SPLIT_MIN_WIDTH, SPLIT_QUERY, effectiveMode, layoutKey } from "./lib/layout";
 import { usePhoneLayout } from "./hooks/usePhoneLayout";
+import { isAdjustingRegion, regionPhase, type RegionEvent, type RegionPhase } from "./lib/regionDraft";
 import { useLayoutState } from "./hooks/useLayoutState";
 import { ScriptPane } from "./components/ScriptPane";
 import { commentOnScriptSelection } from "./lib/script-selection";
@@ -130,7 +131,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   const video = useVideo(fps, review.video.duration ?? bundle.timeline?.duration ?? null);
   const duration = video.duration || review.video.duration || bundle.timeline?.duration || 0;
   const editable = canEdit(review.state);
-  const { landscape, keyboardOpen } = usePhoneLayout();
+  const { landscape, keyboardOpen, w: vpW, h: vpH } = usePhoneLayout();
   const mobile = useMediaQuery(MOBILE_QUERY) || landscape;
   // Script layout (BL-036): desktop and tablet only; the phone shows the script as a Sheet tab instead.
   const hasScript = useMemo(() => !!resolveScriptDoc(bundle.script, bundle.timeline), [bundle.script, bundle.timeline]);
@@ -153,6 +154,8 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   const [sheetSnap, setSheetSnap] = useState<SheetSnap>("peek");
   const [sheetTab, setSheetTab] = useState("comments");
   const [tlHeight, setTlHeight] = useState(() => readStoredHeight() ?? autoHeight(bundle.timeline?.tracks.length ?? 0, true));
+  const [rphase, setRphase] = useState<RegionPhase>("idle");
+  const rdo = useCallback((e: RegionEvent) => setRphase((p) => regionPhase(p, e)), []);
   const draftCounter = useRef(0);
   const draftBody = useRef("");
   const discardArmedAt = useRef(0);
@@ -194,12 +197,13 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
     video.pause();
     // On the phone the composer lives in the Comments tab of the sheet: bring it into view. A comment started from
     // the script keeps the Script tab: the phone composer is its own surface above the sheet.
-    if (!(mobile && patch.target)) {
+    if (!(mobile && (patch.target || patch.region || draft?.region)) && !landscape) {
       setSheetTab("comments");
       setSheetSnap((s) => (s === "peek" ? "half" : s));
     }
     // a fragment of the script gets its own card under the highlighted text: the comments drawer would cover the script
     if (mobile || !isFragment(patch.target)) setDrawerOpen(true);
+    rdo("comment");
     setDraft((d) => {
       if (d) return { ...d, ...patch };
       const now = video.time.get();
@@ -224,6 +228,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
     setDraft(null);
     setMarks(NO_MARKS);
     setRegionTool(false);
+    rdo("end");
   };
 
   const setMark = (which: "in" | "out") => {
@@ -261,13 +266,26 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
 
   const onRegion = (region: Draft["region"]) => {
     if (!editable || draft?.timeless) return; // no time, no region
-    if (region) {
-      startComposing({ region });
-      setRegionTool(false);
-    } else if (draft) {
-      setDraft({ ...draft, region: null });
+    if (!region) {
+      if (draft) setDraft({ ...draft, region: null });
+      return;
     }
+    if (!mobile) { startComposing({ region }); setRegionTool(false); return; }
+    // Phone (BL-029 r2): the region stays on the frame with handles and a bar; the composer opens on "Comment".
+    setRegionTool(false);
+    if (draft) {
+      setDraft({ ...draft, region });
+      rdo(draft.region ? "adjust" : "draw");
+      return;
+    }
+    video.pause();
+    const now = video.time.get();
+    const range = marks.in != null && marks.out != null && marks.out > marks.in;
+    setDraft({ id: ++draftCounter.current, start: range ? marks.in! : now, end: range ? marks.out : null, region, entity: null });
+    setMarks(NO_MARKS);
+    rdo("draw");
   };
+  const redrawRegion = () => { setDraft(null); rdo("redraw"); setRegionTool(true); };
 
   const focusComment = (c: Comment) => {
     setFocusId(c.id);
@@ -440,7 +458,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
 
   const composer = !editable
     ? <LockedComposer state={review.state} canReopen={canReopen} onReopen={reopen} />
-    : draft && (
+    : draft && !(mobile && isAdjustingRegion(rphase)) && (
       <Composer
         key={draft.id}
         draft={draft}
@@ -452,6 +470,9 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
         onBody={setBody}
         compact={mobile}
         floating={!mobile && isFragment(draft.target)}
+        minimized={mobile && rphase === "minimized"}
+        onMinimize={() => rdo("minimize")}
+        onRestore={() => rdo("restore")}
         duration={duration || undefined}
         onNudge={seek}
       />
@@ -486,21 +507,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
     { id: "script", label: "Script", render: () => <ScriptPane {...scriptProps} surface="sheet" /> },
   ];
 
-  // Landscape phone: overlays hide on their own while playing and come back on any touch.
-  const [awake, setAwake] = useState(true);
-  const [wakeTick, setWakeTick] = useState(0);
-  const hiddenAtDown = useRef(false);
-  const wake = () => { hiddenAtDown.current = !awake; setAwake(true); setWakeTick((n) => n + 1); };
-  const overlayBusy = sheetSnap !== "peek" || draft != null || showProcess || showHelp;
-  useEffect(() => {
-    if (!landscape || !video.playing || overlayBusy || !awake) return;
-    const t = setTimeout(() => setAwake(false), 3000);
-    return () => clearTimeout(t);
-  }, [landscape, video.playing, overlayBusy, awake, wakeTick]);
-  const onStageTap = () => {
-    if (sheetSnap !== "peek") { setSheetSnap("peek"); return true; }
-    return hiddenAtDown.current; // the tap that wakes the controls does not also play / pause
-  };
+  // Landscape phone: nothing floats over the picture (BL-028 r3), so there is no auto-hide; the panel splits the screen.
   const landscapeActions = (
     <>
       <button className={`icon-btn ls-comments${sheetSnap !== "peek" ? " on" : ""}`} onClick={() => setSheetSnap((s) => (s === "peek" ? "half" : "peek"))} aria-expanded={sheetSnap !== "peek"} aria-label="Comments">
@@ -525,14 +532,14 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
       onToggleRegionTool={() => setRegionTool((on) => !on)}
       onComment={() => startComposing()}
       compact={mobile}
-      onStageTap={landscape ? onStageTap : undefined}
+      regionBar={mobile && editable && draft && isAdjustingRegion(rphase) ? { onComment: () => startComposing(), onRedraw: redrawRegion, onCancel: cancelComposing } : null}
       extraControls={landscape ? landscapeActions : undefined}
     />
   );
   const focusById = (id: string) => { const c = comments.find((x) => x.id === id); if (c) focusComment(c); };
 
   return (
-    <div className={`app${mobile ? " is-mobile" : ""}${landscape ? " is-landscape" : ""}${keyboardOpen ? " kb-open" : ""}${landscape && !awake ? " ui-hidden" : ""}${mobile && !landscape && sheetSnap === "full" ? " sheet-full" : ""}`} onPointerDownCapture={landscape ? wake : undefined}>
+    <div className={`app${mobile ? " is-mobile" : ""}${landscape ? " is-landscape" : ""}${landscape && sheetSnap !== "peek" ? " panel-open" : ""}${keyboardOpen ? " kb-open" : ""}${mobile && !landscape && sheetSnap === "full" ? " sheet-full" : ""}`} style={landscape ? ({ "--ls-panel-w": `${Math.round(Math.min(vpW * LS_PANEL_RATIO, LS_PANEL_MAX))}px`, "--ls-tl-max": `${Math.floor(vpH * LS_TIMELINE_MAX_RATIO)}px` } as React.CSSProperties) : undefined}>
       <TopBar bundle={bundle} review={review} comments={comments} live={live} compact={mobile} onProcess={() => setShowProcess(true)} onHelp={() => setShowHelp(true)} />
       {bundle.videoStatus?.changed && (
         <div className="banner warn" role="alert">
@@ -545,18 +552,21 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
       <Banner rid={rid} review={review} bundle={bundle} onReopen={reopen} />
       {mobile ? (
         <>
+          <div className="m-body">
           <main className="m-main">
             {player}
             <div className="m-timeline-slot">
               <MobileTimeline
                 rid={rid} video={video} videoUrl={bundle.videoUrl} fps={fps} duration={duration} timeline={bundle.timeline}
                 comments={comments} focusId={focusId} selection={selection} editable={editable}
+                landscape={landscape}
                 onSeek={seek} onFocusComment={focusById}
                 onComposeRange={(start, end, entity) => startComposing({ start, end, ...(entity ? { entity } : {}) })}
               />
             </div>
           </main>
           <Sheet label="Review panels" tabs={sheetTabs} snap={sheetSnap} onSnap={setSheetSnap} activeTab={sheetTab} onTab={setSheetTab} side={landscape} />
+          </div>
           {/* BL-030 r2: the phone composer portals to its own surface; mounted here so no sheet change can unmount it. */}
           {editable && composer}
           {!landscape && <ActionBar
