@@ -45,6 +45,12 @@ The server knows three principals (EP-006 §9; the matrix is `CAPABILITY_MATRIX`
 | Apply/undo an adoption, register arbitrary videos, `video-info`, `/api/share`, `/api/health` | yes | no | no |
 | Delete, move, rename files, run processes | no | no | no |
 
+App icons and the web manifest (`/favicon.svg`, `/favicon-32.png`, `/apple-touch-icon.png`, `/icon-192.png`,
+`/icon-512.png`, `/icon.svg`, `/manifest.webmanifest`) are public: answered without a key and never counted as a failed
+attempt, because browsers fetch them without cookies. They come from the built UI or from fixed file names in
+`$FRAMEBACK_HOME/icon/` (regular PNG/SVG files inside that folder, at most 1 MB); no part of the request becomes a path,
+so nothing else under `FRAMEBACK_HOME` (such as `devices.json`) can be served. SVGs carry a sandboxing CSP.
+
 Project routes arrive in later releases; until a route exists it answers 404 to whoever may call it and 403 to whoever
 may not. A route the owner is not explicitly allowed to call (including unknown ones) is 403.
 

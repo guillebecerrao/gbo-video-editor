@@ -45,7 +45,7 @@ export interface StartServerOptions {
   root?: string;
   /** largest accepted upload to a project's raw/, in GB (default 8, max 50) */
   maxUploadGb?: number;
-  /** folder of the user's paired-device registry (BL-065); default FRAMEBACK_HOME or ~/.frameback */
+  /** folder of the user's paired-device registry (BL-065) and personal app icon (BL-092, `icon/`); default FRAMEBACK_HOME or ~/.frameback */
   devicesHome?: string;
 }
 
@@ -126,6 +126,7 @@ export async function startServer(opts: StartServerOptions = {}): Promise<Runnin
     uploads: opts.maxUploadGb !== undefined ? { maxUploadBytes: Math.floor(parseMaxUploadGb(opts.maxUploadGb) * GIB) } : undefined,
     shareLinks: net && cfg ? (rid) => reviewerLinks(rid) : undefined,
     devices: cfg ? new DeviceStore(opts.devicesHome ?? framebackHome()) : undefined,
+    iconHome: opts.devicesHome ?? framebackHome(),
   });
 
   /** Reviewer links for `rid`, with the key scoped to that review (M1); without `rid`, the primary key's review. */
