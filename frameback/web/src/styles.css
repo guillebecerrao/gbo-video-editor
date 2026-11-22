@@ -555,7 +555,7 @@ select { background: var(--bg); border: 1px solid var(--line-2); border-radius: 
 /* ------------------------------------------------------------- phone layout ---- */
 /* Keep 700px in sync with MOBILE_QUERY in lib/layout.ts. */
 
-@media (max-width: 700px), (orientation: landscape) and (max-height: 500px) and (max-width: 1000px) {
+@media (max-width: 700px), (orientation: landscape) and (max-height: 500px) and (max-width: 1000px) and (pointer: coarse) {
   html, body { overscroll-behavior: none; }
   body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
   .app { height: 100dvh; }
@@ -599,7 +599,7 @@ select { background: var(--bg); border: 1px solid var(--line-2); border-radius: 
 /* ---- BL-028 mobile landscape ---- */
 /* Phone held sideways (LANDSCAPE_QUERY in lib/layout.ts): the video is the whole screen; topbar, controls and progress
    float over it and hide while playing; the comments open as a right-hand panel (~40% of the width) over the video. */
-@media (orientation: landscape) and (max-height: 500px) and (max-width: 1000px) {
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 1000px) and (pointer: coarse) {
   .app.is-landscape { position: relative; display: block; height: 100dvh; overflow: hidden; }
   .app.is-landscape .m-main { position: absolute; inset: 0; display: block; }
   .app.is-landscape .m-main > .player { position: absolute; inset: 0; }

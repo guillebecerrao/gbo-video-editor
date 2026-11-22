@@ -11,4 +11,4 @@ export const NO_HOVER_QUERY = "(hover: none)";
  * Phone held sideways (BL-028): short and landscape. Video fills the screen, controls overlay it and the
  * comments open as a side panel. Keep in sync with the second query of the phone `@media` in styles.css.
  */
-export const LANDSCAPE_QUERY = "(orientation: landscape) and (max-height: 500px) and (max-width: 1000px)";
+export const LANDSCAPE_QUERY = "(orientation: landscape) and (max-height: 500px) and (max-width: 1000px) and (pointer: coarse)";
