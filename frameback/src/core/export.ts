@@ -9,7 +9,7 @@ import {
   readReview,
   videoPathOf,
 } from "./store.js";
-import type { Comment } from "./schema.js";
+import type { Comment, ScriptTarget } from "./schema.js";
 
 /** `mm:ss.cc` (minutes keep growing past 59). */
 export function formatTimecode(seconds: number): string {
@@ -25,6 +25,18 @@ export function formatTimecode(seconds: number): string {
 export function formatSpan(time: Comment["anchor"]["time"]): string {
   if (!time) return "--:--.--";
   return time.end != null ? `${formatTimecode(time.start)}–${formatTimecode(time.end)}` : formatTimecode(time.start);
+}
+
+/**
+ * Short readable form of a script target: `§s-hook "costs you a day"` for sections / text / transcript, and
+ * `decision d-001` for the other kinds. `missing` is flagged (the object is gone in this version's script).
+ */
+export function formatTarget(t: ScriptTarget | null | undefined, maxQuote = 80): string {
+  if (!t) return "";
+  const flat = t.quote ? t.quote.replace(/\s+/g, " ").trim() : "";
+  const q = flat ? ` "${flat.length > maxQuote ? `${flat.slice(0, maxQuote - 1)}…` : flat}"` : "";
+  const head = t.kind === "section" || t.kind === "text" || t.kind === "transcript" ? `§${t.id}` : `${t.kind} ${t.id}`;
+  return `${head}${q}${t.missing ? " (missing in this version)" : ""}`;
 }
 
 type Group = "needs_action" | "prepared" | "applied" | "declined";
@@ -88,7 +100,7 @@ export async function exportReview(reviewDir: string, format: "md" | "json" = "m
 /** Markdown block for one comment (used by the export and by `frameback show`). */
 export async function renderComment(reviewDir: string, c: Comment): Promise<string[]> {
   const a = c.anchor;
-  const head = [c.id, formatSpan(a.time), c.priority, c.action ? `${c.category}/${c.action}` : c.category];
+  const head = [c.id, a.time ? formatSpan(a.time) : a.target ? formatTarget(a.target) : formatSpan(a.time), c.priority, c.action ? `${c.category}/${c.action}` : c.category];
   const out = [`### ${head.join(" · ")}`, ""];
   const flags = [isStale(c) ? "STALE (the reviewer edited this after the agent acted)" : null, c.carriedFrom ? `carried from ${c.carriedFrom.review}/${c.carriedFrom.id} — verify` : null, c.human.status !== "open" ? `human: ${c.human.status}` : null]
     .filter(Boolean);
@@ -105,6 +117,11 @@ export async function renderComment(reviewDir: string, c: Comment): Promise<stri
   if (a.entity) meta.push(`- Entity: ${a.entity.label ?? a.entity.id} (${a.entity.track}/${a.entity.id}, ${a.entity.type})`);
   if (a.source) meta.push(`- Source: ${a.source.name} @ ${a.source.time}s`);
   if (a.transcript) meta.push(`- Transcript: "${a.transcript}"`);
+  if (a.target) {
+    const t = a.target;
+    meta.push(`- Script: ${t.kind} ${t.id}${t.label ? ` (${t.label})` : ""}${t.scriptVersion != null ? ` · v${t.scriptVersion}` : ""}${t.missing ? " · missing in this version" : ""}`);
+    if (t.quote) meta.push(`- Quote: "${t.quote.replace(/\s+/g, " ").trim()}"`);
+  }
   if (c.snapshot) meta.push(`- Snapshot: ${await snapshotPath(reviewDir, c.snapshot)}`);
   meta.push(`- Agent: ${c.agent.status}${c.agent.appliedIn ? ` (applied in ${c.agent.appliedIn})` : ""}`);
   if (c.agent.plan) meta.push(`- Plan: ${c.agent.plan}`);

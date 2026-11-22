@@ -32,6 +32,7 @@ import {
 } from "../core/store.js";
 import { exportReview } from "../core/export.js";
 import { VERSION } from "../core/index.js";
+import { readFrozenScript } from "../core/script-read.js";
 
 export interface McpServerOptions {
   /** default root directory to search for reviews, and base for relative `review` arguments (default: cwd) */
@@ -45,6 +46,7 @@ const INSTRUCTIONS = [
   "3. Call frameback_get_comment to see the snapshot image, then mark it acknowledged / in_progress / prepared / needs_info via frameback_update_comment (ask questions with frameback_reply).",
   "4. When review.submitted arrives, set the state to processing, finish the remaining comments, render once, mark them applied.",
   "5. Finish with frameback_set_review_state delivered (nextVideo = the new, existing file). Never edit human fields; keep replies short.",
+  "Comments may point at the video's script (target: section, text, decision, animation...) with or without a time: call frameback_get_script to see exactly what the reviewer saw (sections, decisions, directions, animations). Record decisions in the NEXT version of your script, never in the frozen copy.",
   "Pass actors:[\"human\",\"system\"] to frameback_wait_for_events to skip the echoes of your own updates.",
   "Starting a review (`frameback open <video>`) and carrying comments to a new version need the CLI; MCP only works on existing reviews.",
 ].join("\n");
@@ -80,6 +82,7 @@ function compactComment(c: Comment) {
     region: c.anchor.region ?? null,
     entity: c.anchor.entity ? { track: c.anchor.entity.track, id: c.anchor.entity.id, label: c.anchor.entity.label ?? null } : null,
     transcript: c.anchor.transcript ?? null,
+    target: c.anchor.target ?? null,
     humanStatus: c.human.status,
     revision: c.human.revision,
     agentStatus: c.agent.status,
@@ -193,7 +196,7 @@ export function createMcpServer(opts: McpServerOptions = {}): McpServer {
     async ({ review, id }) => {
       const dir = await reviewDirOf(review);
       const comment = await readComment(dir, id);
-      const content: CallToolResult["content"] = [{ type: "text", text: JSON.stringify({ ...comment, stale: isStale(comment) }, null, 2) }];
+      const content: CallToolResult["content"] = [{ type: "text", text: JSON.stringify({ ...comment, target: comment.anchor.target ?? null, stale: isStale(comment) }, null, 2) }];
       if (comment.snapshot) {
         try {
           // review folders can come from elsewhere: never read outside <review>/snapshots, and only hand over real JPEGs
@@ -207,6 +210,18 @@ export function createMcpServer(opts: McpServerOptions = {}): McpServer {
         }
       }
       return { content };
+    },
+  );
+
+  tool(
+    "frameback_get_script",
+    "The script frozen for this review's version (what the reviewer saw): sections with ranges and text, guidelines, decisions, animations, directions, plus status (ok | stale | unverified) and warnings. Returns { script: null } when the review has none.",
+    { review: reviewArg },
+    async ({ review }) => {
+      const dir = await reviewDirOf(review);
+      const frozen = await readFrozenScript(dir);
+      if (!frozen) return text({ script: null, note: "no script is frozen for this review" });
+      return text({ status: frozen.info?.status ?? null, warnings: frozen.info?.warnings ?? frozen.warnings, script: frozen.script });
     },
   );
 

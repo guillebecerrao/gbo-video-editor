@@ -150,4 +150,17 @@ describe("webhook push", () => {
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     expect(JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string).event_type).toBe("review.submitted");
   });
+
+  it("truncates target.quote to 280 characters", async () => {
+    process.env.FRAMEBACK_WEBHOOK_URL = "http://127.0.0.1:9/hook";
+    const quote = "q".repeat(500);
+    fireWebhook(ev({ type: "review.submitted", data: { target: { kind: "text", id: "s-1", field: "text", quote }, body: "b" } }), "/r");
+    fireWebhook(ev({ type: "review.submitted", data: { target: { kind: "text", id: "s-1", field: "text", quote: "short" } } }), "/r");
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    const [long, short] = fetchMock.mock.calls.map((c) => JSON.parse((c[1] as RequestInit).body as string).data);
+    expect(long.target.quote).toHaveLength(280);
+    expect(long.target.quote.endsWith("…")).toBe(true);
+    expect(long.body).toBe("b");
+    expect(short.target.quote).toBe("short");
+  });
 });

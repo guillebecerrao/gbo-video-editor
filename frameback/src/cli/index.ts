@@ -35,6 +35,7 @@ import {
 import { InvalidVideoError, VideoChangedError, packageRoot, prepareReview } from "../server/index.js";
 import { formatCommentRow } from "./format.js";
 import { openCommand } from "./open.js";
+import { checkScriptFile, printFrozenScript } from "./script.js";
 import { MAX_SHARE_TTL_HOURS, parseShareTtl } from "../server/share.js";
 import { humanViewNotice, parseActors, parseCursorName, parseEventType, watchReview } from "./watch.js";
 
@@ -321,6 +322,24 @@ program
     action(async (target: string, o: { format: string }) => {
       if (o.format !== "md" && o.format !== "json") throw new Error("--format must be md or json");
       process.stdout.write(await exportReview(await existingReviewDir(target), o.format));
+    }),
+  );
+
+program
+  .command("script")
+  .argument("[reviewDir]", "video file or review dir whose frozen script to print")
+  .description("print the script frozen for a review (what the reviewer saw), or validate a sidecar with --check")
+  .option("--check <file>", "validate a <stem>.script.json sidecar (exit 1 with readable errors when invalid)")
+  .option("--json", "print the script as JSON")
+  .action(
+    action(async (target: string | undefined, o: { check?: string; json?: boolean }) => {
+      if (o.check) {
+        const r = await checkScriptFile(o.check);
+        if (!r.ok) throw new Error(r.text);
+        return out(r.text);
+      }
+      if (!target) throw new Error("pass a review dir (or video), or `--check <file>`");
+      out(await printFrozenScript(await existingReviewDir(target), Boolean(o.json)));
     }),
   );
 

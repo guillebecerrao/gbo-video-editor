@@ -62,6 +62,17 @@ export function relativeReviewDir(reviewDir: string): string {
   return `review/${path.basename(reviewDir)}`;
 }
 
+export const WEBHOOK_QUOTE_MAX = 280;
+
+/** Event data with `target.quote` cut to 280 characters (the full text stays in the review; see PROTOCOL §8.6). */
+export function truncateTargetQuote(data: Record<string, unknown>): Record<string, unknown> {
+  const t = data.target as { quote?: unknown } | null | undefined;
+  if (!t || typeof t.quote !== "string") return data;
+  const chars = Array.from(t.quote);
+  if (chars.length <= WEBHOOK_QUOTE_MAX) return data;
+  return { ...data, target: { ...t, quote: `${chars.slice(0, WEBHOOK_QUOTE_MAX - 1).join("")}…` } };
+}
+
 export function fireWebhook(ev: Event, reviewDir: string): void {
   const url = process.env.FRAMEBACK_WEBHOOK_URL;
   if (!url || ev.actor !== "human") return;
@@ -74,7 +85,7 @@ export function fireWebhook(ev: Event, reviewDir: string): void {
     seq: ev.seq,
     actor: ev.actor,
     reviewDir: relativeReviewDir(reviewDir),
-    data: ev.data ?? {},
+    data: truncateTargetQuote(ev.data ?? {}),
   });
   const headers: Record<string, string> = { "content-type": "application/json", "x-request-id": randomUUID() };
   const secret = process.env.FRAMEBACK_WEBHOOK_SECRET;

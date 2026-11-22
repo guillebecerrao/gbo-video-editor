@@ -7,3 +7,4 @@ export * from "./script.js";
 export * from "./probe.js";
 export * from "./export.js";
 export const VERSION = "0.1.1";
+export * from "./script-read.js";

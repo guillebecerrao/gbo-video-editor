@@ -44,7 +44,7 @@ describe("frameback MCP server", () => {
     expect(client.getInstructions()).toContain("frameback_wait_for_events");
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
-      "frameback_export", "frameback_get_comment", "frameback_get_review", "frameback_list_reviews",
+      "frameback_export", "frameback_get_comment", "frameback_get_review", "frameback_get_script", "frameback_list_reviews",
       "frameback_reply", "frameback_set_review_state", "frameback_update_comment", "frameback_wait_for_events",
     ]);
   });
@@ -164,5 +164,19 @@ describe("frameback MCP server", () => {
 
     const exported = await call("frameback_export", { review: dir });
     expect(typeof exported.content[0].text).toBe("string");
+  });
+
+  it("exposes the frozen script and the target of a comment", async () => {
+    const none = (await call("frameback_get_script", { review: dir })).json();
+    expect(none.script).toBeNull();
+    const fixture = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "core", "__fixtures__", "script", "prewritten.script.json");
+    await fs.copyFile(fixture, path.join(dir, "script.json"));
+    const got = (await call("frameback_get_script", { review: dir })).json();
+    expect(got.script.scriptId).toBe("demo-video");
+    expect(got.script.sections.length).toBeGreaterThan(0);
+
+    const c = await S.createComment(dir, { anchor: { target: { kind: "decision", id: "d-001", scriptVersion: 2 } }, category: "other", body: "x" });
+    expect((await call("frameback_get_comment", { review: dir, id: c.id })).json().target.id).toBe("d-001");
+    expect(client.getInstructions()).toContain("frameback_get_script");
   });
 });
