@@ -180,7 +180,7 @@ export function parseManifest(input: string | Uint8Array): ManifestParse {
  */
 export const ASSET_NAME_RE = new RegExp(
   `^(?<topic>${NAME_PART})_(?<situation>${NAME_PART})_(?<format>${PIECE})` +
-    `(?:_(?<artifact>${ARTIFACTS.join("|")}))?(?:_(?<variant>[a-z]))?_(?<version>v[0-9]{2,}|final)` +
+    `(?:_(?<artifact>${ARTIFACTS.join("|")}))?(?:_(?<variant>[a-z])(?=_v[0-9]))?_(?<version>v[0-9]{2,}|final)` +
     `\\.(?<ext>[a-z0-9]+(?:\\.[a-z0-9]+)*)$`,
 );
 
@@ -232,6 +232,7 @@ export type AssetNameProblem =
   | "bad_piece"
   | "unknown_artifact"
   | "bad_variant"
+  | "variant_on_final"
   | "bad_version";
 
 const VIDEO_EXT = new Set(["mp4", "mov", "m4v", "webm", "mkv"]);
@@ -313,6 +314,9 @@ export function parseAssetName(name: string): AssetNameParse {
   else if (/^v[0-9]{2,}$/.test(versionPart)) version = Number(versionPart.slice(1));
   else if (/^v[0-9]$/.test(versionPart)) return fail("bad_version", `version '${versionPart}' needs two digits (e.g. v0${versionPart.slice(1)})`);
   else return fail("bad_version", `last part must be vNN (two digits, e.g. v07) or 'final', got '${versionPart}'`);
+
+  if (isFinal && variant !== null)
+    return fail("variant_on_final", `a final drops the variant letter; rename '_${variant}_final' to '_final' (e.g. …_cover-9x16_final.jpg)`);
 
   const m = ASSET_NAME_RE.exec(name);
   /* c8 ignore next */ if (!m) return fail("bad_part", "name does not match the convention");

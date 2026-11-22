@@ -35,6 +35,7 @@ import {
   type Comment,
   type Timeline,
 } from "../core/index.js";
+import { parseAssetName } from "../core/project.js";
 import { InvalidVideoError, VideoChangedError, packageRoot, prepareReview } from "../server/index.js";
 import { formatCommentRow } from "./format.js";
 import { adoptCommand } from "./adopt.js";
@@ -416,6 +417,23 @@ program
       out(await printFrozenScript(await existingReviewDir(target), Boolean(o.json)));
     }),
   );
+
+program
+  .command("check-name")
+  .argument("<files...>", "file names or paths to check (only the base name is read; the files need not exist)")
+  .description("check file names against the naming convention (PROTOCOL §9); exit 0 all valid, 1 some invalid, 2 usage error")
+  .option("--json", "print [{name, ok, parsed?, code?, reason?}]")
+  .exitOverride((err) => process.exit(err.exitCode === 0 ? 0 : 2))
+  .action((files: string[], o: { json?: boolean }) => {
+    const results = files.map((f) => {
+      const name = path.basename(f);
+      const r = parseAssetName(name);
+      return r.ok ? { name, ok: true as const, parsed: r.asset } : { name, ok: false as const, code: r.code, reason: r.reason };
+    });
+    if (o.json) printJson(results);
+    else for (const r of results) out(r.ok ? `ok   ${r.name}` : `fail ${r.name}\n     ${r.code}: ${r.reason}`);
+    process.exitCode = results.every((r) => r.ok) ? 0 : 1;
+  });
 
 program
   .command("timeline")
