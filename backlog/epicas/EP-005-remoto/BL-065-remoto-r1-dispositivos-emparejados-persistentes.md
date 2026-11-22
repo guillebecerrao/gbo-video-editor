@@ -5,7 +5,7 @@ tipo: historia
 via: apuesta
 acepta: "Guillermo"
 padre: EP-005
-estado: en-validacion
+estado: validado
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -27,6 +27,7 @@ historial:
   - {estado: en-curso, fecha: 2026-11-22T18:45}
   - {estado: en-revision, fecha: 2026-11-22T19:00}
   - {estado: en-validacion, fecha: 2026-11-22T19:00, por: "orquestador: integrado 27df4ee, 1077 tests, smoke 26/26, Playwright verdes; 4747/4748/4749 con rc8"}
+  - {estado: validado, fecha: 2026-11-22T19:12, por: "Guillermo 2026-11-22: emparejó iPhone y Mac2"}
 ---
 
 ## Problema / intención

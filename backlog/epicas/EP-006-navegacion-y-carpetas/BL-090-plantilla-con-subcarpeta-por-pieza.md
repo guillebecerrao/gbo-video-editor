@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: null
 padre: EP-006
-estado: en-curso
+estado: en-validacion
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,8 @@ historial:
   - {estado: propuesto, fecha: 2026-11-22T18:34}
   - {estado: aprobado, fecha: 2026-11-22T18:41, por: "Guillermo 2026-11-22"}
   - {estado: en-curso, fecha: 2026-11-22T18:41}
+  - {estado: en-revision, fecha: 2026-11-22T19:12}
+  - {estado: en-validacion, fecha: 2026-11-22T19:12, por: "orquestador: integrado 2a4a355, 1138 tests, smoke 26/26, Playwright verdes, e2e multi-pieza y adopt sintético"}
 ---
 
 ## Problema / intención
