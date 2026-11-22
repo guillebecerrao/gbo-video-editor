@@ -214,7 +214,6 @@ describe("layout B: preview_madre_v3 + edl/timeline sidecars", () => {
     expect(moves(p)).toEqual([
       "edit/cover_charla_v2.png -> entregas/cover_charla_v2.png",
       "edit/cover_charla_v2.json -> entregas/cover_charla_v2.json",
-      "edit/final_charla_v4.mp4 -> entregas/final_charla_v4.mp4",
       "edit/preview_madre_v3.mp4 -> entregas/preview_madre_v3.mp4",
       "edit/preview_madre_v3.srt -> entregas/preview_madre_v3.srt",
       "edit/preview_madre_v3.timeline.json -> entregas/preview_madre_v3.timeline.json",
@@ -225,6 +224,9 @@ describe("layout B: preview_madre_v3 + edl/timeline sidecars", () => {
     // edl.json, edl/, transcript.json, scripts stay (not moved, not listed as moves)
     expect(moves(p).join()).not.toMatch(/edl|transcript|check_frames/);
     expect(p.warnings.some((w) => w.code === "no_piece")).toBe(true);
+    // BL-053 decision 3: a final-looking render is held back with a warning
+    expect(p.untouched.find((u) => u.path === "edit/final_charla_v4.mp4")?.reason).toMatch(/looks final/);
+    expect(p.warnings.find((w) => w.path === "edit/final_charla_v4.mp4")?.code).toBe("final_candidate");
   });
 });
 

@@ -38,7 +38,7 @@ import {
 import { parseAssetName } from "../core/project.js";
 import { InvalidVideoError, VideoChangedError, packageRoot, prepareReview } from "../server/index.js";
 import { formatCommentRow } from "./format.js";
-import { adoptCommand } from "./adopt.js";
+import { adoptCommand, type AdoptCliOptions } from "./adopt.js";
 import { openCommand } from "./open.js";
 import { serveCommand } from "./serve.js";
 import { checkScriptFile, printFrozenScript } from "./script.js";
@@ -472,10 +472,20 @@ function printTimeline(timeline: Timeline, origin: string, approximate: boolean 
 
 program
   .command("adopt")
-  .argument("<dir>", "a project folder to move into the template")
-  .description("print the plan (dry-run) to adopt the project template: moves only, never renames, deletes or overwrites; writes nothing")
-  .option("--json", "print the plan as JSON")
-  .action(action(async (dir: string, o: { json?: boolean }) => adoptCommand(dir, o)));
+  .argument("[dir]", "a project folder to move into the template")
+  .description(
+    "adopt the project template. Without flags: print the plan (dry-run, writes nothing). --apply <planHash> runs exactly that plan with a log in .frameback/adopt/; --undo [log] reverts it; --resume [log] finishes one that crashed or stopped. Moves only: never renames, deletes or overwrites",
+  )
+  .option("--json", "print the plan / result as JSON")
+  .option("--apply [planHash]", "apply the plan whose planHash you reviewed (refused when the disk changed: plan_stale)")
+  .option("--plan-hash <hash>", "same as --apply <hash>")
+  .option("--only-clean", "with conflicts in the plan, apply only the bases without conflicts (otherwise --apply refuses)")
+  .option("--include-final-named", "plan / apply versioned files whose name looks final like any other version (default: held back)")
+  .option("--undo [log]", "revert an adopt (default: the latest one of <dir>); a log path alone also names the project")
+  .option("--resume [log]", "finish an adopt that crashed or stopped (default: the unfinished one of <dir>)")
+  .option("--status", "list the adopt logs of <dir> and their state")
+  .option("--quiet-seconds <n>", "refuse while a moved review was written in the last N seconds (default 120)", intArg("quiet-seconds"))
+  .action(action(async (dir: string | undefined, o: AdoptCliOptions) => adoptCommand(dir, o)));
 
 program
   .command("mcp")

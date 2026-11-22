@@ -14,6 +14,9 @@
  *    targets are `conflicts` with a stable `code`.
  *  - `review.json` path fields (`video.file`, `nextVideo`, `timeline.sourceFile`, `script.sourceFile`, relative to the
  *    review dir) that would dangle after the moves become `rewrite-review` ops (apply keeps a `.bak`).
+ *  - A versioned file whose name looks final (`final` as a `_`/`-` separated word: `final_charla_v4.mp4`) is held back
+ *    with a `final_candidate` warning until the human decides (BL-053 decision 3); `includeFinalNamed` plans it like
+ *    any other version. Subfolders (`_reemplazados/`, `thumbnail/`…) are never moved, only reported.
  *  - `planHash` = sha256 over the plan and the lstat state (mtime, size) of every source, so it is stable for the same
  *    disk and changes when a source changes.
  *
@@ -74,7 +77,7 @@ export interface AdoptConflict {
 
 export interface AdoptWarning {
   path: string;
-  code: "legacy_name" | "no_piece" | "folder_name" | "review_unreadable" | "review_path_outside";
+  code: "legacy_name" | "no_piece" | "folder_name" | "review_unreadable" | "review_path_outside" | "final_candidate";
   message: string;
 }
 
@@ -92,6 +95,14 @@ export interface AdoptOptions {
   caseInsensitive?: boolean;
   /** injectable lstat of entries (tests simulate another volume); default fs.lstat */
   lstat?: (abs: string) => Promise<import("node:fs").Stats>;
+  /** plan versioned files whose name looks final like any other version (default: held back with a warning) */
+  includeFinalNamed?: boolean;
+}
+
+/** `final` as a whole word of the stem (`final_v3`, `reel-final_v2`, `final_charla_v4`), case-insensitive. */
+export function looksFinal(name: string): boolean {
+  const stem = name.replace(/\.[^.]*$/, "");
+  return stem.split(/[_\-. ]+/).some((w) => w.toLowerCase() === "final");
 }
 
 // -------------------------------------------------------------- helpers ----
@@ -359,6 +370,11 @@ export async function planAdopt(dirArg: string, opts: AdoptOptions = {}): Promis
       const type: Cand["type"] | null = mk === "video" ? "video" : mk === "image" && /(cover|thumb)/i.test(m.groups!.base) ? "cover" : null;
       if (!type) continue;
       const rel = join(d, e.name);
+      if (!opts.includeFinalNamed && looksFinal(e.name)) {
+        untouched.push({ path: rel, reason: "the name looks final; held back (with its sidecars and review) until you decide: approve it as final later, or re-plan with --include-final-named to treat it as a normal version" });
+        warnings.push({ path: rel, code: "final_candidate", message: `'${e.name}' looks like a final render; adopt leaves it where it is unless you re-plan with --include-final-named` });
+        continue;
+      }
       candRels.add(rel);
       cands.push({ rel, dir: d, name: e.name, stem: m.groups!.stem, base: m.groups!.base, n: Number(m.groups!.n), type, ent: e });
     }
@@ -589,7 +605,7 @@ export async function planAdopt(dirArg: string, opts: AdoptOptions = {}): Promis
         untouched: untouched.length,
       },
     };
-    const planHash = createHash("sha256").update(JSON.stringify({ plan: body, sources })).digest("hex");
+    const planHash = createHash("sha256").update(JSON.stringify(opts.includeFinalNamed ? { plan: body, sources, includeFinalNamed: true } : { plan: body, sources })).digest("hex");
     return { path: root, planHash, ...body };
   }
 }

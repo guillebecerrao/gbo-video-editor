@@ -53,7 +53,8 @@
  *  DELETE /api/uploads/:id                         -> UploadProgress
  *  POST   /api/project/final  ApproveFinalRequest  -> ApproveFinalResponse       (N9; final.approve; 409 open_comments)
  *  POST   /api/project/adopt/plan  {path}          -> AdoptPlan                  (N10; adopt.plan)
- *  POST   /api/project/adopt/apply AdoptApplyRequest -> AdoptApplyResponse       (N11; local only; 409 plan_stale)
+ *  POST   /api/project/adopt/apply AdoptApplyRequest -> AdoptApplyResponse       (N11; local only; 409 plan_stale|conflicts|busy|locked|unfinished)
+ *  POST   /api/project/adopt/undo  AdoptUndoRequest  -> AdoptApplyResponse       (N11; local only; 409 stopped = first conflict)
  * Errors use { error, code } with `code` from ProjectErrorCode. Who may call what: CAPABILITY_MATRIX below
  * (enforced by src/server/capabilities.ts). Normative manifest/naming/classification: src/core/project.ts, PROTOCOL §9.
  *
@@ -521,10 +522,26 @@ export interface AdoptPlan {
 export interface AdoptApplyRequest {
   path: string;
   planHash: string;
+  /** with conflicts in the plan, apply only the clean bases (BL-053) */
+  onlyClean?: boolean;
+  /** the plan was made with includeFinalNamed */
+  includeFinalNamed?: boolean;
 }
 
+/** Result of apply and undo (N11). Errors: `{ error, code, details, log }`, codes from AdoptErrorCode (core/adopt-apply.ts). */
 export interface AdoptApplyResponse {
   applied: number;
   /** relative path of the adopt log (`.frameback/adopt/<iso>.json`) for undo */
+  log: string;
+  id: string;
+  ops: number;
+  state: "applying" | "stopped" | "complete" | "undoing" | "undo-stopped" | "undone";
+  notes: string[];
+}
+
+/** POST /api/project/adopt/undo (local only) */
+export interface AdoptUndoRequest {
+  path: string;
+  /** the log id or its project-relative path */
   log: string;
 }
