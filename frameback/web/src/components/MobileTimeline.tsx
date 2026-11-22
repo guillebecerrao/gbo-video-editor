@@ -14,7 +14,7 @@ import {
   itemsTrackFor, LONG_PRESS_MS, moveHandle, pinchPps, rangeEnd, rangeFromItem, rangeReady, SKIP_SECONDS, TAP_SLOP_PX,
   tapSide, thumbFrame, timeToX, TRACK_LABEL, trackById, viewportFraction, visibleSpan, xToTime, type RangeDraft, type TrackChoice,
 } from "../lib/mobileTimeline";
-import { animationCommentCounts, animEnd, animTitle, knownAnimKind, readAnimRow, saveAnimRow } from "../lib/animations";
+import { animationCommentCounts, animationsAt, animEnd, layoutAnimRows, animTitle, knownAnimKind, readAnimRow, saveAnimRow } from "../lib/animations";
 import { AnimKindIcon, ChevronIcon } from "./icons";
 import { ThumbCache } from "../lib/thumbs";
 import { formatClock, formatTimecode } from "../lib/time";
@@ -29,6 +29,8 @@ const BASE_LANE_H = 34;
 const LS = { TICK_H: 14, CM_H: 10, FILM_H: 28, LANE_H: 24, ANIM_H: 18 };
 /** Animations row (BL-079): a thin row under the filmstrip / optional track. */
 const BASE_ANIM_H = 30;
+/** BL-091: overlapping animations stack in sub-rows (same packing as the comments lane): row pitch / padding / cap per orientation. */
+const ANIM_SUB = { portrait: { pitch: 24, pad: 6, cap: 3 }, landscape: { pitch: 16, pad: 2, cap: 2 } };
 const DRAG_SLOP_PX = 6;
 const DENSE_ITEMS = 60;
 const TRACK_KEY = "frameback.mobileTrack";
@@ -83,6 +85,8 @@ export function MobileTimeline(p: Props) {
   /** a block of the Animations row picked by tap (the Range button then comments on it) */
   const [animSel, setAnimSel] = useState<string | null>(null);
   const [animOn, setAnimOn] = useState(readAnimRow);
+  /** time of the tap that picked an animation: the picker lists everything present at that moment */
+  const [animPickT, setAnimPickT] = useState<number | null>(null);
   const animations = p.animations ?? [];
   const hasAnim = animations.length > 0;
   const format = video.size.h > video.size.w ? "reel" : "wide";
@@ -159,6 +163,9 @@ export function MobileTimeline(p: Props) {
   };
 
   const highlightedRange = rangeFromItem(highlight?.item);
+  /** landscape: the slot scrolls (BL-028); keep the sub-rows and the picker in view when they grow or an animation is picked */
+  const scrollSlotDown = () => requestAnimationFrame(() => { const slot = rootRef.current?.closest(".m-timeline-slot"); if (slot) slot.scrollTop = slot.scrollHeight; });
+  useEffect(() => { if (landscape && animPickT != null) scrollSlotDown(); }, [landscape, animPickT, animSel]); // eslint-disable-line react-hooks/exhaustive-deps
   const pickedAnim = animSel ? animations.find((a) => a.id === animSel) : undefined;
   const clearHighlight = (h: Highlight | null) => { setHighlight(h); setAnimSel(null); };
 
@@ -178,9 +185,24 @@ export function MobileTimeline(p: Props) {
       </div>
       {open && <Strip
         {...p} width={width} pps={pps} choice={choice} wave={wave} highlight={highlight} range={range} setRange={setRange}
-        setHighlight={clearHighlight} animOn={animOn && hasAnim} animSel={animSel} setAnimSel={setAnimSel}
+        setHighlight={clearHighlight} animOn={animOn && hasAnim} animSel={animSel} setAnimSel={setAnimSel} setAnimPickT={setAnimPickT} onGrow={scrollSlotDown}
         onZoom={(next) => setUserPps(next)} ppsRef={ppsRef}
       />}
+      {open && animOn && hasAnim && animSel && animPickT != null && (() => {
+        const present = animationsAt(animations, animPickT, 22 / Math.max(pps, 1));
+        if (present.length < 2) return null;
+        return (
+          <div className="mt-animpick" role="group" aria-label="Animations at this moment: pick one to comment on">
+            <span>At this moment</span>
+            {present.map((a) => (
+              <button
+                key={a.id} data-pick={a.id} className={`k-${knownAnimKind(a.kind)}${a.id === animSel ? " selected" : ""}`} aria-pressed={a.id === animSel}
+                onClick={() => { setAnimSel(a.id); p.onSeek(a.start); }}
+              ><AnimKindIcon kind={knownAnimKind(a.kind)} />{a.label}</button>
+            ))}
+          </div>
+        );
+      })()}
       {open && <div className="mt-bar">
         {range ? (
           <RangeBar video={video} fps={fps} duration={duration} range={range} onCancel={() => setRange(null)} onConfirm={(s, e) => composeRange(s, e, null)} />
@@ -307,7 +329,7 @@ type StripProps = Props & {
   width: number; pps: number; choice: TrackChoice; wave: Waveform | null; highlight: Highlight | null;
   range: RangeDraft | null; setRange: (r: RangeDraft | null) => void; setHighlight: (h: Highlight | null) => void;
   onZoom: (pps: number) => void; ppsRef: React.MutableRefObject<number>;
-  animOn: boolean; animSel: string | null; setAnimSel: (id: string | null) => void;
+  animOn: boolean; animSel: string | null; setAnimSel: (id: string | null) => void; setAnimPickT: (t: number | null) => void; onGrow: () => void;
 };
 
 const hueOf = (s: string) => [...s].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 7);
@@ -317,6 +339,12 @@ function Strip(p: StripProps) {
   const { TICK_H, CM_H, FILM_H, LANE_H, ANIM_H: ANIM_ROW_H } = p.landscape ? LS : { TICK_H: BASE_TICK_H, CM_H: BASE_CM_H, FILM_H: BASE_FILM_H, LANE_H: BASE_LANE_H, ANIM_H: BASE_ANIM_H };
   const animations = p.animations ?? [];
   const animCounts = useMemo(() => animationCommentCounts(p.comments), [p.comments]);
+  const [animExpanded, setAnimExpanded] = useState(false);
+  const SUB = p.landscape ? ANIM_SUB.landscape : ANIM_SUB.portrait;
+  const animLayout = useMemo(
+    () => layoutAnimRows(animations.map((a) => ({ start: a.start, end: Math.max(animEnd(a) ?? a.start, a.start + (SUB.pitch - 4) / pps) })), SUB.cap, animExpanded),
+    [animations, pps, SUB.pitch, SUB.cap, animExpanded],
+  );
   const now = useTime(video.time);
   const center = width / 2;
   const viewRef = useRef<HTMLDivElement>(null);
@@ -370,16 +398,24 @@ function Strip(p: StripProps) {
       }
       if (best) { p.setHighlight(null); p.onFocusComment(best.c.id); return; }
     } else if (p.animOn && y >= TICK_H + CM_H + FILM_H + (choice === "none" ? 0 : LANE_H)) {
-      // Animations row: the block under the finger (latest start wins when they overlap), else the nearest within reach.
+      // Animations row (BL-091): sub-rows; the block of the tapped sub-row under the finger, else the latest-start one near it.
+      // The picker under the strip lists everything present at that moment, so nothing is chosen blind.
       const reach = 22 / p.ppsRef.current;
+      const rowY = y - (TICK_H + CM_H + FILM_H + (choice === "none" ? 0 : LANE_H));
+      const row = Math.min(animLayout.shown - 1, Math.max(0, Math.floor((rowY - SUB.pad / 2) / SUB.pitch)));
       let hit: ScriptAnimation | undefined;
-      for (const a of animations) {
+      let hitRow = false;
+      animations.forEach((a, i) => {
+        if (animLayout.hidden.includes(i)) return;
         const end = animEnd(a) ?? a.start;
-        if (t >= a.start - reach && t <= end + reach && (!hit || a.start >= hit.start)) hit = a;
-      }
+        if (!(t >= a.start - reach && t <= end + reach)) return;
+        const inRow = animLayout.rows[i] === row;
+        if (!hit || (inRow && !hitRow) || (inRow === hitRow && a.start >= hit.start)) { hit = a; hitRow = inRow; }
+      });
       if (hit) {
         p.setHighlight(null);
         p.setAnimSel(hit.id);
+        p.setAnimPickT(t);
         p.onSeek(hit.start);
         return;
       }
@@ -469,7 +505,7 @@ function Strip(p: StripProps) {
   const selection = p.range ? { start: rangeStart, end: rangeStop } : p.selection && p.selection.end != null ? { start: p.selection.start, end: p.selection.end } : null;
   const hl = p.highlight ? rangeFromItem(p.highlight.item) : null;
   const laneH = choice === "none" ? 0 : LANE_H;
-  const animH = p.animOn ? ANIM_ROW_H : 0;
+  const animH = p.animOn ? animLayout.shown * SUB.pitch + SUB.pad : 0;
   const animTop = TICK_H + CM_H + FILM_H + laneH;
   const height = animTop + animH;
 
@@ -513,7 +549,7 @@ function Strip(p: StripProps) {
           )}
           {p.animOn && (
             <div className="ms-anims" style={{ top: animTop, height: animH }}>
-              {animations.filter((a) => (animEnd(a) ?? a.start) >= t0 && a.start <= t1).map((a) => {
+              {animations.map((a, i) => ({ a, i })).filter(({ a, i }) => (animEnd(a) ?? a.start) >= t0 && a.start <= t1 && !animLayout.hidden.includes(i)).map(({ a, i }) => {
                 const end = animEnd(a);
                 const w = Math.max(ANIM_ROW_H - 4, ((end ?? a.start) - a.start) * pps);
                 const n = animCounts.get(a.id) ?? 0;
@@ -522,7 +558,7 @@ function Strip(p: StripProps) {
                   <i
                     key={a.id} data-anim={a.id} title={animTitle(a)}
                     className={`ms-anim k-${knownAnimKind(a.kind)}${end == null ? " point" : ""}${sel ? " selected" : ""}${n ? " has-comments" : ""}`}
-                    style={{ left: xOf(a.start), width: w }}
+                    style={{ left: xOf(a.start), width: w, top: SUB.pad / 2 + animLayout.rows[i] * SUB.pitch, bottom: "auto", height: SUB.pitch - 4 }}
                   >
                     <AnimKindIcon kind={knownAnimKind(a.kind)} />
                     {w > 52 && <span>{a.label}</span>}
@@ -551,6 +587,14 @@ function Strip(p: StripProps) {
             </>
           )}
         </div>
+        {p.animOn && animLayout.total > SUB.cap && (
+          <button
+            className="ms-anim-more" style={{ top: animTop + 2 }} aria-expanded={animExpanded}
+            aria-label={animExpanded ? "Collapse animation sub-rows" : `Show ${animLayout.hidden.length} more overlapping animations`}
+            onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}
+            onClick={() => { setAnimExpanded((v) => !v); if (p.landscape) p.onGrow(); }}
+          >{animExpanded ? "Less" : `+${animLayout.hidden.length}`}</button>
+        )}
         <div className="ms-head" aria-hidden><span className="ms-tc">{formatTimecode(now, fps)}</span></div>
       </div>
     </div>

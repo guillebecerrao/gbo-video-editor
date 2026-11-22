@@ -4,7 +4,7 @@ import {
 import type { Waveform } from "@core/api";
 import type { Comment, EntityRef, Review, ScriptAnimation, Timeline as TimelineData, TimelineItem } from "@core/schema";
 import { useTime, type TimeStore } from "../hooks/useVideo";
-import { animationCommentCounts, animEnd, animTitle, knownAnimKind, readAnimRow, saveAnimRow } from "../lib/animations";
+import { animationCommentCounts, animEnd, layoutAnimRows, animTitle, knownAnimKind, readAnimRow, saveAnimRow } from "../lib/animations";
 import { isResolved, spanOf } from "../lib/comments";
 import { AnimKindIcon } from "./icons";
 import { clamp, formatClock, formatSpan } from "../lib/time";
@@ -383,20 +383,28 @@ const AnimationsLane = memo(function AnimationsLane(p: {
 }) {
   const POINT_W = 22;
   const spans = p.animations.map((a) => ({ start: a.start, end: Math.max(animEnd(a) ?? a.start, a.start + POINT_W / p.pps) }));
-  const { rows, count } = packRows(spans);
+  const ROW_CAP = 3;
+  const [expanded, setExpanded] = useState(false);
+  const { rows, shown, total, hidden } = layoutAnimRows(spans, ROW_CAP, expanded);
+  const hiddenSet = new Set(hidden);
   const ROW_H = 24;
-  const height = Math.min(count, 3) * ROW_H + 6;
+  const height = shown * ROW_H + 6;
   const touched = p.animations.find((a) => a.id === p.touchSelected);
   return (
     <div className="lane lane-animations" style={{ height }}>
       <div className="lane-label" title="Animations">
         Animations
         {touched ? <button className="btn small primary" onClick={() => p.onComment(touched)}>Comment</button> : <span className="lane-count">{p.animations.length}</span>}
+        {total > ROW_CAP && (
+          <button className="btn small anim-more" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}
+            title={expanded ? "Collapse the sub-rows" : `${hidden.length} more overlapping animation${hidden.length === 1 ? "" : "s"}: show all`}
+          >{expanded ? "Less" : `+${hidden.length}`}</button>
+        )}
       </div>
       <div className="lane-track" style={{ left: GUTTER }} onClick={(e) => p.onSeek(p.timeAt(e.clientX))}>
         {p.animations.map((a, i) => {
           const end = animEnd(a);
-          if ((end ?? a.start) < p.t0 || a.start > p.t1) return null;
+          if ((end ?? a.start) < p.t0 || a.start > p.t1 || hiddenSet.has(i)) return null;
           const w = Math.max(POINT_W, ((end ?? a.start) - a.start) * p.pps);
           const n = p.counts.get(a.id) ?? 0;
           const sel = p.selected === a.id || p.touchSelected === a.id;
@@ -404,7 +412,7 @@ const AnimationsLane = memo(function AnimationsLane(p: {
             <button
               key={a.id}
               className={`block anim k-${knownAnimKind(a.kind)}${end == null ? " point" : ""}${sel ? " selected" : ""}${n ? " has-comments" : ""}`}
-              style={{ left: a.start * p.pps, width: w, top: 3 + Math.min(rows[i], 2) * ROW_H, bottom: "auto", height: ROW_H - 4 }}
+              style={{ left: a.start * p.pps, width: w, top: 3 + rows[i] * ROW_H, bottom: "auto", height: ROW_H - 4 }}
               title={`${animTitle(a)} · ${formatSpan(a.start, end, p.fps)}`}
               aria-label={`Animation ${animTitle(a)}${n ? `, ${n} comment${n > 1 ? "s" : ""}` : ""}`}
               data-anim={a.id}
