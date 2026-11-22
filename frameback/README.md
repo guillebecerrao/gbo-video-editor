@@ -198,6 +198,24 @@ frameback devices revoke --all
 
 Devices live in `~/.frameback/devices.json` (or `$FRAMEBACK_HOME`), only as hashes. Up to 20 devices.
 
+### Home-screen icon (and your own)
+
+Frameback has a favicon, an iPhone home-screen icon and a web manifest, so "Add to Home Screen" opens it full screen
+with its own icon. To use **your own icon** instead, put any of these files in `~/.frameback/icon/` (or
+`$FRAMEBACK_HOME/icon/`); each one you provide replaces the built-in file of the same role, the rest stay as shipped:
+
+| File | Used for |
+|------|----------|
+| `favicon.svg` (or `icon.svg`) | browser tab; a simplified mark reads best at 16 px |
+| `favicon-32.png` | browser tab, PNG fallback |
+| `icon-180.png` | iPhone/iPad home screen (`apple-touch-icon`); full-bleed square, iOS rounds the corners |
+| `icon-192.png`, `icon-512.png` | manifest icons (Android, desktop installs) |
+| `icon.svg` | scalable manifest icon |
+
+No restart needed. Icons are public static files: they are served without a key, also in share mode (browsers fetch
+them without cookies), and only these fixed names are ever read from that folder; a file that is not a real PNG/SVG,
+is over 1 MB or points outside `icon/` is ignored.
+
 ## Ways to anchor a comment
 
 | Anchor | How |

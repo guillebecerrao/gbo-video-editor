@@ -52,7 +52,8 @@ import {
 import { InvalidVideoError, VideoChangedError, VIDEO_EXTENSIONS, splitVersion } from "./prepare.js";
 import { redactPaths, redactWarnings } from "./redact.js";
 import type { Registry, RegistryEntry } from "./registry.js";
-import { DEVICE_COOKIE, type DeviceStore } from "./devices.js";
+import { DEVICE_COOKIE, framebackHome, type DeviceStore } from "./devices.js";
+import { iconHandler } from "./icons.js";
 import {
   DEVICE_REMOVED_PAGE,
   deviceLandingPage,
@@ -98,6 +99,8 @@ export interface AppOptions {
   shareLinks?: (rid?: string) => ShareLink[];
   /** paired devices (BL-065): the user's global registry; a valid `frameback_device` cookie is the owner */
   devices?: DeviceStore;
+  /** `$FRAMEBACK_HOME` for the personal app icon (BL-092, `<home>/icon/`); default FRAMEBACK_HOME or ~/.frameback */
+  iconHome?: string;
   /** override the share-mode failure limiter (tests) */
   limiter?: FailureLimiter;
   /** projects root (`frameback serve --root`); without it GET /api/projects answers `root.configured: false` */
@@ -162,6 +165,14 @@ export function createApp(opts: AppOptions): express.Express {
       return next(new HttpError(403, "forbidden origin"));
     }
     next();
+  });
+  // BL-092: app icons and the web manifest (icons.ts) are public static assets: answered before the share gate (browsers
+  // fetch them without credentials), only from fixed file names, never anything else under FRAMEBACK_HOME.
+  const icons = iconHandler({ home: opts.iconHome ?? framebackHome(), webDir: opts.webDir });
+  app.use((req, res, next) => {
+    // S3 still applies: a socket on an interface we did not choose is refused by the gate below
+    if (share && !share.listen.has(plainAddress(req.socket.localAddress))) return next();
+    icons(req, res, next);
   });
   // Share mode (see share.ts / SECURITY.md): trusted local clients keep full access; everyone else needs a key. The
   // reviewer key (in review links) reaches only the review routes; the owner key (terminal only) is the `owner`

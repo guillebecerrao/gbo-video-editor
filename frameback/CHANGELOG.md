@@ -23,6 +23,10 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- App icon (BL-092): a neutral Frameback favicon (SVG + 32 px), `apple-touch-icon` (180 px), 192/512 px icons and
+  `manifest.webmanifest` (`display: standalone`), so "Add to Home Screen" gets a real icon. An optional personal icon
+  in `$FRAMEBACK_HOME/icon/` replaces them per file, for every principal; icon routes are public and confined to fixed
+  file names (never anything else under `FRAMEBACK_HOME`, such as `devices.json`).
 - Files in agent replies (BL-089): `frameback reply <dir> <comment> "text" --attach <path> [--label <text>] [--attach …]
   [--ask]` and MCP `frameback_reply` with `attachments: [{path, label?, kind?}]` deliver prototypes or variations in the
   thread. Paths live inside the project folder (or the video's folder for a loose video), are validated when written
