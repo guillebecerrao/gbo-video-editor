@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Guillermo"
 padre: EP-003
-estado: en-curso
+estado: en-validacion
 creado: 2026-11-21
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -30,6 +30,8 @@ historial:
   - {estado: en-curso, fecha: 2026-11-22T09:36}
   - {estado: en-validacion, fecha: 2026-11-22T09:44, forzado: "retrabajo integrado"}
   - {estado: en-curso, fecha: 2026-11-22T16:12}
+  - {estado: en-revision, fecha: 2026-11-22T16:25}
+  - {estado: en-validacion, fecha: 2026-11-22T16:25, por: "orquestador: integrado en main dd8baba, 638 tests, smoke 16/16"}
 ---
 
 ## Problema / intención
@@ -58,3 +60,4 @@ Ver `backlog/epicas/EP-003-mobile/AUDITORIA.md` (hallazgos y layout). Uso real: 
 - 2026-11-22 — retrabajo 2: en iPhone real (Chrome iOS) al abrir el teclado el viewport queda más ancho que alto y entra el layout horizontal: el composer queda en un panel lateral angosto. La detección horizontal no debe depender del alto del viewport
 - 2026-11-22 — retrabajo del teclado integrado en main 683e5e5 (horizontal por orientación del dispositivo; composer a todo el ancho sobre el teclado; 239 tests, smoke). Servidor de la ministra (4747) reiniciado con esta versión para que Guillermo lo pruebe.
 - 2026-11-22 — retrabajo 3: Video del iPhone real (Chrome iOS) 2026-11-22, prueba 0.2.0 en horizontal: (1) al girar con la línea de tiempo expandida, las pistas tapan todo el video (opaco, no se ve el video); (2) después quedan como overlay semitransparente sobre casi todo el cuadro; (3) colapsada, el video se ve recortado arriba y abajo (parece cover) y los controles quedan encima del borde inferior; (4) el panel Script abre como hoja lateral que tapa un tercio del video y el botón 'Back to playhead' tapa el texto del transcript. Esperado: en horizontal el video completo (contain) es lo principal; la línea de tiempo entra colapsada por defecto y al expandirse no tapa más que una franja inferior; el guion lateral reduce el video en vez de taparlo; los botones flotantes no tapan texto.
+- 2026-11-22 — r3 integrado (dd8baba). Solo emulación (Playwright 79/79). Pendiente: prueba en iPhone real. Observado en captura: en vertical el botón 1x se monta sobre el timecode.

@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Guillermo"
 padre: EP-003
-estado: en-curso
+estado: en-validacion
 creado: 2026-11-21
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -28,6 +28,8 @@ historial:
   - {estado: en-revision, fecha: 2026-11-21T22:55}
   - {estado: en-validacion, fecha: 2026-11-21T23:11}
   - {estado: en-curso, fecha: 2026-11-22T16:12}
+  - {estado: en-revision, fecha: 2026-11-22T16:25}
+  - {estado: en-validacion, fecha: 2026-11-22T16:25, por: "orquestador: integrado en main dd8baba, 638 tests, smoke 16/16"}
 ---
 
 ## Problema / intención
