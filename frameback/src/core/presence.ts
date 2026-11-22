@@ -7,7 +7,8 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { AgentListener, PresenceAttention, PresenceStatus, ReviewPresence } from "./api.js";
-import { lastSeq, readEvents, readReview } from "./store.js";
+import type { Event } from "./schema.js";
+import { lastSeq, p, readEvents, readReview } from "./store.js";
 
 export const CURSOR_DIR = ".cursors";
 /** how often a live consumer rewrites its cursor file */
@@ -80,6 +81,29 @@ export interface PresenceOptions {
   actGraceMs?: number;
 }
 
+/**
+ * Events of a review, re-read only when `events.ndjson` changed (I2: the UI polls presence, and a reviewer could poll it
+ * to make the server re-read the whole log on every call). Keyed by size, mtime and inode; the log is append-only, so
+ * any new event changes its size. Bounded: the oldest review is dropped past `EVENTS_CACHE_MAX`.
+ */
+const EVENTS_CACHE_MAX = 64;
+const eventsCache = new Map<string, { key: string; events: Event[] }>();
+async function cachedEvents(reviewDir: string): Promise<Event[]> {
+  const st = await fs.stat(p.events(reviewDir)).catch(() => null);
+  if (!st) {
+    eventsCache.delete(reviewDir);
+    return [];
+  }
+  const key = `${st.size}:${st.mtimeMs}:${st.ino}`;
+  const hit = eventsCache.get(reviewDir);
+  if (hit && hit.key === key) return hit.events;
+  const events = await readEvents(reviewDir, 0);
+  eventsCache.delete(reviewDir);
+  eventsCache.set(reviewDir, { key, events });
+  if (eventsCache.size > EVENTS_CACHE_MAX) eventsCache.delete(eventsCache.keys().next().value!);
+  return events;
+}
+
 /** Compute the presence of agents on a review (GET /api/reviews/:rid/presence). */
 export async function readPresence(reviewDir: string, opts: PresenceOptions = {}): Promise<ReviewPresence> {
   const now = opts.now ?? Date.now();
@@ -87,7 +111,7 @@ export async function readPresence(reviewDir: string, opts: PresenceOptions = {}
   const actGrace = opts.actGraceMs ?? ACT_GRACE_MS;
   const [listeners, events, review, seq] = await Promise.all([
     readListeners(reviewDir, now),
-    readEvents(reviewDir, 0),
+    cachedEvents(reviewDir),
     readReview(reviewDir),
     lastSeq(reviewDir),
   ]);

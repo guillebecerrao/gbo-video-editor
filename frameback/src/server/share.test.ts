@@ -67,8 +67,7 @@ async function start(extra: Parameters<typeof startServer>[0] = {}): Promise<Run
 const local = (s: RunningServer) => ({ Host: `127.0.0.1:${s.port}` });
 
 /** A peer coming through a local proxy (`tailscale serve` style): loopback socket, foreign Host, with the key cookie. */
-function proxied(s: RunningServer) {
-  const cookie = `${shareCookieName(s.share!)}=${s.share!.key}`;
+function proxied(s: RunningServer, cookie = `${shareCookieName(s.share!)}=${s.share!.key}`) {
   return (p: string, o: { method?: string; json?: unknown; headers?: Record<string, string> } = {}) =>
     raw(
       s.port,
@@ -157,14 +156,19 @@ describe("S1 · remote allowlist (peer with a valid key)", () => {
     }
     await s.registry.register(path.join(dir, "vid_v1.mp4"), {});
     const r2 = (await s.registry.register(path.join(dir, "vid_v2.mp4"), {})).entry.rid;
-    const list = JSON.parse((await send(`/api/reviews/${r2}/script-versions`)).body) as { versions: { id: string }[] };
+    // BL-087 (M1): the reviewer link issued for r2 (the primary key unlocks only the first review, clip)
+    expect((await send(`/api/reviews/${r2}/script-versions`)).status).toBe(404);
+    const r2Key = new URL(s.share!.links(r2)[0].url).searchParams.get("key")!;
+    const r2Cookie = (await raw(s.port, `/?r=${r2}&key=${r2Key}`, { Host: TS_NAME })).headers["set-cookie"]![0].split(";")[0];
+    const as2 = proxied(s, r2Cookie);
+    const list = JSON.parse((await as2(`/api/reviews/${r2}/script-versions`)).body) as { versions: { id: string }[] };
     expect(list.versions.map((v) => v.id)).toEqual(["vid_v1", "vid_v2"]);
-    expect((await send(`/api/reviews/${r2}/script-versions/vid_v1`)).status).toBe(200);
+    expect((await as2(`/api/reviews/${r2}/script-versions/vid_v1`)).status).toBe(200);
     // the other review of the server (clip) is not part of this chain; neither are paths
-    expect((await send(`/api/reviews/${r2}/script-versions/${rid}`)).status).toBe(404);
-    expect((await send(`/api/reviews/${r2}/script-versions/..%2F..%2Fetc`)).status).toBe(404);
-    expect((await send(`/api/reviews/${r2}/script-versions`, { method: "POST", json: {} })).status).toBe(403);
-    expect((await send(`/api/reviews/${r2}/script-versions/vid_v1`, { method: "DELETE" })).status).toBe(403);
+    expect((await as2(`/api/reviews/${r2}/script-versions/${rid}`)).status).toBe(404);
+    expect((await as2(`/api/reviews/${r2}/script-versions/..%2F..%2Fetc`)).status).toBe(404);
+    expect((await as2(`/api/reviews/${r2}/script-versions`, { method: "POST", json: {} })).status).toBe(403);
+    expect((await as2(`/api/reviews/${r2}/script-versions/vid_v1`, { method: "DELETE" })).status).toBe(403);
     // no key, no versions
     expect((await raw(s.port, `/api/reviews/${r2}/script-versions`, { Host: TS_NAME })).status).toBe(401);
   });
@@ -198,6 +202,7 @@ describe("S2 · only a direct localhost client skips the key", () => {
     expect((await raw(s.port, "/api/health", { ...local(s), Forwarded: "for=203.0.113.7" })).status).toBe(401);
   });
   it("the share links are for trusted local clients only, Tailscale first, never in health", async () => {
+    await s.registry.register(video, {}); // BL-087: a link is issued for a registered review
     const body = JSON.parse((await raw(s.port, "/api/share?rid=clip", local(s))).body) as { links: { url: string; kind: string }[]; mode: string };
     expect(body.mode).toBe("lan");
     expect(body.links.map((l) => l.kind)).toEqual(["tailscale", "lan"]);

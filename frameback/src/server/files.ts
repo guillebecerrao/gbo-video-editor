@@ -37,6 +37,30 @@ import { can } from "./capabilities.js";
 import { principalOf, resolveProject, sendError, type ProjectIndex } from "./projects.js";
 import type { Registry } from "./registry.js";
 
+/**
+ * L4: O_NOFOLLOW protects only the last path component, so a parent folder swapped for a symlink between `safeResolve`
+ * and `open` could point the open outside the project. After opening, check that what was opened is still the file
+ * that the path resolves to inside the project: on Linux the fd's own path (`/proc/self/fd`), everywhere a fresh
+ * realpath of the same path that must be unchanged and inside the project, with the same device and inode as the fd.
+ * A swap that is undone again inside that window is not detected (needs write access to the project; SECURITY.md).
+ */
+export async function openedInside(fd: number, st: { dev: number; ino: number }, projectAbs: string, abs: string): Promise<boolean> {
+  try {
+    const root = await fsp.realpath(projectAbs);
+    const inside = (p: string) => p === root || p.startsWith(root + path.sep);
+    if (process.platform === "linux") {
+      const viaFd = await fsp.readlink(`/proc/self/fd/${fd}`).catch(() => null);
+      if (viaFd !== null && !inside(viaFd)) return false;
+    }
+    const again = await fsp.realpath(abs);
+    if (again !== abs || !inside(again)) return false;
+    const now = await fsp.stat(again);
+    return now.dev === st.dev && now.ino === st.ino;
+  } catch {
+    return false;
+  }
+}
+
 /** Entries per page of `GET /api/project/files` (EP-006 §7: a directory with more is paged by cursor). */
 export const FILES_PAGE = 2000;
 /** Text files are previewed inline up to this size; bigger ones are downloads. */
@@ -365,6 +389,7 @@ export function mountFileRoutes(app: Express, opts: FileRoutesOptions): void {
       try {
         const st = await fh.stat();
         if (!st.isFile()) return sendError(res, 400, "invalid_path", "not a file");
+        if (!(await openedInside(fh.fd, st, projectAbs, r.abs))) return sendError(res, 403, "outside_root", "the file moved while it was opened");
         const name = path.basename(lex.rel);
         const download = req.query.download === "1" || req.query.download === "true";
         const policy = contentPolicy(name, st.size, download);

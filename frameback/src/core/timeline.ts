@@ -42,6 +42,9 @@ async function explicit<T>(kind: string, file: string, run: (f: string) => Promi
   }
 }
 
+/** A warning-safe error text: the errno code of fs errors (their message carries the absolute path, L3), else the message. */
+const errorText = (e: unknown): string => (e as NodeJS.ErrnoException)?.code ?? (e as Error)?.message ?? String(e);
+
 export async function resolveTimeline(videoPath: string, opts: ResolveTimelineOptions = {}): Promise<FrozenTimeline | null> {
   const video = path.resolve(videoPath);
   const stem = path.basename(video, path.extname(video));
@@ -56,7 +59,7 @@ export async function resolveTimeline(videoPath: string, opts: ResolveTimelineOp
     try {
       return await fromSidecar(sidecar, opts, warnings);
     } catch (e) {
-      warnings.push(`ignored invalid sidecar ${path.basename(sidecar)}: ${(e as Error).message}`);
+      warnings.push(`ignored invalid sidecar ${path.basename(sidecar)}: ${errorText(e)}`);
     }
   }
   const edl = path.join(dir, "edl.json");
@@ -64,7 +67,7 @@ export async function resolveTimeline(videoPath: string, opts: ResolveTimelineOp
     try {
       return await fromEdl(edl, video, opts, warnings);
     } catch (e) {
-      warnings.push(`ignored invalid edl.json: ${(e as Error).message}`);
+      warnings.push(`ignored invalid edl.json: ${errorText(e)}`);
     }
   }
   return null;

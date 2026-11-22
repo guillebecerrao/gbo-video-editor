@@ -5,6 +5,7 @@
  *
  * Every path that arrives is relative and goes through `safeResolve`; nothing in a response is absolute.
  */
+import { redactWarnings } from "./redact.js";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import express, { type Express, type Request, type RequestHandler, type Response } from "express";
@@ -724,7 +725,7 @@ export function mountProjectRoutes(app: Express, opts: ProjectRoutesOptions): { 
       if (!st.isFile()) return sendError(res, 400, "invalid_path", "not a file");
       const { entry, prepared } = await registry.register(file.abs);
       const { reviewDir: _dir, ...summary } = await opts.summary(entry);
-      const out: OpenReviewResponse = { ...summary, carried: prepared.carried, warnings: prepared.warnings };
+      const out: OpenReviewResponse = { ...summary, carried: prepared.carried, warnings: redactWarnings(prepared.warnings, !!res.locals.remote) };
       res.json(out);
     }),
   );

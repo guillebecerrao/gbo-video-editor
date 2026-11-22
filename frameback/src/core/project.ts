@@ -405,9 +405,12 @@ export function classify(relPath: string, opts: ClassifyOptions = {}): Classific
   const rel = relPath.replace(/^\.\/+/, "").replace(/\/+$/, "");
   const segs = rel.split("/");
   const name = segs[segs.length - 1] ?? "";
-  if (segs.some((s) => s.startsWith(".")) || name.endsWith(".part") || segs.slice(0, -1).includes("review") || name === "review")
+  // hidden rules ignore case and Unicode normalisation (L2): APFS opens `REVIEW/` or `x.SCRIPT.JSON` as the same file
+  const low = segs.map((s) => s.normalize("NFC").toLowerCase());
+  const lname = low[low.length - 1] ?? "";
+  if (low.some((s) => s.startsWith(".")) || lname.endsWith(".part") || low.slice(0, -1).includes("review") || lname === "review")
     return { class: "hidden" };
-  if (name.endsWith(".timeline.json") || name.endsWith(".script.json")) return { class: "hidden" };
+  if (lname.endsWith(".timeline.json") || lname.endsWith(".script.json")) return { class: "hidden" };
 
   const parsed = parseAssetName(name);
   const asset = parsed.ok ? parsed.asset : undefined;

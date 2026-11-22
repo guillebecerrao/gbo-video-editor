@@ -250,7 +250,7 @@ describe("AC3 · owner key: owner actions pass, local-only actions are 403", () 
   });
 
   it("unknown routes and case variants are denied (default deny)", async () => {
-    for (const [m, p] of [["GET", "/api/anything-new"], ["GET", "/api/me"], ["POST", "/api/project/delete"], ["DELETE", "/api/project"], ["POST", "/api/exec"], ["GET", "/API/PROJECT/ADOPT/APPLY"], ["POST", "/api/project/adopt/APPLY"], ["GET", "/API/HEALTH"]]) {
+    for (const [m, p] of [["GET", "/api/anything-new"], ["POST", "/api/project/delete"], ["DELETE", "/api/project"], ["POST", "/api/exec"], ["GET", "/API/PROJECT/ADOPT/APPLY"], ["POST", "/api/project/adopt/APPLY"], ["GET", "/API/HEALTH"]]) {
       expect((await owner(p, { method: m, json: m === "POST" ? {} : undefined })).status, `${m} ${p}`).toBe(403);
     }
   });

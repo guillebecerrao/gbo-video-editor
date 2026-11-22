@@ -46,6 +46,10 @@ const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
   [["POST"], new RegExp(`^/api/reviews/${SEG}/video-info/?$`), "review.video-info"],
   [["GET"], /^\/api\/share\/?$/, "share.links"],
   [["GET"], /^\/api\/health\/?$/, "health"],
+  // review routes outside the reviewer allowlist (I1): the owner and the local client only. `previous` walks back by
+  // name; `/api/me` answers who is calling (a reviewer gets 403: their allowlist is unchanged, the UI reads it as such)
+  [["GET"], new RegExp(`^/media/${SEG}/previous/?$`), "review"],
+  [["GET"], /^\/api\/me\/?$/, "review"],
   // projects and files (EP-006 N2/N6)
   [["GET"], /^\/api\/projects\/?$/, "projects.read"],
   [["GET"], /^\/api\/project\/?$/, "projects.read"],

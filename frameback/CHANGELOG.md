@@ -19,6 +19,33 @@ versioning follows [SemVer](https://semver.org/).
   a video first (BL-048/049 gap). Prints only YOUR link, on stderr. It does not open plain LAN access beyond what
   `--share` already does for `open`; same keys, expiry and allowlist.
 
+### Security
+
+- Reviewer links are scoped to the review they were issued for (BL-087, M1 of the 2026-11-22 batch review). One server
+  holds many reviews (`serve --root`, several `open` attaching to one server), and a single reviewer key used to unlock
+  all of them, including reviews of other clients' projects the owner opened later. Now the primary reviewer key
+  belongs to the first review registered; every other review gets its own key the first time a link is issued for it
+  (`open --share` attaching, `/api/share?rid=`; no `rid`, no link); other reviews answer 404 and `GET /api/reviews` is
+  filtered. Following the agent's next version extends only the keys that reached it. Each key has its own cookie
+  (`frameback_key_<id>` / `frameback_key_<id>.<grant>`), so one browser can hold several review links. The owner and
+  the local client are unchanged.
+- A reviewer's `/media/:rid/next` follows only the `nextVideo` the agent stored, never the next file by name, and writes
+  nothing (L1). The bundle shows a reviewer no `previous` and no rids outside their scope.
+- Hidden-file rules (`review/`, sidecars, `.part`, dot-files) ignore case and Unicode normalisation (L2): on APFS
+  `REVIEW/…/review.json` or `x.SCRIPT.JSON` used to be served to the owner.
+- No absolute paths in warnings (L3): an unreadable sidecar is reported by its error code; warnings to remote callers
+  are also redacted.
+- File previews re-check what was opened against the path (L4); the upload free-space check counts the other open
+  uploads on the same disk (L5).
+
+### Added
+
+- `GET /api/me` (owner and local) and `GET /media/:rid/previous` for the owner (I1; both used to answer 403).
+
+### Changed
+
+- Agent presence (`GET /api/reviews/:rid/presence`) re-reads `events.ndjson` only when it changed (I2).
+
 ### Fixed
 
 - Two Frameback servers on the same host (e.g. `:4748` and `:4749` over Tailscale) no longer overwrite each other's

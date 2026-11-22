@@ -153,9 +153,10 @@ export interface ChainVideo {
 
 /**
  * The next/previous version's video for a review, or null when there is none. Throws `ChainAmbiguousError` (409)
- * when several files fit and `ChainOutsideError` when a stored `nextVideo` leaves the project.
+ * when several files fit and `ChainOutsideError` when a stored `nextVideo` leaves the project. `storedOnly` follows only
+ * a stored `nextVideo` that exists (nothing is searched by name, nothing is written).
  */
-export async function resolveChainVideo(reviewDir: string, direction: ChainDirection): Promise<ChainVideo | null> {
+export async function resolveChainVideo(reviewDir: string, direction: ChainDirection, opts: { storedOnly?: boolean } = {}): Promise<ChainVideo | null> {
   const review = await readReview(reviewDir);
   const videoAbs = fromReview(reviewDir, review.video.file);
   const ctx = await chainContext(videoAbs);
@@ -172,6 +173,8 @@ export async function resolveChainVideo(reviewDir: string, direction: ChainDirec
     if (r.ok && (await fs.stat(r.abs).catch(() => null))?.isFile()) return { abs: r.abs, rel: r.rel, repaired: false };
     storedName = path.basename(abs);
   }
+  // `storedOnly` (the reviewer principal, L1): only a live `nextVideo` the agent wrote; no name-based search, no repair
+  if (opts.storedOnly) return null;
   const cur = parseAssetName(path.basename(videoAbs));
   if (!cur.ok) return null;
   const hits = pick(direction, cur.asset, await sameBaseVideos(ctx, cur.asset), storedName);

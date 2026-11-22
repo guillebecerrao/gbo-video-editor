@@ -16,7 +16,7 @@
  *   links (exFAT…) the fallback is lstat + rename, re-checked right before.
  * - Names: NFC, separators/control/bidi characters → `_`, runs of dots collapsed, no leading dot or space, ≤ 120 bytes
  *   UTF-8 (the stem is cut), extension in the allowlist (else 415). The original name is kept otherwise.
- * - Limits: size ≤ `--max-upload-gb` (413); free space after the upload ≥ 2 GiB (507); ≤ 4 open sessions per principal
+ * - Limits: size ≤ `--max-upload-gb` (413); free space after this upload and every other open one on the same disk ≥ 2 GiB (507); ≤ 4 open sessions per principal
  *   and 16 in total (429); ≤ 30 session creations per principal per minute (429); a session idle 24 h is discarded.
  * - One PUT at a time per session (in-memory lock; a second one → 409 `upload_busy`). A wrong `Upload-Offset` → 409
  *   `offset_mismatch` with the real offset (body `offset` and header `Upload-Offset`).
@@ -399,14 +399,26 @@ export class UploadManager {
     return false;
   }
 
-  private async assertSpace(dir: string, remaining: number): Promise<void> {
+  /**
+   * Free space after this upload AND every other open session on the same device finishes (L5): each session alone
+   * could pass the check and still fill the disk together. `self` is the session being written (not counted twice).
+   */
+  private async assertSpace(dir: string, remaining: number, self?: Session): Promise<void> {
     let free: number;
     try {
       free = await this.freeBytes(dir);
     } catch {
       return; // unknown: the write itself reports ENOSPC
     }
-    if (free - remaining < MIN_FREE_BYTES) throw new UploadError(507, "no_space", "not enough free space on the computer (at least 2 GiB must stay free after the upload)");
+    const dev = await fsp.stat(dir).then((st) => st.dev, () => null);
+    let reserved = 0;
+    for (const s of this.sessions.values()) {
+      if (s === self) continue;
+      const other = s.rawDir === dir ? dev : await fsp.stat(s.rawDir).then((st) => st.dev, () => null);
+      // same device, or unknown (counted: better to refuse than to fill the disk)
+      if (dev === null || other === null || other === dev) reserved += Math.max(0, s.doc.size - s.offset);
+    }
+    if (free - remaining - reserved < MIN_FREE_BYTES) throw new UploadError(507, "no_space", "not enough free space on the computer (at least 2 GiB must stay free after the upload)");
   }
 
   /** A free final name in `rawDir`: not on disk (lstat, so a dangling symlink counts) and not reserved by a session. */
@@ -550,7 +562,7 @@ export class UploadManager {
       await this.assertPlainDir(s.projectDir, s.rawDir).catch((e) => {
         throw e instanceof UploadError ? e : new UploadError(403, "outside_root", "the raw folder changed");
       });
-      if (remaining > 0) await this.assertSpace(s.rawDir, remaining);
+      if (remaining > 0) await this.assertSpace(s.rawDir, remaining, s);
       let fh: FileHandle;
       try {
         fh = await fsp.open(s.part, FS.O_WRONLY | FS.O_NOFOLLOW);
