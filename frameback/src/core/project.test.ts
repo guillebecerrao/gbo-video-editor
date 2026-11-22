@@ -10,7 +10,11 @@ import {
   checkRelPath,
   classify,
   discover,
+  flatDirs,
   isReviewableVideo,
+  listShowcaseDirs,
+  locateShowcaseDir,
+  pieceDirs,
   legacyVersionOf,
   parseAssetName,
   parseManifest,
@@ -47,7 +51,33 @@ describe("ProjectManifest", () => {
 
   it("layout overrides merge on the defaults", () => {
     const r = parseManifest(JSON.stringify({ schemaVersion: 1, kind: "frameback.project", layout: { deliveries: "deliveries", previous: "deliveries/older" } }));
-    expect(r.ok && resolveLayout(r.manifest)).toEqual({ ...DEFAULT_LAYOUT, deliveries: "deliveries", previous: "deliveries/older" });
+    // pre BL-090 manifests named the flat previous folder: the deliveries prefix is dropped (it is now per piece)
+    expect(r.ok && resolveLayout(r.manifest)).toEqual({ ...DEFAULT_LAYOUT, deliveries: "deliveries", previous: "older" });
+  });
+
+  it("BL-090: previous is a folder inside each piece folder; a piece id or 'review' is refused", () => {
+    expect(DEFAULT_LAYOUT.previous).toBe("anteriores");
+    const old = parseManifest(JSON.stringify({ schemaVersion: 1, kind: "frameback.project", layout: { previous: "entregas/anteriores" } }));
+    expect(old.ok && resolveLayout(old.manifest).previous).toBe("anteriores");
+    for (const previous of ["reel", "yt-2-x", "review", "old/review"]) {
+      const r = parseManifest(JSON.stringify({ schemaVersion: 1, kind: "frameback.project", layout: { previous } }));
+      expect(r.ok, previous).toBe(false);
+    }
+    // `previous` is not compared with the project-level folders (it lives inside each piece folder)
+    expect(parseManifest(JSON.stringify({ schemaVersion: 1, kind: "frameback.project", layout: { previous: "raw" } })).ok).toBe(true);
+  });
+
+  it("BL-090: pieceDirs, flatDirs and locateShowcaseDir", () => {
+    expect(pieceDirs(DEFAULT_LAYOUT, "reel-1-hook")).toEqual({ deliveries: "entregas/reel-1-hook", previous: "entregas/reel-1-hook/anteriores", final: "final/reel-1-hook" });
+    expect(flatDirs(DEFAULT_LAYOUT)).toEqual({ deliveries: "entregas", previous: "entregas/anteriores", final: "final" });
+    expect(locateShowcaseDir("entregas/yt")).toEqual({ dir: "entregas/yt", area: "deliveries", piece: "yt" });
+    expect(locateShowcaseDir("entregas/reel-2-consejo/anteriores")).toEqual({ dir: "entregas/reel-2-consejo/anteriores", area: "previous", piece: "reel-2-consejo" });
+    expect(locateShowcaseDir("final/reel")).toEqual({ dir: "final/reel", area: "final", piece: "reel" });
+    expect(locateShowcaseDir("entregas")).toEqual({ dir: "entregas", area: "deliveries", piece: null });
+    expect(locateShowcaseDir("entregas/anteriores")).toEqual({ dir: "entregas/anteriores", area: "previous", piece: null });
+    expect(locateShowcaseDir("final")).toEqual({ dir: "final", area: "final", piece: null });
+    for (const d of ["entregas/muestras", "entregas/reel/otra", "entregas/reel/anteriores/x", "final/reel/anteriores", "final/muestras", "edit", "", "entregas/reel-2"])
+      expect(locateShowcaseDir(d), d).toBeNull();
   });
 
   const invalid: [string, unknown, RegExp][] = [
@@ -207,9 +237,11 @@ describe("classify", () => {
   });
 
   it("follows a custom layout and the legacy RAW/", () => {
-    const layout: ProjectLayout = { ...DEFAULT_LAYOUT, deliveries: "deliveries", previous: "deliveries/older", workshop: "work" };
+    const layout: ProjectLayout = { ...DEFAULT_LAYOUT, deliveries: "deliveries", previous: "older", workshop: "work" };
     expect(classify("deliveries/ia_taller-mixto_feed_v01.mp4", { layout }).class).toBe("current");
     expect(classify("deliveries/older/ia_taller-mixto_feed_v00.mp4", { layout }).class).toBe("previous");
+    expect(classify("deliveries/feed/ia_taller-mixto_feed_v01.mp4", { layout }).class).toBe("current");
+    expect(classify("deliveries/feed/older/ia_taller-mixto_feed_v00.mp4", { layout }).class).toBe("previous");
     expect(classify("deliveries/taller_v3.mp4", { layout }).class).toBe("unclassified");
     expect(classify("work/old_cut_v2.mp4", { layout }).class).toBe("workshop");
     expect(classify("entregas/ia_taller-mixto_feed_v09.mp4", { layout }).class).toBe("other");
@@ -507,6 +539,84 @@ describe("PROTOCOL §9 stays in sync", () => {
     expect(line).toBeDefined();
     const P = "[a-z0-9]+(?:-[a-z0-9]+)*";
     expect(line!.replaceAll("P)", `${P})`).replace("-P)?", `-${P})?`)).toBe(ASSET_NAME_RE.source);
+  });
+});
+
+describe("classify — piece folders (BL-090)", () => {
+  const cases: [string, AssetClass, RegExp?][] = [
+    ["entregas/reel-1-hook/ia_charla_reel-1-hook_v02.mp4", "current"],
+    ["entregas/reel-1-hook/ia_charla_reel-1-hook_cover-9x16_b_v01.jpg", "current"],
+    ["entregas/yt/ia_charla_yt_thumb-16x9_v03.jpg", "current"],
+    ["entregas/yt/ia_charla_yt_post_v01.md", "current"],
+    ["entregas/reel-1-hook/anteriores/ia_charla_reel-1-hook_v01.mp4", "previous"],
+    ["final/reel-1-hook/ia_charla_reel-1-hook_final.mp4", "final"],
+    ["final/yt/ia_charla_yt_thumb-16x9_final.jpg", "final"],
+    ["entregas/reel-1-hook", "other"],
+    ["entregas/reel-1-hook/anteriores", "other"],
+    ["final/yt", "other"],
+    ["entregas/reel-1-hook/ia_charla_reel-2-consejo_v01.mp4", "unclassified", /belongs in entregas\/reel-2-consejo\//],
+    ["entregas/reel-1-hook/anteriores/ia_charla_yt_v01.mp4", "unclassified", /belongs in entregas\/yt\/anteriores\//],
+    ["final/reel/ia_charla_yt_final.mp4", "unclassified", /belongs in final\/yt\//],
+    ["entregas/reel/ia_charla_reel_final.mp4", "unclassified", /final folder/],
+    ["final/reel/ia_charla_reel_v03.mp4", "unclassified", /only '_final'/],
+    ["entregas/muestras/01_graficos.mp4", "unclassified", /'muestras' is not a piece folder/],
+    ["entregas/muestras", "unclassified"],
+    ["entregas/reel/otra/ia_charla_reel_v01.mp4", "unclassified", /not directly inside entregas\/reel\//],
+    ["final/reel/sub/ia_charla_reel_final.mp4", "unclassified", /not directly inside final\/reel\//],
+    ["entregas/reel/reel_v6.mp4", "unclassified"],
+    ["entregas/reel/review/reel_v6/review.json", "hidden"],
+    ["entregas/reel/anteriores/review/ia_charla_reel_v01/events.ndjson", "hidden"],
+    ["final/reel/.previous/2026-11-22T10-00-00.000Z/ia_charla_reel_final.mp4", "hidden"],
+    ["entregas/reel/ia_charla_reel_v02.timeline.json", "hidden"],
+    // C3: the flat layout of the pre BL-090 template is still read (legacy of the template)
+    ["entregas/ia_charla_reel_v02.mp4", "current"],
+    ["entregas/anteriores/ia_charla_reel_v01.mp4", "previous"],
+    ["final/ia_charla_reel_final.mp4", "final"],
+  ];
+  for (const [rel, cls, reason] of cases) {
+    it(`${rel} → ${cls}`, () => {
+      const c = classify(rel);
+      expect(c.class).toBe(cls);
+      if (reason) expect(c.reason).toMatch(reason);
+    });
+  }
+  it("tells which showcase folder a file sits in", () => {
+    expect(classify("entregas/reel-1-hook/anteriores/ia_charla_reel-1-hook_v01.mp4").showcase).toEqual({ dir: "entregas/reel-1-hook/anteriores", area: "previous", piece: "reel-1-hook" });
+    expect(classify("entregas/ia_charla_reel_v02.mp4").showcase).toEqual({ dir: "entregas", area: "deliveries", piece: null });
+  });
+  it("reviewable: conventional versions in piece folders; adopted legacy names too; never final/", () => {
+    const v1 = { layout: { ...DEFAULT_LAYOUT }, template: "v1" as const };
+    for (const f of ["entregas/yt/ia_charla_yt_v03.mp4", "entregas/reel-1-hook/anteriores/ia_charla_reel-1-hook_v01.mp4", "entregas/reel/reel_v9.mp4", "entregas/reel/anteriores/reel_v1.mp4"])
+      expect(isReviewableVideo(f, v1), f).toBe(true);
+    for (const f of ["final/reel/ia_charla_reel_final.mp4", "final/reel/reel_v9.mp4", "entregas/reel/Corte.mp4", "entregas/muestras/reel_v1.mp4", "entregas/reel/ia_charla_yt_v01.mp4", "entregas/reel/otra/reel_v1.mp4", "entregas/reel/reel_v9.srt"])
+      expect(isReviewableVideo(f, v1), f).toBe(false);
+    const legacy = { layout: { ...DEFAULT_LAYOUT }, template: "none" as const };
+    expect(isReviewableVideo("entregas/reel/Corte final.mp4", legacy)).toBe(true);
+    expect(isReviewableVideo("entregas/muestras/a.mp4", legacy)).toBe(false);
+  });
+});
+
+describe("listShowcaseDirs (BL-090)", () => {
+  let tmp: string;
+  beforeAll(() => {
+    tmp = realpathSync(mkdtempSync(path.join(os.tmpdir(), "fb-showcase-")));
+    for (const d of ["entregas/yt", "entregas/reel-1-hook/anteriores", "entregas/muestras", "final/reel-1-hook", "final/notas"]) mkdirSync(path.join(tmp, d), { recursive: true });
+    mkdirSync(path.join(tmp, "outside"));
+    symlinkSync(path.join(tmp, "outside"), path.join(tmp, "entregas", "reel-2-x"));
+  });
+  afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+  it("lists flat + existing piece folders (no symlinks, no non-piece folders)", async () => {
+    const dirs = await listShowcaseDirs(tmp, DEFAULT_LAYOUT);
+    expect(dirs.map((d) => `${d.area}:${d.piece ?? "-"}:${d.dir}`)).toEqual([
+      "deliveries:-:entregas",
+      "previous:-:entregas/anteriores",
+      "previous:reel-1-hook:entregas/reel-1-hook/anteriores",
+      "deliveries:reel-1-hook:entregas/reel-1-hook",
+      "deliveries:yt:entregas/yt",
+      "previous:yt:entregas/yt/anteriores",
+      "final:-:final",
+      "final:reel-1-hook:final/reel-1-hook",
+    ].sort((a, b) => (a.split(":")[2] < b.split(":")[2] ? -1 : 1)));
   });
 });
 

@@ -16,6 +16,8 @@ import {
   classify,
   isReviewableVideo,
   legacyVersionOf,
+  listShowcaseDirs,
+  locateShowcaseDir,
   mediaKindOf,
   nodeDiscoverFs,
   discover,
@@ -166,16 +168,16 @@ async function safeDir(projectAbs: string, rel: string): Promise<string | null> 
   }
 }
 
-function layoutDirs(layout: ProjectLayout): Set<string> {
-  return new Set(Object.values(layout));
-}
-
-/** The showcase folders (deliveries, previous, final), classified. Symlinks and dot entries are never listed. */
-async function scanShowcase(projectAbs: string, dp: DiscoveredProject): Promise<ScanFile[]> {
+/**
+ * The showcase folders (BL-090: `entregas/<piece>/`, `entregas/<piece>/anteriores/`, `final/<piece>/`, plus the flat
+ * legacy `entregas/`, `entregas/anteriores/`, `final/`), classified. Symlinks and dot entries are never listed; the
+ * showcase folders themselves are not entries (non-piece sub-folders such as `entregas/muestras/` are, unclassified).
+ */
+async function scanShowcase(projectAbs: string, dp: DiscoveredProject, showcase: ShowcaseDirList): Promise<ScanFile[]> {
   const layout = dp.layout;
-  const reserved = layoutDirs(layout);
+  const reserved = new Set([...Object.values(layout), ...showcase.map((d) => d.dir)]);
   const out: ScanFile[] = [];
-  for (const dirRel of new Set([layout.deliveries, layout.previous, layout.final])) {
+  for (const dirRel of showcase.map((d) => d.dir)) {
     const abs = await safeDir(projectAbs, dirRel);
     if (!abs) continue;
     let entries: DirEntryLike[];
@@ -188,7 +190,7 @@ async function scanShowcase(projectAbs: string, dp: DiscoveredProject): Promise<
       entries.map(async (e) => {
         if (e.name.startsWith(".") || e.isSymbolicLink()) return;
         const rel = `${dirRel}/${e.name}`;
-        if (reserved.has(rel)) return; // `entregas/anteriores` inside `entregas`
+        if (reserved.has(rel)) return; // a piece folder or `anteriores/` inside its parent
         if (!e.isFile() && !e.isDirectory()) return;
         try {
           const st = await nodeDiscoverFs.lstat(path.join(abs, e.name));
@@ -205,9 +207,10 @@ async function scanShowcase(projectAbs: string, dp: DiscoveredProject): Promise<
 }
 
 /** Directories `<where>/review/<stem>/` next to the videos of a project (EP-006 §3), each confined to the project. */
-async function findReviewDirs(projectAbs: string, layout: ProjectLayout): Promise<{ stemDir: string; parentRel: string; stem: string; abs: string }[]> {
+async function findReviewDirs(projectAbs: string, layout: ProjectLayout, showcase: ShowcaseDirList): Promise<{ stemDir: string; parentRel: string; stem: string; abs: string }[]> {
   const out: { stemDir: string; parentRel: string; stem: string; abs: string }[] = [];
-  for (const parentRel of new Set([layout.deliveries, layout.previous, layout.workshop, ""])) {
+  const parents = showcase.filter((d) => d.area !== "final").map((d) => d.dir);
+  for (const parentRel of new Set([...parents, layout.workshop, ""])) {
     const base = parentRel ? `${parentRel}/${REVIEW_DIR_NAME}` : REVIEW_DIR_NAME;
     const abs = await safeDir(projectAbs, base);
     if (!abs) continue;
@@ -235,13 +238,16 @@ async function mtimeOf(file: string): Promise<number | null> {
 }
 
 /** Fresh scan of a project: classified showcase files and activity (never cached, so touching a file shows up). */
-async function scanProject(projectAbs: string, dp: DiscoveredProject): Promise<ProjectScan & { reviewDirs: Awaited<ReturnType<typeof findReviewDirs>> }> {
-  const [files, reviewDirs] = await Promise.all([scanShowcase(projectAbs, dp), findReviewDirs(projectAbs, dp.layout)]);
+type ShowcaseDirList = Awaited<ReturnType<typeof listShowcaseDirs>>;
+
+async function scanProject(projectAbs: string, dp: DiscoveredProject): Promise<ProjectScan & { reviewDirs: Awaited<ReturnType<typeof findReviewDirs>>; showcase: ShowcaseDirList }> {
+  const showcase = await listShowcaseDirs(projectAbs, dp.layout);
+  const [files, reviewDirs] = await Promise.all([scanShowcase(projectAbs, dp, showcase), findReviewDirs(projectAbs, dp.layout, showcase)]);
   const times: number[] = [];
   if (dp.activityMs != null) times.push(dp.activityMs);
   const manifest = dp.manifestFile ? await mtimeOf(path.join(projectAbs, dp.manifestFile)) : null;
   if (manifest != null) times.push(manifest);
-  for (const d of new Set([dp.layout.deliveries, dp.layout.previous, dp.layout.final])) {
+  for (const d of showcase.map((x) => x.dir)) {
     const m = await mtimeOf(path.join(projectAbs, ...d.split("/")));
     if (m != null) times.push(m);
   }
@@ -250,7 +256,7 @@ async function scanProject(projectAbs: string, dp: DiscoveredProject): Promise<P
     const m = await mtimeOf(path.join(r.abs, EVENTS_FILE));
     if (m != null) times.push(m);
   }
-  return { files, reviewDirs, activityMs: times.length ? Math.max(...times) : null };
+  return { files, reviewDirs, showcase, activityMs: times.length ? Math.max(...times) : null };
 }
 
 // ------------------------------------------------------------------ views ----
@@ -464,7 +470,8 @@ async function listReviewables(
       size: r.size,
       mtime: iso(r.mtimeMs),
       version: asset && !asset.sidecar ? asset.version : legacyVersionOf(name),
-      piece: asset?.piece ?? null,
+      // BL-090: a free (legacy) name in a piece folder belongs to that folder's piece
+      piece: asset?.piece ?? locateShowcaseDir(dir, dp.layout)?.piece ?? null,
       rid,
       review: info ? { state: info.state, round: info.round, counts: { total: info.total, open: info.open } } : null,
       missing: r.missing,

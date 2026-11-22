@@ -4,6 +4,7 @@
  */
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import type { ProjectDetail, ProjectSummary, ProjectsResponse, ReviewableVideo } from "@core/api";
+import { groupByPiece, showGroupHeadings } from "../lib/reviewList";
 import { api } from "../api/client";
 import { usePhoneLayout } from "../hooks/usePhoneLayout";
 import { navMode, type NavMode } from "../lib/layout";
@@ -427,6 +428,7 @@ function ReviewSection({ project, piece, rid, v, list, detail, loadError, render
   return (
     <ReviewList
       rows={rows}
+      pieceOrder={detail.pieces.map((p) => p.id)}
       opening={opening}
       onOpen={(r) => {
         setOpening(r.file);
@@ -451,8 +453,10 @@ function when(iso: string | null): string {
   return d.toLocaleString(undefined, { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }), hour: "2-digit", minute: "2-digit" });
 }
 
-/** BL-086: the videos of the project that can be reviewed, most recent first. A row opens the editor. */
-function ReviewList({ rows, opening, onOpen }: { rows: ReviewableVideo[]; opening: string | null; onOpen: (r: ReviewableVideo) => void }) {
+/** BL-086: the videos of the project that can be reviewed, most recent first, grouped by piece (BL-090). A row opens the editor. */
+function ReviewList({ rows, pieceOrder, opening, onOpen }: { rows: ReviewableVideo[]; pieceOrder: string[]; opening: string | null; onOpen: (r: ReviewableVideo) => void }) {
+  const groups = groupByPiece(rows, pieceOrder);
+  const headings = showGroupHeadings(groups);
   return (
     <div className="page review-list">
       <h2>Review</h2>
@@ -461,35 +465,40 @@ function ReviewList({ rows, opening, onOpen }: { rows: ReviewableVideo[]; openin
       ) : (
         <p className="muted review-list-hint">Pick a video to open it in the editor. A video without a review gets one when you open it.</p>
       )}
-      <ul className="project-list review-rows">
-        {rows.map((r) => {
-          const meta = [r.dir ? `${r.dir}/` : "project folder", r.version != null ? `v${r.version}` : null, when(r.activityAt)].filter(Boolean).join(" · ");
-          const busy = opening === r.file;
-          return (
-            <li key={r.file}>
-              <button type="button" className="review-row" disabled={!r.openable || opening !== null} onClick={() => onOpen(r)} aria-busy={busy || undefined} title={r.missing ? "The video of this review is no longer in the project" : r.file}>
-                <span className="review-row-main">
-                  <strong className="review-row-name">{r.name}</strong>
-                  <span className="muted review-row-meta">{meta}</span>
-                </span>
-                <span className="review-row-tags">
-                  {r.missing ? (
-                    <span className="review-chip review-chip--off">Video missing</span>
-                  ) : r.review ? (
-                    <>
-                      <span className={`review-chip review-chip--${r.review.state}`}>{STATE_TEXT[r.review.state]}</span>
-                      {r.review.counts.open > 0 ? <span className="review-chip review-chip--open">{r.review.counts.open} open</span> : <span className="muted review-row-count">{r.review.counts.total} comments</span>}
-                    </>
-                  ) : (
-                    <span className="review-chip review-chip--new">Not reviewed yet</span>
-                  )}
-                  {busy && <span className="muted">Opening…</span>}
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+      {groups.map((g) => (
+        <section key={g.piece ?? "\u0000"} className="review-group" aria-label={headings ? (g.piece ?? "Other videos") : undefined}>
+          {headings && <h3 className="review-group-title">{g.piece ?? "Other videos"}</h3>}
+          <ul className="project-list review-rows">
+            {g.rows.map((r) => {
+              const meta = [r.dir ? `${r.dir}/` : "project folder", r.version != null ? `v${r.version}` : null, when(r.activityAt)].filter(Boolean).join(" · ");
+              const busy = opening === r.file;
+              return (
+                <li key={r.file}>
+                  <button type="button" className="review-row" disabled={!r.openable || opening !== null} onClick={() => onOpen(r)} aria-busy={busy || undefined} title={r.missing ? "The video of this review is no longer in the project" : r.file}>
+                    <span className="review-row-main">
+                      <strong className="review-row-name">{r.name}</strong>
+                      <span className="muted review-row-meta">{meta}</span>
+                    </span>
+                    <span className="review-row-tags">
+                      {r.missing ? (
+                        <span className="review-chip review-chip--off">Video missing</span>
+                      ) : r.review ? (
+                        <>
+                          <span className={`review-chip review-chip--${r.review.state}`}>{STATE_TEXT[r.review.state]}</span>
+                          {r.review.counts.open > 0 ? <span className="review-chip review-chip--open">{r.review.counts.open} open</span> : <span className="muted review-row-count">{r.review.counts.total} comments</span>}
+                        </>
+                      ) : (
+                        <span className="review-chip review-chip--new">Not reviewed yet</span>
+                      )}
+                      {busy && <span className="muted">Opening…</span>}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
     </div>
   );
 }

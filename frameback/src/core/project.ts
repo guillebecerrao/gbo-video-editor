@@ -21,12 +21,17 @@ export const LAYOUT_KEYS = ["raw", "context", "deliveries", "previous", "final",
 export type LayoutKey = (typeof LAYOUT_KEYS)[number];
 export type ProjectLayout = Record<LayoutKey, string>;
 
-/** Folder names of the template (v1). `layout` in the manifest may rename them. */
+/**
+ * Folder names of the template (v1, BL-090). `layout` in the manifest may rename them. Every piece ALWAYS has its own
+ * sub-folder: `<deliveries>/<piece>/` (current version + its assets and `review/`), `<deliveries>/<piece>/<previous>/`
+ * (older versions) and `<final>/<piece>/` (approved copies). So `previous` is relative to a piece folder; the other keys
+ * are relative to the project. Resolve piece folders with `pieceDirs`, locate a folder with `locateShowcaseDir`.
+ */
 export const DEFAULT_LAYOUT: Readonly<ProjectLayout> = Object.freeze({
   raw: "raw",
   context: "contexto",
   deliveries: "entregas",
-  previous: "entregas/anteriores",
+  previous: "anteriores",
   final: "final",
   workshop: "edit",
 });
@@ -132,24 +137,120 @@ export const ProjectManifest = z
       ids.add(p.id);
     }
     const layout = resolveLayoutLoose(m.layout);
-    const values = LAYOUT_KEYS.map((k) => layout[k]);
-    for (const k of LAYOUT_KEYS) {
+    // `previous` lives inside each piece folder, so it is not compared with the project-level folders
+    const top = LAYOUT_KEYS.filter((k) => k !== "previous");
+    const values = top.map((k) => layout[k]);
+    for (const k of top) {
       const v = layout[k];
       if (values.filter((x) => x === v).length > 1)
         ctx.addIssue({ code: "custom", path: ["layout", k], message: `'${v}' is used by more than one layout folder` });
     }
+    const prev = layout.previous.split("/");
+    if (PIECE_RE.test(prev[0]) || prev.some((s) => s.toLowerCase() === "review"))
+      ctx.addIssue({ code: "custom", path: ["layout", "previous"], message: `'${layout.previous}' cannot be a piece id or 'review' (it is a folder inside each piece folder)` });
   });
 export type ProjectManifest = z.infer<typeof ProjectManifest>;
 
 function resolveLayoutLoose(layout: Partial<Record<LayoutKey, string | undefined>> | undefined): ProjectLayout {
   const out = { ...DEFAULT_LAYOUT };
   for (const k of LAYOUT_KEYS) if (layout?.[k]) out[k] = layout[k]!;
+  // compat (pre BL-090 manifests): `previous: "entregas/anteriores"` named the flat folder; it is now the name of the
+  // folder inside each piece folder, so the deliveries prefix is dropped (the flat folder stays readable, see classify)
+  if (out.previous.startsWith(`${out.deliveries}/`)) out.previous = out.previous.slice(out.deliveries.length + 1);
   return out;
 }
 
 /** The effective folder layout of a project (manifest overrides on top of DEFAULT_LAYOUT). */
 export function resolveLayout(manifest: ProjectManifest | null | undefined): ProjectLayout {
   return resolveLayoutLoose(manifest?.layout);
+}
+
+/** The folders of one piece (BL-090): `entregas/<piece>`, `entregas/<piece>/anteriores`, `final/<piece>`. */
+export interface PieceDirs {
+  deliveries: string;
+  previous: string;
+  final: string;
+}
+
+export function pieceDirs(layout: ProjectLayout, piece: string): PieceDirs {
+  return { deliveries: `${layout.deliveries}/${piece}`, previous: `${layout.deliveries}/${piece}/${layout.previous}`, final: `${layout.final}/${piece}` };
+}
+
+/** The flat folders of the pre BL-090 template (`entregas/`, `entregas/anteriores/`, `final/`): still read (legacy of the template). */
+export function flatDirs(layout: ProjectLayout): PieceDirs {
+  return { deliveries: layout.deliveries, previous: `${layout.deliveries}/${layout.previous}`, final: layout.final };
+}
+
+export type ShowcaseArea = keyof PieceDirs;
+
+/** A showcase folder: which area, which piece (null = the flat legacy folder). */
+export interface ShowcaseDir {
+  /** project-relative folder */
+  dir: string;
+  area: ShowcaseArea;
+  piece: string | null;
+}
+
+/**
+ * Where a project-relative FOLDER sits in the showcase, or null when it is not a showcase folder (a non-piece
+ * sub-folder such as `entregas/muestras`, anything deeper, or outside the showcase). Pure, lexical.
+ */
+export function locateShowcaseDir(dirRel: string, layout: ProjectLayout = DEFAULT_LAYOUT): ShowcaseDir | null {
+  const dir = dirRel.replace(/^\.\/+/, "").replace(/\/+$/, "");
+  const flat = flatDirs(layout);
+  if (dir === flat.deliveries) return { dir, area: "deliveries", piece: null };
+  if (dir === flat.previous) return { dir, area: "previous", piece: null };
+  if (dir === flat.final) return { dir, area: "final", piece: null };
+  const roots: [string, "deliveries" | "final"][] = [
+    [layout.deliveries, "deliveries"],
+    [layout.final, "final"],
+  ];
+  roots.sort((a, b) => b[0].length - a[0].length); // a custom layout may nest one inside the other
+  for (const [root, area] of roots) {
+    if (!dir.startsWith(`${root}/`)) continue;
+    const rest = dir.slice(root.length + 1);
+    const piece = rest.split("/")[0];
+    if (!PIECE_RE.test(piece)) return null;
+    if (rest === piece) return { dir, area, piece };
+    if (area === "deliveries" && rest === `${piece}/${layout.previous}`) return { dir, area: "previous", piece };
+    return null;
+  }
+  return null;
+}
+
+/** The bit of the fs `listShowcaseDirs` needs (lstat-like entries; symlinks reported as such). */
+export interface ReaddirFs {
+  readdir(dir: string): Promise<DirEntryLike[]>;
+}
+
+/**
+ * Every showcase folder of a project that could hold files: the flat legacy ones (always listed, the caller copes
+ * with missing ones) and, for each piece sub-folder that exists (`entregas/<piece>/`, `final/<piece>/`; real dirs, no
+ * symlinks), its folders. Sorted, without duplicates.
+ */
+export async function listShowcaseDirs(projectAbs: string, layout: ProjectLayout, fs: ReaddirFs = nodeDiscoverFs): Promise<ShowcaseDir[]> {
+  const flat = flatDirs(layout);
+  const out = new Map<string, ShowcaseDir>();
+  for (const area of ["deliveries", "previous", "final"] as const) out.set(flat[area], { dir: flat[area], area, piece: null });
+  const piecesIn = async (rel: string): Promise<string[]> => {
+    const r = await safeResolve(projectAbs, rel);
+    if (!r.ok) return [];
+    try {
+      return (await fs.readdir(r.abs)).filter((e) => e.isDirectory() && !e.isSymbolicLink() && PIECE_RE.test(e.name)).map((e) => e.name);
+    } catch {
+      return [];
+    }
+  };
+  for (const p of await piecesIn(layout.deliveries)) {
+    const d = pieceDirs(layout, p);
+    out.set(d.deliveries, { dir: d.deliveries, area: "deliveries", piece: p });
+    out.set(d.previous, { dir: d.previous, area: "previous", piece: p });
+  }
+  for (const p of await piecesIn(layout.final)) {
+    const d = pieceDirs(layout, p).final;
+    out.set(d, { dir: d, area: "final", piece: p });
+  }
+  return [...out.values()].sort((a, b) => (a.dir < b.dir ? -1 : a.dir > b.dir ? 1 : 0));
 }
 
 export type ManifestParse = { ok: true; manifest: ProjectManifest } | { ok: false; reason: string };
@@ -378,10 +479,13 @@ export function parseProjectFolderName(name: string): ProjectFolderParse {
 // --------------------------------------------------------- classification ----
 
 /**
- * Where a file of a project belongs (EP-006 §4, §7):
- * - `current`: a versioned (`_vNN`) name in `entregas/`; `previous`: same in `entregas/anteriores/`;
- *   `final`: a `_final` name in `final/`;
- * - `unclassified`: anything else in that showcase (bad name, `_final` outside `final/`, sub-folders) — shown, never hidden;
+ * Where a file of a project belongs (EP-006 §4, §7, BL-090):
+ * - `current`: a versioned (`_vNN`) name of piece P directly in `entregas/P/`; `previous`: same in
+ *   `entregas/P/anteriores/`; `final`: a `_final` name of piece P directly in `final/P/`. The flat folders of the pre
+ *   BL-090 template (`entregas/`, `entregas/anteriores/`, `final/`) are still read the same way (legacy of the template);
+ * - the piece folders themselves are `other` (navigation);
+ * - `unclassified`: anything else in that showcase (bad name, a name of another piece, `_final` outside `final/`,
+ *   non-piece sub-folders such as `entregas/muestras/`, deeper folders) — shown, never hidden;
  * - `workshop`: under `edit/` (the agent's workshop, folded);
  * - `raw` / `context`: the user's material (originals do not follow the convention);
  * - `hidden`: dot-files and dot-dirs (`.frameback/`, `final/.previous/`), `*.part`, `review/` dirs, `.timeline.json`
@@ -396,6 +500,8 @@ export interface Classification {
   asset?: AssetName;
   /** why it is `unclassified` */
   reason?: string;
+  /** the showcase folder the file sits in (BL-090), when it is one; `piece: null` = a flat legacy folder */
+  showcase?: ShowcaseDir;
 }
 
 export interface ClassifyOptions {
@@ -424,23 +530,26 @@ export function classify(relPath: string, opts: ClassifyOptions = {}): Classific
   const parsed = parseAssetName(name);
   const asset = parsed.ok ? parsed.asset : undefined;
   const nameReason = parsed.ok ? undefined : parsed.reason;
-  const directlyIn = (dir: string) => rel.startsWith(`${dir}/`) && !rel.slice(dir.length + 1).includes("/");
 
-  // longest layout folder first (`entregas/anteriores` before `entregas`)
-  const showcase: [LayoutKey, AssetClass][] = [
-    ["previous", "previous"],
-    ["deliveries", "current"],
-    ["final", "final"],
-  ];
-  showcase.sort((a, b) => layout[b[0]].length - layout[a[0]].length);
-  for (const [key, cls] of showcase) {
-    const dir = layout[key];
-    if (!under(rel, dir)) continue;
-    if (!directlyIn(dir)) return { class: "unclassified", asset, reason: `not directly inside ${dir}/` };
-    if (!asset) return { class: "unclassified", reason: nameReason };
-    if (cls === "final" && !asset.final) return { class: "unclassified", asset, reason: "only '_final' names belong in the final folder" };
-    if (cls !== "final" && asset.final) return { class: "unclassified", asset, reason: "a '_final' name belongs in the final folder" };
-    return { class: cls, asset };
+  const showcaseRoot = [layout.deliveries, layout.final].sort((a, b) => b.length - a.length).find((d) => under(rel, d));
+  if (showcaseRoot !== undefined && rel !== showcaseRoot) {
+    if (locateShowcaseDir(rel, layout)) return { class: "other" }; // a piece folder (or its `anteriores/`)
+    const dir = segs.slice(0, -1).join("/");
+    const loc = locateShowcaseDir(dir, layout);
+    if (!loc) {
+      const first = rel.slice(showcaseRoot.length + 1).split("/")[0];
+      const why = PIECE_RE.test(first)
+        ? `not directly inside ${showcaseRoot}/${first}/${showcaseRoot === layout.deliveries ? ` or ${showcaseRoot}/${first}/${layout.previous}/` : ""}`
+        : `'${first}' is not a piece folder (${showcaseRoot}/<piece>/: reel, yt, feed or <format>-<N>-<slug>)`;
+      return { class: "unclassified", asset, reason: why };
+    }
+    const cls: AssetClass = loc.area === "deliveries" ? "current" : loc.area;
+    if (!asset) return { class: "unclassified", reason: nameReason, showcase: loc };
+    if (cls === "final" && !asset.final) return { class: "unclassified", asset, reason: "only '_final' names belong in the final folder", showcase: loc };
+    if (cls !== "final" && asset.final) return { class: "unclassified", asset, reason: "a '_final' name belongs in the final folder", showcase: loc };
+    if (loc.piece !== null && asset.piece !== loc.piece)
+      return { class: "unclassified", asset, reason: `a file of piece '${asset.piece}' belongs in ${pieceDirs(layout, asset.piece)[loc.area]}/, not ${loc.dir}/`, showcase: loc };
+    return { class: cls, asset, showcase: loc };
   }
   if (under(rel, layout.workshop)) return { class: "workshop", asset };
   if (under(rel, layout.raw) || (opts.template === "none" && under(rel, "RAW"))) return { class: "raw", asset };
@@ -449,11 +558,13 @@ export function classify(relPath: string, opts: ClassifyOptions = {}): Classific
 }
 
 /**
- * May this project file be opened for review (BL-044, BL-086)? Lexical and pure; the server adds the fs checks
+ * May this project file be opened for review (BL-044, BL-086, BL-090)? Lexical and pure; the server adds the fs checks
  * (exists, regular file, no symlink anywhere in the path).
  * - Every project: a current or previous video named by the convention (never `_final`, never a sidecar).
+ * - Every project: a video with a free name that carries a version (`reel_v6.mp4`, `legacyVersionOf`) directly in a
+ *   piece folder (`entregas/<piece>/` or its `anteriores/`): what `adopt` moved there (it never renames).
  * - Legacy projects (`template: "none"`) also: any video with a free name directly inside the project root, the
- *   workshop (`edit/`), the deliveries or the previous folder. Never `raw/`/`RAW/`, context, final, `review/`, dot-files,
+ *   workshop (`edit/`), the deliveries or the previous folders. Never `raw/`/`RAW/`, context, final, `review/`, dot-files,
  *   sub-folders of those (`edit/_reemplazados/`, `edit/work_preview/`) or a non-video extension.
  */
 export function isReviewableVideo(relPath: string, opts: ClassifyOptions = {}): boolean {
@@ -466,10 +577,13 @@ export function isReviewableVideo(relPath: string, opts: ClassifyOptions = {}): 
   if (cls.class === "hidden") return false;
   const a = cls.asset;
   if ((cls.class === "current" || cls.class === "previous") && a && !a.sidecar && a.artifact === "video" && !a.final) return true;
-  if (opts.template !== "none" || a?.final) return false; // an approved `_final` copy is never reviewed
+  if (a?.final) return false; // an approved `_final` copy is never reviewed
   const layout = opts.layout ?? DEFAULT_LAYOUT;
   const dir = lex.segments.slice(0, -1).join("/");
-  if (dir !== "" && dir !== layout.workshop && dir !== layout.deliveries && dir !== layout.previous) return false;
+  const loc = locateShowcaseDir(dir, layout);
+  if (!a && cls.class === "unclassified" && loc?.piece && loc.area !== "final" && legacyVersionOf(name) !== null) return true;
+  if (opts.template !== "none") return false;
+  if (dir !== "" && dir !== layout.workshop && !(loc && loc.area !== "final")) return false;
   return cls.class === "workshop" || cls.class === "other" || cls.class === "unclassified";
 }
 

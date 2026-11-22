@@ -13,6 +13,7 @@ import {
   mimeOf,
   offersSaveToPhone,
   parentDir,
+  pieceChips,
   previewKind,
   saveRoute,
   SHARE_MAX_BYTES,
@@ -172,5 +173,27 @@ describe("save to phone", () => {
     expect(await shareFile(sharing(err("DataError")), f)).toBe("failed");
     expect(await shareFile(sharing(async () => {}, false), f)).toBe("unsupported");
     expect(await shareFile(undefined, f)).toBe("unsupported");
+  });
+});
+
+describe("pieceChips (BL-090)", () => {
+  const shortcuts: FilesShortcut[] = [
+    { key: "final", dir: "final", exists: true, pieces: [{ id: "reel-1-hook", dir: "final/reel-1-hook" }] },
+    { key: "deliveries", dir: "entregas", exists: true, pieces: [{ id: "reel-1-hook", dir: "entregas/reel-1-hook" }, { id: "yt", dir: "entregas/yt" }] },
+    { key: "raw", dir: "raw", exists: true },
+  ];
+  it("shows the pieces of the active access, the current one marked (also inside anteriores/)", () => {
+    expect(pieceChips("entregas", shortcuts)).toEqual([
+      { id: "reel-1-hook", dir: "entregas/reel-1-hook", current: false },
+      { id: "yt", dir: "entregas/yt", current: false },
+    ]);
+    expect(pieceChips("entregas/yt/anteriores", shortcuts).find((c) => c.current)?.id).toBe("yt");
+    expect(pieceChips("final/reel-1-hook", shortcuts)).toEqual([{ id: "reel-1-hook", dir: "final/reel-1-hook", current: true }]);
+  });
+  it("nothing outside Final / In review, or without pieces", () => {
+    expect(pieceChips("raw", shortcuts)).toEqual([]);
+    expect(pieceChips("", shortcuts)).toEqual([]);
+    expect(pieceChips("entregas", undefined)).toEqual([]);
+    expect(pieceChips("final", [{ key: "final", dir: "final", exists: true }])).toEqual([]);
   });
 });

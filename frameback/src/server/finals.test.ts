@@ -18,10 +18,10 @@ import * as S from "../core/store.js";
 const PROJECT = "2026-11-20_demo_calle";
 const LEGACY = "2026-10-01_demo_antiguo";
 const MANIFEST = { schemaVersion: 1, kind: "frameback.project", name: "Demo", extraKey: { keep: true } };
-const V07 = "entregas/demo_calle_reel_v07.mp4";
-const V06 = "entregas/anteriores/demo_calle_reel_v06.mp4";
-const FINAL = "final/demo_calle_reel_final.mp4";
-const FINAL_SRT = "final/demo_calle_reel_final.srt";
+const V07 = "entregas/reel/demo_calle_reel_v07.mp4";
+const V06 = "entregas/reel/anteriores/demo_calle_reel_v06.mp4";
+const FINAL = "final/reel/demo_calle_reel_final.mp4";
+const FINAL_SRT = "final/reel/demo_calle_reel_final.srt";
 
 interface Res {
   status: number;
@@ -70,10 +70,10 @@ async function makeRoot(): Promise<void> {
   await fs.mkdir(path.join(proj, "raw"), { recursive: true });
   await fs.writeFile(path.join(proj, "proyecto.json"), JSON.stringify(MANIFEST, null, 2));
   await put(V07, "video-v07");
-  await put("entregas/demo_calle_reel_v07.srt", "1\n00:00:00,000 --> 00:00:01,000\nhola\n");
+  await put("entregas/reel/demo_calle_reel_v07.srt", "1\n00:00:00,000 --> 00:00:01,000\nhola\n");
   await put(V06, "video-v06");
-  await put("entregas/demo_calle_reel_cover-9x16_b_v02.jpg", "cover-b");
-  await put("entregas/demo_calle_reel_cover-9x16_a_v02.jpg", "cover-a");
+  await put("entregas/reel/demo_calle_reel_cover-9x16_b_v02.jpg", "cover-b");
+  await put("entregas/reel/demo_calle_reel_cover-9x16_a_v02.jpg", "cover-a");
   await put("entregas/Mi Video Final.mp4", "unclassified");
   await put("raw/clip.mov", "raw");
   // a legacy project (no manifest): brief + edit/
@@ -129,7 +129,7 @@ describe("finalNameOf", () => {
   });
 });
 
-describe("AC1 · approve copies to final/ (+ .srt), writes the pointer and a log line", () => {
+describe("AC1 · approve copies to final/<piece>/ (+ .srt), writes the pointer and a log line", () => {
   it("copies v07 and its .srt, keeps the source, records `finals` with `from`, logs, keeps unknown manifest keys", async () => {
     const port = await local();
     const r = await approve(port, { file: V07 });
@@ -138,7 +138,7 @@ describe("AC1 · approve copies to final/ (+ .srt), writes the pointer and a log
     expect(await read(FINAL)).toBe("video-v07");
     expect(await read(FINAL_SRT)).toContain("hola");
     expect(await read(V07)).toBe("video-v07"); // copied, not moved
-    expect(await ls("final")).toEqual(["demo_calle_reel_final.mp4", "demo_calle_reel_final.srt"]); // no temp left
+    expect(await ls("final/reel")).toEqual(["demo_calle_reel_final.mp4", "demo_calle_reel_final.srt"]); // no temp left
     const m = await manifest();
     expect(m.finals.reel.video).toEqual({ file: FINAL, from: V07, at: r.json.final.at, srt: FINAL_SRT });
     expect(m.extraKey).toEqual({ keep: true });
@@ -158,11 +158,11 @@ describe("AC1 · approve copies to final/ (+ .srt), writes the pointer and a log
     const port = await local();
     expect((await approve(port, { file: V06 })).json.final).toMatchObject({ file: FINAL, from: V06 });
     expect(await read(FINAL)).toBe("video-v06");
-    const c = await approve(port, { file: "entregas/demo_calle_reel_cover-9x16_b_v02.jpg" });
+    const c = await approve(port, { file: "entregas/reel/demo_calle_reel_cover-9x16_b_v02.jpg" });
     expect(c.status, c.body).toBe(200);
-    expect(c.json).toMatchObject({ piece: "reel", artifact: "cover-9x16", final: { file: "final/demo_calle_reel_cover-9x16_final.jpg" } });
+    expect(c.json).toMatchObject({ piece: "reel", artifact: "cover-9x16", final: { file: "final/reel/demo_calle_reel_cover-9x16_final.jpg" } });
     expect(c.json.final.srt).toBeUndefined();
-    expect(await read("final/demo_calle_reel_cover-9x16_final.jpg")).toBe("cover-b");
+    expect(await read("final/reel/demo_calle_reel_cover-9x16_final.jpg")).toBe("cover-b");
     const m = await manifest();
     expect(Object.keys(m.finals.reel).sort()).toEqual(["cover-9x16", "video"]);
   });
@@ -182,23 +182,67 @@ describe("AC1 · approve copies to final/ (+ .srt), writes the pointer and a log
     const port = await local({ link: async () => { throw Object.assign(new Error("no links"), { code: "EPERM" }); } });
     expect((await approve(port, { file: V07 })).status).toBe(200);
     expect(await read(FINAL)).toBe("video-v07");
-    expect(await ls("final")).toEqual(["demo_calle_reel_final.mp4", "demo_calle_reel_final.srt"]);
+    expect(await ls("final/reel")).toEqual(["demo_calle_reel_final.mp4", "demo_calle_reel_final.srt"]);
   });
 });
 
 describe("stale temp copies", () => {
   it("the next approval sweeps temp copies older than 24 h left by a crash; fresh ones and other dot-files stay", async () => {
-    await put("final/.demo_calle_reel_final.mp4.0123456789abcdef.tmp", "old");
-    await put("final/.demo_calle_reel_final.mp4.fedcba9876543210.tmp", "fresh");
-    await put("final/.keepme", "x");
+    await put("final/reel/.demo_calle_reel_final.mp4.0123456789abcdef.tmp", "old");
+    await put("final/reel/.demo_calle_reel_final.mp4.fedcba9876543210.tmp", "fresh");
+    await put("final/reel/.keepme", "x");
     const old = (Date.now() - 25 * 3_600_000) / 1000;
-    await fs.utimes(P("final/.demo_calle_reel_final.mp4.0123456789abcdef.tmp"), old, old);
+    await fs.utimes(P("final/reel/.demo_calle_reel_final.mp4.0123456789abcdef.tmp"), old, old);
     const port = await local();
     expect((await approve(port, { file: V07 })).status).toBe(200);
-    const names = await ls("final");
+    const names = await ls("final/reel");
     expect(names).not.toContain(".demo_calle_reel_final.mp4.0123456789abcdef.tmp");
     expect(names).toContain(".demo_calle_reel_final.mp4.fedcba9876543210.tmp");
     expect(names).toContain(".keepme");
+  });
+});
+
+describe("BL-090 · one final folder per piece; the flat layout is still read", () => {
+  it("each piece gets its own final/<piece>/ (several reels of one long form)", async () => {
+    const port = await local();
+    await put("entregas/reel-1-hook/demo_calle_reel-1-hook_v02.mp4", "hook-v02");
+    await put("entregas/reel-2-consejo/anteriores/demo_calle_reel-2-consejo_v01.mp4", "consejo-v01");
+    const a = await approve(port, { file: "entregas/reel-1-hook/demo_calle_reel-1-hook_v02.mp4" });
+    expect(a.status, a.body).toBe(200);
+    expect(a.json).toMatchObject({ piece: "reel-1-hook", final: { file: "final/reel-1-hook/demo_calle_reel-1-hook_final.mp4" } });
+    const b = await approve(port, { file: "entregas/reel-2-consejo/anteriores/demo_calle_reel-2-consejo_v01.mp4" });
+    expect(b.json.final.file).toBe("final/reel-2-consejo/demo_calle_reel-2-consejo_final.mp4");
+    expect(await ls("final")).toEqual(["reel-1-hook", "reel-2-consejo"]);
+    const m = await manifest();
+    expect(Object.keys(m.finals).sort()).toEqual(["reel-1-hook", "reel-2-consejo"]);
+  });
+
+  it("a file in the wrong piece folder is not approvable (400 not_versioned)", async () => {
+    const port = await local();
+    await put("entregas/yt/demo_calle_reel_v08.mp4", "misplaced");
+    const r = await approve(port, { file: "entregas/yt/demo_calle_reel_v08.mp4" });
+    expect(r.status).toBe(400);
+    expect(r.json.code).toBe("not_versioned");
+  });
+
+  it("flat compat: a flat source still approves (into final/<piece>/) and a flat final of the same artifact is moved aside, never overwritten", async () => {
+    const fixed = new Date("2026-11-22T11:00:00.000Z");
+    const port = await local({ now: () => fixed });
+    await put("entregas/demo_calle_reel_v08.mp4", "flat-v08");
+    // a pre BL-090 approval: flat final + its pointer, and a hand-made file under the same name in final/reel/
+    await put("final/demo_calle_reel_final.mp4", "old-flat-final");
+    await put(FINAL, "piece-final");
+    await fs.writeFile(P("proyecto.json"), JSON.stringify({ ...MANIFEST, finals: { reel: { video: { file: "final/demo_calle_reel_final.mp4", from: "entregas/demo_calle_reel_v06.mp4", at: "2026-11-01T00:00:00.000Z" } } } }, null, 2));
+    const r = await approve(port, { file: "entregas/demo_calle_reel_v08.mp4" });
+    expect(r.status, r.body).toBe(200);
+    expect(r.json.final).toMatchObject({ file: FINAL, from: "entregas/demo_calle_reel_v08.mp4" });
+    expect(await read(FINAL)).toBe("flat-v08");
+    const prev = "final/reel/.previous/2026-11-22T11-00-00.000Z";
+    expect(await ls(prev)).toEqual(["demo_calle_reel_final.mp4", "legacy-demo_calle_reel_final.mp4"]);
+    expect(await read(`${prev}/demo_calle_reel_final.mp4`)).toBe("piece-final");
+    expect(await read(`${prev}/legacy-demo_calle_reel_final.mp4`)).toBe("old-flat-final");
+    expect(await exists("final/demo_calle_reel_final.mp4")).toBe(false);
+    expect((await manifest()).finals.reel.video.file).toBe(FINAL);
   });
 });
 
@@ -206,19 +250,19 @@ describe("AC2 · re-approving moves the previous copy to final/.previous/<iso>/ 
   it("v06 then v07: the v06 copy and its .srt move to .previous; the pointer and log name it", async () => {
     let t = Date.parse("2026-11-22T10:00:00.000Z");
     const port = await local({ now: () => new Date((t += 1000)) });
-    await put("entregas/anteriores/demo_calle_reel_v06.srt", "srt-v06");
+    await put("entregas/reel/anteriores/demo_calle_reel_v06.srt", "srt-v06");
     expect((await approve(port, { file: V06 })).status).toBe(200);
     const r = await approve(port, { file: V07 });
     expect(r.status, r.body).toBe(200);
-    expect(r.json.replaced).toBe("final/.previous/2026-11-22T10-00-02.000Z/demo_calle_reel_final.mp4");
+    expect(r.json.replaced).toBe("final/reel/.previous/2026-11-22T10-00-02.000Z/demo_calle_reel_final.mp4");
     expect(await read(FINAL)).toBe("video-v07");
     expect(await read(r.json.replaced)).toBe("video-v06");
-    expect(await read("final/.previous/2026-11-22T10-00-02.000Z/demo_calle_reel_final.srt")).toBe("srt-v06");
+    expect(await read("final/reel/.previous/2026-11-22T10-00-02.000Z/demo_calle_reel_final.srt")).toBe("srt-v06");
     expect((await manifest()).finals.reel.video.from).toBe(V07);
     const log = await logLines();
     expect(log).toHaveLength(2);
     expect(log[1].replaced).toBe(r.json.replaced);
-    expect(log[1].moved.sort()).toEqual(["final/.previous/2026-11-22T10-00-02.000Z/demo_calle_reel_final.mp4", "final/.previous/2026-11-22T10-00-02.000Z/demo_calle_reel_final.srt"]);
+    expect(log[1].moved.sort()).toEqual(["final/reel/.previous/2026-11-22T10-00-02.000Z/demo_calle_reel_final.mp4", "final/reel/.previous/2026-11-22T10-00-02.000Z/demo_calle_reel_final.srt"]);
     // the sources are untouched
     expect(await read(V06)).toBe("video-v06");
     expect(await read(V07)).toBe("video-v07");
@@ -239,7 +283,7 @@ describe("AC2 · re-approving moves the previous copy to final/.previous/<iso>/ 
     const fixed = new Date("2026-11-22T10:00:00.000Z");
     const port = await local({ now: () => fixed });
     for (const f of [V06, V07, V06]) expect((await approve(port, { file: f })).status).toBe(200);
-    expect(await ls("final/.previous")).toEqual(["2026-11-22T10-00-00.000Z", "2026-11-22T10-00-00.000Z-2"]);
+    expect(await ls("final/reel/.previous")).toEqual(["2026-11-22T10-00-00.000Z", "2026-11-22T10-00-00.000Z-2"]);
     expect(await read(FINAL)).toBe("video-v06");
   });
 });
@@ -285,13 +329,13 @@ describe("AC4 · template required; only versioned files", () => {
     await put(FINAL, "existing-final");
     await put("edit/demo_calle_reel_v03.mp4", "ws");
     const port = await local();
-    for (const file of ["entregas/Mi Video Final.mp4", FINAL, "entregas/demo_calle_reel_v07.srt", "raw/clip.mov", "edit/demo_calle_reel_v03.mp4", "proyecto.json", "entregas"]) {
+    for (const file of ["entregas/Mi Video Final.mp4", FINAL, "entregas/reel/demo_calle_reel_v07.srt", "raw/clip.mov", "edit/demo_calle_reel_v03.mp4", "proyecto.json", "entregas"]) {
       const r = await approve(port, { file });
       expect(r.status, file).toBe(400);
       expect(r.json.code, file).toBe("not_versioned");
     }
-    expect((await approve(port, { file: "entregas/demo_calle_reel_v99.mp4" })).status).toBe(404);
-    expect(await ls("final")).toEqual(["demo_calle_reel_final.mp4"]);
+    expect((await approve(port, { file: "entregas/reel/demo_calle_reel_v99.mp4" })).status).toBe(404);
+    expect(await ls("final/reel")).toEqual(["demo_calle_reel_final.mp4"]);
     expect(await read(FINAL)).toBe("existing-final");
   });
 });
@@ -305,12 +349,12 @@ describe("AC5 · lock, concurrency and no space", () => {
     const m = await manifest();
     const winner = await read(FINAL);
     expect(winner).toBe(m.finals.reel.video.from === V07 ? "video-v07" : "video-v06");
-    const prev = await ls("final/.previous");
+    const prev = await ls("final/reel/.previous");
     expect(prev).toHaveLength(1);
-    const kept = await read(`final/.previous/${prev[0]}/demo_calle_reel_final.mp4`);
+    const kept = await read(`final/reel/.previous/${prev[0]}/demo_calle_reel_final.mp4`);
     expect(new Set([winner, kept])).toEqual(new Set(["video-v06", "video-v07"]));
     expect(await logLines()).toHaveLength(2);
-    expect((await ls("final")).filter((n) => n.endsWith(".tmp"))).toEqual([]);
+    expect((await ls("final/reel")).filter((n) => n.endsWith(".tmp"))).toEqual([]);
     expect(await exists(".frameback/.lock")).toBe(false);
   });
 
@@ -331,7 +375,7 @@ describe("AC5 · lock, concurrency and no space", () => {
     const before = await read("proyecto.json");
     const r = await approve(port, { file: V07 });
     expect(r.status).toBe(507);
-    expect(await ls("final")).toEqual([]);
+    expect(await ls("final/reel")).toEqual([]);
     expect(await read("proyecto.json")).toBe(before);
     expect(await logLines()).toEqual([]);
   });
@@ -344,10 +388,10 @@ describe("AC5 · lock, concurrency and no space", () => {
     const r = await approve(port, { file: V07 });
     expect(r.status).toBe(507);
     expect(await read(FINAL)).toBe("video-v06");
-    expect(await ls("final/.previous")).toEqual([]);
+    expect(await ls("final/reel/.previous")).toEqual([]);
     expect(await read("proyecto.json")).toBe(before);
     expect(await logLines()).toHaveLength(1);
-    expect((await ls("final")).filter((n) => n.startsWith("."))).toEqual([".previous"]);
+    expect((await ls("final/reel")).filter((n) => n.startsWith("."))).toEqual([".previous"]);
   });
 });
 
@@ -369,12 +413,12 @@ describe("attacks", () => {
     const outside = path.join(tmp, "outside");
     await fs.mkdir(outside, { recursive: true });
     await fs.writeFile(path.join(outside, "secret.mp4"), "secret");
-    await fs.symlink(path.join(outside, "secret.mp4"), P("entregas/demo_calle_reel_v08.mp4"));
+    await fs.symlink(path.join(outside, "secret.mp4"), P("entregas/reel/demo_calle_reel_v08.mp4"));
     const port = await local();
-    expect((await approve(port, { file: "entregas/demo_calle_reel_v08.mp4" })).status).toBe(403);
+    expect((await approve(port, { file: "entregas/reel/demo_calle_reel_v08.mp4" })).status).toBe(403);
     // symlink inside the project pointing to another project file: refused too (only real files are approved)
-    await fs.symlink(P(V07), P("entregas/demo_calle_reel_v09.mp4"));
-    expect((await approve(port, { file: "entregas/demo_calle_reel_v09.mp4" })).status).toBe(403);
+    await fs.symlink(P(V07), P("entregas/reel/demo_calle_reel_v09.mp4"));
+    expect((await approve(port, { file: "entregas/reel/demo_calle_reel_v09.mp4" })).status).toBe(403);
     // final/ → outside
     await fs.symlink(outside, P("final"));
     const r = await approve(port, { file: V07 });

@@ -23,7 +23,7 @@ la plantilla y el modelo de seguridad de todo lo nuevo que toca red. Base de EP-
 
 - Navegación Inicio → Proyecto → **Revisar** (video + guion de EP-002) · **Publicar** (EP-004) · **Archivos**. Riel en
   escritorio, barra inferior en teléfono. Inicio = lista por actividad reciente + búsqueda.
-- Carpetas `raw/`, `contexto/`, `entregas/` (+ `anteriores/`), `final/`, `edit/` (taller). Lo mínimo al crear: `raw/`.
+- Carpetas `raw/`, `contexto/`, `entregas/<pieza>/` (+ `anteriores/`), `final/<pieza>/`, `edit/` (taller). Lo mínimo al crear: `raw/`. (Subcarpeta por pieza: BL-090.)
 - Convención de nombres (abajo, §4). No se aplica a revisiones en curso; rige para proyectos y renders nuevos.
 - "Final" lo declara Guillermo; **Frameback copia a `final/`**. Covers y texto con contador propio (EP-004).
 - Migración opt-in por proyecto (plan → dry-run → confirmación), nunca destructiva.
@@ -42,10 +42,10 @@ Contrato (normativo en `frameback/src/core/project.ts`, documentado en `PROTOCOL
   "name": "ia_entrevista-calle",            // display; default = nombre de carpeta
   "created": "2026-11-22",                  // YYYY-MM-DD
   "layout": { "raw": "raw", "context": "contexto", "deliveries": "entregas",
-              "previous": "entregas/anteriores", "final": "final", "workshop": "edit" },  // opcional; estos son los defaults
+              "previous": "anteriores", "final": "final", "workshop": "edit" },  // opcional; defaults. previous: dentro de cada carpeta de pieza (BL-090)
   "pieces": [ { "id": "reel", "platforms": ["instagram", "tiktok"] } ],                     // opcional: se deduce de nombres
-  "finals": { "reel": { "video": { "file": "final/ia_entrevista-calle_reel_final.mp4",
-                                   "from": "entregas/ia_entrevista-calle_reel_v07.mp4", "at": "<iso>" } } } }
+  "finals": { "reel": { "video": { "file": "final/reel/ia_entrevista-calle_reel_final.mp4",
+                                   "from": "entregas/reel/ia_entrevista-calle_reel_v07.mp4", "at": "<iso>" } } } }
 ```
 - Solo guarda lo que no se deduce del disco (piezas declaradas, punteros finales). Todo lo demás se clasifica por carpeta
   + patrón de nombre. Inválido o > 256 KB → proyecto se lista con chip `invalid manifest` y se trata como sin plantilla.
@@ -56,7 +56,7 @@ Contrato (normativo en `frameback/src/core/project.ts`, documentado en `PROTOCOL
   Proyecto = carpeta con `proyecto.json` (`template: "v1"`) o heurística: `brief.md|guion.md` + (`raw/`|`RAW/`|`edit/`), o `raw/`|`RAW/` + `edit/` (sin brief), o `edit/` que contiene `review/`
   (`template: "none"`, chip "Sin plantilla"). Presupuesto agotado → `truncated: true` + aviso.
 - **Caché:** índice en memoria invalidado por `mtime` de directorios; nunca es la verdad. Actividad reciente = máx.
-  `mtime` de manifiesto, `entregas/`, `final/` y `events.ndjson` de sus revisiones.
+  `mtime` de manifiesto, `entregas/`, `final/`, sus carpetas de pieza y `events.ndjson` de sus revisiones.
 - **Revisiones de un proyecto:** las que ya existen junto a sus videos (`<dir>/review/<stem>/`, PROTOCOL §1 sin cambios)
   bajo la carpeta del proyecto. Mover revisiones a `.frameback/` queda fuera (evita tocar §1 y el contrato del agente).
 
@@ -66,16 +66,28 @@ Contrato (normativo en `frameback/src/core/project.ts`, documentado en `PROTOCOL
 AAAA-MM-DD_topico_situacion/      fecha de grabación; tópico amplio
   proyecto.json   brief.md · guion.md (agente)
   raw/            originales; subidas del teléfono          contexto/   notas, links, audios, PDF, pedidos (EP-005)
-  entregas/       versión vigente de cada artefacto (+ variantes) y sus review/   entregas/anteriores/  versiones previas
-  final/          lo aprobado (copia), listo para bajar     edit/       taller del agente     .frameback/  logs, locks
+  entregas/<pieza>/             versión vigente de la pieza + sus assets (covers, thumbs, post, variantes, sidecars) y sus review/<stem>/
+  entregas/<pieza>/anteriores/  versiones previas de la pieza (+ sidecars y review/<stem>/)
+  final/<pieza>/                lo aprobado de la pieza (copia), listo para bajar; final/<pieza>/.previous/ lo desplazado
+  edit/       taller del agente     .frameback/  logs, locks
 ```
+**Subcarpeta por pieza siempre (BL-090, Guillermo 2026-11-22)**, también con una sola pieza (`entregas/reel/`): de un
+long form salen varios reels y cada uno se encuentra y se baja de su carpeta (`entregas/yt/`, `entregas/reel-1-hook/`,
+`entregas/reel-2-consejo/`). `<pieza>` = la parte de pieza del nombre (`parseAssetName`). Fuente única: `pieceDirs`,
+`locateShowcaseDir` y `classify` en `project.ts`. Otras subcarpetas de `entregas/` (`entregas/muestras/`) no son de
+pieza: se muestran como sin clasificar y nadie las toca.
 Archivo: `<topico>_<situacion>_<formato>[_<artefacto>][_<variante>]_<vNN|final>.<ext>` — regex normativa en
 `project.ts`: partes `[a-z0-9]+(-[a-z0-9]+)*`; `formato` ∈ `reel|yt|feed` (varias piezas del mismo formato: sufijo `-N-slug`, p. ej. `reel-2-backstage` — número y slug, decisión de Guillermo 2026-11-22); `artefacto` ∈ `cover-9x16|cover-4x5|thumb-16x9|post`; `variante` = una letra `a`–`z`
 (extensión derivada para EP-004; las variantes de una ronda comparten `vNN`); `vNN` dos dígitos (≥ `v100` permitido);
 `final` en vez de `vNN`. Sidecars siguen al video: `….srt`, `….timeline.json`, `….script.json`.
 - **Pieza** = `formato[-N]`. **Artefacto** = video (sin sufijo) | cover | thumb | post.
-- Clasificación: `entregas/` → `current`; `entregas/anteriores/` → `previous`; `final/` → `final`; nombre fuera de
-  patrón en la vitrina → `unclassified` (se muestra en "Sin clasificar", nunca se esconde). `edit/` = taller (plegado).
+- Clasificación: `entregas/<p>/` → `current`; `entregas/<p>/anteriores/` → `previous`; `final/<p>/` → `final` (el
+  nombre debe ser de la pieza `<p>`); nombre fuera de patrón, de otra pieza, `_final` fuera de `final/`, subcarpeta sin
+  pieza o más profunda → `unclassified` con razón (se muestra en "Sin clasificar", nunca se esconde). `edit/` = taller (plegado).
+- **Compatibilidad (decisión BL-090): el layout plano anterior se sigue leyendo** como legado de la plantilla: `_vNN`
+  directo en `entregas/` → `current`, en `entregas/anteriores/` → `previous`, `_final` directo en `final/` → `final`.
+  No se migra solo: `adopt` sobre un proyecto ya adoptado responde `already_adopted` + aviso `flat_layout`; aprobar un
+  archivo plano copia a `final/<p>/` y desplaza el final plano viejo a `final/<p>/.previous/<iso>/`.
 - Sin tildes/ñ/mayúsculas: `parseAssetName` falla con razón legible (`frameback check` la reporta). Frameback **no
   renombra** nunca; quien escribe los nombres es el productor (gbo-video vía pedido externo) o el usuario.
 
@@ -113,7 +125,8 @@ la app con link a Inicio; proyecto inexistente → "Project not found" + Inicio.
 
 ## 7. Archivos
 
-- **Accesos fijos:** Final · En revisión (`entregas/`) · Raw · Contexto; debajo, árbol con migas; "Sin clasificar";
+- **Accesos fijos:** Final · En revisión (`entregas/`) · Raw · Contexto; con Final o En revisión activos, una fila de
+  chips de pieza (`yt`, `reel-1-hook`…) abre `final/<p>/` o `entregas/<p>/` (BL-090); debajo, árbol con migas; "Sin clasificar";
   "Taller del agente" (`edit/`) plegado. Nunca se listan: `.frameback/`, dot-files, `*.part`, `review/` (se ven desde
   Revisar), sidecars (`.timeline.json`, `.script.json`).
 - Entrada: nombre, tipo, tamaño, fecha, insignia (`v07`, `final ✓`, variante). Ordenable por nombre/fecha.
@@ -149,8 +162,8 @@ la app con link a Inicio; proyecto inexistente → "Project not found" + Inicio.
 legacy el botón muestra "Adopt the template first".
 - Precondiciones: `file` clasificado `current` o `previous` con `vNN`; si su revisión tiene comentarios abiertos
   → 409 `open_comments` salvo `acknowledgeOpen` (la UI confirma "Aprobar igual").
-- Efecto: copia (tmp + rename) a `final/<base>_final.<ext>` (+ su `.srt` si existe); la copia final anterior del mismo
-  artefacto se **mueve** a `final/.previous/<iso>/` (nunca se borra); actualiza `finals` del manifiesto; agrega línea a
+- Efecto: copia (tmp + rename) a `final/<pieza>/<base>_final.<ext>` (+ su `.srt` si existe); la copia final anterior del
+  mismo artefacto (y un final plano anterior a BL-090) se **mueve** a `final/<pieza>/.previous/<iso>/` (nunca se borra); actualiza `finals` del manifiesto; agrega línea a
   `.frameback/project.log.ndjson` (`{at, actor, action:"final", from, to, replaced}`). Todo bajo lock del proyecto
   (`.frameback/.lock`, mismo mecanismo que el store). Sin espacio → 507 sin efectos parciales.
 - UI: botón **Aprobar como final** en Revisar (vista de versión) y en Archivos (entrada versionada). Chip verde.
@@ -161,10 +174,15 @@ legacy el botón muestra "Adopt the template first".
 {path, planHash}` (**solo local**). Ejecuta el servidor/CLI con código determinista (sin LLM); un subagente puede
 correr el CLI.
 - **Solo mueve, nunca renombra ni borra ni sobreescribe.** Reglas: `RAW/`→`raw/` (archivo a archivo; colisión =
-  conflicto); videos versionados `*_vN` sueltos en `edit/` o raíz → el más reciente por base a `entregas/`, los demás a
-  `entregas/anteriores/`, **cada uno con sus sidecars y su `review/<stem>/`**; covers versionados (`cover|thumb` +
+  conflicto); videos versionados `*_vN` sueltos en `edit/` o raíz → el más reciente por base a `entregas/<pieza>/`, los demás a
+  `entregas/<pieza>/anteriores/`, **cada uno con sus sidecars y su `review/<stem>/`**; covers versionados (`cover|thumb` +
   `_vN`) igual; crea `contexto/`, `final/`, `proyecto.json` (name = carpeta, `pieces` inferidas, `finals: {}`). Todo lo
   ambiguo queda en `untouched` con razón. Symlinks y cruces de volumen (EXDEV) = conflicto.
+- **Por pieza (BL-090):** destino `entregas/<pieza>/` (vigente) y `entregas/<pieza>/anteriores/` (resto). Pieza = la del
+  nombre convencional; para un nombre legacy, la base si es id de pieza (`reel_vN` → `reel`) o su primera palabra
+  (`reel_madre_vN` → `reel`). Dos bases de video en la misma pieza → `ambiguous_piece`; sin pieza → `no_piece`: ambas se
+  retienen enteras con aviso. Un cover sin pieza va a la única pieza de video del plan; si hay varias o ninguna, se
+  retiene. `entregas/muestras/` y toda subcarpeta que no sea de pieza quedan intactas (se informan en `untouched`).
 - `planHash` = sha256 del plan + mtimes de origen; si el disco cambió → 409 `plan_stale`, se re-planifica.
 - Si `review.json` guarda rutas que cambian, el plan incluye la reescritura de solo esos campos (con copia `.bak`).
 - Log `.frameback/adopt/<iso>.json` con cada op y su inversa; `--undo` revierte en orden inverso, se detiene en el
@@ -252,3 +270,4 @@ comporta exactamente como hoy (smoke actual en verde).
 | Version | Date | Author | Description |
 |---------|------|--------|-------------|
 | 0.1 | 2026-11-22 | Claude (spec-driven-development) | Spec inicial desde EPICA + PROPUESTA + decisiones 2026-11-22: manifiesto, plantilla/nombres, marco, Inicio, Archivos, final, adopción, seguridad, 12 slices. |
+| 0.2 | 2026-11-22 | Claude (builder BL-090) | §3/§4/§7/§8.2/§8.3: subcarpeta por pieza siempre (`entregas/<pieza>/`, `entregas/<pieza>/anteriores/`, `final/<pieza>/`); layout plano anterior se sigue leyendo; adopt por pieza con `no_piece`/`ambiguous_piece`. |

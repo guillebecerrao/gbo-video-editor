@@ -154,8 +154,8 @@ describe("GET /api/project/files", () => {
     expect(b).toMatchObject({ path: P, dir: "", cursor: null, sort: "name" });
     expect(names(b)).toEqual(["contexto", "edit", "entregas", "final", "raw", "subproyecto-anidado", "brief.md", "guion.md", "proyecto.json"]);
     expect(b.shortcuts).toEqual([
-      { key: "final", dir: "final", exists: true },
-      { key: "deliveries", dir: "entregas", exists: true },
+      { key: "final", dir: "final", exists: true, pieces: [] },
+      { key: "deliveries", dir: "entregas", exists: true, pieces: [] },
       { key: "raw", dir: "raw", exists: true },
       { key: "context", dir: "contexto", exists: true },
       { key: "workshop", dir: "edit", exists: true },
@@ -332,6 +332,33 @@ describe("GET /media/project/file", () => {
 });
 
 // ----------------------------------------------------------------- attacks ----
+
+describe("BL-090 · piece folders", () => {
+  it("the Final / In review accesses list the piece folders; a piece folder lists its versions, its anteriores/ and hides its review/", async () => {
+    write("entregas/reel-1-hook/ia_entrevista-calle_reel-1-hook_v02.mp4", "x");
+    write("entregas/reel-1-hook/anteriores/ia_entrevista-calle_reel-1-hook_v01.mp4", "x");
+    write("entregas/reel-1-hook/review/ia_entrevista-calle_reel-1-hook_v02/review.json", "{}");
+    write("entregas/yt/ia_entrevista-calle_yt_v03.mp4", "x");
+    write("entregas/muestras/01.mp4", "x");
+    write("final/reel-1-hook/ia_entrevista-calle_reel-1-hook_final.mp4", "x");
+    const b = await list("");
+    expect(b.shortcuts?.find((s) => s.key === "deliveries")?.pieces).toEqual([
+      { id: "reel-1-hook", dir: "entregas/reel-1-hook" },
+      { id: "yt", dir: "entregas/yt" },
+    ]);
+    expect(b.shortcuts?.find((s) => s.key === "final")?.pieces).toEqual([{ id: "reel-1-hook", dir: "final/reel-1-hook" }]);
+    const e = await list("entregas");
+    expect(e.entries.find((x) => x.name === "reel-1-hook")).toMatchObject({ type: "dir", class: "other" });
+    expect(e.entries.find((x) => x.name === "muestras")).toMatchObject({ type: "dir", class: "unclassified" });
+    const piece = await list("entregas/reel-1-hook");
+    expect(names(piece)).toEqual(["anteriores", "ia_entrevista-calle_reel-1-hook_v02.mp4"]);
+    expect(piece.entries.find((x) => x.name.endsWith("_v02.mp4"))).toMatchObject({ class: "current", reviewable: true, asset: { piece: "reel-1-hook" } });
+    const prev = await list("entregas/reel-1-hook/anteriores");
+    expect(prev.entries[0]).toMatchObject({ class: "previous", reviewable: true });
+    expect((await list("final/reel-1-hook")).entries[0]).toMatchObject({ class: "final" });
+    expect((await get(listUrl("entregas/reel-1-hook/review"))).status).toBe(404);
+  });
+});
 
 describe("attacks (every path goes through safeResolve, inside the project)", () => {
   const evil = [

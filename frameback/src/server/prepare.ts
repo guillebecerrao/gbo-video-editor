@@ -110,7 +110,7 @@ async function findPreviousReviewDir(dir: string, video: string): Promise<string
     const candidate = path.join(reviewsRoot, n === 0 ? version.base : `${version.base}_v${n}`);
     if (await reviewExists(candidate)) return candidate;
   }
-  // BL-074: the previous version may have been archived (entregas/anteriores/) with its review dir
+  // BL-074: the previous version may have been archived (entregas/<piece>/anteriores/) with its review dir
   return findPreviousReviewByName(video);
 }
 

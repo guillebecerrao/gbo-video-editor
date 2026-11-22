@@ -99,7 +99,7 @@ describe("apply → undo restores the tree byte-exact (both in-progress layouts)
       expect(r.log).toMatch(/^\.frameback\/adopt\/\d{8}T\d{9}Z-[0-9a-f]{6}\.json$/);
       // the tree changed as planned: manifest + template folders, every move landed, nothing lost
       expect(existsSync(path.join(root, "proyecto.json"))).toBe(true);
-      for (const d of ["contexto", "final", "entregas", "entregas/anteriores"]) expect(lstatSync(path.join(root, d)).isDirectory()).toBe(true);
+      for (const d of ["contexto", "final", "entregas"]) expect(lstatSync(path.join(root, d)).isDirectory()).toBe(true);
       for (const o of plan.ops.filter((x) => x.op === "move")) {
         expect(existsSync(path.join(root, o.to))).toBe(true);
         expect(existsSync(path.join(root, o.from!))).toBe(false);
@@ -129,7 +129,7 @@ describe("apply → undo restores the tree byte-exact (both in-progress layouts)
 });
 
 describe("after apply, `frameback open` of a moved video resumes its review (comments, next, previous)", () => {
-  it("ministra-like: reel_v1..v4 across entregas/ and entregas/anteriores/", async () => {
+  it("ministra-like: reel_v1..v4 across entregas/reel/ and entregas/reel/anteriores/", async () => {
     const root = await buildMinistraLike(tmp);
     const plan = await planAdopt(root);
     const beforeOpen = {
@@ -137,27 +137,27 @@ describe("after apply, `frameback open` of a moved video resumes its review (com
       v4: (await listComments(reviewDirForVideo(path.join(root, "edit/reel_v4.mp4")))).map((c) => c.body),
     };
     await applyAdopt(root, { planHash: plan.planHash, quietMs: 0 });
-    const v2 = await openMoved(root, "entregas/anteriores/reel_v2.mp4");
-    expect(v2).toEqual({ created: false, id: "reel_v2", comments: beforeOpen.v2, next: "entregas/anteriores/reel_v3.mp4", previous: "entregas/anteriores/review/reel_v1" });
-    const v4 = await openMoved(root, "entregas/reel_v4.mp4");
-    expect(v4).toEqual({ created: false, id: "reel_v4", comments: beforeOpen.v4, next: null, previous: "entregas/anteriores/review/reel_v3" });
-    const v3 = await openMoved(root, "entregas/anteriores/reel_v3.mp4");
-    expect(v3.next).toBe("entregas/reel_v4.mp4");
+    const v2 = await openMoved(root, "entregas/reel/anteriores/reel_v2.mp4");
+    expect(v2).toEqual({ created: false, id: "reel_v2", comments: beforeOpen.v2, next: "entregas/reel/anteriores/reel_v3.mp4", previous: "entregas/reel/anteriores/review/reel_v1" });
+    const v4 = await openMoved(root, "entregas/reel/reel_v4.mp4");
+    expect(v4).toEqual({ created: false, id: "reel_v4", comments: beforeOpen.v4, next: null, previous: "entregas/reel/anteriores/review/reel_v3" });
+    const v3 = await openMoved(root, "entregas/reel/anteriores/reel_v3.mp4");
+    expect(v3.next).toBe("entregas/reel/reel_v4.mp4");
     // the frozen timeline source still resolves after the rewrite
-    const r3 = await readReview(reviewDirForVideo(path.join(root, "entregas/anteriores/reel_v3.mp4")));
-    expect(existsSync(path.resolve(reviewDirForVideo(path.join(root, "entregas/anteriores/reel_v3.mp4")), r3.timeline!.sourceFile!))).toBe(true);
+    const r3 = await readReview(reviewDirForVideo(path.join(root, "entregas/reel/anteriores/reel_v3.mp4")));
+    expect(existsSync(path.resolve(reviewDirForVideo(path.join(root, "entregas/reel/anteriores/reel_v3.mp4")), r3.timeline!.sourceFile!))).toBe(true);
     // the final-looking render, the covers subfolder and _reemplazados/ were left alone
     for (const f of ["edit/final_reel_v4.mp4", "edit/_reemplazados/reel_v0.mp4", "edit/thumbnail/cover_A_v1.png"]) expect(existsSync(path.join(root, f))).toBe(true);
   });
 
-  it("helloworld-like: hello-world_v1..v3", async () => {
+  it("helloworld-like: yt_hello-world_v1..v3", async () => {
     const root = await buildHelloWorldLike(tmp);
     const plan = await planAdopt(root);
     await applyAdopt(root, { planHash: plan.planHash, quietMs: 0 });
-    expect(await openMoved(root, "entregas/hello-world_v3.mp4")).toEqual({
-      created: false, id: "hello-world_v3", comments: ["hello-world_v3 comment 1"], next: null, previous: "entregas/anteriores/review/hello-world_v2",
+    expect(await openMoved(root, "entregas/yt/yt_hello-world_v3.mp4")).toEqual({
+      created: false, id: "yt_hello-world_v3", comments: ["yt_hello-world_v3 comment 1"], next: null, previous: "entregas/yt/anteriores/review/yt_hello-world_v2",
     });
-    expect((await openMoved(root, "entregas/anteriores/hello-world_v2.mp4")).next).toBe("entregas/hello-world_v3.mp4");
+    expect((await openMoved(root, "entregas/yt/anteriores/yt_hello-world_v2.mp4")).next).toBe("entregas/yt/yt_hello-world_v3.mp4");
   });
 });
 
@@ -167,7 +167,7 @@ describe("refusals write nothing", () => {
   it("stale plan: a source changed after the plan → plan_stale, tree untouched, no .frameback/", async () => {
     const root = await buildHelloWorldLike(tmp);
     const plan = await planAdopt(root);
-    utimesSync(path.join(root, "edit/hello-world_v2.mp4"), new Date("2026-11-02T00:00:00Z"), new Date("2026-11-02T00:00:00Z"));
+    utimesSync(path.join(root, "edit/yt_hello-world_v2.mp4"), new Date("2026-11-02T00:00:00Z"), new Date("2026-11-02T00:00:00Z"));
     const before = snapshot(root);
     const e = await expectAdoptError(applyAdopt(root, { planHash: plan.planHash, quietMs: 0 }), "plan_stale");
     expect(e.details[0]).toMatch(/current planHash: [0-9a-f]{64}/);
@@ -178,9 +178,9 @@ describe("refusals write nothing", () => {
   it("stale plan: a new file in edit/ or a target that appeared", async () => {
     const root = await buildHelloWorldLike(tmp);
     const plan = await planAdopt(root);
-    put(root, "entregas/hello-world_v3.mp4", "someone else");
+    put(root, "entregas/yt/yt_hello-world_v3.mp4", "someone else");
     await expectAdoptError(applyAdopt(root, { planHash: plan.planHash, quietMs: 0 }), "plan_stale");
-    expect(existsSync(path.join(root, "edit/hello-world_v3.mp4"))).toBe(true);
+    expect(existsSync(path.join(root, "edit/yt_hello-world_v3.mp4"))).toBe(true);
   });
 
   it("a missing or malformed hash is refused", async () => {
@@ -201,7 +201,7 @@ describe("refusals write nothing", () => {
 
   it("a review lock (.lock) makes the plan conflicted → refused even with --only-clean for that base", async () => {
     const root = await buildHelloWorldLike(tmp);
-    mkdirSync(path.join(root, "edit/review/hello-world_v2/.lock"));
+    mkdirSync(path.join(root, "edit/review/yt_hello-world_v2/.lock"));
     const plan = await planAdopt(root);
     expect(plan.status).toBe("partial");
     expect(plan.conflicts.some((c) => c.code === "locked")).toBe(true);
@@ -210,7 +210,7 @@ describe("refusals write nothing", () => {
 
   it("a live agent heartbeat in a moved review → busy", async () => {
     const root = await buildHelloWorldLike(tmp);
-    const rd = path.join(root, "edit/review/hello-world_v2");
+    const rd = path.join(root, "edit/review/yt_hello-world_v2");
     await writeCursorFile(rd, "watch", { seq: 1, kind: "watch", heartbeatAt: new Date().toISOString(), ttlMs: 20_000, stoppedAt: null });
     const plan = await planAdopt(root);
     const e = await expectAdoptError(applyAdopt(root, { planHash: plan.planHash, quietMs: 0 }), "busy");
@@ -231,16 +231,16 @@ describe("refusals write nothing", () => {
 
   it("conflicts: refused by default; onlyClean applies the clean bases only", async () => {
     const root = await buildMinistraLike(tmp);
-    put(root, "entregas/anteriores/cover_reel_v1.png", "taken"); // the cover base collides
+    put(root, "entregas/reel/anteriores/cover_reel_v1.png", "taken"); // the cover base collides
     const plan = await planAdopt(root);
     expect(plan.status).toBe("partial");
     await expectAdoptError(applyAdopt(root, { planHash: plan.planHash, quietMs: 0 }), "conflicts");
     const before = snapshot(root);
     const r = await applyAdopt(root, { planHash: plan.planHash, quietMs: 0, onlyClean: true });
     expect(r.state).toBe("complete");
-    expect(existsSync(path.join(root, "entregas/reel_v4.mp4"))).toBe(true);
+    expect(existsSync(path.join(root, "entregas/reel/reel_v4.mp4"))).toBe(true);
     expect(existsSync(path.join(root, "edit/cover_reel_v2.png"))).toBe(true); // held back as a whole
-    expect(readFileSync(path.join(root, "entregas/anteriores/cover_reel_v1.png"), "utf8")).toBe("taken");
+    expect(readFileSync(path.join(root, "entregas/reel/anteriores/cover_reel_v1.png"), "utf8")).toBe("taken");
     await undoAdopt(root, r.log);
     expect(snapshot(root)).toEqual(before);
   });
@@ -352,7 +352,7 @@ describe("undo stops at the first conflict and says which", () => {
     put(root, "contexto/nota.md", "added after adopt");
     const e = await expectAdoptError(undoAdopt(root, r.log), "stopped");
     expect(e.message).toMatch(/contexto\/ is not empty/);
-    expect(existsSync(path.join(root, "edit/hello-world_v3.mp4"))).toBe(true); // later ops were reverted
+    expect(existsSync(path.join(root, "edit/yt_hello-world_v3.mp4"))).toBe(true); // later ops were reverted
     expect((await listAdoptLogs(root))[0].state).toBe("undo-stopped");
     rmSync(path.join(root, "contexto/nota.md"));
     await undoAdopt(root, r.log);
@@ -385,11 +385,12 @@ describe("undo stops at the first conflict and says which", () => {
 describe("decision 3: final-looking names are held back unless asked", () => {
   it("final_charla_v4 stays with a warning; --include-final-named plans it (different hash)", async () => {
     const root = buildPreviewMadre(tmp);
+    put(root, "edit/reel_final_v4.mp4", "final-looking reel"); // BL-090: a name with a piece (reel) so it can be planned
     const p = await planAdopt(root);
-    expect(p.ops.some((o) => o.from === "edit/final_charla_v4.mp4")).toBe(false);
-    expect(p.warnings.find((w) => w.path === "edit/final_charla_v4.mp4")?.code).toBe("final_candidate");
+    expect(p.ops.some((o) => o.from === "edit/reel_final_v4.mp4")).toBe(false);
+    expect(p.warnings.find((w) => w.path === "edit/reel_final_v4.mp4")?.code).toBe("final_candidate");
     const q = await planAdopt(root, { includeFinalNamed: true });
-    expect(q.ops.some((o) => o.from === "edit/final_charla_v4.mp4")).toBe(true);
+    expect(q.ops.find((o) => o.from === "edit/reel_final_v4.mp4")?.to).toBe("entregas/reel/reel_final_v4.mp4");
     expect(q.planHash).not.toBe(p.planHash);
     await expectAdoptError(applyAdopt(root, { planHash: q.planHash, quietMs: 0 }), "plan_stale"); // the flag must match
     expect((await applyAdopt(root, { planHash: q.planHash, quietMs: 0, includeFinalNamed: true })).state).toBe("complete");
@@ -427,7 +428,7 @@ describe("CLI: a real SIGKILL mid-apply, then --undo / --resume", () => {
     const resumed = cli([root, "--resume", "--quiet-seconds", "0"]);
     expect(resumed.status).toBe(0);
     expect(resumed.stdout).toMatch(/state: complete/);
-    expect(existsSync(path.join(root, "entregas/reel_v4.mp4"))).toBe(true);
+    expect(existsSync(path.join(root, "entregas/reel/reel_v4.mp4"))).toBe(true);
     // undo by log path alone (no <dir>)
     const logs = await listAdoptLogs(root);
     const byPath = cli(["--undo", path.join(root, logs.at(-1)!.log)]);

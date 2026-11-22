@@ -577,7 +577,7 @@ export async function setReviewState(
 
 /**
  * BL-074: re-point `nextVideo` at `target` (the file the chain resolver found after the producer moved it, e.g. into
- * `entregas/anteriores/`). Only when the stored value is still `expectedRel` (a concurrent change wins); records
+ * `entregas/<piece>/anteriores/`). Only when the stored value is still `expectedRel` (a concurrent change wins); records
  * `review.link_repaired`. Returns the review (unchanged when someone else already changed it).
  */
 export async function repairNextVideo(reviewDir: string, expectedRel: string | null, target: string, actor: Actor = "system"): Promise<Review> {

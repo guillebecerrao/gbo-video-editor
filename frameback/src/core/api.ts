@@ -39,7 +39,7 @@
  *                                                     policy (inline only for safe media and text ≤ 1 MB, nosniff). Reviewer: only
  *                                                     reviews in their scope (404 otherwise), even without Files access.
  *  GET    /media/:rid/next                           -> 302 to the UI for review.nextVideo once delivered (registers it); a dead stored path is re-resolved by name inside the project (BL-074), except for a reviewer (stored, existing nextVideo only; BL-087); 409 {code:"ambiguous",candidates} when several files fit
- *  GET    /media/:rid/previous                       -> 302 to the UI for the previous version (found by name, also in entregas/anteriores/)
+ *  GET    /media/:rid/previous                       -> 302 to the UI for the previous version (found by name, also in entregas/<piece>/anteriores/)
  *  GET    /*                                        -> web UI (dist/web); UI route: /?r=<rid>
  *
  *  GET    /api/share?rid=                          -> { links, urls, mode, expiresAt } (share mode, trusted local clients only; the key is scoped to `rid`, a registered review (404 otherwise); no `rid` = no links)
@@ -184,7 +184,7 @@ export interface ReviewBundle {
   versions: { name: string; rid: string | null; isCurrent: boolean }[];
   /** set when review.nextVideo exists */
   next: { name: string; url: string } | null;
-  /** the previous version's video, found by name (also when archived in entregas/anteriores/); null when none or ambiguous */
+  /** the previous version's video, found by name (also when archived in entregas/<piece>/anteriores/); null when none or ambiguous */
   previous: { name: string; url: string } | null;
   /** has the video file changed since the review was opened? `changed: true` => comment times may not match */
   videoStatus: VideoStatus;
@@ -439,7 +439,7 @@ export interface ReviewableVideo {
   mtime: string | null;
   /** NN of `_vNN` (convention) or `_vN` (free legacy name); null when the name has none */
   version: number | null;
-  /** piece id when the name follows the convention */
+  /** piece id when the name follows the convention, else the piece folder it sits in (BL-090) */
   piece: string | null;
   /** registered review id (open with `?r=`), null when it has to be opened first */
   rid: string | null;
@@ -462,6 +462,8 @@ export interface FilesShortcut {
   dir: string;
   /** the folder exists (a missing one is still shown, disabled) */
   exists: boolean;
+  /** `final` and `deliveries` (BL-090): the piece sub-folders that exist (`entregas/<piece>/`, `final/<piece>/`), sorted */
+  pieces?: { id: string; dir: string }[];
 }
 
 /** Sort of `GET /api/project/files` (server side, so the cursor pages a stable order). Folders always come first. */
@@ -568,7 +570,7 @@ export interface AdoptOp {
   /** relative to the project */
   from?: string;
   to: string;
-  /** why this op (e.g. "latest version of reel → entregas/") */
+  /** why this op (e.g. "latest version of reel → entregas/reel/") */
   why: string;
 }
 

@@ -24,6 +24,7 @@ import type { Express, Request, RequestHandler, Response } from "express";
 import {
   checkRelPath,
   classify,
+  listShowcaseDirs,
   isReviewableVideo,
   mediaKindOf,
   safeResolve,
@@ -234,9 +235,12 @@ async function shortcutsOf(projectAbs: string, dp: DiscoveredProject): Promise<F
     ["context", dp.layout.context],
     ["workshop", dp.layout.workshop],
   ];
+  const showcase = await listShowcaseDirs(projectAbs, dp.layout);
+  const piecesOf = (area: "deliveries" | "final") =>
+    showcase.filter((d) => d.area === area && d.piece !== null).map((d) => ({ id: d.piece!, dir: d.dir }));
   return Promise.all(
     keys.map(async ([key, dir]) => {
-      if (await exists(dir)) return { key, dir, exists: true };
+      if (await exists(dir)) return { key, dir, exists: true, ...(key === "final" || key === "deliveries" ? { pieces: piecesOf(key) } : {}) };
       if (key === "raw" && dp.template === "none" && dir !== "RAW" && (await exists("RAW"))) return { key, dir: "RAW", exists: true };
       return { key, dir, exists: false };
     }),

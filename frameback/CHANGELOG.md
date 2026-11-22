@@ -7,6 +7,15 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Changed
 
+- Every piece has its own folder (BL-090): `entregas/<piece>/` (current version + its covers, thumbs, post text,
+  variants, sidecars and `review/<stem>/`), `entregas/<piece>/anteriores/` (previous versions) and `final/<piece>/`
+  (approved copies), also with a single piece. `layout.previous` is now relative to the piece folder (`anteriores`; an
+  old `"entregas/anteriores"` still parses). Classification, Review list (grouped by piece), Files (piece chips under
+  Final / In review), the version chain, "Approve as final" and `adopt` follow it. The flat layout of already adopted
+  projects is still read (`adopt` warns `flat_layout`); `adopt` derives the piece of legacy names (`reel_vN` → `reel`)
+  and holds back what it cannot place (`no_piece`, `ambiguous_piece`); non-piece folders such as `entregas/muestras/`
+  are never touched.
+
 - The owner link is now THE link (BL-081): the reviewer has always been the owner himself (same Mac, another computer on
   the network, another computer far away over Tailscale). `open --share` prints **YOUR link** first (stderr, as before:
   the owner key never reaches stdout, `/api/share`, review files or logs), then the reviewer link labelled "Optional ...

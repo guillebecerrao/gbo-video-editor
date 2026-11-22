@@ -50,8 +50,19 @@ export function activeShortcut(dir: string, shortcuts: FilesShortcut[] | undefin
   for (const s of shortcuts ?? []) {
     if (dir === s.dir || dir.startsWith(`${s.dir}/`)) if (!best || s.dir.length > best.dir.length) best = s;
   }
-  // `entregas/anteriores` is part of "In review"
+  // `entregas/<piece>/anteriores` is part of "In review"
   return best?.key ?? null;
+}
+
+/**
+ * BL-090: the piece chips under the Final / In review access while one of them is active — one per piece sub-folder
+ * (`final/<piece>/`, `entregas/<piece>/`), `current` when `dir` is that folder or inside it. Empty elsewhere.
+ */
+export function pieceChips(dir: string, shortcuts: FilesShortcut[] | undefined): { id: string; dir: string; current: boolean }[] {
+  const key = activeShortcut(dir, shortcuts);
+  if (key !== "final" && key !== "deliveries") return [];
+  const s = shortcuts?.find((x) => x.key === key);
+  return (s?.pieces ?? []).map((p) => ({ id: p.id, dir: p.dir, current: dir === p.dir || dir.startsWith(`${p.dir}/`) }));
 }
 
 export function formatSize(bytes: number | null | undefined): string {
@@ -108,7 +119,7 @@ export interface Crumb {
   dir: string;
 }
 
-/** `entregas/anteriores` → Project › entregas › anteriores (each with the dir it opens). */
+/** `entregas/reel/anteriores` → Project › entregas › reel › anteriores (each with the dir it opens). */
 export function breadcrumbs(dir: string, rootLabel: string): Crumb[] {
   const out: Crumb[] = [{ label: rootLabel, dir: "" }];
   if (!dir) return out;

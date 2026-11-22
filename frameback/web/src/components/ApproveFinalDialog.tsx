@@ -1,8 +1,8 @@
 /**
  * "Approve as final" confirmation (EP-006 N9, SPEC §8.2). Asks the server what the approval would do (dryRun: source,
  * destination, subtitles, the final it replaces, open comments) and only then lets the owner confirm. Frameback copies
- * the file to final/; nothing is moved out of the deliveries and nothing is deleted (a replaced final goes to
- * final/.previous/). Names are rendered as text.
+ * the file to final/<piece>/ (BL-090); nothing is moved out of the deliveries and nothing is deleted (a replaced final
+ * goes to final/<piece>/.previous/). Names are rendered as text.
  */
 import { useEffect, useState } from "react";
 import type { ApproveFinalPreview, ApproveFinalResponse } from "@core/api";
@@ -66,13 +66,16 @@ export function ApproveFinalDialog({ projectPath, file, onClose, onApproved }: {
     }
   };
 
+  /** the folder of a project-relative path (`final/reel/x.mp4` → `final/reel`) */
+  const dirOf = (rel: string) => (rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : rel);
+
   return (
     <Modal title="Approve as final" onClose={onClose}>
       <div className="modal-body final-dialog">
         {done ? (
           <p className="ok-box" role="status">
             Approved ✓ Copied to <strong>{done.final.file}</strong>{done.final.srt ? " with its subtitles" : ""}.
-            {done.replaced ? " The previous final was kept in final/.previous/." : ""}
+            {done.replaced ? ` The previous final was kept in ${dirOf(done.replaced)}/.` : ""}
           </p>
         ) : (
           <>
@@ -87,7 +90,7 @@ export function ApproveFinalDialog({ projectPath, file, onClose, onApproved }: {
               </dl>
             )}
             {preview?.replaces && (
-              <p className="muted small">The current final <span className="mono">{baseName(preview.replaces)}</span> moves to final/.previous/ (kept, not deleted).</p>
+              <p className="muted small">The current final <span className="mono">{baseName(preview.replaces)}</span> moves to {dirOf(preview.to)}/.previous/ (kept, not deleted).</p>
             )}
             {open > 0 && (
               <p className="warn-box"><strong>{open} open comment{open === 1 ? "" : "s"}</strong> on this version. You can approve it anyway; the comments stay as they are.</p>
