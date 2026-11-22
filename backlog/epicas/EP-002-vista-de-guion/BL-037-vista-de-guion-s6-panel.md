@@ -5,7 +5,7 @@ tipo: historia
 via: apuesta
 acepta: "Guillermo"
 padre: EP-002
-estado: propuesto
+estado: aprobado
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -23,6 +23,7 @@ release: null
 resultado: {senal: "Guillermo revisa el guion junto al video y deja comentarios sobre él que el agente aplica en la versión siguiente", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: propuesto, fecha: 2026-11-22T10:04}
+  - {estado: aprobado, fecha: 2026-11-22T10:33, por: "Guillermo"}
 ---
 
 ## Problema / intención
