@@ -437,3 +437,29 @@ describe("capabilities", () => {
     });
   });
 });
+
+describe("aborted downloads (found while verifying BL-051)", () => {
+  it("clients that hang up before the stream starts leave no open file handle (a leaked one kills Node ≥ 24 on GC)", async () => {
+    const net = await import("node:net");
+    const { readdirSync } = await import("node:fs");
+    const fds = () => readdirSync("/dev/fd").length;
+    const { port } = new URL(server.url);
+    const req = `GET ${fileUrl(V07)} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nRange: bytes=0-\r\n\r\n`;
+    const storm = () =>
+      Promise.all(
+        Array.from({ length: 60 }, () => new Promise<void>((resolve) => {
+          const s = net.connect(Number(port), "127.0.0.1", () => {
+            s.write(req);
+            setImmediate(() => { s.destroy(); resolve(); });
+          });
+          s.on("error", () => resolve());
+        })),
+      );
+    await storm(); // warm up
+    await new Promise((r) => setTimeout(r, 300));
+    const before = fds();
+    await storm();
+    await new Promise((r) => setTimeout(r, 500));
+    expect(fds() - before).toBeLessThan(10);
+  });
+});

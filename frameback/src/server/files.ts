@@ -18,6 +18,7 @@
  * cannot render (`application/octet-stream`), plus `X-Content-Type-Options: nosniff` and a sandboxing CSP.
  */
 import { constants as fsc, createReadStream, promises as fsp } from "node:fs";
+import { pipeline } from "node:stream";
 import path from "node:path";
 import type { Express, Request, RequestHandler, Response } from "express";
 import {
@@ -394,11 +395,13 @@ export function mountFileRoutes(app: Express, opts: FileRoutesOptions): void {
         res.setHeader("Content-Length", String(st.size === 0 ? 0 : end - start + 1));
         if (req.method === "HEAD" || st.size === 0) return void res.end();
 
+        // A client that went away during the awaits above already fired "close": streaming to it would leave the
+        // FileHandle open until GC, which kills the process on Node ≥ 24. Then the `finally` closes the handle.
+        if (res.destroyed || req.socket.destroyed) return;
         const stream = createReadStream("", { fd: fh, start, end, autoClose: true });
         handedOff = true;
-        stream.on("error", () => res.destroy());
-        res.on("close", () => stream.destroy());
-        stream.pipe(res);
+        // pipeline destroys the read stream (closing the handle) whenever the response closes or fails
+        pipeline(stream, res, () => undefined);
       } finally {
         if (!handedOff) await fh.close().catch(() => {});
       }
