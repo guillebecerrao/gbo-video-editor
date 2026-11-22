@@ -51,7 +51,7 @@
  *  PUT    /api/uploads/:id  (Upload-Offset header, octet-stream ≤ 8 MiB) -> UploadProgress (409 offset_mismatch)
  *  GET    /api/uploads/:id                         -> UploadProgress
  *  DELETE /api/uploads/:id                         -> UploadProgress
- *  POST   /api/project/final  ApproveFinalRequest  -> ApproveFinalResponse       (N9; final.approve; 409 open_comments)
+ *  POST   /api/project/final  ApproveFinalRequest  -> ApproveFinalResponse | ApproveFinalPreview (N9; final.approve; 409 open_comments)
  *  POST   /api/project/adopt/plan  {path}          -> AdoptPlan                  (N10; adopt.plan)
  *  POST   /api/project/adopt/apply AdoptApplyRequest -> AdoptApplyResponse       (N11; local only; 409 plan_stale)
  * Errors use { error, code } with `code` from ProjectErrorCode. Who may call what: CAPABILITY_MATRIX below
@@ -486,6 +486,25 @@ export interface ApproveFinalRequest {
   file: string;
   /** approve even with open comments ("Approve anyway") */
   acknowledgeOpen?: boolean;
+  /** check only: answer ApproveFinalPreview, write nothing (the confirmation dialog shows it) */
+  dryRun?: boolean;
+}
+
+/** `dryRun: true`: what an approval would do. Nothing is written. */
+export interface ApproveFinalPreview {
+  dryRun: true;
+  piece: string;
+  artifact: AssetName["artifact"];
+  /** the versioned file, relative to the project */
+  from: string;
+  /** the final copy it would become (`final/<…>_final.<ext>`; the variant letter is dropped) */
+  to: string;
+  /** subtitles copied alongside (`final/<…>_final.srt`), when the source has a `.srt` */
+  srt: string | null;
+  /** the current final copy that would move to `final/.previous/<iso>/`, if any */
+  replaces: string | null;
+  /** open comments of the source's review (approving needs `acknowledgeOpen` when > 0) */
+  openComments: number;
 }
 
 export interface ApproveFinalResponse {
@@ -494,6 +513,13 @@ export interface ApproveFinalResponse {
   final: FinalPointer;
   /** where the replaced final copy went (`final/.previous/<iso>/…`), if any */
   replaced: string | null;
+}
+
+/** 409 `open_comments` body of POST /api/project/final. */
+export interface ApproveFinalOpenComments {
+  error: string;
+  code: "open_comments";
+  open: number;
 }
 
 export type AdoptOpKind = "mkdir" | "move" | "write-manifest" | "rewrite-review";

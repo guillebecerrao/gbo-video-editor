@@ -7,6 +7,7 @@ import { NO_HOVER_QUERY } from "../lib/layout";
 import { navigate, onLinkClick } from "../lib/routes";
 import { useFrame } from "./AppShell";
 import { AgentPresence } from "./AgentPresence";
+import { ApproveFinalDialog, TEMPLATE_REQUIRED } from "./ApproveFinalDialog";
 import { BackToIcon, ChevronIcon, HelpIcon, MoreIcon, SendIcon } from "./icons";
 
 interface TopBarProps {
@@ -57,6 +58,7 @@ export function TopBar({ bundle, review, comments, live, onProcess, onHelp, comp
         <i /> {live ? "Live" : "Offline"}
       </span>
       <button className="icon-btn" onClick={onHelp} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><HelpIcon /></button>
+      <ApproveFinalButton />
       <button className="btn primary big" onClick={onProcess} disabled={!canProcess} title={canProcess ? "Send everything to the agent" : "This review was already sent"}>
         <SendIcon /> Process review
       </button>
@@ -128,6 +130,36 @@ function VersionSwitcher({ bundle }: { bundle: ReviewBundle }) {
   );
 }
 
+/**
+ * BL-051: "Approve as final" for the owner inside the project frame (never for a reviewer, who has no frame). A
+ * project without the template shows it disabled with "Adopt the template first".
+ */
+function useApproveFinal() {
+  const frame = useFrame();
+  const [open, setOpen] = useState(false);
+  const project = frame?.project;
+  const file = frame?.reviewFile ?? null;
+  const available = !!project && !!file;
+  const enabled = available && project!.template === "v1";
+  const dialog = open && project && file ? (
+    <ApproveFinalDialog projectPath={project.path} file={file} onClose={() => setOpen(false)} onApproved={() => frame?.refresh?.()} />
+  ) : null;
+  return { available, enabled, open: () => setOpen(true), dialog };
+}
+
+function ApproveFinalButton() {
+  const a = useApproveFinal();
+  if (!a.available) return null;
+  return (
+    <>
+      <button className="btn ok big approve-final" onClick={a.open} disabled={!a.enabled} title={a.enabled ? "Copy this version to the project's final folder" : TEMPLATE_REQUIRED}>
+        Approve as final
+      </button>
+      {a.dialog}
+    </>
+  );
+}
+
 // ------------------------------------------------------------------ phone layout ----
 
 function CompactTopBar({ bundle, review, counts, live, onHelp, presence }: {
@@ -142,6 +174,7 @@ function CompactTopBar({ bundle, review, counts, live, onHelp, presence }: {
   const ref = useRef<HTMLDivElement>(null);
   const touch = useMediaQuery(NO_HOVER_QUERY);
   const frame = useFrame();
+  const approve = useApproveFinal();
 
   useEffect(() => {
     if (!open) return;
@@ -188,6 +221,11 @@ function CompactTopBar({ bundle, review, counts, live, onHelp, presence }: {
                 <it.icon /> {it.label}
               </a>
             ))}
+            {approve.available && (
+              <button className="menu-item" role="menuitem" disabled={!approve.enabled} onClick={() => { setOpen(false); approve.open(); }} title={approve.enabled ? undefined : TEMPLATE_REQUIRED}>
+                ✓ {approve.enabled ? "Approve as final" : `Approve as final · ${TEMPLATE_REQUIRED}`}
+              </button>
+            )}
             {!touch && (
               <button className="menu-item" role="menuitem" onClick={() => { setOpen(false); onHelp(); }}>
                 <HelpIcon /> Keyboard shortcuts
@@ -196,6 +234,7 @@ function CompactTopBar({ bundle, review, counts, live, onHelp, presence }: {
           </div>
         )}
       </div>
+      {approve.dialog}
     </header>
   );
 }

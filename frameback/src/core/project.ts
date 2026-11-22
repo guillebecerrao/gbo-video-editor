@@ -347,6 +347,15 @@ export function parseAssetName(name: string): AssetNameParse {
   };
 }
 
+/**
+ * Name of the approved copy of a versioned asset (EP-006 §8.2): the version becomes `final` and the variant letter is
+ * dropped (`…_cover-9x16_b_v02.jpg` → `…_cover-9x16_final.jpg`), so every variant of a round competes for one final.
+ */
+export function finalNameOf(asset: Pick<AssetName, "topic" | "situation" | "piece" | "artifact" | "ext">): string {
+  const art = asset.artifact === "video" ? "" : `_${asset.artifact}`;
+  return `${asset.topic}_${asset.situation}_${asset.piece}${art}_final.${asset.ext}`;
+}
+
 /** Folder name of a project of the template: `YYYY-MM-DD_<topic>_<situation>` (recording date). */
 export const PROJECT_FOLDER_RE = new RegExp(`^(?<date>\\d{4}-\\d{2}-\\d{2})_(?<topic>${NAME_PART})_(?<situation>${NAME_PART})$`);
 

@@ -1,6 +1,6 @@
 /** Thin typed wrapper over the HTTP contract in src/core/api.ts. */
 import type {
-  FilesListResponse, FilesSort,
+  FilesListResponse, FilesSort, ApproveFinalPreview, ApproveFinalRequest, ApproveFinalResponse,
   Comment, CommentPatch, CreateCommentRequest, HumanStatus, OpenReviewRequest, OpenReviewResponse, ProjectDetail, ProjectsResponse, Review, ReviewBundle, ReviewPresence, ReviewSummary, ScriptVersionDoc, ScriptVersionList, VideoInfo, VideoStatus, Waveform,
 } from "@core/api";
 
@@ -47,6 +47,10 @@ export const api = {
   /** EP-006 N6: one page of a project directory (owner / local only). */
   projectFiles: (path: string, dir: string, opts: { cursor?: string | null; sort?: FilesSort } = {}) =>
     request<FilesListResponse>("GET", filesListUrl(path, dir, opts)),
+  /** EP-006 N9: preview (writes nothing) and approval of a versioned file as final (owner / local only). */
+  approveFinalPreview: (body: Omit<ApproveFinalRequest, "dryRun" | "acknowledgeOpen">) =>
+    request<ApproveFinalPreview>("POST", "/api/project/final", { ...body, dryRun: true }),
+  approveFinal: (body: Omit<ApproveFinalRequest, "dryRun">) => request<ApproveFinalResponse>("POST", "/api/project/final", body),
   listReviews: () => request<ReviewSummary[]>("GET", "/api/reviews"),
   bundle: (rid: string) => request<ReviewBundle>("GET", r(rid)),
   scriptVersions: (rid: string) => request<ScriptVersionList>("GET", `${r(rid)}/script-versions`),

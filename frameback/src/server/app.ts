@@ -69,6 +69,7 @@ import {
 } from "./share.js";
 import { mayCall, type Principal } from "./capabilities.js";
 import { mountFileRoutes } from "./files.js";
+import { mountFinalRoutes, type FinalOptions } from "./finals.js";
 import { mountProjectRoutes } from "./projects.js";
 import { mountUploadRoutes, type UploadOptions } from "./uploads.js";
 import { streamEvents } from "./sse.js";
@@ -89,6 +90,8 @@ export interface AppOptions {
   root?: string;
   /** resumable uploads to raw/ (N7): `maxUploadBytes` from `--max-upload-gb`; tests inject the rest */
   uploads?: UploadOptions;
+  /** "Approve as final" (N9): tests inject free space, link and faults */
+  finals?: FinalOptions;
 }
 
 const COMMENT_ID = /^c-\d{4,}$/;
@@ -443,6 +446,7 @@ export function createApp(opts: AppOptions): express.Express {
   const { index } = mountProjectRoutes(app, { registry, root: opts.root, summary });
   mountUploadRoutes(app, { ...opts.uploads, index });
   mountFileRoutes(app, { index, registry });
+  mountFinalRoutes(app, { ...opts.finals, index });
 
   // --------------------------------------------------------------- static UI --
 

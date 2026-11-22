@@ -31,6 +31,9 @@ export interface FrameContext {
   piece: string | null;
   pieces: { id: string; label: string; href: string }[];
   items: NavItem[];
+  /** BL-051: the project file of the review on screen (for "Approve as final"), and a reload of the project facts */
+  reviewFile?: string | null;
+  refresh?: () => void;
 }
 const Ctx = createContext<FrameContext | null>(null);
 /** null outside the frame (reviewer, bare `frameback open`): the TopBar then renders exactly as before. */
@@ -60,7 +63,7 @@ async function findRidProject(rid: string, data: ProjectsResponse): Promise<{ pr
   return null;
 }
 
-function useProjectDetail(path: string | null) {
+function useProjectDetail(path: string | null, tick = 0) {
   const [state, setState] = useState<{ path: string; detail: ProjectDetail | null; error: string | null } | null>(null);
   useEffect(() => {
     if (!path) return;
@@ -70,7 +73,7 @@ function useProjectDetail(path: string | null) {
       (e: Error) => { if (!cancelled) setState({ path, detail: null, error: e.message }); },
     );
     return () => { cancelled = true; };
-  }, [path]);
+  }, [path, tick]);
   return state && state.path === path ? state : null;
 }
 
@@ -135,7 +138,8 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
   const { landscape, w } = usePhoneLayout();
   const mode = navMode({ landscape, width: w });
   const projectPath = route.kind === "project" ? route.project : null;
-  const detailState = useProjectDetail(projectPath);
+  const [tick, setTick] = useState(0);
+  const detailState = useProjectDetail(projectPath, tick);
   const detail = detailState?.detail ?? null;
   const summary = projectPath ? data.projects.find((p) => p.path === projectPath) ?? detail?.project ?? null : null;
   const rid = search.get("r");
@@ -169,7 +173,15 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
     () => reviewablePieces(detail).map((p) => ({ id: p.id, label: p.label ?? p.id, href: formatRoute(projectPath ?? "", "review", [p.id]) })),
     [detail, projectPath],
   );
-  const ctx: FrameContext = { mode, homeHref: HOME, project: summary, piece, pieces, items };
+  const reviewFile = detail && rid ? detail.reviews.find((r) => r.rid === rid)?.file ?? null : null;
+  // a review registered after the project facts were read (opened on demand): read them again, once per rid
+  const refetchedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!detail || !rid || reviewFile || refetchedFor.current === rid) return;
+    refetchedFor.current = rid;
+    setTick((t) => t + 1);
+  }, [detail, rid, reviewFile]);
+  const ctx: FrameContext = { mode, homeHref: HOME, project: summary, piece, pieces, items, reviewFile, refresh: () => setTick((t) => t + 1) };
 
   // g p → Projects, g 1/2/3 → Review / Publish / Files. Capture phase so the `1/2/3` of the layout never also fires.
   const itemsRef = useRef(items);
