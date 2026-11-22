@@ -10,3 +10,4 @@ export * from "./export.js";
 export const VERSION = "0.1.1";
 export * from "./script-read.js";
 export * from "./script-versions.js";
+export * from "./project.js";

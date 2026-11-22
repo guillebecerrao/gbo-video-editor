@@ -1,0 +1,726 @@
+/**
+ * Projects (EP-006 N1) — normative contract for the project manifest, the folder template, the asset naming
+ * convention, classification, path confinement and discovery. Documented in docs/PROTOCOL.md §9.
+ *
+ * Kept out of schema.ts on purpose (the review protocol is unchanged). Pure functions; everything that touches the
+ * disk takes an injectable fs so it can be tested without one.
+ */
+import fsp from "node:fs/promises";
+import path from "node:path";
+import { z } from "zod";
+
+// ------------------------------------------------------------- manifest ----
+
+/** Manifest file names, in order of precedence (`proyecto.json` wins when both exist). */
+export const MANIFEST_FILES = ["proyecto.json", "frameback.project.json"] as const;
+export const MANIFEST_KIND = "frameback.project" as const;
+/** A larger manifest is invalid (the project is listed with `invalid manifest` and treated as without template). */
+export const MAX_MANIFEST_BYTES = 256 * 1024;
+
+export const LAYOUT_KEYS = ["raw", "context", "deliveries", "previous", "final", "workshop"] as const;
+export type LayoutKey = (typeof LAYOUT_KEYS)[number];
+export type ProjectLayout = Record<LayoutKey, string>;
+
+/** Folder names of the template (v1). `layout` in the manifest may rename them. */
+export const DEFAULT_LAYOUT: Readonly<ProjectLayout> = Object.freeze({
+  raw: "raw",
+  context: "contexto",
+  deliveries: "entregas",
+  previous: "entregas/anteriores",
+  final: "final",
+  workshop: "edit",
+});
+
+/** Folder that holds Frameback's own state (logs, locks); never listed, never part of the layout. */
+export const FRAMEBACK_DIR = ".frameback";
+
+/** Lowercase ASCII words joined by single hyphens: `entrevista-calle`, `2`, `ia`. */
+export const NAME_PART = "[a-z0-9]+(?:-[a-z0-9]+)*";
+export const NAME_PART_RE = new RegExp(`^${NAME_PART}$`);
+
+export const FORMATS = ["reel", "yt", "feed"] as const;
+export type AssetFormat = (typeof FORMATS)[number];
+export const ARTIFACTS = ["cover-9x16", "cover-4x5", "thumb-16x9", "post"] as const;
+export type AssetArtifact = (typeof ARTIFACTS)[number];
+/** Artifact key of a piece: the video (no suffix in the name) or one of ARTIFACTS. Used as key in `finals`. */
+export type ArtifactKey = "video" | AssetArtifact;
+export const ARTIFACT_KEYS: readonly ArtifactKey[] = ["video", ...ARTIFACTS];
+
+/** A piece id: `reel`, `yt`, `feed`, or `<format>-<N>-<slug>` when there are several pieces of one format. */
+export const PIECE = `(?:${FORMATS.join("|")})(?:-[1-9][0-9]*-${NAME_PART})?`;
+export const PIECE_RE = new RegExp(`^${PIECE}$`);
+
+/** A path inside the project: relative, `/`-separated, no `..`/`.`/empty/dot segments, no `\`, NUL or control chars. */
+function insideRelPathProblem(value: string): string | null {
+  if (value === "") return "must not be empty";
+  if (value.length > 512) return "is longer than 512 characters";
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(value)) return "must not contain NUL or control characters";
+  if (value.includes("\\")) return "must use '/' (no backslashes)";
+  if (value.startsWith("/") || /^[a-zA-Z]:/.test(value)) return "must be a relative path inside the project (no absolute paths)";
+  const segs = value.split("/");
+  if (segs.some((s) => s === "..")) return "must be a relative path inside the project (no '..')";
+  if (segs.some((s) => s === "" || s === ".")) return "must not contain empty or '.' segments";
+  if (segs.some((s) => s.startsWith("."))) return "must not contain hidden ('.'-prefixed) segments";
+  return null;
+}
+
+const InsideRelPath = z.string().superRefine((v, ctx) => {
+  const p = insideRelPathProblem(v);
+  if (p) ctx.addIssue({ code: "custom", message: p });
+});
+
+const IsoDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "must be a date YYYY-MM-DD")
+  .refine((s) => {
+    const d = new Date(`${s}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+  }, "is not a real calendar date");
+
+const IsoDateTime = z.string().refine((s) => /^\d{4}-\d{2}-\d{2}T/.test(s) && !Number.isNaN(Date.parse(s)), "must be an ISO date-time");
+
+export const ProjectLayoutSchema = z.object({
+  raw: InsideRelPath.optional(),
+  context: InsideRelPath.optional(),
+  deliveries: InsideRelPath.optional(),
+  previous: InsideRelPath.optional(),
+  final: InsideRelPath.optional(),
+  workshop: InsideRelPath.optional(),
+});
+
+export const ProjectPiece = z.looseObject({
+  id: z.string().regex(PIECE_RE, "must be reel|yt|feed, or <format>-<N>-<slug> (e.g. reel-2-backstage)"),
+  platforms: z.array(z.string().regex(NAME_PART_RE, "must be lowercase words joined by '-'")).max(20).optional(),
+  /** display label */
+  label: z.string().max(200).optional(),
+});
+export type ProjectPiece = z.infer<typeof ProjectPiece>;
+
+/** Pointer to an approved final copy (written by "Approve as final", EP-006 §8.2). Paths relative to the project. */
+export const FinalPointer = z.looseObject({
+  file: InsideRelPath,
+  from: InsideRelPath,
+  at: IsoDateTime,
+  /** subtitles copied next to the final, when the source had a `.srt` */
+  srt: InsideRelPath.optional(),
+});
+export type FinalPointer = z.infer<typeof FinalPointer>;
+
+const FinalsOfPiece = z.partialRecord(z.enum(ARTIFACT_KEYS as [ArtifactKey, ...ArtifactKey[]]), FinalPointer);
+
+/**
+ * `proyecto.json` (alias `frameback.project.json`). Only what cannot be deduced from the disk: declared pieces and
+ * final pointers. Unknown top-level keys are kept (forward compatible); known keys are validated strictly.
+ */
+export const ProjectManifest = z
+  .looseObject({
+    schemaVersion: z.literal(1),
+    kind: z.literal(MANIFEST_KIND),
+    /** display name; default = folder name */
+    name: z.string().min(1).max(200).optional(),
+    /** recording date */
+    created: IsoDate.optional(),
+    layout: ProjectLayoutSchema.optional(),
+    pieces: z.array(ProjectPiece).max(100).optional(),
+    finals: z.record(z.string().regex(PIECE_RE, "must be a piece id (reel|yt|feed or <format>-<N>-<slug>)"), FinalsOfPiece).optional(),
+  })
+  .superRefine((m, ctx) => {
+    const ids = new Set<string>();
+    for (const [i, p] of (m.pieces ?? []).entries()) {
+      if (ids.has(p.id)) ctx.addIssue({ code: "custom", path: ["pieces", i, "id"], message: `duplicate piece id '${p.id}'` });
+      ids.add(p.id);
+    }
+    const layout = resolveLayoutLoose(m.layout);
+    const values = LAYOUT_KEYS.map((k) => layout[k]);
+    for (const k of LAYOUT_KEYS) {
+      const v = layout[k];
+      if (values.filter((x) => x === v).length > 1)
+        ctx.addIssue({ code: "custom", path: ["layout", k], message: `'${v}' is used by more than one layout folder` });
+    }
+  });
+export type ProjectManifest = z.infer<typeof ProjectManifest>;
+
+function resolveLayoutLoose(layout: Partial<Record<LayoutKey, string | undefined>> | undefined): ProjectLayout {
+  const out = { ...DEFAULT_LAYOUT };
+  for (const k of LAYOUT_KEYS) if (layout?.[k]) out[k] = layout[k]!;
+  return out;
+}
+
+/** The effective folder layout of a project (manifest overrides on top of DEFAULT_LAYOUT). */
+export function resolveLayout(manifest: ProjectManifest | null | undefined): ProjectLayout {
+  return resolveLayoutLoose(manifest?.layout);
+}
+
+export type ManifestParse = { ok: true; manifest: ProjectManifest } | { ok: false; reason: string };
+
+/** Parses manifest bytes/text. Never throws; `reason` is readable and never contains absolute paths. */
+export function parseManifest(input: string | Uint8Array): ManifestParse {
+  const size = typeof input === "string" ? Buffer.byteLength(input, "utf8") : input.byteLength;
+  if (size > MAX_MANIFEST_BYTES) return { ok: false, reason: `manifest is larger than ${MAX_MANIFEST_BYTES / 1024} KB (${Math.ceil(size / 1024)} KB)` };
+  const text = typeof input === "string" ? input : Buffer.from(input).toString("utf8");
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text.replace(/^﻿/, ""));
+  } catch (e) {
+    return { ok: false, reason: `manifest is not valid JSON (${(e as Error).message})` };
+  }
+  const res = ProjectManifest.safeParse(raw);
+  if (res.success) return { ok: true, manifest: res.data };
+  const issues = res.error.issues.slice(0, 5).map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`);
+  return { ok: false, reason: `invalid manifest: ${issues.join("; ")}` };
+}
+
+// -------------------------------------------------------- asset naming ----
+
+/**
+ * Normative file-name pattern (PROTOCOL §9.3):
+ *   <topic>_<situation>_<format>[_<artifact>][_<variant>]_<vNN|final>.<ext>
+ * Named groups: topic, situation, format, artifact, variant, version, ext.
+ */
+export const ASSET_NAME_RE = new RegExp(
+  `^(?<topic>${NAME_PART})_(?<situation>${NAME_PART})_(?<format>${PIECE})` +
+    `(?:_(?<artifact>${ARTIFACTS.join("|")}))?(?:_(?<variant>[a-z]))?_(?<version>v[0-9]{2,}|final)` +
+    `\\.(?<ext>[a-z0-9]+(?:\\.[a-z0-9]+)*)$`,
+);
+
+/** Sidecars that travel with a video (same stem): `.srt`, `.timeline.json`, `.script.json`. */
+export type SidecarKind = "srt" | "timeline" | "script";
+export type MediaKind = "video" | "image" | "audio" | "text" | "subtitle" | "pdf" | "data" | "other";
+
+export interface AssetName {
+  /** the full file name */
+  name: string;
+  topic: string;
+  situation: string;
+  /** piece id: `reel`, `reel-2-backstage` */
+  piece: string;
+  format: AssetFormat;
+  /** N of `<format>-<N>-<slug>`; null for a single piece of the format */
+  pieceNumber: number | null;
+  pieceSlug: string | null;
+  artifact: ArtifactKey;
+  /** one letter `a`–`z`; variants of one round share the version */
+  variant: string | null;
+  /** NN of `_vNN`; null when `final` */
+  version: number | null;
+  final: boolean;
+  /** everything after the first dot: `mp4`, `srt`, `timeline.json` */
+  ext: string;
+  sidecar: SidecarKind | null;
+  mediaKind: MediaKind;
+  /** the name without the version and extension: `ia_entrevista-calle_reel-2-backstage_cover-9x16_b` */
+  base: string;
+  /** the name without the extension */
+  stem: string;
+}
+
+export type AssetNameParse = { ok: true; asset: AssetName } | { ok: false; code: AssetNameProblem; reason: string };
+export type AssetNameProblem =
+  | "empty"
+  | "uppercase"
+  | "accent"
+  | "enye"
+  | "invalid_char"
+  | "no_extension"
+  | "bad_extension"
+  | "too_few_parts"
+  | "too_many_parts"
+  | "bad_part"
+  | "unknown_format"
+  | "piece_needs_slug"
+  | "bad_piece"
+  | "unknown_artifact"
+  | "bad_variant"
+  | "bad_version";
+
+const VIDEO_EXT = new Set(["mp4", "mov", "m4v", "webm", "mkv"]);
+const IMAGE_EXT = new Set(["jpg", "jpeg", "png", "webp", "gif", "heic", "heif"]);
+const AUDIO_EXT = new Set(["m4a", "mp3", "wav", "aac", "caf", "ogg", "opus"]);
+const TEXT_EXT = new Set(["md", "txt"]);
+const SUB_EXT = new Set(["srt", "vtt"]);
+
+/** Coarse media kind from a file name (last extension), for icons and preview decisions. */
+export function mediaKindOf(name: string): MediaKind {
+  const lower = name.toLowerCase();
+  if (lower.endsWith(".timeline.json") || lower.endsWith(".script.json") || lower.endsWith(".json")) return "data";
+  const ext = lower.includes(".") ? lower.slice(lower.lastIndexOf(".") + 1) : "";
+  if (VIDEO_EXT.has(ext)) return "video";
+  if (IMAGE_EXT.has(ext)) return "image";
+  if (AUDIO_EXT.has(ext)) return "audio";
+  if (TEXT_EXT.has(ext)) return "text";
+  if (SUB_EXT.has(ext)) return "subtitle";
+  if (ext === "pdf") return "pdf";
+  return "other";
+}
+
+function fail(code: AssetNameProblem, reason: string): AssetNameParse {
+  return { ok: false, code, reason };
+}
+
+/**
+ * Parses a file name against the naming convention. Readable reasons, in English, for `frameback check` and the UI.
+ * Frameback never renames: whoever writes the files (the producer agent or the user) fixes the name.
+ */
+export function parseAssetName(name: string): AssetNameParse {
+  if (!name) return fail("empty", "empty file name");
+  if (/[A-Z]/.test(name)) return fail("uppercase", "uppercase letters are not allowed; use lowercase");
+  if (/[ñÑ]/.test(name) || /ñ/i.test(name.normalize("NFD")) && /[ñÑ]/.test(name.normalize("NFC")))
+    return fail("enye", "'ñ' is not allowed; write 'n'");
+  if (/[̀-ͯ]/.test(name.normalize("NFD"))) return fail("accent", "accents are not allowed; use plain letters (a, e, i, o, u)");
+  const bad = name.match(/[^a-z0-9_.-]/);
+  if (bad) return fail("invalid_char", `character '${bad[0] === " " ? "space" : bad[0]}' is not allowed; use a-z, 0-9, '-' inside a part and '_' between parts`);
+  const dot = name.indexOf(".");
+  if (dot <= 0) return fail("no_extension", "missing file extension");
+  const stem = name.slice(0, dot);
+  const ext = name.slice(dot + 1);
+  if (!/^[a-z0-9]+(?:\.[a-z0-9]+)*$/.test(ext)) return fail("bad_extension", `bad extension '.${ext}'`);
+
+  const parts = stem.split("_");
+  if (parts.length < 4) return fail("too_few_parts", "expected <topic>_<situation>_<format>[_<artifact>][_<variant>]_<vNN|final>");
+  if (parts.length > 6) return fail("too_many_parts", "too many '_'-separated parts; use '-' inside a part");
+  for (const [i, p] of parts.entries()) {
+    if (!NAME_PART_RE.test(p))
+      return fail("bad_part", `part ${i + 1} ('${p}') must be lowercase words joined by single '-' (no leading/trailing/double '-')`);
+  }
+  const [topic, situation, piece, ...rest] = parts;
+  const versionPart = rest.pop()!;
+
+  const fmt = piece.split("-")[0];
+  if (!(FORMATS as readonly string[]).includes(fmt)) return fail("unknown_format", `unknown format '${fmt}'; expected one of ${FORMATS.join(", ")}`);
+  if (!PIECE_RE.test(piece)) {
+    if (/^[a-z]+-[0-9]+$/.test(piece))
+      return fail("piece_needs_slug", `'${piece}' needs a slug after the number (e.g. '${piece}-backstage'); several pieces of one format are <format>-<N>-<slug>`);
+    return fail("bad_piece", `bad piece '${piece}'; expected ${fmt} or ${fmt}-<N>-<slug> (e.g. ${fmt}-2-backstage)`);
+  }
+
+  let artifact: ArtifactKey = "video";
+  let variant: string | null = null;
+  for (const r of rest) {
+    const isArtifact = (ARTIFACTS as readonly string[]).includes(r);
+    if (isArtifact && artifact === "video" && variant === null) artifact = r as AssetArtifact;
+    else if (isArtifact && variant !== null) return fail("unknown_artifact", "the artifact goes before the variant letter (…_cover-9x16_b_v02)");
+    else if (isArtifact) return fail("unknown_artifact", "only one artifact is allowed");
+    else if (/^[a-z]$/.test(r) && variant === null) variant = r;
+    else if (/^[a-z]$/.test(r)) return fail("bad_variant", "only one variant letter is allowed");
+    else if (r.length === 1) return fail("bad_variant", `variant '${r}' must be one letter a-z`);
+    else return fail("unknown_artifact", `unknown artifact '${r}'; expected one of ${ARTIFACTS.join(", ")} (or a one-letter variant)`);
+  }
+
+  let version: number | null = null;
+  let isFinal = false;
+  if (versionPart === "final") isFinal = true;
+  else if (/^v[0-9]{2,}$/.test(versionPart)) version = Number(versionPart.slice(1));
+  else if (/^v[0-9]$/.test(versionPart)) return fail("bad_version", `version '${versionPart}' needs two digits (e.g. v0${versionPart.slice(1)})`);
+  else return fail("bad_version", `last part must be vNN (two digits, e.g. v07) or 'final', got '${versionPart}'`);
+
+  const m = ASSET_NAME_RE.exec(name);
+  /* c8 ignore next */ if (!m) return fail("bad_part", "name does not match the convention");
+
+  const pm = /^([a-z]+)(?:-([0-9]+)-(.+))?$/.exec(piece)!;
+  const sidecar: SidecarKind | null = ext === "srt" ? "srt" : ext === "timeline.json" ? "timeline" : ext === "script.json" ? "script" : null;
+  const base = parts.slice(0, -1).join("_");
+  return {
+    ok: true,
+    asset: {
+      name,
+      topic,
+      situation,
+      piece,
+      format: pm[1] as AssetFormat,
+      pieceNumber: pm[2] ? Number(pm[2]) : null,
+      pieceSlug: pm[3] ?? null,
+      artifact,
+      variant,
+      version,
+      final: isFinal,
+      ext,
+      sidecar,
+      mediaKind: mediaKindOf(name),
+      base,
+      stem,
+    },
+  };
+}
+
+/** Folder name of a project of the template: `YYYY-MM-DD_<topic>_<situation>` (recording date). */
+export const PROJECT_FOLDER_RE = new RegExp(`^(?<date>\\d{4}-\\d{2}-\\d{2})_(?<topic>${NAME_PART})_(?<situation>${NAME_PART})$`);
+
+export type ProjectFolderParse =
+  | { ok: true; date: string; topic: string; situation: string }
+  | { ok: false; reason: string };
+
+/** Validates a project folder name (used when creating projects, EP-005). */
+export function parseProjectFolderName(name: string): ProjectFolderParse {
+  if (/[A-Z]/.test(name)) return { ok: false, reason: "uppercase letters are not allowed; use lowercase" };
+  if (/[ñÑ]/.test(name)) return { ok: false, reason: "'ñ' is not allowed; write 'n'" };
+  if (/[̀-ͯ]/.test(name.normalize("NFD"))) return { ok: false, reason: "accents are not allowed" };
+  const m = PROJECT_FOLDER_RE.exec(name);
+  if (!m) return { ok: false, reason: "expected YYYY-MM-DD_<topic>_<situation> (lowercase words joined by '-')" };
+  const date = m.groups!.date;
+  if (!IsoDate.safeParse(date).success) return { ok: false, reason: `'${date}' is not a real calendar date` };
+  return { ok: true, date, topic: m.groups!.topic, situation: m.groups!.situation };
+}
+
+// --------------------------------------------------------- classification ----
+
+/**
+ * Where a file of a project belongs (EP-006 §4, §7):
+ * - `current`: a versioned (`_vNN`) name in `entregas/`; `previous`: same in `entregas/anteriores/`;
+ *   `final`: a `_final` name in `final/`;
+ * - `unclassified`: anything else in that showcase (bad name, `_final` outside `final/`, sub-folders) — shown, never hidden;
+ * - `workshop`: under `edit/` (the agent's workshop, folded);
+ * - `raw` / `context`: the user's material (originals do not follow the convention);
+ * - `hidden`: dot-files and dot-dirs (`.frameback/`, `final/.previous/`), `*.part`, `review/` dirs, `.timeline.json`
+ *   and `.script.json` sidecars — never listed;
+ * - `other`: the rest (project files such as `brief.md`, `guion.md`, the manifest, loose files at the project root).
+ */
+export type AssetClass = "current" | "previous" | "final" | "unclassified" | "workshop" | "raw" | "context" | "hidden" | "other";
+
+export interface Classification {
+  class: AssetClass;
+  /** parsed name, when it follows the convention */
+  asset?: AssetName;
+  /** why it is `unclassified` */
+  reason?: string;
+}
+
+export interface ClassifyOptions {
+  layout?: ProjectLayout;
+  /** `none` (legacy, without manifest) additionally treats an upper-case `RAW/` as raw */
+  template?: "v1" | "none";
+}
+
+function under(rel: string, dir: string): boolean {
+  return rel === dir || rel.startsWith(`${dir}/`);
+}
+
+/** Classifies a file by its path relative to the project root (`/`-separated) and its name. Pure. */
+export function classify(relPath: string, opts: ClassifyOptions = {}): Classification {
+  const layout = opts.layout ?? DEFAULT_LAYOUT;
+  const rel = relPath.replace(/^\.\/+/, "").replace(/\/+$/, "");
+  const segs = rel.split("/");
+  const name = segs[segs.length - 1] ?? "";
+  if (segs.some((s) => s.startsWith(".")) || name.endsWith(".part") || segs.slice(0, -1).includes("review") || name === "review")
+    return { class: "hidden" };
+  if (name.endsWith(".timeline.json") || name.endsWith(".script.json")) return { class: "hidden" };
+
+  const parsed = parseAssetName(name);
+  const asset = parsed.ok ? parsed.asset : undefined;
+  const nameReason = parsed.ok ? undefined : parsed.reason;
+  const directlyIn = (dir: string) => rel.startsWith(`${dir}/`) && !rel.slice(dir.length + 1).includes("/");
+
+  // longest layout folder first (`entregas/anteriores` before `entregas`)
+  const showcase: [LayoutKey, AssetClass][] = [
+    ["previous", "previous"],
+    ["deliveries", "current"],
+    ["final", "final"],
+  ];
+  showcase.sort((a, b) => layout[b[0]].length - layout[a[0]].length);
+  for (const [key, cls] of showcase) {
+    const dir = layout[key];
+    if (!under(rel, dir)) continue;
+    if (!directlyIn(dir)) return { class: "unclassified", asset, reason: `not directly inside ${dir}/` };
+    if (!asset) return { class: "unclassified", reason: nameReason };
+    if (cls === "final" && !asset.final) return { class: "unclassified", asset, reason: "only '_final' names belong in the final folder" };
+    if (cls !== "final" && asset.final) return { class: "unclassified", asset, reason: "a '_final' name belongs in the final folder" };
+    return { class: cls, asset };
+  }
+  if (under(rel, layout.workshop)) return { class: "workshop", asset };
+  if (under(rel, layout.raw) || (opts.template === "none" && under(rel, "RAW"))) return { class: "raw", asset };
+  if (under(rel, layout.context)) return { class: "context", asset };
+  return { class: "other", asset };
+}
+
+// ----------------------------------------------------------- confinement ----
+
+export type SafePathProblem =
+  | "absolute"
+  | "traversal"
+  | "encoded"
+  | "nul"
+  | "backslash"
+  | "empty_segment"
+  | "outside_root"
+  | "not_found"
+  | "unreadable";
+
+export type SafeRel = { ok: true; rel: string; segments: string[] } | { ok: false; code: SafePathProblem; reason: string };
+
+function decodeRepeatedly(s: string): string {
+  let cur = s;
+  for (let i = 0; i < 3 && cur.includes("%"); i++) {
+    try {
+      const next = decodeURIComponent(cur);
+      if (next === cur) break;
+      cur = next;
+    } catch {
+      break;
+    }
+  }
+  return cur;
+}
+
+/**
+ * Lexical check of a path that must stay inside a root: relative, `/`-separated, no `..` (also URL-encoded, up to
+ * three decoding rounds), no `.` or empty segments, no NUL/control characters, no `\`. `""` is the root itself.
+ */
+export function checkRelPath(rel: string): SafeRel {
+  if (typeof rel !== "string") return { ok: false, code: "traversal", reason: "path must be a string" };
+  if (rel.includes("\u0000")) return { ok: false, code: "nul", reason: "path contains a NUL byte" };
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0001-\u001f\u007f]/.test(rel)) return { ok: false, code: "nul", reason: "path contains control characters" };
+  if (rel.includes("\\")) return { ok: false, code: "backslash", reason: "path contains a backslash" };
+  if (rel.startsWith("/") || /^[a-zA-Z]:/.test(rel) || rel.startsWith("~")) return { ok: false, code: "absolute", reason: "absolute paths are not allowed" };
+  if (rel === "") return { ok: true, rel: "", segments: [] };
+  const segments = rel.split("/");
+  for (const s of segments) {
+    if (s === "..") return { ok: false, code: "traversal", reason: "'..' is not allowed" };
+    if (s === "" || s === ".") return { ok: false, code: "empty_segment", reason: "empty or '.' path segments are not allowed" };
+    const d = decodeRepeatedly(s);
+    if (d !== s && (d === ".." || d === "." || d.includes("/") || d.includes("\\") || d.includes("\u0000")))
+      return { ok: false, code: "encoded", reason: "URL-encoded traversal is not allowed" };
+  }
+  return { ok: true, rel: segments.join("/"), segments };
+}
+
+/** The bit of the fs `safeResolve` needs. */
+export interface RealpathFs {
+  realpath(p: string): Promise<string>;
+}
+
+export interface SafeResolveOptions {
+  /** default true. false: the target may not exist yet (writes); its deepest existing ancestor is checked instead */
+  mustExist?: boolean;
+  fs?: RealpathFs;
+}
+
+export type SafeResolve =
+  | { ok: true; abs: string; rel: string }
+  | { ok: false; code: SafePathProblem; reason: string; status: 400 | 403 | 404 };
+
+const defaultRealpathFs: RealpathFs = { realpath: (p) => fsp.realpath(p) };
+
+function isInside(parent: string, child: string): boolean {
+  return child === parent || child.startsWith(parent.endsWith(path.sep) ? parent : parent + path.sep);
+}
+
+/**
+ * Resolves `rel` (relative to `root`) to an absolute real path that stays inside the real `root`. Rejects absolute
+ * paths, `..` (also encoded), NUL, `\`, empty segments, and symlinks whose target leaves the root (compared with
+ * `realpath`). Pass a project directory as `root` to confine to a project. Reasons never contain absolute paths.
+ * Callers that then open the file should use O_NOFOLLOW where possible and re-validate the parent before a rename.
+ */
+export async function safeResolve(root: string, rel: string, opts: SafeResolveOptions = {}): Promise<SafeResolve> {
+  const lex = checkRelPath(rel);
+  if (!lex.ok) return { ...lex, status: 400 };
+  const fs = opts.fs ?? defaultRealpathFs;
+  let rootReal: string;
+  try {
+    rootReal = await fs.realpath(root);
+  } catch {
+    return { ok: false, code: "unreadable", reason: "root is not accessible", status: 404 };
+  }
+  const joined = path.join(rootReal, ...lex.segments);
+  let probe = joined;
+  const missing: string[] = [];
+  for (;;) {
+    try {
+      const real = await fs.realpath(probe);
+      if (!isInside(rootReal, real)) return { ok: false, code: "outside_root", reason: "path leaves the root (symlink)", status: 403 };
+      if (missing.length && opts.mustExist !== false) return { ok: false, code: "not_found", reason: "not found", status: 404 };
+      const abs = missing.length ? path.join(real, ...missing.reverse()) : real;
+      return { ok: true, abs, rel: lex.rel };
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT" && code !== "ENOTDIR") return { ok: false, code: "unreadable", reason: "path is not accessible", status: 403 };
+      if (opts.mustExist !== false) return { ok: false, code: "not_found", reason: "not found", status: 404 };
+      if (probe === rootReal) return { ok: false, code: "unreadable", reason: "root is not accessible", status: 404 };
+      missing.push(path.basename(probe));
+      probe = path.dirname(probe);
+    }
+  }
+}
+
+// -------------------------------------------------------------- discovery ----
+
+export interface DirEntryLike {
+  name: string;
+  isDirectory(): boolean;
+  isFile(): boolean;
+  isSymbolicLink(): boolean;
+}
+
+export interface StatLike {
+  size: number;
+  mtimeMs: number;
+}
+
+/** The bit of the fs `discover` needs. `readdir` must not follow symlinks (report them as symlinks); `stat` is lstat. */
+export interface DiscoverFs {
+  readdir(dir: string): Promise<DirEntryLike[]>;
+  lstat(p: string): Promise<StatLike>;
+  readFile(p: string): Promise<Uint8Array | string>;
+}
+
+export const nodeDiscoverFs: DiscoverFs = {
+  readdir: (dir) => fsp.readdir(dir, { withFileTypes: true }),
+  lstat: (p) => fsp.lstat(p),
+  readFile: (p) => fsp.readFile(p),
+};
+
+export const DISCOVER_LIMITS = Object.freeze({ maxDepth: 5, maxDirs: 20_000, maxMs: 2_000 });
+/** Directory names never descended into (besides every dot-dir). */
+export const DISCOVER_SKIP = new Set(["node_modules"]);
+const HEURISTIC_FILES = ["brief.md", "guion.md"];
+const HEURISTIC_DIRS = ["raw", "RAW", "edit"];
+
+export interface DiscoveredProject {
+  /** path relative to the discovery root, `/`-separated (never absolute) */
+  path: string;
+  /** manifest `name`, else the folder name */
+  name: string;
+  /** `v1` = valid manifest; `none` = legacy (heuristic) or invalid manifest */
+  template: "v1" | "none";
+  /** manifest file found (`proyecto.json` | `frameback.project.json`), null for heuristic projects */
+  manifestFile: string | null;
+  manifest: ProjectManifest | null;
+  /** set when a manifest exists but is invalid (chip `invalid manifest`) */
+  manifestError: string | null;
+  layout: ProjectLayout;
+  /** depth below the root (1 = direct child) */
+  depth: number;
+  /**
+   * Max mtime (ms) of the manifest, the deliveries and final folders, when known. The server index adds the
+   * `events.ndjson` of the project's reviews (EP-006 §3).
+   */
+  activityMs: number | null;
+}
+
+export interface DiscoverOptions {
+  fs?: DiscoverFs;
+  maxDepth?: number;
+  maxDirs?: number;
+  maxMs?: number;
+  now?: () => number;
+}
+
+export interface DiscoverResult {
+  projects: DiscoveredProject[];
+  /** a budget (dirs or time) ran out: the list is partial */
+  truncated: boolean;
+  dirsVisited: number;
+  /** directories that could not be read (relative paths + errno code); the root itself → `rootError` */
+  skipped: { path: string; code: string }[];
+  rootError: string | null;
+}
+
+/**
+ * Walks `root` looking for projects (EP-006 §3): depth ≤ maxDepth, budget of directories and time, ignores dot-dirs and
+ * `node_modules`, never follows symlinks, never descends into a project (no nested projects). The root itself is a
+ * container, not a project. Pure apart from the injected fs.
+ */
+export async function discover(root: string, opts: DiscoverOptions = {}): Promise<DiscoverResult> {
+  const fs = opts.fs ?? nodeDiscoverFs;
+  const maxDepth = opts.maxDepth ?? DISCOVER_LIMITS.maxDepth;
+  const maxDirs = opts.maxDirs ?? DISCOVER_LIMITS.maxDirs;
+  const maxMs = opts.maxMs ?? DISCOVER_LIMITS.maxMs;
+  const now = opts.now ?? (() => Date.now());
+  const started = now();
+  const result: DiscoverResult = { projects: [], truncated: false, dirsVisited: 0, skipped: [], rootError: null };
+
+  const childDirs = (entries: DirEntryLike[]) =>
+    entries
+      .filter((e) => e.isDirectory() && !e.isSymbolicLink() && !e.name.startsWith(".") && !DISCOVER_SKIP.has(e.name))
+      .map((e) => e.name)
+      .sort();
+
+  let rootEntries: DirEntryLike[];
+  try {
+    rootEntries = await fs.readdir(root);
+  } catch (e) {
+    result.rootError = `root is not accessible (${(e as NodeJS.ErrnoException).code ?? "error"})`;
+    return result;
+  }
+  result.dirsVisited = 1;
+  let queue: { rel: string; depth: number }[] = childDirs(rootEntries).map((n) => ({ rel: n, depth: 1 }));
+
+  while (queue.length) {
+    const next: typeof queue = [];
+    for (const item of queue) {
+      if (result.dirsVisited >= maxDirs || now() - started > maxMs) {
+        result.truncated = true;
+        return finish(result);
+      }
+      const abs = path.join(root, ...item.rel.split("/"));
+      let entries: DirEntryLike[];
+      try {
+        entries = await fs.readdir(abs);
+      } catch (e) {
+        result.skipped.push({ path: item.rel, code: (e as NodeJS.ErrnoException).code ?? "error" });
+        continue;
+      }
+      result.dirsVisited++;
+      const project = await asProject(fs, abs, item.rel, item.depth, entries);
+      if (project) {
+        result.projects.push(project);
+        continue;
+      }
+      if (item.depth < maxDepth) for (const n of childDirs(entries)) next.push({ rel: `${item.rel}/${n}`, depth: item.depth + 1 });
+    }
+    queue = next;
+  }
+  return finish(result);
+}
+
+function finish(r: DiscoverResult): DiscoverResult {
+  r.projects.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  return r;
+}
+
+async function asProject(fs: DiscoverFs, abs: string, rel: string, depth: number, entries: DirEntryLike[]): Promise<DiscoveredProject | null> {
+  const files = new Set(entries.filter((e) => e.isFile()).map((e) => e.name));
+  const dirs = new Set(entries.filter((e) => e.isDirectory() && !e.isSymbolicLink()).map((e) => e.name));
+  const folderName = rel.split("/").pop()!;
+  const manifestFile = MANIFEST_FILES.find((f) => files.has(f)) ?? null;
+  const heuristic = HEURISTIC_FILES.some((f) => files.has(f)) && HEURISTIC_DIRS.some((d) => dirs.has(d));
+  if (!manifestFile && !heuristic) return null;
+
+  let manifest: ProjectManifest | null = null;
+  let manifestError: string | null = null;
+  const mtimes: number[] = [];
+  if (manifestFile) {
+    const mabs = path.join(abs, manifestFile);
+    try {
+      const st = await fs.lstat(mabs);
+      mtimes.push(st.mtimeMs);
+      if (st.size > MAX_MANIFEST_BYTES) manifestError = `manifest is larger than ${MAX_MANIFEST_BYTES / 1024} KB (${Math.ceil(st.size / 1024)} KB)`;
+      else {
+        const parsed = parseManifest(await fs.readFile(mabs));
+        if (parsed.ok) manifest = parsed.manifest;
+        else manifestError = parsed.reason;
+      }
+    } catch (e) {
+      manifestError = `manifest is not readable (${(e as NodeJS.ErrnoException).code ?? "error"})`;
+    }
+  }
+  const layout = resolveLayout(manifest);
+  for (const d of [layout.deliveries, layout.final]) {
+    try {
+      mtimes.push((await fs.lstat(path.join(abs, ...d.split("/")))).mtimeMs);
+    } catch {
+      /* absent */
+    }
+  }
+  return {
+    path: rel,
+    name: manifest?.name ?? folderName,
+    template: manifest ? "v1" : "none",
+    manifestFile,
+    manifest,
+    manifestError,
+    layout,
+    depth,
+    activityMs: mtimes.length ? Math.max(...mtimes) : null,
+  };
+}

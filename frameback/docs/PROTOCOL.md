@@ -1,7 +1,8 @@
 # Frameback review protocol (schemaVersion 1)
 
 This is the contract between the Frameback UI and any agent. Everything is plain files; `src/core/schema.ts` is the
-normative zod definition and must match this document.
+normative zod definition and must match this document. Projects (§9) are normative in `src/core/project.ts`; they add
+files around reviews and change nothing in §1–§8.
 
 ## 1. Location
 
@@ -502,3 +503,126 @@ no place in the cut (omitted/global) loses `time`, `frame` and `region`.
 to anyone with the link (it travels in the review bundle), together with the agent's proposals and the frozen scripts of
 earlier versions and the original (8.5); webhook summaries include the quoted text (`target.quote`, and a proposal's
 `before`/`after` on `comment.proposal_accepted`, cut to 280 characters).
+
+## 9. Projects — manifest, folder template and naming (optional)
+
+Everything in this section is optional: a video outside any project is reviewed exactly as in §1–§8, and a producer
+that ignores it loses nothing but navigation. Frameback reads the disk and **never renames** files; the producer
+(an agent or the user) writes the names. Normative code: `src/core/project.ts`.
+
+### 9.1 Project and manifest — `proyecto.json`
+
+A project is a folder with a manifest, `proyecto.json` (alias `frameback.project.json`; when both exist
+`proyecto.json` wins). The manifest only stores what cannot be deduced from the disk:
+
+```jsonc
+{
+  "schemaVersion": 1,                    // required, 1
+  "kind": "frameback.project",           // required
+  "name": "ia_street-interviews",        // optional display name; default = folder name
+  "created": "2026-11-22",               // optional recording date, YYYY-MM-DD (a real date)
+  "layout": {                            // optional; these are the defaults
+    "raw": "raw", "context": "contexto", "deliveries": "entregas",
+    "previous": "entregas/anteriores", "final": "final", "workshop": "edit"
+  },
+  "pieces": [                            // optional; otherwise deduced from file names
+    { "id": "reel", "platforms": ["instagram", "tiktok"] },
+    { "id": "reel-2-backstage", "platforms": ["instagram"], "label": "Backstage" }
+  ],
+  "finals": {                            // written by Frameback on "Approve as final"; producers must not write it
+    "reel": {
+      "video": { "file": "final/ia_street-interviews_reel_final.mp4",
+                 "from": "entregas/ia_street-interviews_reel_v07.mp4",
+                 "at": "2026-11-22T18:30:00.000Z", "srt": "final/ia_street-interviews_reel_final.srt" }
+    }
+  }
+}
+```
+
+Rules:
+- `layout` values, `finals.*.file|from|srt` are paths **inside the project**: relative, `/`-separated, no `..`, no
+  absolute paths, no empty, `.` or dot-prefixed segments, no `\`, NUL or control characters; two layout keys may not
+  share a folder. `pieces[].id` and the keys of `finals` are piece ids (§9.3); `finals.<piece>` keys are artifact
+  keys: `video`, `cover-9x16`, `cover-4x5`, `thumb-16x9`, `post`. Piece ids are unique.
+- Unknown top-level keys are preserved (forward compatible).
+- A manifest larger than **256 KB**, not JSON, or failing these rules is **invalid**: the project is still listed,
+  with an `invalid manifest` chip and the reason, and treated as a project without template.
+
+### 9.2 Folder template (v1)
+
+```
+YYYY-MM-DD_<topic>_<situation>/   recording date; broad topic
+  proyecto.json   brief.md   guion.md
+  raw/                  originals; uploads from the phone (names kept as they come)
+  contexto/             notes, links, voice notes, PDFs, agent requests (EP-005)
+  entregas/             the current version of every artifact (+ its variants) and their review/ dirs
+  entregas/anteriores/  previous versions, each with its sidecars and its review/<stem>/ dir
+  final/                approved copies, ready to download (written only by Frameback)
+  edit/                 the agent's workshop: EDL, transcripts, scripts, audio, frames, checks, proxies, logs
+  .frameback/           Frameback's logs and locks (never listed; producers do not write here)
+```
+
+Only `raw/` is required when creating a project. Reviews stay next to their videos (§1): a delivery in
+`entregas/` has its review in `entregas/review/<stem>/`. When a producer delivers vNN+1 it moves vNN, its sidecars
+**and its `review/<stem>/` dir** to `entregas/anteriores/` together, so the `previous` chain keeps working.
+
+### 9.3 File names
+
+```
+<topic>_<situation>_<format>[_<artifact>][_<variant>]_<vNN|final>.<ext>
+```
+
+Normative regular expression (`ASSET_NAME_RE`; `P` = `[a-z0-9]+(?:-[a-z0-9]+)*`):
+
+```
+^(?<topic>P)_(?<situation>P)_(?<format>(?:reel|yt|feed)(?:-[1-9][0-9]*-P)?)(?:_(?<artifact>cover-9x16|cover-4x5|thumb-16x9|post))?(?:_(?<variant>[a-z]))?_(?<version>v[0-9]{2,}|final)\.(?<ext>[a-z0-9]+(?:\.[a-z0-9]+)*)$
+```
+
+- Parts: lowercase ASCII letters and digits, `-` inside a part, `_` between parts. No upper case, accents, `ñ` or
+  spaces.
+- **Piece** = `reel` | `yt` | `feed`, or, when a project has several pieces of one format, `<format>-<N>-<slug>`
+  (number **and** slug: `reel-1-hook`, `reel-2-backstage`; plain `reel-2` is invalid).
+- **Artifact**: the video has no suffix; `cover-9x16`, `cover-4x5`, `thumb-16x9`, `post` (`_post_vNN.md`, EP-004).
+- **Variant**: one letter `a`–`z`, after the artifact; the variants of one round share the version.
+- **Version**: `v` + at least two digits (`v07`, `v100`); `final` instead of the version for approved copies. The
+  video has one counter from preview to final; covers and post text have their own counter per artifact.
+- **Sidecars** keep the video's stem: `<stem>.srt`, `<stem>.timeline.json` (§6), `<stem>.script.json` (§8).
+- Examples: `ia_street-interviews_reel_v07.mp4`, `ia_street-interviews_reel-2-backstage_cover-9x16_b_v02.jpg`,
+  `ia_street-interviews_yt_thumb-16x9_v03.jpg`, `ia_street-interviews_reel_post_v02.md`,
+  `ia_street-interviews_reel_final.mp4`.
+- Project folders: `YYYY-MM-DD_<topic>_<situation>` (`PROJECT_FOLDER_RE`).
+
+`parseAssetName(name)` returns the parts or a readable reason (`uppercase letters are not allowed`, `'reel-2' needs a
+slug after the number`, `version 'v7' needs two digits (e.g. v07)`, …). `frameback check` will report the same reasons.
+
+### 9.4 Classification
+
+By folder and name (`classify(path, {layout})`, path relative to the project):
+
+| Where | Class |
+|---|---|
+| a `_vNN` name directly in `entregas/` | `current` |
+| a `_vNN` name directly in `entregas/anteriores/` | `previous` |
+| a `_final` name directly in `final/` | `final` |
+| anything else in those three folders (bad name, `_final` outside `final/`, sub-folders) | `unclassified` (listed under "Unclassified", never hidden) |
+| under `edit/` | `workshop` (folded in the UI) |
+| under `raw/` (and `RAW/` in projects without template) / `contexto/` | `raw` / `context` |
+| dot-files and dot-dirs (`.frameback/`, `final/.previous/`), `*.part`, `review/` dirs, `.timeline.json`, `.script.json` | `hidden` |
+| anything else (`brief.md`, `guion.md`, the manifest, loose files) | `other` |
+
+### 9.5 Discovery
+
+`frameback serve --root <dir>` (or `FRAMEBACK_ROOT`) walks the root: depth ≤ 5, at most 20 000 directories and 2 s
+(partial result → `truncated`), skipping dot-dirs and `node_modules`, never following symlinks and never descending
+into a project (no nested projects). The root itself is a container, not a project. A folder is a project when it has
+a manifest (`template: "v1"`, or `"none"` with `invalid manifest`) or, without one, `brief.md` or `guion.md` plus
+`raw/`, `RAW/` or `edit/` (legacy, `template: "none"`, chip "No template"). Paths are always shown relative to the
+root; the root path is never written to the repo or to public logs.
+
+### 9.6 Paths over HTTP
+
+Every path received over HTTP is relative to the root (or to a project) and goes through `safeResolve(root, rel)`:
+absolute paths, `..` (also URL-encoded), NUL and control characters, `\` and empty or `.` segments are rejected (400),
+and the real path (`realpath`) must stay inside the real root — a symlink that leaves it is refused (403). Error
+messages never contain absolute paths. Who may call what is the capability matrix in `src/core/api.ts`
+(`CAPABILITY_MATRIX`, enforced by `can(principal, action)` in `src/server/capabilities.ts`; default deny).
