@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: null
 padre: null
-estado: aprobado
+estado: en-curso
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -14,7 +14,7 @@ riesgo: null          # bajo | medio | alto
 puntaje: null
 toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: []
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "bl073", worktree: "../gbo-video-editor-bl073", rama: "feat/bl-073-077-senales-agente"}
 lote: null
 trazabilidad: {objetivo: null, origen: "Guillermo 2026-11-22: comentó en HelloWorld (0.2.0) y nadie lo atendía; no había watch y la interfaz no lo decía", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -24,6 +24,7 @@ resultado: {senal: null, revisar: null, observado: null, experimento: null}   # 
 historial:
   - {estado: propuesto, fecha: 2026-11-22T16:11}
   - {estado: aprobado, fecha: 2026-11-22T16:51, por: "Guillermo 2026-11-22"}
+  - {estado: en-curso, fecha: 2026-11-22T16:51}
 ---
 
 ## Problema / intención
