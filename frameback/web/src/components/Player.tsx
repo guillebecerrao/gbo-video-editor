@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { Comment, Region } from "@core/schema";
 import { SPEEDS, useTime, type VideoController } from "../hooks/useVideo";
 import { coversTime } from "../lib/comments";
@@ -8,7 +8,7 @@ import {
 import { formatTimecode, frameIndex } from "../lib/time";
 import type { Marks } from "../lib/anchor";
 import {
-  BackIcon, CommentIcon, ForwardIcon, FrameNextIcon, FramePrevIcon, MuteIcon, PauseIcon, PlayIcon, RegionIcon, VolumeIcon,
+  BackIcon, CommentIcon, ExitFullscreenIcon, ForwardIcon, FullscreenIcon, FrameNextIcon, FramePrevIcon, MuteIcon, PauseIcon, PlayIcon, RegionIcon, VolumeIcon,
 } from "./icons";
 
 interface PlayerProps {
@@ -27,6 +27,10 @@ interface PlayerProps {
   onComment: () => void;
   /** phone layout: a slimmer control row (Comment lives in the action bar) */
   compact?: boolean;
+  /** a tap on the picture: return true to consume it (the landscape layout uses it to wake or close overlays) */
+  onStageTap?: () => boolean;
+  /** extra buttons at the end of the compact controls (landscape: comments, send) */
+  extraControls?: ReactNode;
 }
 
 const HANDLES: Handle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
@@ -55,7 +59,7 @@ export function Player(p: PlayerProps) {
           className="video"
           preload="auto"
           playsInline
-          onClick={() => !p.regionTool && video.toggle()}
+          onClick={() => { if (p.onStageTap?.()) return; if (!p.regionTool) video.toggle(); }}
           onDoubleClick={(e) => e.preventDefault()}
         />
         <FrameLayer {...p} frame={frame} />
@@ -221,7 +225,36 @@ function CompactControls(p: PlayerProps) {
       >
         <RegionIcon />
       </button>
+      <FullscreenButton />
+      {p.extraControls}
     </div>
+  );
+}
+
+/** Fullscreen of the player container (video + region layers + progress), not of the <video>, so the overlays survive. */
+function FullscreenButton() {
+  const doc = document as Document & { webkitFullscreenEnabled?: boolean; webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => void };
+  const [active, setActive] = useState(false);
+  useEffect(() => {
+    const sync = () => setActive(!!(document.fullscreenElement ?? doc.webkitFullscreenElement));
+    document.addEventListener("fullscreenchange", sync);
+    document.addEventListener("webkitfullscreenchange", sync);
+    return () => { document.removeEventListener("fullscreenchange", sync); document.removeEventListener("webkitfullscreenchange", sync); };
+  }, []);
+  // iPhone Safari has no element fullscreen: the landscape layout already fills the screen there.
+  if (!(document.fullscreenEnabled || doc.webkitFullscreenEnabled)) return null;
+  const toggle = (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (document.fullscreenElement ?? doc.webkitFullscreenElement) { if (document.exitFullscreen) void document.exitFullscreen();
+      else doc.webkitExitFullscreen?.();
+      return; }
+    const box = (e.currentTarget.closest(".m-main") ?? e.currentTarget.closest(".player")) as (HTMLElement & { webkitRequestFullscreen?: () => void }) | null;
+    if (box?.requestFullscreen) void box.requestFullscreen();
+    else box?.webkitRequestFullscreen?.();
+  };
+  return (
+    <button className="icon-btn fs" onClick={toggle} aria-pressed={active} aria-label={active ? "Exit full screen" : "Full screen"}>
+      {active ? <ExitFullscreenIcon /> : <FullscreenIcon />}
+    </button>
   );
 }
 

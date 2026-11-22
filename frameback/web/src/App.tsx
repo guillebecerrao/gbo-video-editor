@@ -4,6 +4,7 @@ import type { Comment, CommentPatch, HumanStatus, Review, TimelineItem } from "@
 import { api } from "./api/client";
 import { Composer, LockedComposer, type ComposerPayload } from "./components/Composer";
 import { ActionBar } from "./components/ActionBar";
+import { CommentIcon, SendIcon } from "./components/icons";
 import { CommentsPanel } from "./components/CommentsPanel";
 import { HelpOverlay, ProcessDialog } from "./components/Dialogs";
 import { MobileProgress } from "./components/MobileProgress";
@@ -18,7 +19,7 @@ import { useVideo } from "./hooks/useVideo";
 import { buildAnchor, entityRef, type Draft, type Marks } from "./lib/anchor";
 import { canEdit, isResolved } from "./lib/comments";
 import { captureSnapshot } from "./lib/snapshot";
-import { MOBILE_QUERY } from "./lib/layout";
+import { LANDSCAPE_QUERY, MOBILE_QUERY } from "./lib/layout";
 import type { SheetSnap } from "./lib/sheet";
 import { FALLBACK_FPS, frameCenter, frameIndex } from "./lib/time";
 
@@ -117,7 +118,8 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   const video = useVideo(fps, review.video.duration ?? bundle.timeline?.duration ?? null);
   const duration = video.duration || review.video.duration || bundle.timeline?.duration || 0;
   const editable = canEdit(review.state);
-  const mobile = useMediaQuery(MOBILE_QUERY);
+  const landscape = useMediaQuery(LANDSCAPE_QUERY);
+  const mobile = useMediaQuery(MOBILE_QUERY) || landscape;
 
   const [draft, setDraft] = useState<Draft | null>(null);
   const [marks, setMarks] = useState<Marks>(NO_MARKS);
@@ -399,6 +401,30 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
     { id: "comments", label: "Comments", badge: comments.length, render: () => commentsPanel },
   ];
 
+  // Landscape phone: overlays hide on their own while playing and come back on any touch.
+  const [awake, setAwake] = useState(true);
+  const [wakeTick, setWakeTick] = useState(0);
+  const hiddenAtDown = useRef(false);
+  const wake = () => { hiddenAtDown.current = !awake; setAwake(true); setWakeTick((n) => n + 1); };
+  const overlayBusy = sheetSnap !== "peek" || draft != null || showProcess || showHelp;
+  useEffect(() => {
+    if (!landscape || !video.playing || overlayBusy || !awake) return;
+    const t = setTimeout(() => setAwake(false), 3000);
+    return () => clearTimeout(t);
+  }, [landscape, video.playing, overlayBusy, awake, wakeTick]);
+  const onStageTap = () => {
+    if (sheetSnap !== "peek") { setSheetSnap("peek"); return true; }
+    return hiddenAtDown.current; // the tap that wakes the controls does not also play / pause
+  };
+  const landscapeActions = (
+    <>
+      <button className={`icon-btn ls-comments${sheetSnap !== "peek" ? " on" : ""}`} onClick={() => setSheetSnap((s) => (s === "peek" ? "half" : "peek"))} aria-expanded={sheetSnap !== "peek"} aria-label="Comments">
+        <CommentIcon />{comments.length > 0 && <span className="count">{comments.length}</span>}
+      </button>
+      <button className="icon-btn ls-add" onClick={() => (editable ? startComposing() : lockedHint())} aria-label="Comment here" title="Comment at the playhead">+</button>
+      <button className="icon-btn ls-send" onClick={() => setShowProcess(true)} disabled={review.state !== "reviewing"} aria-label="Submit round"><SendIcon /></button>
+    </>
+  );
   const player = (
     <Player
       video={video}
@@ -414,12 +440,14 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
       onToggleRegionTool={() => setRegionTool((on) => !on)}
       onComment={() => startComposing()}
       compact={mobile}
+      onStageTap={landscape ? onStageTap : undefined}
+      extraControls={landscape ? landscapeActions : undefined}
     />
   );
   const focusById = (id: string) => { const c = comments.find((x) => x.id === id); if (c) focusComment(c); };
 
   return (
-    <div className={`app${mobile ? " is-mobile" : ""}${mobile && sheetSnap === "full" ? " sheet-full" : ""}`}>
+    <div className={`app${mobile ? " is-mobile" : ""}${landscape ? " is-landscape" : ""}${landscape && !awake ? " ui-hidden" : ""}${mobile && !landscape && sheetSnap === "full" ? " sheet-full" : ""}`} onPointerDownCapture={landscape ? wake : undefined}>
       <TopBar bundle={bundle} review={review} comments={comments} live={live} compact={mobile} onProcess={() => setShowProcess(true)} onHelp={() => setShowHelp(true)} />
       {bundle.videoStatus?.changed && (
         <div className="banner warn" role="alert">
@@ -439,12 +467,12 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
               <MobileProgress video={video} duration={duration} comments={comments} focusId={focusId} onSeek={seek} onFocusComment={(c) => focusById(c.id)} />
             </div>
           </main>
-          <Sheet label="Review panels" tabs={sheetTabs} snap={sheetSnap} onSnap={setSheetSnap} activeTab={sheetTab} onTab={setSheetTab} />
-          <ActionBar
+          <Sheet label="Review panels" tabs={sheetTabs} snap={sheetSnap} onSnap={setSheetSnap} activeTab={sheetTab} onTab={setSheetTab} side={landscape} />
+          {!landscape && <ActionBar
             onComment={() => (editable ? startComposing() : lockedHint())}
             onSubmit={() => setShowProcess(true)}
             canSubmit={review.state === "reviewing"}
-          />
+          />}
         </>
       ) : (
         <>

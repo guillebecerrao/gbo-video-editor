@@ -1,4 +1,5 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { CloseIcon } from "./icons";
 import { nextSnap, panelDomId, resolveActiveTab, snapFromDrag, tabDomId, TAP_SLOP, type SheetSnap, type SheetTabDef } from "../lib/sheet";
 
 export type SheetTab = SheetTabDef<ReactNode>;
@@ -14,6 +15,8 @@ interface SheetProps {
   /** Controlled tab; when missing or unknown the first tab is shown. */
   activeTab?: string;
   onTab?: (id: string) => void;
+  /** landscape phone: a right-hand panel (open = half or full). No resize handle: a close button and a swipe right close it. */
+  side?: boolean;
 }
 
 /**
@@ -23,7 +26,7 @@ interface SheetProps {
  * so the video above it simply gets the remaining height: no overlay, no grid change to add a panel.
  * To add a panel, add an entry to `tabs`.
  */
-export function Sheet({ label, id = "sheet", tabs, snap, onSnap, activeTab, onTab }: SheetProps) {
+export function Sheet({ label, id = "sheet", tabs, snap, onSnap, activeTab, onTab, side }: SheetProps) {
   const [inner, setInner] = useState<string | undefined>(undefined);
   const current = resolveActiveTab(tabs, activeTab ?? inner);
   // A panel is mounted the first time it is shown and then kept (hidden), so its scroll, filters and drafts survive tab switches.
@@ -63,9 +66,21 @@ export function Sheet({ label, id = "sheet", tabs, snap, onSnap, activeTab, onTa
     onSnap(cancelled ? snap : snapFromDrag(snap, e.clientY - d.y));
   };
 
+  // Side panel: a horizontal swipe on the header closes it.
+  const swipe = useRef<{ x: number; y: number } | null>(null);
+  const swipeProps = side ? {
+    onPointerDown: (e: ReactPointerEvent<HTMLElement>) => { swipe.current = { x: e.clientX, y: e.clientY }; },
+    onPointerUp: (e: ReactPointerEvent<HTMLElement>) => {
+      const s = swipe.current;
+      swipe.current = null;
+      if (s && e.clientX - s.x > 50 && Math.abs(e.clientY - s.y) < 40) onSnap("peek");
+    },
+    onPointerCancel: () => { swipe.current = null; },
+  } : {};
+
   return (
-    <section ref={ref} className="sheet" data-snap={snap} aria-label={label}>
-      <button
+    <section ref={ref} className={`sheet${side ? " side" : ""}`} data-snap={snap} aria-label={label} aria-hidden={side && snap === "peek" ? true : undefined}>
+      {!side && <button
         className="sheet-handle"
         aria-label={`Resize panel (${snap})`}
         onPointerDown={onDown}
@@ -75,8 +90,8 @@ export function Sheet({ label, id = "sheet", tabs, snap, onSnap, activeTab, onTa
         onClick={(e) => { if (e.detail === 0) onSnap(nextSnap(snap)); /* keyboard activation only: pointer taps are handled above */ }}
       >
         <span aria-hidden />
-      </button>
-      <div className="sheet-tabs" role="tablist" aria-label={`${label} sections`}>
+      </button>}
+      <div className="sheet-tabs" role="tablist" aria-label={`${label} sections`} {...swipeProps}>
         {tabs.map((t) => (
           <button
             key={t.id}
@@ -91,6 +106,7 @@ export function Sheet({ label, id = "sheet", tabs, snap, onSnap, activeTab, onTa
             {t.badge != null && t.badge !== 0 && <span className="count">{t.badge}</span>}
           </button>
         ))}
+        {side && <button className="sheet-close" onClick={() => onSnap("peek")} aria-label="Close panel"><CloseIcon /></button>}
       </div>
       <div className="sheet-body">
         {tabs.map((t) => visited.current.has(t.id) && (
