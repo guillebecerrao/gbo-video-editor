@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createApp } from "./app.js";
 import { Registry } from "./registry.js";
+import { GIB, parseMaxUploadGb } from "./uploads.js";
 import {
   DEFAULT_SHARE_TTL_HOURS,
   MAX_SHARE_TTL_HOURS,
@@ -40,6 +41,8 @@ export interface StartServerOptions {
   shareNetwork?: ShareNetwork;
   /** projects root (EP-006); default: FRAMEBACK_ROOT. Without one the project API reports `root.configured: false` */
   root?: string;
+  /** largest accepted upload to a project's raw/, in GB (default 8, max 50) */
+  maxUploadGb?: number;
 }
 
 export interface RunningServer {
@@ -111,6 +114,7 @@ export async function startServer(opts: StartServerOptions = {}): Promise<Runnin
     dev: opts.dev,
     share: cfg,
     root: opts.root ?? (process.env.FRAMEBACK_ROOT || undefined),
+    uploads: opts.maxUploadGb !== undefined ? { maxUploadBytes: Math.floor(parseMaxUploadGb(opts.maxUploadGb) * GIB) } : undefined,
     shareLinks: net && cfg ? (rid) => shareLinks(net!.links, port, cfg.key, rid) : undefined,
   });
 

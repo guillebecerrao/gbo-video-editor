@@ -42,6 +42,7 @@ import { openCommand } from "./open.js";
 import { serveCommand } from "./serve.js";
 import { checkScriptFile, printFrozenScript } from "./script.js";
 import { MAX_SHARE_TTL_HOURS, parseShareTtl } from "../server/share.js";
+import { DEFAULT_MAX_UPLOAD_GB, MAX_UPLOAD_GB_CAP, parseMaxUploadGb } from "../server/uploads.js";
 import { humanViewNotice, parseActors, parseCursorName, parseEventType, watchReview } from "./watch.js";
 
 // ----------------------------------------------------------------- helpers ----
@@ -110,6 +111,14 @@ function withSnapshotPath<C extends Comment>(c: C, dir: string): C & { snapshotP
   return { ...c, snapshotPath: c.snapshot ? fromReview(dir, c.snapshot) : null };
 }
 
+function maxUploadArg(value: string): number {
+  try {
+    return parseMaxUploadGb(value);
+  } catch (e) {
+    throw new InvalidArgumentError((e as Error).message);
+  }
+}
+
 function agentStatusArg(value: string): AgentStatus {
   const parsed = AgentStatus.safeParse(value);
   if (!parsed.success) throw new InvalidArgumentError(`expected one of: ${AGENT_STATUSES.join(", ")}`);
@@ -141,6 +150,7 @@ program
   .option("--webhook <url>", "POST human events (review.submitted, thread.message) to this URL; secret via FRAMEBACK_WEBHOOK_SECRET")
   .option("--share [network]", "let another computer review with a private link: all private networks (Tailscale + home/office wifi), or `tailscale` for Tailscale only", shareArg)
   .option("--share-ttl <hours>", `hours the share link stays valid (default 12, max ${MAX_SHARE_TTL_HOURS})`, ttlArg)
+  .option("--max-upload-gb <gb>", `largest file accepted by uploads to a project's raw/ (default ${DEFAULT_MAX_UPLOAD_GB}, max ${MAX_UPLOAD_GB_CAP})`, maxUploadArg)
   .action(
     action((video: string, o) => {
       if (o.shareTtl !== undefined && !o.share) throw new Error("--share-ttl needs --share");
@@ -155,6 +165,7 @@ program
   .option("--port <n>", "preferred port; the next 10 are tried if it is taken", intArg("port"), DEFAULT_PORT)
   .option("--no-open", "do not open a browser")
   .option("--dev", "API only; the Vite dev server serves the UI")
+  .option("--max-upload-gb <gb>", `largest file accepted by uploads to a project's raw/ (default ${DEFAULT_MAX_UPLOAD_GB}, max ${MAX_UPLOAD_GB_CAP})`, maxUploadArg)
   .action(action((o) => serveCommand(o)));
 
 program

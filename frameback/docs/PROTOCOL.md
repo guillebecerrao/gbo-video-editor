@@ -647,3 +647,21 @@ Served only when a root is configured (`frameback serve --root <dir>` or `FRAMEB
   Registers only videos classified `current` or `previous` (not sidecars, covers, `_final`, raw, workshop); anything
   else is 400, a file that resolves outside the project is 403.
 
+### 9.8 Upload to `raw/` (N7)
+
+Capability `upload.raw` (local and owner). `POST /api/project/uploads {path, dest: "raw", name, size, lastModified}` →
+`201 {uploadId, offset, finalName}` (`200` with the open session when the same principal re-creates the same file:
+project, name, size and `lastModified`). `PUT /api/uploads/:id` with `Content-Type: application/octet-stream`,
+`Upload-Offset: <n>` and at most 8 MiB → `{offset, done}`; when `done`, also `finalName` (it can differ from the one
+announced if that name was taken meanwhile). `GET /api/uploads/:id` → the offset to resume from (`Upload-Offset` header
+too). `DELETE /api/uploads/:id` cancels an unfinished upload (removes only its partial file; 409 once complete).
+
+- The bytes live in `<raw>/.<finalName>.<uploadId>.part` (+ `.part.json`): hidden, never listed. On completion the file
+  is fsynced and linked to `finalName`; an existing name is **never overwritten** (`-2`, `-3`…).
+- Names: NFC; separators, control and bidi characters become `_`; no leading dot; ≤ 120 bytes UTF-8; extension in
+  `mp4 mov m4v webm mkv jpg jpeg png heic heif webp gif m4a mp3 wav aac caf ogg opus pdf md txt srt vtt` (else 415).
+- Errors `{error, code, offset?}`: 409 `offset_mismatch` (with the real `offset`), 409 `upload_busy` (one `PUT` at a time
+  per session), 413 `too_large` (file above `--max-upload-gb`, default 8, max 50; chunk above 8 MiB or past `size`),
+  415 `bad_name`, 429 `too_many_uploads` (4 open sessions per principal, 16 in total, 30 creations per minute), 507
+  `no_space` (less than 2 GiB would stay free). Sessions of another principal answer 404, like unknown ids.
+- A restarted server rebuilds the sessions from the `.part` files; a session idle for 24 h is discarded.
