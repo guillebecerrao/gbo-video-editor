@@ -5,7 +5,7 @@ tipo: historia
 via: apuesta
 acepta: "Guillermo"
 padre: EP-002
-estado: en-revision
+estado: en-validacion
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -26,6 +26,7 @@ historial:
   - {estado: aprobado, fecha: 2026-11-22T10:33, por: "Guillermo"}
   - {estado: en-curso, fecha: 2026-11-22T11:48}
   - {estado: en-revision, fecha: 2026-11-22T12:03}
+  - {estado: en-validacion, fecha: 2026-11-22T12:13}
 ---
 
 ## Problema / intención
@@ -48,3 +49,4 @@ Parte S10 de `backlog/epicas/EP-002-vista-de-guion/SPEC.md` (spec autoritativa, 
 
 - 2026-11-22 — creado (SPEC EP-002, decisiones de Guillermo 2026-11-22).
 - 2026-11-22 — entregado 60a2a04 (375 tests, smoke, Playwright 28/28). CLI `frameback update --propose-target/--propose-before/--propose-after` y MCP `proposal`; `before` que no coincide se rechaza (PROTOCOL §8.7); Accept vía POST accept-proposal (permitido en share), evento comment.proposal_accepted.
+- 2026-11-22 — integrado en main 68135bd (375 tests, smoke; Playwright de guion y teclado OK).

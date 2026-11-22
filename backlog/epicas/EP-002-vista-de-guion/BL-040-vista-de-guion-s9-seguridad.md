@@ -5,7 +5,7 @@ tipo: historia
 via: apuesta
 acepta: "Guillermo"
 padre: EP-002
-estado: aprobado
+estado: en-curso
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -14,7 +14,7 @@ riesgo: null          # bajo | medio | alto
 puntaje: null
 toca: ["frameback/scripts/smoke.mjs", "frameback/src/server/hardening.test.ts", "frameback/src/server/share.test.ts", "frameback/src/server/share.ts", "frameback/README.md"]              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: [BL-032, BL-033, BL-034, BL-035, BL-036, BL-037, BL-038, BL-039]
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "bl040", worktree: "../gbo-video-editor-bl040", rama: "feat/bl-040-script-security"}
 lote: guion-1
 trazabilidad: {objetivo: null, origen: "SPEC EP-002, decisiones de Guillermo 2026-11-22", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -24,6 +24,7 @@ resultado: {senal: "ninguna: parte de la señal de S6/S7", revisar: null, observ
 historial:
   - {estado: propuesto, fecha: 2026-11-22T10:04}
   - {estado: aprobado, fecha: 2026-11-22T10:33, por: "Guillermo"}
+  - {estado: en-curso, fecha: 2026-11-22T12:13}
 ---
 
 ## Problema / intención
