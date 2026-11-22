@@ -4,7 +4,7 @@ Guillermo se desconectó y pidió seguir avanzando lo más posible. Sin push, si
 
 ## Estado
 - main local adelantado al remoto (~300 commits). Push solo con su visto bueno, a una rama nueva, después de BL-088 (limpiar IP del historial).
-- Servidores vivos: 4749 `serve --root video-creation --share tailscale` desde ../frameback-rc10 (main b830852). 4748 HelloWorld desde ../frameback-rc8 (sus watch usan rc4 en memoria). 4747 apagado (ministra migrada).
+- Servidores vivos: 4749 `serve --root video-creation --share tailscale` desde ../frameback-rc11 (main 43942be). 4748 HelloWorld desde ../frameback-rc8 (sus watch usan rc4 en memoria). 4747 apagado (ministra migrada).
 - Dispositivos emparejados (BL-065): iPhone y Mac2, 7 días desde 2026-11-22. Reiniciar servidores ya no cambia el link para Guillermo.
 - Ministra migrada a la plantilla por pieza (undo: `.frameback/adopt/20261122T221242477Z-63aba7.json`). Su sesión espera el go de Guillermo para reels nuevos.
 
