@@ -436,6 +436,38 @@ export function classify(relPath: string, opts: ClassifyOptions = {}): Classific
   return { class: "other", asset };
 }
 
+/**
+ * May this project file be opened for review (BL-044, BL-086)? Lexical and pure; the server adds the fs checks
+ * (exists, regular file, no symlink anywhere in the path).
+ * - Every project: a current or previous video named by the convention (never `_final`, never a sidecar).
+ * - Legacy projects (`template: "none"`) also: any video with a free name directly inside the project root, the
+ *   workshop (`edit/`), the deliveries or the previous folder. Never `raw/`/`RAW/`, context, final, `review/`, dot-files,
+ *   sub-folders of those (`edit/_reemplazados/`, `edit/work_preview/`) or a non-video extension.
+ */
+export function isReviewableVideo(relPath: string, opts: ClassifyOptions = {}): boolean {
+  const lex = checkRelPath(relPath);
+  if (!lex.ok || lex.rel === "") return false;
+  const name = lex.segments[lex.segments.length - 1];
+  const dot = name.lastIndexOf(".");
+  if (dot <= 0 || !VIDEO_EXT.has(name.slice(dot + 1).toLowerCase())) return false;
+  const cls = classify(lex.rel, opts);
+  if (cls.class === "hidden") return false;
+  const a = cls.asset;
+  if ((cls.class === "current" || cls.class === "previous") && a && !a.sidecar && a.artifact === "video" && !a.final) return true;
+  if (opts.template !== "none" || a?.final) return false; // an approved `_final` copy is never reviewed
+  const layout = opts.layout ?? DEFAULT_LAYOUT;
+  const dir = lex.segments.slice(0, -1).join("/");
+  if (dir !== "" && dir !== layout.workshop && dir !== layout.deliveries && dir !== layout.previous) return false;
+  return cls.class === "workshop" || cls.class === "other" || cls.class === "unclassified";
+}
+
+/** Version of a free (legacy) name: `reel_v6.mp4` → 6, `preview_madre_v3.mp4` → 3, `reel_v6_voz.mp4` → null. */
+export function legacyVersionOf(name: string): number | null {
+  const stem = name.includes(".") ? name.slice(0, name.lastIndexOf(".")) : name;
+  const m = /(?:^|[_\-\s])v(\d{1,4})$/i.exec(stem);
+  return m ? Number(m[1]) : null;
+}
+
 // ----------------------------------------------------------- confinement ----
 
 export type SafePathProblem =

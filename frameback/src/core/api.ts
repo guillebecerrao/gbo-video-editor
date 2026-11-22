@@ -44,7 +44,7 @@
  *  GET    /api/me                                  -> WhoAmI                     (every principal; proposed for N3)
  *  GET    /api/projects?q=&cursor=                 -> ProjectsResponse           (N2; owner/local: projects.read)
  *  GET    /api/project?path=                       -> ProjectDetail              (N2; projects.read)
- *  POST   /api/project/open-review  OpenReviewRequest -> OpenReviewResponse      (N2; review.open; only current|previous videos; no reviewDir)
+ *  POST   /api/project/open-review  OpenReviewRequest -> OpenReviewResponse      (N2; review.open; isReviewableVideo; no reviewDir)
  *  GET    /api/project/files?path=&dir=&cursor=&sort=name|date -> FilesListResponse (N6; files.read; 2000 per page)
  *  GET    /media/project/file?path=&file=[&download=1] -> bytes (Range; unsafe types always as attachment; text inline ≤ 1 MB)  (N6; files.read)
  *  POST   /api/project/uploads  CreateUploadRequest -> UploadSession             (N7; upload.raw / context.write)
@@ -370,6 +370,8 @@ export interface FileEntry {
   reason?: string;
   /** review id when the file has a registered or existing review */
   rid?: string | null;
+  /** BL-086: open-review accepts this file ("Open in review" in Files) */
+  reviewable?: boolean;
 }
 
 export interface ArtifactState {
@@ -410,8 +412,39 @@ export interface ProjectDetail {
   pieces: PieceSummary[];
   /** showcase files whose names do not follow the convention */
   unclassified: FileEntry[];
-  /** reviews found next to the current and previous videos */
+  /** reviews found next to the project's videos (every `review/` the project has, legacy names included) */
   reviews: ProjectReviewInfo[];
+  /**
+   * BL-086: what the Review section lists, most recent first — every existing review (with its state and counts)
+   * plus the videos that can be opened for review and have none yet (`isReviewableVideo`).
+   */
+  reviewables: ReviewableVideo[];
+}
+
+/** One row of the Review section (BL-086). */
+export interface ReviewableVideo {
+  /** the video, relative to the project */
+  file: string;
+  name: string;
+  /** folder relative to the project ("" = the project root) */
+  dir: string;
+  size: number | null;
+  /** ISO; null when the video is missing */
+  mtime: string | null;
+  /** NN of `_vNN` (convention) or `_vN` (free legacy name); null when the name has none */
+  version: number | null;
+  /** piece id when the name follows the convention */
+  piece: string | null;
+  /** registered review id (open with `?r=`), null when it has to be opened first */
+  rid: string | null;
+  /** the existing review, null for a video without one */
+  review: { state: Review["state"]; round: number; counts: { total: number; open: number } } | null;
+  /** the review exists but its video is gone */
+  missing: boolean;
+  /** it can be opened from the UI (rid set, or open-review accepts the file) */
+  openable: boolean;
+  /** ISO; max of the video's mtime and the review's last event */
+  activityAt: string | null;
 }
 
 /** Fixed accesses of the Files section (EP-006 §7): Final · In review · Raw · Context, and the folded workshop. */

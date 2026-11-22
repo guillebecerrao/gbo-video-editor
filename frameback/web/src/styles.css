@@ -1224,6 +1224,28 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .project-list a { display: flex; flex-direction: column; gap: 2px; min-height: 44px; justify-content: center; padding: 10px 14px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--bg-2); color: var(--text); text-decoration: none; }
 .project-list a:hover { background: var(--bg-3); border-color: var(--accent); }
 @media (max-width: 700px) { .page { padding: 16px max(16px, env(safe-area-inset-right)) 16px max(16px, env(safe-area-inset-left)); } }
+/* Review list (BL-086): the videos of the project that can be reviewed. Rows are buttons, >= 44px, never overflow. */
+.review-list-hint { margin: -4px 0 14px; font-size: 13px; }
+.review-row { width: 100%; display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 10px 14px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--bg-2); color: var(--text); font: inherit; text-align: left; cursor: pointer; box-sizing: border-box; }
+.review-row:hover:not(:disabled) { background: var(--bg-3); border-color: var(--accent); }
+.review-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.review-row:disabled { cursor: default; opacity: 0.6; }
+.review-row-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.review-row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.review-row-meta { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.review-row-tags { flex: 0 0 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; font-size: 12px; max-width: 50%; }
+.review-row-count { white-space: nowrap; }
+.review-chip { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; border: 1px solid var(--line-2); color: var(--text-2); }
+.review-chip--reviewing { color: var(--accent-2); border-color: var(--accent); background: var(--accent-bg); }
+.review-chip--submitted, .review-chip--processing { color: var(--warn); border-color: var(--warn); }
+.review-chip--delivered { color: var(--ok); border-color: var(--ok); }
+.review-chip--closed, .review-chip--off { color: var(--text-3); }
+.review-chip--open { color: #fff; background: var(--mark); border-color: var(--mark); }
+.review-chip--new { color: var(--text-2); border-style: dashed; }
+@media (max-width: 520px) {
+  .review-row { flex-direction: column; align-items: stretch; gap: 6px; }
+  .review-row-tags { max-width: none; justify-content: flex-start; }
+}
 /* -------------------------------------------------------------------- files ---- */
 /* EP-006 §7 (BL-048). Desktop: list + preview pane. Phone portrait: list, preview as a full-screen sheet.
    Phone landscape: preview with the media on the left and facts/actions on the right. Touch targets >= 44px. */
