@@ -66,6 +66,7 @@ revisado: 2026-11-22
 
 | Fecha | Regla | Por qué |
 |---|---|---|
+| 2026-11-22 | **Sin npm por ahora.** No se prepara ni publica versión en npm hasta que Guillermo lo pida. Lo máximo es un push a una rama del remoto (no necesariamente main), con su visto bueno y tras la revisión de seguridad del lote. | Decisión de Guillermo: seguir iterando con casos reales antes de publicar. |
 | 2026-11-22 | **Nunca nombrar ítems solo por número.** Al hablar con Guillermo, cada BL/EP va con su slug o una descripción corta (p. ej. «BL-077 indicador de agente escuchando»). | Guillermo no recuerda los números; sin contexto no puede decidir. |
 | 2026-11-09 | Integración con la sesión de Claude Code por archivos + `frameback watch` (Monitor) **y** servidor MCP opcional | Decisión del responsable en ronda de preguntas |
 | 2026-11-09 | Stack Node + TypeScript + React/Vite, CLI `npx frameback` | Decisión del responsable |
