@@ -5,7 +5,7 @@ tipo: historia
 via: apuesta
 acepta: "Guillermo"
 padre: EP-002
-estado: aprobado
+estado: en-curso
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -14,7 +14,7 @@ riesgo: null          # bajo | medio | alto
 puntaje: null
 toca: ["frameback/web/src/lib/anchor.ts", "frameback/web/src/components/Composer.tsx", "frameback/web/src/components/CommentsPanel.tsx", "frameback/web/src/components/ScriptPane.tsx"]              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: [BL-033, BL-037]
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "bl038", worktree: "../gbo-video-editor-bl038", rama: "feat/bl-038-script-comments"}
 lote: guion-1
 trazabilidad: {objetivo: null, origen: "SPEC EP-002, decisiones de Guillermo 2026-11-22", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -24,6 +24,7 @@ resultado: {senal: "Guillermo revisa el guion junto al video y deja comentarios 
 historial:
   - {estado: propuesto, fecha: 2026-11-22T10:04}
   - {estado: aprobado, fecha: 2026-11-22T10:33, por: "Guillermo"}
+  - {estado: en-curso, fecha: 2026-11-22T11:24}
 ---
 
 ## Problema / intención

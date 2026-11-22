@@ -5,7 +5,7 @@ tipo: historia
 via: apuesta
 acepta: "Guillermo"
 padre: EP-002
-estado: en-revision
+estado: en-validacion
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -26,6 +26,7 @@ historial:
   - {estado: aprobado, fecha: 2026-11-22T10:33, por: "Guillermo"}
   - {estado: en-curso, fecha: 2026-11-22T11:00}
   - {estado: en-revision, fecha: 2026-11-22T11:17}
+  - {estado: en-validacion, fecha: 2026-11-22T11:24}
 ---
 
 ## Problema / intención
@@ -49,3 +50,4 @@ Parte S6 de `backlog/epicas/EP-002-vista-de-guion/SPEC.md` (spec autoritativa, i
 
 - 2026-11-22 — creado (SPEC EP-002, decisiones de Guillermo 2026-11-22).
 - 2026-11-22 — entregado 342cadd (323 tests, smoke, Playwright 24/24; 20k palabras p95 16,8 ms, 0 long tasks). Cambio aceptado: `split` por defecto también con guion automático (SPEC §6). Captura revisada por el orquestador.
+- 2026-11-22 — integrado en main 09f580b (333 tests, smoke; Playwright 24/24 en 2 de 3 corridas: "clicked word is highlighted" falló una vez por tiempos → estabilizar en BL-040).
