@@ -96,3 +96,41 @@ describe("script layout state (BL-036)", () => {
     expect(layoutKey("z", s)).toBeNull();
   });
 });
+
+import { landscapeSizes, timelineOpenFor, LS_PANEL_MAX } from "./layout";
+
+describe("landscape phone (BL-028 r3)", () => {
+  it("timeline: collapsed on rotation to landscape whatever portrait remembered; portrait keeps the choice", () => {
+    expect(timelineOpenFor(true, true)).toBe(false);
+    expect(timelineOpenFor(true, false)).toBe(false);
+    expect(timelineOpenFor(false, true)).toBe(true);
+    expect(timelineOpenFor(false, false)).toBe(false);
+  });
+  const base = { viewportW: 844, viewportH: 340, panelOpen: false, timelineOpen: false, videoW: 1920, videoH: 1080 };
+  it("expanded timeline is at most 35% of the height, and the video shrinks above it", () => {
+    const c = landscapeSizes(base), e = landscapeSizes({ ...base, timelineOpen: true });
+    expect(e.timelineH).toBeLessThanOrEqual(Math.floor(340 * 0.35));
+    expect(e.timelineH).toBeGreaterThan(c.timelineH);
+    expect(e.stageH).toBeLessThan(c.stageH);
+    expect(e.stageH + 40 + 48 + e.timelineH).toBe(340);
+  });
+  it("side panel splits the width: 40% capped at 440, the video gets the rest", () => {
+    const p = landscapeSizes({ ...base, panelOpen: true });
+    expect(p.panelW).toBe(Math.round(844 * 0.4));
+    expect(p.panelW + p.mainW).toBe(844);
+    expect(p.stageW).toBe(p.mainW);
+    expect(landscapeSizes({ ...base, viewportW: 1400, panelOpen: true }).panelW).toBe(LS_PANEL_MAX);
+  });
+  it("video is always fully inside the stage (contain, never cropped), for wide and reel sources", () => {
+    for (const [vw, vh] of [[1920, 1080], [1080, 1920], [1000, 1000]]) {
+      for (const panelOpen of [false, true]) for (const timelineOpen of [false, true]) {
+        const s = landscapeSizes({ ...base, panelOpen, timelineOpen, videoW: vw, videoH: vh });
+        expect(s.video.w).toBeLessThanOrEqual(s.stageW + 0.01);
+        expect(s.video.h).toBeLessThanOrEqual(s.stageH + 0.01);
+        expect(s.video.x).toBeGreaterThanOrEqual(-0.01);
+        expect(s.video.y).toBeGreaterThanOrEqual(-0.01);
+        expect(Math.abs(s.video.w / s.video.h - vw / vh)).toBeLessThan(0.001);
+      }
+    }
+  });
+});

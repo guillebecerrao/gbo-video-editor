@@ -31,6 +31,8 @@ interface PlayerProps {
   onStageTap?: () => boolean;
   /** extra buttons at the end of the compact controls (landscape: comments, send) */
   extraControls?: ReactNode;
+  /** phone: the region is placed and still adjustable; these are the actions of the small bar (BL-029 r2) */
+  regionBar?: { onComment: () => void; onRedraw: () => void; onCancel: () => void } | null;
 }
 
 const HANDLES: Handle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
@@ -64,6 +66,7 @@ export function Player(p: PlayerProps) {
         />
         <FrameLayer {...p} frame={frame} />
         <MarksReadout marks={p.marks} fps={fps} />
+        {p.regionBar && <RegionBar {...p.regionBar} region={p.region} />}
         {!video.playing && <div className="stage-hint">{p.regionTool ? "Drag to outline a region · click for a point" : ""}</div>}
       </div>
       <Controls {...p} />
@@ -298,6 +301,19 @@ function Controls(p: PlayerProps) {
       <button className="btn primary" onClick={p.onComment} disabled={!p.canAnnotate} title="Comment at the playhead (C)">
         <CommentIcon /> Comment <kbd>C</kbd>
       </button>
+    </div>
+  );
+}
+
+/** Comment / Redraw / Cancel while a region is being placed; sits on the side of the frame away from the region. */
+function RegionBar({ region, onComment, onRedraw, onCancel }: { region: Region | null; onComment: () => void; onRedraw: () => void; onCancel: () => void }) {
+  const above = region ? region.y : 1;
+  const below = region ? 1 - (region.shape === "rect" ? region.y + region.h : region.y) : 1;
+  return (
+    <div className={`region-bar ${above > below ? "top" : "bottom"}`} role="toolbar" aria-label="Region">
+      <button className="btn primary" onClick={onComment}>Comment</button>
+      <button className="btn" onClick={onRedraw}>Redraw</button>
+      <button className="btn" onClick={onCancel}>Cancel</button>
     </div>
   );
 }
