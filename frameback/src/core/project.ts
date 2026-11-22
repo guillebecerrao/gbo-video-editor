@@ -844,6 +844,16 @@ function finish(r: DiscoverResult): DiscoverResult {
   return r;
 }
 
+/**
+ * Is the directory `abs` (at `rel` below the root) a project, by the same rules as `discover` (manifest or legacy
+ * heuristic)? Used before creating something inside a folder (EP-005 R3: no nested projects). Throws when `abs`
+ * cannot be read.
+ */
+export async function projectAt(abs: string, rel: string, fs: DiscoverFs = nodeDiscoverFs): Promise<DiscoveredProject | null> {
+  const entries = await fs.readdir(abs);
+  return asProject(fs, abs, rel, rel.split("/").length, entries);
+}
+
 async function asProject(fs: DiscoverFs, abs: string, rel: string, depth: number, entries: DirEntryLike[]): Promise<DiscoveredProject | null> {
   const files = new Set(entries.filter((e) => e.isFile()).map((e) => e.name));
   const dirs = new Set(entries.filter((e) => e.isDirectory() && !e.isSymbolicLink()).map((e) => e.name));

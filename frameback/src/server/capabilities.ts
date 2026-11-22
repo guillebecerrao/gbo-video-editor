@@ -65,6 +65,10 @@ const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
   [["POST"], /^\/api\/project\/adopt\/plan\/?$/, "adopt.plan"],
   [["POST"], /^\/api\/project\/adopt\/apply\/?$/, "adopt.apply"],
   [["POST"], /^\/api\/project\/adopt\/undo\/?$/, "adopt.undo"],
+  // create a project from the phone (EP-005 R3): folder picker (read), new folder, new project
+  [["GET"], /^\/api\/folders\/?$/, "projects.read"],
+  [["POST"], /^\/api\/folders\/?$/, "folder.create"],
+  [["POST"], /^\/api\/projects\/?$/, "project.create"],
 ];
 
 /**
