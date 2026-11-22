@@ -2,9 +2,11 @@ import {
   memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent,
 } from "react";
 import type { Waveform } from "@core/api";
-import type { Comment, EntityRef, Review, Timeline as TimelineData, TimelineItem } from "@core/schema";
+import type { Comment, EntityRef, Review, ScriptAnimation, Timeline as TimelineData, TimelineItem } from "@core/schema";
 import { useTime, type TimeStore } from "../hooks/useVideo";
+import { animationCommentCounts, animEnd, animTitle, knownAnimKind, readAnimRow, saveAnimRow } from "../lib/animations";
 import { isResolved, spanOf } from "../lib/comments";
+import { AnimKindIcon } from "./icons";
 import { clamp, formatClock, formatSpan } from "../lib/time";
 import { isCoarsePointer } from "../lib/touch";
 import {
@@ -38,6 +40,12 @@ export interface TimelineProps {
   onPickEntity: (trackId: string, item: TimelineItem) => void;
   onRange: (start: number, end: number) => void;
   onFocusComment: (id: string) => void;
+  /** BL-079: the script's animations (Remotion renders), in time order; empty = no Animations row */
+  animations?: ScriptAnimation[];
+  /** the animation being commented on (its composer is open) */
+  animationId?: string | null;
+  /** a block of the Animations row was picked: seek to it and start a comment on it */
+  onPickAnimation?: (a: ScriptAnimation) => void;
 }
 
 interface View { left: number; width: number }
@@ -53,6 +61,15 @@ export function Timeline(p: TimelineProps) {
   const interacting = useRef(false);
   // Finger: tapping a block only seeks and highlights it; commenting is the explicit Comment action.
   const [touchPick, setTouchPick] = useState<{ track: string; id: string } | null>(null);
+  const [touchAnim, setTouchAnim] = useState<string | null>(null);
+  const [animOn, setAnimOn] = useState(readAnimRow);
+  const animations = p.animations ?? [];
+  const animCounts = useMemo(() => animationCommentCounts(p.comments), [p.comments]);
+  const pickAnim = (a: ScriptAnimation) => {
+    if (!isCoarsePointer()) { p.onPickAnimation?.(a); return; }
+    setTouchAnim(a.id);
+    p.onSeek(a.start);
+  };
   const pick = (trackId: string, item: TimelineItem) => {
     if (!isCoarsePointer()) { p.onPickEntity(trackId, item); return; }
     setTouchPick({ track: trackId, id: item.id });
@@ -165,6 +182,13 @@ export function Timeline(p: TimelineProps) {
         )}
         {!p.timeline && <span className="tl-note">No edit structure for this video. Add a <code>.timeline.json</code> sidecar or an <code>edl.json</code> to see cuts and words here.</span>}
         <div className="spacer" />
+        {animations.length > 0 && (
+          <button
+            className={`chip tl-toggle${animOn ? " on" : ""}`} aria-pressed={animOn}
+            onClick={() => { const next = !animOn; setAnimOn(next); saveAnimRow(next); }}
+            title={animOn ? "Hide the Animations row" : "Show the Animations row"}
+          >Animations</button>
+        )}
         <label className="zoom">
           Zoom
           <input
@@ -193,6 +217,13 @@ export function Timeline(p: TimelineProps) {
             timeAt={timeAt} onSeek={p.onSeek} onRange={p.onRange} interacting={interacting}
           />
           <CommentsLane comments={p.comments} pps={pps} focusId={p.focusId} onFocus={p.onFocusComment} t0={t0} t1={t1} />
+          {animOn && animations.length > 0 && (
+            <AnimationsLane
+              animations={animations} counts={animCounts} pps={pps} t0={t0} t1={t1} fps={p.fps}
+              selected={p.animationId ?? null} touchSelected={touchAnim} onPick={pickAnim}
+              onComment={(a) => p.onPickAnimation?.(a)} timeAt={timeAt} onSeek={p.onSeek}
+            />
+          )}
           {p.waveform && <WaveformLane wave={p.waveform} duration={duration} pps={pps} view={view} timeAt={timeAt} onSeek={p.onSeek} />}
           {indexed.map((idx) => (
             <TrackLane
@@ -336,6 +367,53 @@ const CommentsLane = memo(function CommentsLane(p: {
               title={`${isResolved(c) ? "Resolved · " : ""}${c.id} · ${c.category} · ${c.body.slice(0, 80)}`}
               aria-label={`Comment ${c.id}`}
             />
+          );
+        })}
+      </div>
+    </div>
+  );
+});
+
+/** BL-079: one block per animation of the script. Click seeks and starts a comment on it (finger: select, then Comment). */
+const AnimationsLane = memo(function AnimationsLane(p: {
+  animations: ScriptAnimation[]; counts: Map<string, number>; pps: number; t0: number; t1: number; fps: number;
+  selected: string | null; touchSelected: string | null;
+  onPick: (a: ScriptAnimation) => void; onComment: (a: ScriptAnimation) => void;
+  timeAt: (clientX: number) => number; onSeek: (t: number) => void;
+}) {
+  const POINT_W = 22;
+  const spans = p.animations.map((a) => ({ start: a.start, end: Math.max(animEnd(a) ?? a.start, a.start + POINT_W / p.pps) }));
+  const { rows, count } = packRows(spans);
+  const ROW_H = 24;
+  const height = Math.min(count, 3) * ROW_H + 6;
+  const touched = p.animations.find((a) => a.id === p.touchSelected);
+  return (
+    <div className="lane lane-animations" style={{ height }}>
+      <div className="lane-label" title="Animations">
+        Animations
+        {touched ? <button className="btn small primary" onClick={() => p.onComment(touched)}>Comment</button> : <span className="lane-count">{p.animations.length}</span>}
+      </div>
+      <div className="lane-track" style={{ left: GUTTER }} onClick={(e) => p.onSeek(p.timeAt(e.clientX))}>
+        {p.animations.map((a, i) => {
+          const end = animEnd(a);
+          if ((end ?? a.start) < p.t0 || a.start > p.t1) return null;
+          const w = Math.max(POINT_W, ((end ?? a.start) - a.start) * p.pps);
+          const n = p.counts.get(a.id) ?? 0;
+          const sel = p.selected === a.id || p.touchSelected === a.id;
+          return (
+            <button
+              key={a.id}
+              className={`block anim k-${knownAnimKind(a.kind)}${end == null ? " point" : ""}${sel ? " selected" : ""}${n ? " has-comments" : ""}`}
+              style={{ left: a.start * p.pps, width: w, top: 3 + Math.min(rows[i], 2) * ROW_H, bottom: "auto", height: ROW_H - 4 }}
+              title={`${animTitle(a)} · ${formatSpan(a.start, end, p.fps)}`}
+              aria-label={`Animation ${animTitle(a)}${n ? `, ${n} comment${n > 1 ? "s" : ""}` : ""}`}
+              data-anim={a.id}
+              onClick={(e) => { e.stopPropagation(); p.onPick(a); }}
+            >
+              <AnimKindIcon kind={knownAnimKind(a.kind)} />
+              {w > 40 && <span className="block-label">{a.label}</span>}
+              {n > 0 && <span className="anim-badge" aria-hidden>{n}</span>}
+            </button>
           );
         })}
       </div>

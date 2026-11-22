@@ -1199,3 +1199,36 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .project-list a { display: flex; flex-direction: column; gap: 2px; min-height: 44px; justify-content: center; padding: 10px 14px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--bg-2); color: var(--text); text-decoration: none; }
 .project-list a:hover { background: var(--bg-3); border-color: var(--accent); }
 @media (max-width: 700px) { .page { padding: 16px max(16px, env(safe-area-inset-right)) 16px max(16px, env(safe-area-inset-left)); } }
+
+/* ---- BL-079 Animations row (desktop lane + phone strip row) ---- */
+.k-lower_third, .k-title, .k-chapter, .k-card, .k-end_card { --ak: var(--accent-2); }
+.k-zoom, .k-punch { --ak: var(--warn); }
+.k-broll { --ak: var(--ok); }
+.k-caption, .k-sfx { --ak: var(--st-acknowledged); }
+.k-other { --ak: var(--text-2); }
+.chip.tl-toggle { cursor: pointer; }
+.chip.tl-toggle.on { border-color: var(--accent); color: var(--accent-2); background: var(--accent-bg); }
+.lane-animations { background: rgba(0, 0, 0, 0.08); }
+.lane-animations .lane-label .btn { height: 20px; padding: 0 6px; font-size: 11px; }
+.block.anim {
+  display: flex; align-items: center; gap: 4px; padding: 0 4px; background: color-mix(in srgb, var(--ak, var(--accent-2)) 22%, var(--bg-3));
+  border-color: color-mix(in srgb, var(--ak, var(--accent-2)) 60%, transparent); color: var(--text);
+}
+.block.anim svg, .ms-anim svg { flex: none; color: var(--ak, var(--accent-2)); }
+.block.anim .block-label { line-height: 16px; min-width: 0; }
+.block.anim.has-comments { box-shadow: inset 0 -3px 0 var(--accent); }
+.anim-badge {
+  position: absolute; top: -1px; right: -1px; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 7px;
+  background: var(--accent); color: #fff; font: 700 9.5px/14px var(--mono); text-align: center;
+}
+.ms-anims { position: absolute; left: 0; width: 0; border-top: 1px solid var(--line); }
+.ms-anim {
+  position: absolute; top: 3px; bottom: 3px; box-sizing: border-box; display: flex; align-items: center; gap: 4px; padding: 0 4px; border-radius: 4px; overflow: hidden;
+  background: color-mix(in srgb, var(--ak, var(--accent-2)) 24%, var(--bg-3)); border: 1px solid color-mix(in srgb, var(--ak, var(--accent-2)) 60%, transparent);
+}
+.ms-anim span { font-size: 11px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ms-anim.has-comments { box-shadow: inset 0 -3px 0 var(--accent); }
+.ms-anim.selected, .block.anim.selected { outline: 2px solid #ffd166; outline-offset: 1px; z-index: 2; }
+.ms-anim .anim-badge { top: 0; right: 0; }
+.mt-anim-toggle { flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 10px; border-radius: 18px; background: none; border: 1px solid var(--line-2); color: var(--text-2); font-size: 13px; font-weight: 600; }
+.mt-anim-toggle.on { background: var(--accent-bg); border-color: var(--accent); color: var(--accent-2); }
