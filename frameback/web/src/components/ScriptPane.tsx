@@ -6,7 +6,7 @@ import type { VideoController } from "../hooks/useVideo";
 import {
   activeSection, activeWord, buildScriptView, estimateRowHeight, resolveScriptDoc, type ScriptRow, type ScriptView, type WordIndex,
 } from "../lib/script-view";
-import { formatSpan, formatTimecode } from "../lib/time";
+import { formatSpan, formatTimecode, frameEndTime } from "../lib/time";
 import { HeightIndex, windowRows } from "../lib/virtual";
 import type { Comment, ScriptTarget, TimeSpan } from "@core/schema";
 import { indexScriptComments, textMarks, wordComments } from "../lib/script-comments";
@@ -255,8 +255,10 @@ function ScriptReader({ view, status, warnings, fps, video, onSeek, surface, foc
     const sc = scroller.current;
     if (!sc) return;
     const L = live.current;
-    // seeks land on frame centers: a word that starts inside the frame on screen is already the current one
-    const tf = t + 0.5 / fps;
+    // A word that starts inside the frame on screen is already the current one. `t` may be the frame's center (a seek
+    // and the `seeked` event) or its start (requestVideoFrameCallback's mediaTime), whichever wrote the store last:
+    // compare against the END of that frame so both give the same word (BL-040: the flaky "clicked word" highlight).
+    const tf = frameEndTime(t, fps);
     const gi = activeWord(words, tf);
     const sid = activeSection(view, tf);
     const requery = forceQuery || L.queried !== L.rendered;
