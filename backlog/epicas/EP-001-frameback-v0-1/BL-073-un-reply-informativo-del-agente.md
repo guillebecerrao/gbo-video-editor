@@ -30,15 +30,29 @@ historial:
 Reportado por la sesión que edita HelloWorld-Frameback (2026-11-22): un `frameback reply` informativo del agente en el hilo se mostró a Guillermo como pregunta pendiente y le bloqueó "Process review". El agente ahora informa solo con `update --reply`. Hay que distinguir en el protocolo/UI un reply que pide respuesta de uno informativo, y que solo el primero bloquee el envío de la ronda.
 
 ## Resultado esperado
+El protocolo distingue un mensaje del agente que **pregunta** (pide respuesta al humano) de uno **informativo**. Solo las
+preguntas reales cuentan como "pregunta sin responder" en la tarjeta, en el filtro *Needs info* y en el aviso de
+"Process review"/"Submit round". Las revisiones existentes y el CLI 0.1.2 publicado siguen funcionando.
 
 ## Criterios de aceptación
 
-- [ ]
+- [ ] `ThreadMessage` acepta un campo opcional `asks: boolean` (aditivo: un comentario sin el campo sigue validando y un lector viejo lo ignora). PROTOCOL documenta el campo y la regla.
+- [ ] Regla única de "pregunta sin responder": el último mensaje del hilo no es del humano **y** (`agent.status = needs_info` **o** el último mensaje del agente tiene `asks: true`). Un mensaje del agente sin `asks` (escrito por 0.1.2 o antes) solo cuenta como pregunta si el estado es `needs_info`; un mensaje con `asks: false` nunca cuenta por sí solo.
+- [ ] `frameback reply <target> <id> "…"` escribe un mensaje informativo (`asks: false`); `frameback reply --ask …` escribe una pregunta (`asks: true`). `frameback update --reply` sigue siendo una nota informativa en la tarjeta y nunca cuenta como pregunta.
+- [ ] MCP `frameback_reply` acepta `asks` (por defecto `false`) y su descripción explica cuándo usarlo.
+- [ ] El evento `thread.message` del agente lleva `asks` en `data`.
+- [ ] Un reply informativo del agente sobre un comentario `prepared`/`in_progress` NO aparece como pregunta en la tarjeta, NO cuenta en *Needs info* y NO dispara el aviso "unanswered agent questions" de Process review / Submit round; una pregunta (`--ask` o `needs_info`) sí.
+- [ ] Tests unitarios de la regla (incluido el caso legado sin `asks`), del store/CLI (`--ask` vs. por defecto) y del MCP.
+- [ ] CHANGELOG (Unreleased) y PROTOCOL actualizados.
 
 ## Fuera de alcance
+- Bloquear duro el envío: el aviso sigue permitiendo "Send anyway" como hoy.
+- Reescribir mensajes antiguos de revisiones existentes.
 
 ## Preguntas abiertas
+- Un mensaje legado (sin `asks`) del agente con estado distinto de `needs_info` deja de contar como pregunta: es justo el caso del bug; si alguien preguntó con 0.1.2 sin poner `needs_info`, su pregunta ya no avisa (las guías de 0.1.2 pedían `needs_info` + hilo).
 
 ## Registro
 
 - 2026-11-22 — creado (sesión sharing-frameback-20nov, uso real 2026-11-22).
+- 2026-11-22 — criterios de aceptación escritos por el builder (rama feat/bl-073-077-senales-agente).
