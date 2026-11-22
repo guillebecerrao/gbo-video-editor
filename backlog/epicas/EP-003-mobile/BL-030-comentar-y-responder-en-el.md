@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Guillermo"
 padre: EP-003
-estado: en-curso
+estado: en-revision
 creado: 2026-11-21
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -30,6 +30,7 @@ historial:
   - {estado: en-curso, fecha: 2026-11-22T09:36}
   - {estado: en-validacion, fecha: 2026-11-22T09:44, forzado: "retrabajo integrado"}
   - {estado: en-curso, fecha: 2026-11-22T10:51}
+  - {estado: en-revision, fecha: 2026-11-22T11:01}
 ---
 
 ## Problema / intención
@@ -59,3 +60,4 @@ Ver `backlog/epicas/EP-003-mobile/AUDITORIA.md` (hallazgos y layout). Uso real: 
 - 2026-11-22 — retrabajo 1: con el teclado abierto en iPhone real el layout se rompe (ver BL-028); el composer debe quedar a todo el ancho sobre el teclado
 - 2026-11-22 — retrabajo del teclado integrado en main 683e5e5 (horizontal por orientación del dispositivo; composer a todo el ancho sobre el teclado; 239 tests, smoke). Servidor de la ministra (4747) reiniciado con esta versión para que Guillermo lo pruebe.
 - 2026-11-22 — retrabajo 2: iPhone real (Chrome iOS), 2a prueba: al abrir el teclado el composer desaparece; se ven la lista de comentarios y la barra +Comment/Submit sobre el teclado; el texto sí se escribe (oculto). Al bajar el teclado reaparece el composer
+- 2026-11-22 — retrabajo 2 entregado 80c5318: causa probable = descuento doble del teclado (bottom con innerHeight sin actualizar). Composer por portal a una superficie propia dimensionada con visualViewport (top=offsetTop, height=vv.height), scroll bloqueado detrás. 4 simulaciones de teclado OK en WebKit y Chromium; escritorio y retrato sin composer idénticos. Pendiente: iPhone real.
