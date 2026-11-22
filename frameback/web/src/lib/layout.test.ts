@@ -134,3 +134,24 @@ describe("landscape phone (BL-028 r3)", () => {
     }
   });
 });
+
+import { navMode } from "./layout";
+
+describe("navMode (BL-046)", () => {
+  it("desktop: wide rail from 1101 px", () => {
+    expect(navMode({ landscape: false, width: 1440 })).toBe("rail-wide");
+    expect(navMode({ landscape: false, width: 1101 })).toBe("rail-wide");
+  });
+  it("tablet: narrow rail 701-1100 px", () => {
+    expect(navMode({ landscape: false, width: 1100 })).toBe("rail-narrow");
+    expect(navMode({ landscape: false, width: 701 })).toBe("rail-narrow");
+  });
+  it("phone portrait (<= 700 px): bottom bar", () => {
+    expect(navMode({ landscape: false, width: 700 })).toBe("bottom");
+    expect(navMode({ landscape: false, width: 390 })).toBe("bottom");
+  });
+  it("phone landscape: neither rail nor bar, even when 932 px wide or <= 700 px", () => {
+    expect(navMode({ landscape: true, width: 932 })).toBe("none");
+    expect(navMode({ landscape: true, width: 667 })).toBe("none");
+  });
+});

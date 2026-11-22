@@ -1,6 +1,6 @@
 /** Thin typed wrapper over the HTTP contract in src/core/api.ts. */
 import type {
-  Comment, CommentPatch, CreateCommentRequest, HumanStatus, Review, ReviewBundle, ReviewSummary, ScriptVersionDoc, ScriptVersionList, VideoInfo, VideoStatus, Waveform,
+  Comment, CommentPatch, CreateCommentRequest, HumanStatus, OpenReviewRequest, OpenReviewResponse, ProjectDetail, ProjectsResponse, Review, ReviewBundle, ReviewSummary, ScriptVersionDoc, ScriptVersionList, VideoInfo, VideoStatus, Waveform,
 } from "@core/api";
 
 export class ApiError extends Error {
@@ -37,6 +37,10 @@ const r = (rid: string) => `/api/reviews/${encodeURIComponent(rid)}`;
 const c = (rid: string, id: string) => `${r(rid)}/comments/${id}`;
 
 export const api = {
+  /** Owner / local only: a reviewer link answers 403 (that is how the UI knows not to draw the project frame). */
+  projects: () => request<ProjectsResponse>("GET", "/api/projects"),
+  project: (path: string) => request<ProjectDetail>("GET", `/api/project?path=${encodeURIComponent(path)}`),
+  openReview: (body: OpenReviewRequest) => request<OpenReviewResponse>("POST", "/api/project/open-review", body),
   listReviews: () => request<ReviewSummary[]>("GET", "/api/reviews"),
   bundle: (rid: string) => request<ReviewBundle>("GET", r(rid)),
   scriptVersions: (rid: string) => request<ScriptVersionList>("GET", `${r(rid)}/script-versions`),
