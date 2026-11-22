@@ -5,7 +5,7 @@ tipo: historia
 via: apuesta
 acepta: "Guillermo"
 padre: EP-006
-estado: en-validacion
+estado: validado
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -27,6 +27,7 @@ historial:
   - {estado: en-curso, fecha: 2026-11-22T16:31}
   - {estado: en-revision, fecha: 2026-11-22T16:51}
   - {estado: en-validacion, fecha: 2026-11-22T16:51, por: "orquestador: integrado, 849 tests, smoke 16/16"}
+  - {estado: validado, fecha: 2026-11-22T17:51, por: "Guillermo 2026-11-22: navegó los archivos en el 4749 desde otro computador"}
 ---
 
 ## Problema / intención
