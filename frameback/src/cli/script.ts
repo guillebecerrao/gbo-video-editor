@@ -2,13 +2,13 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { formatTimecode, parseScript, readFrozenScript, type Script } from "../core/index.js";
-import type { FrozenScript } from "../core/script-read.js";
+import type { ReadFrozenScript } from "../core/script-read.js";
 
 const span = (a: number, b?: number | null) => (b != null ? `${formatTimecode(a)}–${formatTimecode(b)}` : formatTimecode(a));
 const indent = (text: string, pad: string) => text.split("\n").map((l) => `${pad}${l}`).join("\n");
 
 /** Readable rendering of a script (plain text in, plain text out). */
-export function renderScript(script: Script, info?: FrozenScript["info"], warnings: string[] = []): string {
+export function renderScript(script: Script, info?: ReadFrozenScript["info"], warnings: string[] = []): string {
   const out: string[] = [];
   out.push(`# ${script.title}`);
   const meta = [`script ${script.scriptId} v${script.version}`, `source=${script.source}`];

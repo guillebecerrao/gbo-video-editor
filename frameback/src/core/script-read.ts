@@ -4,7 +4,7 @@ import { parseScript } from "./script.js";
 import { insideReview, readReview } from "./store.js";
 import type { Review, Script } from "./schema.js";
 
-export interface FrozenScript {
+export interface ReadFrozenScript {
   script: Script;
   /** `review.script` (status, warnings, source) when the review records it; null when only the file exists */
   info: Review["script"] | null;
@@ -13,7 +13,7 @@ export interface FrozenScript {
 }
 
 /** Returns null when the review has no frozen script. Throws when the frozen file exists but is unusable. */
-export async function readFrozenScript(reviewDir: string): Promise<FrozenScript | null> {
+export async function readFrozenScript(reviewDir: string): Promise<ReadFrozenScript | null> {
   const review = await readReview(reviewDir);
   const rel = review.script?.file ?? "script.json";
   const file = insideReview(reviewDir, rel);
