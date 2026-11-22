@@ -52,7 +52,12 @@ import {
 import { InvalidVideoError, VideoChangedError, VIDEO_EXTENSIONS, splitVersion } from "./prepare.js";
 import { redactPaths, redactWarnings } from "./redact.js";
 import type { Registry, RegistryEntry } from "./registry.js";
+import { DEVICE_COOKIE, type DeviceStore } from "./devices.js";
 import {
+  DEVICE_REMOVED_PAGE,
+  deviceLandingPage,
+  PAIRING_INVALID_PAGE,
+  TOO_MANY_DEVICES_PAGE,
   EXPIRED_PAGE,
   FailureLimiter,
   ownerCookieName,
@@ -90,6 +95,8 @@ export interface AppOptions {
   share?: ShareConfig;
   /** share links for `/api/share` (trusted local clients only) */
   shareLinks?: (rid?: string) => ShareLink[];
+  /** paired devices (BL-065): the user's global registry; a valid `frameback_device` cookie is the owner */
+  devices?: DeviceStore;
   /** override the share-mode failure limiter (tests) */
   limiter?: FailureLimiter;
   /** projects root (`frameback serve --root`); without it GET /api/projects answers `root.configured: false` */
@@ -161,7 +168,14 @@ export function createApp(opts: AppOptions): express.Express {
     share.grants ??= new ReviewerGrants(share.key, () => registry.list()[0]?.rid, share.ownerKey ? [share.ownerKey] : []);
     const scoped = share as ShareConfig & { grants: ReviewerGrants };
     const clearOwner = `${ownerName}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`;
-    app.use((req, res, next) => {
+    const devices = opts.devices;
+    const clearDevice = `${DEVICE_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`;
+    const landingHeaders = (res: Response) => {
+      res.setHeader("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+      res.setHeader("X-Frame-Options", "DENY");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+    };
+    const gate = async (req: Request, res: Response, next: NextFunction) => {
       // S3: only the addresses we chose to listen on (a socket on any other interface is refused)
       if (!share.listen.has(plainAddress(req.socket.localAddress))) return next(new HttpError(403, "forbidden interface"));
       res.setHeader("Referrer-Policy", "no-referrer");
@@ -170,14 +184,42 @@ export function createApp(opts: AppOptions): express.Express {
       res.setHeader("Cache-Control", "no-store");
       const peer = plainAddress(req.socket.remoteAddress);
       if (limiter.blocked(peer)) return res.status(429).setHeader("Retry-After", "60").type("html").send(TOO_MANY_PAGE);
-      if (Date.now() >= share.expiresAt) return res.status(401).type("html").send(EXPIRED_PAGE);
+      // BL-065: pairing link (`/pair?code=`, from `frameback devices pair`). Works whatever the share keys' expiry: the
+      // device gets its own credential, valid on every Frameback server of this Mac.
+      if (devices && req.method === "GET" && req.path === "/pair") {
+        landingHeaders(res);
+        const r = await devices.redeem(req.query.code, req.headers["user-agent"]);
+        if (!r.ok && r.reason === "too_many") return res.status(409).type("html").send(TOO_MANY_DEVICES_PAGE);
+        if (!r.ok) {
+          limiter.fail(peer);
+          return res.status(410).type("html").send(PAIRING_INVALID_PAGE);
+        }
+        res.append("Set-Cookie", `${DEVICE_COOKIE}=${r.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${r.maxAgeSeconds}`);
+        return res.status(200).type("html").send(deviceLandingPage(r.device.name, r.maxAgeSeconds / 86_400));
+      }
+      // BL-065: a paired device is the owner (EP-006 §9), checked before the per-process keys and their expiry
+      let failed = false;
+      const deviceToken = devices ? cookieValue(req.headers.cookie, DEVICE_COOKIE) : undefined;
+      let deviceRejected = false;
+      if (devices && deviceToken !== undefined) {
+        const v = await devices.verify(deviceToken);
+        if (v.ok) {
+          res.locals.principal = "owner" satisfies Principal;
+          res.locals.device = v.device.id;
+          return next();
+        }
+        // revoked, expired or forged: a failed attempt (no unlimited guessing), and cleared so it does not keep failing
+        limiter.fail(peer);
+        failed = true;
+        deviceRejected = true;
+        res.append("Set-Cookie", clearDevice);
+      }
+      if (Date.now() >= share.expiresAt) return res.status(401).type("html").send(deviceRejected ? DEVICE_REMOVED_PAGE : EXPIRED_PAGE);
       const maxAge = () => Math.max(1, Math.floor((share.expiresAt - Date.now()) / 1000));
       // owner link (`?key=<owner key>`): upgrades this browser even if it already holds a reviewer cookie
       if (req.method === "GET" && keyMatches(share.ownerKey, req.query.key)) {
         res.append("Set-Cookie", `${ownerName}=${share.ownerKey}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge()}`);
-        res.setHeader("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
-        res.setHeader("X-Frame-Options", "DENY");
-        res.setHeader("X-Content-Type-Options", "nosniff");
+        landingHeaders(res);
         return res.status(200).type("html").send(ownerLandingPage(redirectPathWithoutKey(req.originalUrl)));
       }
       let principal: Principal | undefined;
@@ -187,7 +229,8 @@ export function createApp(opts: AppOptions): express.Express {
         else {
           // forged, or left over from an earlier run: counts as a failed attempt (so a reviewer cannot guess the owner
           // key without limit) and is cleared, so a stale cookie does not keep failing
-          limiter.fail(peer);
+          if (!failed) limiter.fail(peer);
+          failed = true;
           res.append("Set-Cookie", clearOwner);
         }
       }
@@ -202,12 +245,15 @@ export function createApp(opts: AppOptions): express.Express {
         }
       }
       if (!principal) {
-        if (ownerCookie === undefined) limiter.fail(peer); // a bad owner cookie was already counted
-        return res.status(401).type("html").send(UNAUTHORIZED_PAGE);
+        if (!failed) limiter.fail(peer); // a bad owner or device cookie was already counted
+        return res.status(401).type("html").send(deviceRejected ? DEVICE_REMOVED_PAGE : UNAUTHORIZED_PAGE);
       }
       res.locals.principal = principal;
       if (principal === "reviewer") res.locals.reviewerGrants = held;
       next();
+    };
+    app.use((req, res, next) => {
+      gate(req, res, next).catch(next);
     });
   }
   // EP-006 §9: one capability check before every route. Without --share every client is the trusted local one.

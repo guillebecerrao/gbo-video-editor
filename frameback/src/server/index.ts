@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createApp } from "./app.js";
 import { Registry } from "./registry.js";
+import { DeviceStore, framebackHome } from "./devices.js";
 import { GIB, parseMaxUploadGb } from "./uploads.js";
 import {
   DEFAULT_SHARE_TTL_HOURS,
@@ -44,6 +45,8 @@ export interface StartServerOptions {
   root?: string;
   /** largest accepted upload to a project's raw/, in GB (default 8, max 50) */
   maxUploadGb?: number;
+  /** folder of the user's paired-device registry (BL-065); default FRAMEBACK_HOME or ~/.frameback */
+  devicesHome?: string;
 }
 
 export interface RunningServer {
@@ -122,6 +125,7 @@ export async function startServer(opts: StartServerOptions = {}): Promise<Runnin
     root: opts.root ?? (process.env.FRAMEBACK_ROOT || undefined),
     uploads: opts.maxUploadGb !== undefined ? { maxUploadBytes: Math.floor(parseMaxUploadGb(opts.maxUploadGb) * GIB) } : undefined,
     shareLinks: net && cfg ? (rid) => reviewerLinks(rid) : undefined,
+    devices: cfg ? new DeviceStore(opts.devicesHome ?? framebackHome()) : undefined,
   });
 
   /** Reviewer links for `rid`, with the key scoped to that review (M1); without `rid`, the primary key's review. */
@@ -165,7 +169,7 @@ export async function startServer(opts: StartServerOptions = {}): Promise<Runnin
       }
     }
     expiryTimer = setTimeout(() => {
-      process.stderr.write("frameback: the share links (reviewer and owner) expired: other computers now get 401. This computer keeps working; run `frameback open --share` again (after stopping this server) for a new link.\n");
+      process.stderr.write("frameback: the share links (reviewer and owner) expired: other computers now get 401. This computer keeps working; run `frameback open --share` again (after stopping this server) for a new link. Paired devices (frameback devices pair) keep working.\n");
     }, Math.max(0, cfg.expiresAt - Date.now()));
     expiryTimer.unref();
   }

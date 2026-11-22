@@ -41,6 +41,8 @@ import { formatCommentRow } from "./format.js";
 import { adoptCommand, type AdoptCliOptions } from "./adopt.js";
 import { openCommand } from "./open.js";
 import { serveCommand } from "./serve.js";
+import { formatDevices, pairCommand } from "./devices.js";
+import { DEFAULT_DEVICE_TTL_DAYS, DeviceStore, MAX_DEVICE_TTL_DAYS, parseDeviceTtlDays } from "../server/devices.js";
 import { checkScriptFile, printFrozenScript } from "./script.js";
 import { MAX_SHARE_TTL_HOURS, parseShareTtl } from "../server/share.js";
 import { DEFAULT_MAX_UPLOAD_GB, MAX_UPLOAD_GB_CAP, parseMaxUploadGb } from "../server/uploads.js";
@@ -90,6 +92,19 @@ function ttlArg(value: string): number {
   } catch (e) {
     throw new InvalidArgumentError((e as Error).message);
   }
+}
+
+function daysArg(value: string): number {
+  try {
+    return parseDeviceTtlDays(value);
+  } catch (e) {
+    throw new InvalidArgumentError((e as Error).message);
+  }
+}
+
+function networkArg(value: string): "lan" | "tailscale" {
+  if (value !== "lan" && value !== "tailscale") throw new InvalidArgumentError("use `tailscale` or `lan`");
+  return value;
 }
 
 function intArg(name: string) {
@@ -175,6 +190,52 @@ program
     action((o) => {
       if (o.shareTtl !== undefined && !o.share) throw new Error("--share-ttl needs --share");
       return serveCommand({ ...o, share: o.share === true ? "lan" : o.share });
+    }),
+  );
+
+const devices = program.command("devices").description("your paired devices (phone, other computers): they open Frameback as you without a new link, also after restarts");
+
+devices
+  .command("pair")
+  .description("print a one-time pairing link (10 min, single use) for one of your devices; on stderr only")
+  .option("--name <name>", "name to show in `devices list` (default: from the device, e.g. iPhone)")
+  .option("--days <n>", `days the device stays paired (default: FRAMEBACK_DEVICE_TTL_DAYS or ${DEFAULT_DEVICE_TTL_DAYS}, max ${MAX_DEVICE_TTL_DAYS})`, daysArg)
+  .option("--port <n>", "port of the Frameback server the link opens (default: the running --share server from 4747, else 4747)", intArg("port"))
+  .option("--network <network>", "address to put in the link: `tailscale` (default when running) or `lan`", networkArg)
+  .action(
+    action((o: { name?: string; days?: number; port?: number; network?: "lan" | "tailscale" }) =>
+      pairCommand({ name: o.name, days: o.days ?? parseDeviceTtlDays(process.env.FRAMEBACK_DEVICE_TTL_DAYS), port: o.port, network: o.network }, { store: new DeviceStore() }),
+    ),
+  );
+
+devices
+  .command("list")
+  .description("list paired devices (id, name, paired, last seen, expires)")
+  .option("--json", "print the list as JSON")
+  .action(
+    action(async (o: { json?: boolean }) => {
+      const list = await new DeviceStore().list();
+      if (o.json) return printJson(list);
+      for (const line of formatDevices(list)) out(line);
+    }),
+  );
+
+devices
+  .command("revoke")
+  .argument("[id]", "device id from `devices list`")
+  .option("--all", "remove every paired device (and unused pairing links)")
+  .description("remove a paired device; it gets 401 on its next request (no restart)")
+  .action(
+    action(async (id: string | undefined, o: { all?: boolean }) => {
+      const store = new DeviceStore();
+      if (o.all) {
+        if (id) throw new Error("use either an id or --all");
+        const n = await store.revokeAll();
+        return out(`Removed ${n} device(s). Unused pairing links no longer work.`);
+      }
+      if (!id) throw new Error("give a device id (see frameback devices list) or --all");
+      if (!(await store.revoke(id))) throw new Error(`no paired device '${id}' (see frameback devices list)`);
+      out(`Removed ${id}. It needs a new pairing link to come back.`);
     }),
   );
 

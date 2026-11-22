@@ -175,6 +175,29 @@ agent's script proposals. If you will never share it, add `--no-reviewer-link` a
 Both links expire after 12 hours (`--share-ttl <hours>`, max 24) or when you close the command. Plain wifi traffic is not
 encrypted: on a network you do not trust, use `--share tailscale`. See [SECURITY.md](SECURITY.md).
 
+### Pair your phone once (no new link on every restart)
+
+YOUR link changes every time the server starts. For your own phone or other computer, pair it once instead:
+
+```sh
+frameback serve --root ~/projects --share tailscale --port 4747   # keep a server running with --share
+frameback devices pair --name iPhone                               # on this Mac
+```
+
+`devices pair` prints a **pairing link** on stderr (works once, for 10 minutes). Get it to the device (AirDrop, or a
+note to yourself) and open it there; the page says "This device is paired". From then on that device opens
+`http://<same address>:<port>/` as you for **7 days** (`--days <n>`, or `FRAMEBACK_DEVICE_TTL_DAYS`; max 90), on any
+Frameback server of this Mac, also after restarts, with no link. Keep using the same address you paired with, and add it
+to the home screen. Then pair again.
+
+```sh
+frameback devices list             # id, name, paired, last seen, expires
+frameback devices revoke d-1a2b3c4d   # that device gets 401 on its next request
+frameback devices revoke --all
+```
+
+Devices live in `~/.frameback/devices.json` (or `$FRAMEBACK_HOME`), only as hashes. Up to 20 devices.
+
 ## Ways to anchor a comment
 
 | Anchor | How |
@@ -293,5 +316,7 @@ Run `frameback <command> --help` for every option. Targets (`<target>`) are a vi
 | `script <reviewDir> [--json]` / `script --check <file>` | Print the frozen script of a review / validate a script sidecar |
 | `check-name <file>... [--json]` | Check names against the naming convention (name only, files need not exist). Exit 0 all valid, 1 some invalid (`code` + `reason` each), 2 usage error; `--json` returns `[{name, ok, parsed?, code?, reason?}]` |
 | `serve [--root dir] [--port] [--no-open] [--share [tailscale]] [--share-ttl <h>]` | Start the server over a projects root, without a video; `--share` prints only YOUR link |
+| `devices pair [--name n] [--days n] [--port n] [--network tailscale\|lan]` | Print a one-time pairing link (stderr, 10 min) for one of your devices |
+| `devices list [--json]` / `devices revoke <id>\|--all` | List / remove paired devices (removal applies on the next request) |
 | `mcp [--root dir]` | Run the MCP server on stdio |
 | `skill install [--dest dir]` | Install the Claude Code skill |

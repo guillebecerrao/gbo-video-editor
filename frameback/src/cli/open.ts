@@ -2,6 +2,7 @@
 import { checkWebhookConfig } from "../core/webhook.js";
 import path from "node:path";
 import open from "open";
+import { devicesNotice } from "./devices.js";
 import type { Health, RegisterReviewRequest, RegisterReviewResponse } from "../core/index.js";
 import { DEV_UI_PORT } from "../server/app.js";
 import { assertVideoFile, startServer } from "../server/index.js";
@@ -241,6 +242,7 @@ export async function openCommand(videoArg: string, opts: OpenCommandOptions): P
         printOwnerShare(server.share.ownerLinks(entry.rid));
         if (opts.reviewerLink !== false) printShare(server.share.links(entry.rid));
         for (const line of shareWarning(opts.shareTtl ?? DEFAULT_SHARE_TTL_HOURS, opts.reviewerLink !== false)) console.error(line);
+        console.error(await devicesNotice());
       }
       if (opts.open) await openBrowser(`${server.url}/?r=${encodeURIComponent(entry.rid)}`);
 

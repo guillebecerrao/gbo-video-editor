@@ -4,5 +4,5 @@ import { defineConfig } from "vitest/config";
 const here = path.dirname(fileURLToPath(import.meta.url));
 export default defineConfig({
   resolve: { alias: { "@core": path.resolve(here, "src/core") } },
-  test: { include: ["src/**/*.test.ts", "web/src/**/*.test.ts"], environment: "node" },
+  test: { include: ["src/**/*.test.ts", "web/src/**/*.test.ts"], environment: "node", setupFiles: ["./vitest.setup.ts"] },
 });
