@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { COARSE_QUERY, decidePhoneLandscape, type LayoutInput } from "../lib/layout";
 
-export interface PhoneLayout { landscape: boolean; keyboardOpen: boolean }
+export interface PhoneLayout { landscape: boolean; keyboardOpen: boolean; w: number; h: number }
 
 const isTextField = (el: Element | null) =>
   !!el && (el.tagName === "TEXTAREA" || el.tagName === "INPUT" || el.tagName === "SELECT" || (el as HTMLElement).isContentEditable);
@@ -19,7 +19,7 @@ function read(previous: boolean): PhoneLayout {
     keyboardOpen,
     previous,
   };
-  return { landscape: decidePhoneLandscape(input), keyboardOpen };
+  return { landscape: decidePhoneLandscape(input), keyboardOpen, w: window.innerWidth, h: window.innerHeight };
 }
 
 /** Phone orientation by device (not by viewport shape) plus keyboard state; see `decidePhoneLandscape`. */
@@ -30,7 +30,7 @@ export function usePhoneLayout(): PhoneLayout {
     const update = () => {
       const next = read(prev.current);
       prev.current = next.landscape;
-      setState((s) => (s.landscape === next.landscape && s.keyboardOpen === next.keyboardOpen ? s : next));
+      setState((s) => (s.landscape === next.landscape && s.keyboardOpen === next.keyboardOpen && s.w === next.w && s.h === next.h ? s : next));
     };
     update();
     const vv = window.visualViewport;

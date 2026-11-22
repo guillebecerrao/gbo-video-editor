@@ -130,3 +130,56 @@ export function layoutKey(key: string, s: LayoutState): LayoutState | null {
     default: return null;
   }
 }
+
+// ---------------------------------------------------- landscape phone sizes (BL-028 r3) ----
+// In landscape nothing floats over the picture: topbar, stage, controls and timeline stack in one column, and the
+// side panel takes a share of the WIDTH (the video shrinks to what is left, always `contain`). Keep the numbers in
+// sync with the `--ls-*` custom properties App sets and the landscape block of styles.css.
+
+export const LS_PANEL_RATIO = 0.4;
+export const LS_PANEL_MAX = 440;
+export const LS_TIMELINE_MAX_RATIO = 0.35;
+export const LS_TOPBAR_H = 40;
+export const LS_CONTROLS_H = 48;
+/** Collapsed timeline (mini-map only) and the height the expanded one asks for before the 35 % cap. */
+export const LS_TIMELINE_COLLAPSED_H = 36;
+export const LS_TIMELINE_WANTED_H = 150;
+
+/** The timeline starts collapsed on every rotation into landscape; portrait keeps the remembered choice. */
+export function timelineOpenFor(landscape: boolean, stored: boolean): boolean {
+  return landscape ? false : stored;
+}
+
+export interface LandscapeInput {
+  viewportW: number;
+  viewportH: number;
+  panelOpen: boolean;
+  timelineOpen: boolean;
+  /** encoded video size, to compute the `contain` box; 0 when unknown */
+  videoW: number;
+  videoH: number;
+  /** left + right safe-area insets */
+  safeX?: number;
+}
+export interface LandscapeSizes {
+  panelW: number;
+  mainW: number;
+  timelineH: number;
+  timelineMaxH: number;
+  stageW: number;
+  stageH: number;
+  /** the video as drawn inside the stage (letterboxed, never cropped) */
+  video: { x: number; y: number; w: number; h: number };
+}
+
+export function landscapeSizes(i: LandscapeInput): LandscapeSizes {
+  const panelW = i.panelOpen ? Math.round(Math.min(i.viewportW * LS_PANEL_RATIO, LS_PANEL_MAX)) : 0;
+  const mainW = i.viewportW - panelW;
+  const timelineMaxH = Math.floor(i.viewportH * LS_TIMELINE_MAX_RATIO);
+  const timelineH = i.timelineOpen ? Math.min(timelineMaxH, LS_TIMELINE_WANTED_H) : Math.min(timelineMaxH, LS_TIMELINE_COLLAPSED_H);
+  const stageW = Math.max(0, mainW - (i.safeX ?? 0));
+  const stageH = Math.max(0, i.viewportH - LS_TOPBAR_H - LS_CONTROLS_H - timelineH);
+  const scale = i.videoW > 0 && i.videoH > 0 ? Math.min(stageW / i.videoW, stageH / i.videoH) : 0;
+  const w = i.videoW * scale, h = i.videoH * scale;
+  return { panelW, mainW, timelineH, timelineMaxH, stageW, stageH, video: { x: (stageW - w) / 2, y: (stageH - h) / 2, w, h } };
+}

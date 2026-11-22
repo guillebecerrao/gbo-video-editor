@@ -663,33 +663,29 @@ select { background: var(--bg); border: 1px solid var(--line-2); border-radius: 
   .field select, .composer select, .edit select { font-size: 16px; }
 }
 
-/* ---- BL-028 mobile landscape ---- */
-/* Phone held sideways (LANDSCAPE_QUERY in lib/layout.ts): the video is the whole screen; topbar, controls and progress
-   float over it and hide while playing; the comments open as a right-hand panel (~40% of the width) over the video. */
+/* ---- BL-028 mobile landscape (r3) ---- */
+/* Phone held sideways (LANDSCAPE_QUERY in lib/layout.ts). Nothing floats over the picture: topbar, stage, controls
+   and timeline are one column; the video is `contain` in what is left. The timeline starts collapsed and, expanded,
+   takes at most 35 % of the height (--ls-tl-max). The comments/script panel splits the WIDTH (--ls-panel-w, 40 %,
+   max 440): the video shrinks to the rest. Sizes are mirrored in landscapeSizes() (lib/layout.ts). */
 @media (max-height: 500px) and (max-width: 1000px) and (pointer: coarse) {
-  .app.is-landscape { position: relative; display: block; height: 100dvh; overflow: hidden; }
-  .app.is-landscape .m-main { position: absolute; inset: 0; display: block; }
-  .app.is-landscape .m-main > .player { position: absolute; inset: 0; }
-  .app.is-landscape .stage { position: absolute; inset: 0; }
-
-  .app.is-landscape .topbar.compact {
-    position: absolute; top: 0; left: 0; right: 0; z-index: 5; height: calc(44px + env(safe-area-inset-top));
-    background: linear-gradient(rgba(5, 6, 10, 0.75), transparent); border-bottom: 0;
-  }
+  .app.is-landscape { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+  .app.is-landscape > * { flex: none; }
+  .app.is-landscape .topbar.compact { height: calc(40px + env(safe-area-inset-top)); padding-top: env(safe-area-inset-top); }
+  .app.is-landscape .topbar.compact .icon-btn { height: 40px; }
   .app.is-landscape .topbar.compact .video-name { max-width: 40vw; }
-  .app.is-landscape .controls.compact {
-    position: absolute; left: 0; right: 0; bottom: 0; z-index: 4;
-    padding: 0 max(12px, env(safe-area-inset-right)) calc(2px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
-    background: linear-gradient(transparent, rgba(5, 6, 10, 0.8));
-  }
-  .app.is-landscape .m-timeline-slot {
-    position: absolute; left: 0; right: 0; z-index: 4; bottom: calc(48px + env(safe-area-inset-bottom));
-    padding: 0 max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left)); background: none; border-top: 0;
-  }
-  .app.is-landscape .banner { position: absolute; top: calc(44px + env(safe-area-inset-top)); left: 0; right: 0; z-index: 5; }
-  .app.is-landscape .stage-hint { bottom: 110px; }
-  .app.is-landscape .topbar.compact, .app.is-landscape .controls.compact, .app.is-landscape .m-timeline-slot { transition: opacity 0.2s ease; }
-  .app.is-landscape.ui-hidden .topbar.compact, .app.is-landscape.ui-hidden .controls.compact, .app.is-landscape.ui-hidden .m-timeline-slot { opacity: 0; pointer-events: none; }
+  .app.is-landscape > .m-body { flex: 1 1 0; min-height: 0; display: flex; flex-direction: row; }
+  .app.is-landscape .m-main { flex: 1 1 0; min-width: 0; padding-left: env(safe-area-inset-left); }
+  .app.is-landscape .m-main > .player { flex: 1 1 0; min-height: 0; }
+  .app.is-landscape .stage { flex: 1 1 0; min-height: 0; }
+  .app.is-landscape .controls.compact { flex: none; height: 48px; padding-top: 0; padding-bottom: 0; overflow-x: auto; scrollbar-width: none; }
+  .app.is-landscape .controls.compact::-webkit-scrollbar { display: none; }
+  .app.is-landscape.panel-open .controls.compact .ctl-group .icon-btn:not(.play), .app.is-landscape.panel-open .controls.compact .rate { display: none; }
+  .app.is-landscape .m-timeline-slot { max-height: var(--ls-tl-max, 35vh); overflow-y: auto; overscroll-behavior: contain; }
+  .app.is-landscape .mt.ls .mm-track, .app.is-landscape .mt.ls .mm-marker, .app.is-landscape .mt.collapsed.ls .mm-track, .app.is-landscape .mt.collapsed.ls .mm-marker { height: 36px; }
+  .app.is-landscape .mt.ls .mt-toggle { height: 36px; }
+  .app.is-landscape .mt.ls .mt-bar { height: 48px; }
+  .app.is-landscape .stage-hint { bottom: 6px; }
 
   .app.is-landscape .controls.compact .ls-comments { position: relative; }
   .app.is-landscape .controls.compact .ls-comments.on { background: var(--accent); color: #fff; }
@@ -698,28 +694,51 @@ select { background: var(--bg); border: 1px solid var(--line-2); border-radius: 
   }
   .app.is-landscape .controls.compact .ls-add { font: 600 24px/1 var(--font); }
 
-  /* The sheet becomes the side panel: 40% wide, full height, slides in from the right. */
-  .app.is-landscape .sheet.side {
-    position: absolute; z-index: 6; top: 0; right: 0; bottom: 0; width: 40%; max-width: 440px; flex: none;
-    padding-right: env(safe-area-inset-right); padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom);
-    border-radius: 14px 0 0 14px; border-top: 0; border-left: 1px solid var(--line-2); box-shadow: -8px 0 24px rgba(0, 0, 0, 0.45);
-    transform: translateX(0); transition: transform 0.2s ease;
+  /* The sheet becomes the side panel: a column next to the video, closed = zero width. */
+  .app.is-landscape .sheet.side, .app.is-landscape .sheet.side[data-snap] {
+    flex: 0 0 var(--ls-panel-w, 40%); width: var(--ls-panel-w, 40%); max-width: 440px; min-width: 0; position: relative;
+    padding-right: env(safe-area-inset-right); padding-bottom: env(safe-area-inset-bottom);
+    border-radius: 0; border-top: 0; border-left: 1px solid var(--line-2); box-shadow: none; transition: none;
   }
-  .app.is-landscape .sheet.side[data-snap="peek"] { transform: translateX(110%); visibility: hidden; transition: transform 0.2s ease, visibility 0s 0.2s; }
+  .app.is-landscape .sheet.side[data-snap="peek"] { flex-basis: 0; width: 0; border-left: 0; padding: 0; visibility: hidden; }
   .app.is-landscape .sheet.side[data-snap="peek"] .sheet-body { visibility: inherit; }
   .app.is-landscape .sheet.side .sheet-tabs { flex: none; align-items: center; touch-action: pan-y; }
   .app.is-landscape .sheet-close { margin-left: auto; flex: none; display: grid; place-items: center; width: 44px; height: 40px; background: none; border: 0; color: var(--text-2); }
-  .app.is-landscape.sheet-full .m-main { visibility: visible; }
-
-  /* Keyboard up in landscape (rare): the composer leaves the side panel and becomes a full-width sheet above the keyboard. */
-  .app.is-landscape.kb-open .sheet.side { transform: none; transition: none; }
-  .app.is-landscape.kb-open .composer.compact {
-    position: fixed; left: 0; right: 0; bottom: var(--kb-inset, 0px); z-index: 40; max-height: calc(100dvh - var(--kb-inset, 0px) - 8px); overflow-y: auto; gap: 8px;
-    padding: 10px max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
-    border-width: 1px 0 0; border-radius: 14px 14px 0 0; box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.5);
-  }
-  .app.is-landscape.kb-open .composer.compact textarea { height: 64px; min-height: 64px; flex: none; order: -1; resize: none; }
 }
+@media (max-width: 700px), (max-height: 500px) and (max-width: 1000px) and (pointer: coarse) {
+  /* the wrapper is transparent in portrait: main, sheet and action bar stay children of the column */
+  .app > .m-body { display: contents; }
+}
+@media (max-height: 500px) and (max-width: 1000px) and (pointer: coarse) {
+  .app.is-landscape > .m-body { display: flex; }
+}
+
+/* BL-029 r2: region placed but not yet commented: finger-sized handles and a small action bar. */
+.region-bar { position: absolute; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; gap: 8px; padding: 6px; border-radius: 12px; background: rgba(10, 12, 20, 0.88); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5); max-width: calc(100% - 16px); }
+.region-bar.bottom { bottom: 8px; }
+.region-bar.top { top: 8px; }
+.region-bar .btn { height: 44px; min-width: 76px; justify-content: center; }
+@media (pointer: coarse) {
+  .handle { width: 24px; height: 24px; border-radius: 6px; }
+  .handle-nw { left: -13px; top: -13px; } .handle-ne { right: -13px; top: -13px; }
+  .handle-sw { left: -13px; bottom: -13px; } .handle-se { right: -13px; bottom: -13px; }
+  .handle-n { left: calc(50% - 12px); top: -13px; } .handle-s { left: calc(50% - 12px); bottom: -13px; }
+  .handle-w { left: -13px; top: calc(50% - 12px); } .handle-e { right: -13px; top: calc(50% - 12px); }
+}
+/* minimized composer: a pill with the draft, bottom of the screen; the region behind stays adjustable */
+.fb-compose.min { top: auto !important; bottom: 0; height: auto !important; pointer-events: none; background: none; }
+.fb-compose.min .fb-compose-backdrop, .fb-compose.min .composer { display: none; }
+.fb-compose-pill {
+  pointer-events: auto; align-self: center; display: flex; align-items: stretch; max-width: calc(100% - 24px); min-width: 180px; margin-bottom: calc(80px + env(safe-area-inset-bottom));
+  border-radius: 999px; background: var(--accent); color: #fff; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+.fb-compose-pill .pill-main { flex: 1 1 auto; min-width: 0; height: 44px; padding: 0 8px 0 18px; background: none; border: 0; color: inherit; text-align: left; font: 600 14px var(--font); }
+.fb-compose-pill .pill-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fb-compose-pill .pill-x { flex: none; width: 44px; height: 44px; background: none; border: 0; color: inherit; font-size: 22px; }
+@media (max-height: 500px) and (max-width: 1000px) and (pointer: coarse) { .fb-compose-pill { margin-bottom: calc(8px + env(safe-area-inset-bottom)); } }
+/* script "Back to playhead": the panel reserves a strip for it instead of letting it cover text */
+.script-pane.sheet:has(.sp-back) { padding-bottom: 52px; }
+.script-pane.sheet .btn.sp-back { bottom: 8px; }
 
 /* ---- BL-031 mobile timeline ---- */
 .mt { display: flex; flex-direction: column; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
