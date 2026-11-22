@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Guillermo"
 padre: EP-003
-estado: en-validacion
+estado: validado
 creado: 2026-11-21
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -32,6 +32,7 @@ historial:
   - {estado: en-curso, fecha: 2026-11-22T10:51}
   - {estado: en-revision, fecha: 2026-11-22T11:01}
   - {estado: en-validacion, fecha: 2026-11-22T11:05}
+  - {estado: validado, fecha: 2026-11-22T16:10, por: "Guillermo (prueba 0.2.0 en iPhone y Mac, 2026-11-22)"}
 ---
 
 ## Problema / intención

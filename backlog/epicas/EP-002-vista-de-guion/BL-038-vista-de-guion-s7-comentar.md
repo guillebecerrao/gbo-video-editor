@@ -17,7 +17,7 @@ depende_de: [BL-033, BL-037]
 asignacion: {carril: null, agente: "bl038", worktree: "../gbo-video-editor-bl038", rama: "feat/bl-038-script-comments"}
 lote: guion-1
 trazabilidad: {objetivo: null, origen: "SPEC EP-002, decisiones de Guillermo 2026-11-22", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
-retrabajos: 1
+retrabajos: 2
 prs: []
 release: null
 resultado: {senal: "Guillermo revisa el guion junto al video y deja comentarios sobre él que el agente aplica en la versión siguiente", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
@@ -50,3 +50,4 @@ Parte S7 de `backlog/epicas/EP-002-vista-de-guion/SPEC.md` (spec autoritativa, i
 - 2026-11-22 — retrabajo 1: la tecla C con texto seleccionado abre el composer sin target (el botón Comment on selection sí ancla); chip Range recortado en el composer del teléfono
 - 2026-11-22 — integrado en main cd50815; BL-042 en 04032ed (347 tests, smoke; readOnly comprobado en escritorio e iPhone: 39/39).
 - 2026-11-22 — retrabajo integrado en main f8d4890: `C` comenta la selección del guion; chips del composer móvil hacen wrap; en solo lectura (v1 y Original) `C` no crea comentario sobre el guion (escritorio e iPhone).
+- 2026-11-22 — retrabajo 2: Prueba 0.2.0: (1) Mac: seleccionar varias palabras se ve como selección nativa del navegador, sin el resaltado propio de Frameback (aunque 'Comment on selection' sí toma el texto); (2) Mac: no se resalta en la línea de tiempo el rango de tiempo equivalente a la selección; (3) iPhone: no se puede seleccionar un fragmento de varias palabras (long-press/arrastre); (4) al comentar una palabra, el cuadro del comentario se superpone y tapa el texto de arriba de esa palabra.
