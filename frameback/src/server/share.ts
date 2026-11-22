@@ -5,11 +5,17 @@
  * path or changes the server stays with the trusted local client (see `isTrustedLocal`). See SECURITY.md.
  */
 import { execFile } from "node:child_process";
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import os from "node:os";
 
 export const SHARE_COOKIE = "frameback_key";
+/**
+ * Cookie of the owner principal (EP-006 §9): HttpOnly, SameSite=Strict, same TTL as the share key. The owner key is a
+ * second per-process key, printed only in the terminal that started the server; it is never part of a review link nor
+ * of `/api/share`. EP-005 replaces it with paired devices.
+ */
+export const OWNER_COOKIE = "frameback_owner";
 
 /** `--share` publishes on every private network; `--share tailscale` only on Tailscale. */
 export type ShareMode = "lan" | "tailscale";
@@ -43,8 +49,13 @@ export function shareBindConflict(bind: string | undefined): string | undefined 
 }
 
 export interface ShareConfig {
-  /** random per process; 192 bits, base64url */
+  /** reviewer key: random per process; 192 bits, base64url. It is the one inside review links and `/api/share`. */
   key: string;
+  /**
+   * owner key (EP-006 §9): random per process, distinct from `key`, same TTL. Printed only in the terminal; never in a
+   * review link or `/api/share`. Absent => there is no owner principal (only reviewer and the trusted local client).
+   */
+  ownerKey?: string;
   /** lowercase hostnames / IPs (no port) this machine answers to, besides loopback */
   hosts: string[];
   /** local addresses (IPv4, no `::ffff:`) a request may arrive on; anything else is refused */
@@ -63,11 +74,34 @@ export function newShareKey(): string {
   return randomBytes(24).toString("base64url");
 }
 
-export function keyMatches(expected: string, given: unknown): boolean {
-  if (typeof given !== "string" || given.length === 0) return false;
-  const a = Buffer.from(expected);
-  const b = Buffer.from(given);
-  return a.length === b.length && timingSafeEqual(a, b);
+/** Reviewer key and owner key for one process: both random, never equal. */
+export function newShareKeys(): { key: string; ownerKey: string } {
+  const key = newShareKey();
+  let ownerKey = newShareKey();
+  while (ownerKey === key) ownerKey = newShareKey();
+  return { key, ownerKey };
+}
+
+const digest = (v: string) => createHash("sha256").update(v, "utf8").digest();
+
+/**
+ * Constant-time key check. Both sides are hashed first, so neither the content nor the length of the expected key
+ * leaks through timing. An empty expected key never matches.
+ */
+export function keyMatches(expected: string | undefined, given: unknown): boolean {
+  if (typeof expected !== "string" || expected.length === 0) return false;
+  if (typeof given !== "string" || given.length === 0 || given.length > 1024) return false;
+  return timingSafeEqual(digest(expected), digest(given));
+}
+
+/**
+ * Same-origin path to send the browser to after a key was accepted (the key itself removed). Never protocol-relative:
+ * a path normalised to `//host` would otherwise be an open redirect.
+ */
+export function redirectPathWithoutKey(originalUrl: string): string {
+  const url = new URL(originalUrl, "http://x");
+  url.searchParams.delete("key");
+  return url.pathname.replace(/^\/+/, "/") + url.search;
 }
 
 export function cookieValue(header: string | undefined, name: string): string | undefined {
@@ -233,10 +267,16 @@ export function parseShareTtl(value: string): number {
 export function shareWarning(ttlHours: number): string[] {
   const ttl = ttlHours >= 1 ? `${+ttlHours.toFixed(2)} h` : ttlHours * 60 >= 1 ? `${Math.round(ttlHours * 60)} min` : `${Math.max(1, Math.round(ttlHours * 3600))} s`;
   return [
-    "frameback: SHARE MODE — whoever has this link can watch the video, comment and submit the review (nothing else).",
+    "frameback: SHARE MODE — whoever has the REVIEWER link can watch the video, comment and submit the review (nothing else).",
     "frameback: they also see the script sidecar, if any (text, decisions, directions, earlier versions) and can accept the agent's script proposals.",
-    `frameback: the link expires in ${ttl} or when this process exits (Ctrl+C); a new run makes a new link.`,
+    "frameback: the OWNER link (printed above, only here) is for your own devices: it also sees the projects of the root and their files, and (when available) uploads to raw/ and approves finals. Never send it to a reviewer.",
+    `frameback: both links expire in ${ttl} or when this process exits (Ctrl+C); a new run makes new links.`,
   ];
+}
+
+/** Owner links: same hosts as the review links, with the owner key. Print them only in the terminal. */
+export function ownerLinks(links: ShareNetwork["links"], port: number, ownerKey: string, rid?: string): ShareLink[] {
+  return shareLinks(links, port, ownerKey, rid);
 }
 
 // ----------------------------------------------------------- remote allowlist --
@@ -261,7 +301,10 @@ const ALLOWED: [methods: string[], path: RegExp][] = [
 /** What a peer with the key may call. Everything else (registering videos, `/api/share`, `video-info`, health…) is 403. */
 export function remoteAllowed(method: string, path: string): boolean {
   const m = method === "HEAD" ? "GET" : method;
-  if (path === "/api" || path.startsWith("/api/") || path === "/media" || path.startsWith("/media/")) {
+  // Express routes case-insensitively: `/API/health` reaches the `/api/health` handler. Classify the prefix the same
+  // way, so such a path is checked against the (case-sensitive) allowlist and denied, instead of passing as a UI GET.
+  const lower = path.toLowerCase();
+  if (lower === "/api" || lower.startsWith("/api/") || lower === "/media" || lower.startsWith("/media/")) {
     return ALLOWED.some(([methods, re]) => methods.includes(m) && re.test(path));
   }
   return m === "GET"; // the web UI: static assets and index.html
@@ -303,4 +346,21 @@ export const UNAUTHORIZED_PAGE = page(
   "<p>This review is private. Ask whoever sent it for the full link (it ends in <code>?key=…</code>) and open that link here.</p>",
 );
 export const EXPIRED_PAGE = page("<p>This review link has expired. Ask whoever sent it for a new link.</p>");
+
+const escapeHtml = (v: string) => v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/**
+ * Answer to a valid owner `?key=`: 200 + same-origin meta refresh instead of a 302. The owner cookie is SameSite=Strict,
+ * and browsers do not send a Strict cookie on a redirect chain that started on another site (a link tapped in a chat or
+ * mail app), so a 302 would loop into 401. A refresh started by this page is a same-site navigation.
+ */
+export function ownerLandingPage(target: string): string {
+  const t = escapeHtml(target);
+  return (
+    "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width\">" +
+    `<meta http-equiv="refresh" content="0;url=${t}"><title>Frameback</title>` +
+    `<body style="font:16px system-ui;max-width:36rem;margin:4rem auto;padding:0 1rem"><h1>Frameback</h1>` +
+    `<p>Signed in as the owner on this device. <a href="${t}">Continue</a></p>`
+  );
+}
 export const TOO_MANY_PAGE = page("<p>Too many attempts with a wrong link. Wait a minute and open the full link again.</p>");

@@ -88,7 +88,7 @@ export function formatShare(links: ShareLink[]): string[] {
   if (links.length === 0) return ["No private network found to share on (connect to a wifi or start Tailscale, then run again)."];
   const main = pickRecommended(links);
   const others = links.filter((l) => l !== main);
-  const out = ["", "To review from another computer, open this link there:", `  ${main.url}    [${LABEL[main.kind]}]`];
+  const out = ["", "REVIEWER link — to review from another computer, open this link there:", `  ${main.url}    [${LABEL[main.kind]}]`];
   if (others.length) {
     out.push("", "Other addresses for the same review (use them only if the one above does not open):");
     for (const l of others) out.push(`  ${l.url}    [${LABEL[l.kind]}]`);
@@ -98,6 +98,25 @@ export function formatShare(links: ShareLink[]): string[] {
 
 function printShare(links: ShareLink[]): void {
   for (const line of formatShare(links)) console.log(line);
+}
+
+/**
+ * The owner link (EP-006 §9), for the terminal only: it goes to stderr, so tools and agents that pass the stdout review
+ * link along never pick it up. It is never part of `/api/share`.
+ */
+export function formatOwnerShare(links: ShareLink[]): string[] {
+  if (links.length === 0) return [];
+  const main = pickRecommended(links);
+  return [
+    "",
+    "OWNER link — for YOUR devices only (sees the projects root and its files; never send it to a reviewer):",
+    `  ${main.url}    [${LABEL[main.kind]}]`,
+    "",
+  ];
+}
+
+function printOwnerShare(links: ShareLink[]): void {
+  for (const line of formatOwnerShare(links)) console.error(line);
 }
 
 function announce(port: number, rid: string, reviewDir: string, shared = false): void {
@@ -169,7 +188,10 @@ export async function openCommand(videoArg: string, opts: OpenCommandOptions): P
         const summary = await registerRemote(port, request);
         announce(port, summary.rid, summary.reviewDir, !!opts.share);
         report(summary.carried, summary.warnings);
-        if (opts.share) printShare((await remoteShare(port, summary.rid)).links);
+        if (opts.share) {
+          printShare((await remoteShare(port, summary.rid)).links);
+          console.error("frameback: the OWNER link was printed by the terminal that started this server (it is never handed out by the server).");
+        }
         if (opts.open) await openBrowser(`http://${HOST}:${port}/?r=${encodeURIComponent(summary.rid)}`);
         return;
       }
@@ -202,6 +224,7 @@ export async function openCommand(videoArg: string, opts: OpenCommandOptions): P
       }
       if (server.share) {
         printShare(server.share.links(entry.rid));
+        printOwnerShare(server.share.ownerLinks(entry.rid));
         for (const line of shareWarning(opts.shareTtl ?? DEFAULT_SHARE_TTL_HOURS)) console.error(line);
       }
       if (opts.open) await openBrowser(`${server.url}/?r=${encodeURIComponent(entry.rid)}`);

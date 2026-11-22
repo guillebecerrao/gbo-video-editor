@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { CAPABILITY_ACTIONS, CAPABILITY_MATRIX, PRINCIPALS, can, capabilitiesOf, type CapabilityAction, type Principal } from "./capabilities.js";
+import { CAPABILITY_ACTIONS, CAPABILITY_MATRIX, PRINCIPALS, can, capabilitiesOf, mayCall, routeAction, type CapabilityAction, type Principal } from "./capabilities.js";
+import { remoteAllowed } from "./share.js";
 
 /** EP-006 §9, written out independently of the implementation: [action, local, owner, reviewer]. */
 const SPEC: [CapabilityAction, boolean, boolean, boolean][] = [
@@ -63,5 +64,74 @@ describe("can(principal, action) — EP-006 §9 matrix", () => {
   it("the matrix is frozen", () => {
     expect(Object.isFrozen(CAPABILITY_MATRIX)).toBe(true);
     expect(Object.isFrozen(CAPABILITY_MATRIX.review)).toBe(true);
+  });
+});
+
+describe("routeAction / mayCall — the route check before every route (BL-045)", () => {
+  const ROUTES: [string, string, CapabilityAction | undefined][] = [
+    ["GET", "/", "review"],
+    ["GET", "/assets/index.js", "review"],
+    ["GET", "/api/reviews", "review"],
+    ["GET", "/api/reviews/r1", "review"],
+    ["HEAD", "/media/r1/video", "review"],
+    ["POST", "/api/reviews/r1/comments", "review"],
+    ["POST", "/api/reviews/r1/submit", "review"],
+    ["POST", "/api/reviews", "review.register"],
+    ["POST", "/api/reviews/r1/video-info", "review.video-info"],
+    ["GET", "/api/share", "share.links"],
+    ["GET", "/api/health", "health"],
+    ["GET", "/api/projects", "projects.read"],
+    ["GET", "/api/project", "projects.read"],
+    ["POST", "/api/project/open-review", "review.open"],
+    ["GET", "/api/project/files", "files.read"],
+    ["GET", "/media/project/file", "files.read"],
+    ["HEAD", "/media/project/file", "files.read"],
+    ["POST", "/api/project/uploads", "upload.raw"],
+    ["PUT", "/api/uploads/u1", "upload.raw"],
+    ["GET", "/api/uploads/u1", "upload.raw"],
+    ["DELETE", "/api/uploads/u1", "upload.raw"],
+    ["POST", "/api/project/final", "final.approve"],
+    ["POST", "/api/project/adopt/plan", "adopt.plan"],
+    ["POST", "/api/project/adopt/apply", "adopt.apply"],
+    ["POST", "/api/project/adopt/undo", "adopt.undo"],
+    // unmapped: denied to remote principals
+    ["GET", "/api/me", undefined],
+    ["GET", "/api/anything", undefined],
+    ["DELETE", "/api/project", undefined],
+    ["POST", "/api/project/move", undefined],
+    ["GET", "/API/PROJECTS", undefined],
+    ["GET", "/API/HEALTH", undefined],
+    ["GET", "/api/project/adopt/APPLY", undefined],
+    ["POST", "/", undefined],
+    ["GET", "/media/r1/whatever", undefined],
+  ];
+  for (const [m, p, action] of ROUTES) it(`${m} ${p} → ${action ?? "unmapped"}`, () => expect(routeAction(m, p)).toBe(action));
+
+  it("reviewer: exactly the share.ts allowlist", () => {
+    for (const [m, p] of ROUTES) expect(mayCall("reviewer", m, p), `${m} ${p}`).toBe(remoteAllowed(m, p));
+  });
+  it("owner: the matrix; unmapped routes denied", () => {
+    for (const [m, p, action] of ROUTES) expect(mayCall("owner", m, p), `${m} ${p}`).toBe(action !== undefined && can("owner", action));
+    for (const p of ["/api/project/adopt/apply", "/api/project/adopt/undo", "/api/reviews"]) expect(mayCall("owner", "POST", p)).toBe(false);
+    for (const p of ["/api/share", "/api/health"]) expect(mayCall("owner", "GET", p)).toBe(false);
+  });
+  it("local: everything that exists today (unmapped routes keep working)", () => {
+    for (const [m, p] of ROUTES) expect(mayCall("local", m, p), `${m} ${p}`).toBe(true);
+  });
+  it("unknown principals are denied everything", () => {
+    for (const who of [undefined, "", "admin", "Owner", "__proto__"]) for (const [m, p] of ROUTES) expect(mayCall(who, m, p)).toBe(false);
+  });
+  it("fuzz: reviewer never exceeds the allowlist, owner never reaches a local-only action", () => {
+    const methods = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
+    const parts = ["api", "API", "media", "project", "projects", "reviews", "r1", "adopt", "apply", "undo", "plan", "share", "health", "uploads", "u1", "final", "files", "file", "video-info", "comments", "c-0001", "", "..", "%2e%2e"];
+    let seed = 7;
+    const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2 ** 31), seed % n);
+    for (let i = 0; i < 5000; i++) {
+      const p = "/" + Array.from({ length: 1 + rnd(5) }, () => parts[rnd(parts.length)]).join("/");
+      const m = methods[rnd(methods.length)];
+      if (mayCall("reviewer", m, p)) expect(remoteAllowed(m, p), `${m} ${p}`).toBe(true);
+      const a = routeAction(m, p);
+      if (mayCall("owner", m, p)) expect(a !== undefined && can("owner", a) && !["adopt.apply", "adopt.undo", "review.register", "review.video-info", "share.links", "health"].includes(a), `${m} ${p}`).toBe(true);
+    }
   });
 });
