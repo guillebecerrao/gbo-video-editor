@@ -59,6 +59,8 @@ const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
   // resumable upload to raw/ (N7); DELETE aborts the caller's own session (removes only its `.part`)
   [["POST"], /^\/api\/project\/uploads\/?$/, "upload.raw"],
   [["GET", "PUT", "DELETE"], new RegExp(`^/api/uploads/${SEG}/?$`), "upload.raw"],
+  // context for the agent (EP-005 R4): notes and links into contexto/ (uploads to contexto/ use the routes above)
+  [["POST"], /^\/api\/project\/context\/?$/, "context.write"],
   // approve as final (N9)
   [["POST"], /^\/api\/project\/final\/?$/, "final.approve"],
   // adopt the template (N10/N11): plan for owner and local, apply/undo local only

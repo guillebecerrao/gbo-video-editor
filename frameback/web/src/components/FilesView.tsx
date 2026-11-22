@@ -37,6 +37,7 @@ import {
   type ShareNavigator,
 } from "../lib/files";
 import { UploadQueue } from "./UploadQueue";
+import { ContextPanel } from "./ContextPanel";
 import { ChevronIcon, CloseIcon, FrameNextIcon, FramePrevIcon } from "./icons";
 import { ApproveFinalDialog, TEMPLATE_REQUIRED, TEMPLATE_REQUIRED_HINT } from "./ApproveFinalDialog";
 
@@ -106,6 +107,8 @@ export function FilesView({ projectPath, principal, dir: dirProp, onDirChange, o
   const firstDir = useRef(true);
   /** bumped when an upload finishes (BL-050) or after "Approve as final" (BL-051): the listing and project facts reload */
   const [reload, setReload] = useState(0);
+  /** BL-068: the "Add context" sheet (notes, links, voice, files → contexto/) */
+  const [addingContext, setAddingContext] = useState(false);
 
   // project facts: display name and the unclassified files (for the "Unclassified" access)
   useEffect(() => {
@@ -180,6 +183,13 @@ export function FilesView({ projectPath, principal, dir: dirProp, onDirChange, o
   const files = entries.filter((e) => e.type === "file");
   const selIndex = selected ? files.findIndex((f) => f.path === selected.path) : -1;
   const env = { coarse, canShareFiles };
+  const contextDir = shortcuts?.find((s) => s.key === "context")?.dir ?? "contexto";
+  const inContext = !inUnclassified && (dir === contextDir || dir.startsWith(`${contextDir}/`));
+  const addContextButton = (
+    <button type="button" className={inContext ? "files-btn files-btn--primary upq-pick ctx-open" : "files-btn upq-pick ctx-open"} onClick={() => setAddingContext(true)}>
+      Add context
+    </button>
+  );
 
   const cls = ["files", phone ? "files--phone" : "files--desk", phone && landscape ? "files--landscape" : "", selected && !phone ? "files--split" : ""].filter(Boolean).join(" ");
 
@@ -239,7 +249,7 @@ export function FilesView({ projectPath, principal, dir: dirProp, onDirChange, o
           ))}
         </nav>
 
-        <UploadQueue projectPath={projectPath} principal={principal} onUploaded={() => setReload((n) => n + 1)} />
+        <UploadQueue projectPath={projectPath} principal={principal} onUploaded={() => setReload((n) => n + 1)} actions={addContextButton} lead={inContext} />
 
         <div className="files-scroll">
           {error && (
@@ -250,7 +260,9 @@ export function FilesView({ projectPath, principal, dir: dirProp, onDirChange, o
           )}
           {!error && !inUnclassified && loading && !listing && <p className="files-empty muted">Loading…</p>}
           {!error && entries.length === 0 && !(loading && !listing) && (
-            <p className="files-empty muted">{inUnclassified ? "Every file follows the naming convention." : "This folder is empty."}</p>
+            <p className="files-empty muted">
+              {inUnclassified ? "Every file follows the naming convention." : inContext ? "No context yet. Add a note, links, a voice note or a PDF for the agent." : "This folder is empty."}
+            </p>
           )}
           {!error && entries.length > 0 && (
             <ul className="files-list">
@@ -275,6 +287,18 @@ export function FilesView({ projectPath, principal, dir: dirProp, onDirChange, o
           {!error && dir === "" && workshop?.exists && <WorkshopSection projectPath={projectPath} dir={workshop.dir} onOpenDir={go} onOpenFile={setSelected} />}
         </div>
       </div>
+
+      {addingContext && (
+        <ContextPanel
+          projectPath={projectPath}
+          folder={contextDir}
+          onClose={() => setAddingContext(false)}
+          onAdded={(w) => {
+            setReload((n) => n + 1);
+            if (w.kind !== "upload" && !inContext) go(contextDir);
+          }}
+        />
+      )}
 
       {selected && (
         <Preview

@@ -1,15 +1,18 @@
 /**
- * Resumable upload into a project's `raw/` (EP-006 N7, SPEC §8.1). Uploads come from a phone over the network, so this
- * file is security-critical: every rule below is tested in uploads.test.ts.
+ * Resumable upload into a project's `raw/` (EP-006 N7, SPEC §8.1) or `contexto/` (EP-005 R4: voice notes, PDFs…).
+ * Uploads come from a phone over the network, so this file is security-critical: every rule below is tested in
+ * uploads.test.ts.
  *
- *  POST   /api/project/uploads {path, dest:"raw", name, size, lastModified} -> 201 UploadSession (200 when it resumes the
+ *  POST   /api/project/uploads {path, dest:"raw"|"context", name, size, lastModified} -> 201 UploadSession (200 when it resumes the
  *         caller's open session for the same file: same project, name, size and lastModified)
  *  PUT    /api/uploads/:id  Upload-Offset: <n>, Content-Type: application/octet-stream, body ≤ 8 MiB -> UploadProgress
  *  GET    /api/uploads/:id  -> UploadProgress (the offset to resume from)
  *  DELETE /api/uploads/:id  -> UploadProgress (aborts: removes only the session's `.part` and `.part.json`)
  *
  * Rules
- * - Bytes go to `<raw>/.<finalName>.<uploadId>.part` (a dot-file: never listed, classified `hidden`), with a sibling
+ * - `dest` is a layout key: `raw` (capability `upload.raw`) or `context` (also `context.write`). Each destination has
+ *   its own extension allowlist (`DEST_EXTENSIONS`; EP-005 §5: `context` accepts the same list as `raw`).
+ * - Bytes go to `<dest>/.<finalName>.<uploadId>.part` (a dot-file: never listed, classified `hidden`), with a sibling
  *   `.part.json` holding the session (so a restarted server rebuilds it; the offset is the `.part` size). When `size`
  *   bytes are stored: fsync, then `link()` to the final name (atomic and fails if the name exists, so it **never
  *   overwrites**; on EEXIST the next `-2`, `-3`… is tried) and the `.part` is removed. On file systems without hard
@@ -22,7 +25,7 @@
  *   `offset_mismatch` with the real offset (body `offset` and header `Upload-Offset`).
  * - Sessions belong to the principal that created them: another principal gets 404, exactly like an unknown id. Ids
  *   are 128 random bits.
- * - Confinement: the project path goes through `safeResolve`; the raw folder must be a real directory inside the
+ * - Confinement: the project path goes through `safeResolve`; the destination folder must be a real directory inside the
  *   project with no symlink anywhere on its path (403), re-checked before every write and before the final link.
  *   `.part` files are created with O_EXCL|O_NOFOLLOW, reopened with O_NOFOLLOW and their inode must not change.
  */
@@ -32,7 +35,7 @@ import { randomBytes } from "node:crypto";
 import path from "node:path";
 import express, { type Express, type Request, type RequestHandler, type Response } from "express";
 import { z } from "zod";
-import { checkRelPath, safeResolve, type DiscoveredProject, type UploadProgress, type UploadSession } from "../core/index.js";
+import { checkRelPath, safeResolve, type DiscoveredProject, type UploadDest, type UploadProgress, type UploadSession } from "../core/index.js";
 import { can, type Principal } from "./capabilities.js";
 import type { ProjectIndex } from "./projects.js";
 
@@ -57,6 +60,19 @@ export const UPLOAD_EXTENSIONS = [
   "m4a", "mp3", "wav", "aac", "caf", "ogg", "opus",
   "pdf", "md", "txt", "srt", "vtt",
 ] as const;
+
+export const UPLOAD_DESTS = ["raw", "context"] as const satisfies readonly UploadDest[];
+
+/**
+ * Extension allowlist per destination. EP-005 §5 / BL-068: `context` (voice notes, PDFs, screenshots, notes) takes the
+ * same list and limits as `raw`; it is its own entry so either can be narrowed without touching the other.
+ */
+export const DEST_EXTENSIONS: Readonly<Record<UploadDest, readonly string[]>> = Object.freeze({
+  raw: UPLOAD_EXTENSIONS,
+  context: UPLOAD_EXTENSIONS,
+});
+
+const isDest = (v: unknown): v is UploadDest => typeof v === "string" && (UPLOAD_DESTS as readonly string[]).includes(v);
 
 const UPLOAD_ID_RE = /^[0-9a-f]{32}$/;
 const PART_RE = /^\.(.+)\.([0-9a-f]{32})\.part$/;
@@ -88,10 +104,10 @@ function fit(stem: string, tail: string): string {
 }
 
 /**
- * The name the original file gets in `raw/` (before collision suffixes). Pure. Rejects (400) names that are empty
- * after sanitising and (415) extensions outside the allowlist.
+ * The name the original file gets in `raw/` / `contexto/` (before collision suffixes). Pure. Rejects (400) names that
+ * are empty after sanitising and (415) extensions outside the destination's allowlist.
  */
-export function sanitizeUploadName(input: unknown): NameCheck {
+export function sanitizeUploadName(input: unknown, dest: UploadDest = "raw"): NameCheck {
   if (typeof input !== "string" || input.length === 0 || input.length > 1024) return { ok: false, status: 400, reason: "name is required (at most 1024 characters)" };
   let s = input.normalize("NFC");
   // separators, control characters (C0, DEL, C1), line/paragraph separators and bidi overrides become "_"
@@ -102,7 +118,7 @@ export function sanitizeUploadName(input: unknown): NameCheck {
   const dot = s.lastIndexOf(".");
   if (dot <= 0) return { ok: false, status: s ? 415 : 400, reason: s ? "the file has no extension" : "name is empty after removing unsafe characters" };
   const ext = s.slice(dot + 1);
-  if (!(UPLOAD_EXTENSIONS as readonly string[]).includes(ext.toLowerCase())) return { ok: false, status: 415, reason: `extension '.${ext.slice(0, 16)}' is not accepted` };
+  if (!DEST_EXTENSIONS[dest].includes(ext.toLowerCase())) return { ok: false, status: 415, reason: `extension '.${ext.slice(0, 16)}' is not accepted` };
   const stem = fit(s.slice(0, dot).replace(/[\s.]+$/, ""), `.${ext}`);
   if (!stem) return { ok: false, status: 400, reason: "name is empty after removing unsafe characters" };
   return { ok: true, name: `${stem}.${ext}` };
@@ -126,7 +142,7 @@ interface SessionDoc {
   principal: Principal;
   /** project path relative to the root */
   project: string;
-  dest: "raw";
+  dest: UploadDest;
   finalName: string;
   originalName: string;
   size: number;
@@ -138,8 +154,8 @@ interface Session {
   doc: SessionDoc;
   /** real path of the project folder */
   projectDir: string;
-  /** path of the raw folder (inside projectDir, no symlinks) */
-  rawDir: string;
+  /** path of the destination folder, raw or context (inside projectDir, no symlinks) */
+  destDir: string;
   part: string;
   json: string;
   ino: number;
@@ -187,7 +203,7 @@ const SessionDocSchema = z.object({
   uploadId: z.string().regex(UPLOAD_ID_RE),
   principal: z.enum(["local", "owner", "reviewer"]),
   project: z.string().min(1).max(4096),
-  dest: z.literal("raw"),
+  dest: z.enum(UPLOAD_DESTS),
   finalName: z.string().min(1).max(512),
   originalName: z.string().max(4096),
   size: z.number().int().positive(),
@@ -204,6 +220,56 @@ async function unlinkQuiet(p: string): Promise<void> {
     if (st.isFile()) await fsp.unlink(p);
   } catch {
     /* gone */
+  }
+}
+
+const DEST_LABEL: Record<UploadDest, string> = { raw: "raw", context: "context" };
+
+/**
+ * The real destination folder (`raw` or `context`, from the project's layout) of a project, refusing symlinks anywhere
+ * on its path. `create`: make it when missing. Projects without template that only have `RAW/` use it for `raw`.
+ * Shared with context.ts (notes and links).
+ */
+export async function destDirOf(projectAbs: string, dp: DiscoveredProject, dest: UploadDest, create: boolean): Promise<string | null> {
+  const projectReal = await fsp.realpath(projectAbs);
+  const label = DEST_LABEL[dest];
+  const rel = dp.layout[dest];
+  const candidates = [rel];
+  if (dest === "raw" && dp.template === "none" && rel === "raw") candidates.push("RAW");
+  for (const c of candidates) {
+    const expected = path.join(projectReal, ...c.split("/"));
+    const r = await safeResolve(projectReal, c);
+    if (!r.ok) {
+      if (r.status === 403) throw new UploadError(403, "outside_root", `the ${label} folder leaves the project`);
+      continue;
+    }
+    await assertPlainDir(projectReal, expected);
+    return expected;
+  }
+  if (!create) return null;
+  const r = await safeResolve(projectReal, rel, { mustExist: false });
+  if (!r.ok) throw new UploadError(r.status === 403 ? 403 : 400, r.status === 403 ? "outside_root" : "invalid_path", r.reason);
+  const expected = path.join(projectReal, ...rel.split("/"));
+  await fsp.mkdir(expected, { recursive: true });
+  await assertPlainDir(projectReal, expected);
+  return expected;
+}
+
+/** `dir` must be a directory inside the project with no symlink on any segment below the (real) project folder. */
+export async function assertPlainDir(projectReal: string, dir: string): Promise<void> {
+  const rel = path.relative(projectReal, dir);
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) throw new UploadError(403, "outside_root", "the destination folder leaves the project");
+  let cur = projectReal;
+  for (const seg of rel.split(path.sep)) {
+    cur = path.join(cur, seg);
+    let st;
+    try {
+      st = await fsp.lstat(cur);
+    } catch {
+      throw new UploadError(404, "not_found", "the destination folder is gone");
+    }
+    if (st.isSymbolicLink()) throw new UploadError(403, "outside_root", "the destination folder must not be a symlink");
+    if (!st.isDirectory()) throw new UploadError(403, "outside_root", "the destination folder is not a directory");
   }
 }
 
@@ -269,36 +335,38 @@ export class UploadManager {
     if (!rootReal) return;
     for (const dp of found.projects) {
       const projectAbs = path.join(rootReal, ...dp.path.split("/"));
-      const raw = await this.rawDirOf(projectAbs, dp, false).catch(() => null);
-      if (!raw) continue;
-      let names: string[];
-      try {
-        names = await fsp.readdir(raw);
-      } catch {
-        continue;
-      }
-      for (const n of names) {
-        const m = PART_JSON_RE.exec(n);
-        if (!m) continue;
-        await this.adopt(await fsp.realpath(projectAbs), raw, dp.path, n, m[1], m[2]);
+      for (const dest of UPLOAD_DESTS) {
+        const dir = await destDirOf(projectAbs, dp, dest, false).catch(() => null);
+        if (!dir) continue;
+        let names: string[];
+        try {
+          names = await fsp.readdir(dir);
+        } catch {
+          continue;
+        }
+        for (const n of names) {
+          const m = PART_JSON_RE.exec(n);
+          if (!m) continue;
+          await this.adopt(await fsp.realpath(projectAbs), dir, dest, dp.path, n, m[1], m[2]);
+        }
       }
     }
     await this.sweep();
   }
 
   /** One `.part.json` found on disk → a session, when everything checks out. Anything odd is left untouched. */
-  private async adopt(projectDir: string, raw: string, project: string, jsonName: string, finalName: string, id: string): Promise<void> {
+  private async adopt(projectDir: string, dir: string, dest: UploadDest, project: string, jsonName: string, finalName: string, id: string): Promise<void> {
     if (this.sessions.has(id)) return;
-    const json = path.join(raw, jsonName);
-    const part = path.join(raw, `.${finalName}.${id}.part`);
+    const json = path.join(dir, jsonName);
+    const part = path.join(dir, `.${finalName}.${id}.part`);
     try {
       const jst = await fsp.lstat(json);
       if (!jst.isFile() || jst.size > 64 * 1024) return;
       const parsed = SessionDocSchema.safeParse(JSON.parse(await fsp.readFile(json, "utf8")));
       if (!parsed.success) return;
       const doc = parsed.data as SessionDoc;
-      const name = sanitizeUploadName(doc.finalName);
-      if (doc.uploadId !== id || doc.finalName !== finalName || doc.project !== project || !name.ok || name.name !== finalName) return;
+      const name = sanitizeUploadName(doc.finalName, doc.dest);
+      if (doc.uploadId !== id || doc.dest !== dest || doc.finalName !== finalName || doc.project !== project || !name.ok || name.name !== finalName) return;
       let pst;
       try {
         pst = await fsp.lstat(part);
@@ -307,7 +375,7 @@ export class UploadManager {
         return;
       }
       if (!pst.isFile() || pst.size > doc.size) return;
-      this.sessions.set(id, { doc, projectDir, rawDir: raw, part, json, ino: pst.ino, offset: pst.size, lastActivity: Math.max(pst.mtimeMs, jst.mtimeMs), busy: false });
+      this.sessions.set(id, { doc, projectDir, destDir: dir, part, json, ino: pst.ino, offset: pst.size, lastActivity: Math.max(pst.mtimeMs, jst.mtimeMs), busy: false });
     } catch {
       /* unreadable: leave it */
     }
@@ -336,52 +404,6 @@ export class UploadManager {
       /* gone */
     }
     await unlinkQuiet(s.json);
-  }
-
-  /**
-   * The real raw folder of a project, refusing symlinks anywhere on its path. `create`: make it when missing.
-   * Projects without template that only have `RAW/` use it.
-   */
-  private async rawDirOf(projectAbs: string, dp: DiscoveredProject, create: boolean): Promise<string | null> {
-    const projectReal = await fsp.realpath(projectAbs);
-    const candidates = [dp.layout.raw];
-    if (dp.template === "none" && dp.layout.raw === "raw") candidates.push("RAW");
-    for (const rel of candidates) {
-      const expected = path.join(projectReal, ...rel.split("/"));
-      const r = await safeResolve(projectReal, rel);
-      if (!r.ok) {
-        if (r.status === 403) throw new UploadError(403, "outside_root", "the raw folder leaves the project");
-        continue;
-      }
-      await this.assertPlainDir(projectReal, expected);
-      return expected;
-    }
-    if (!create) return null;
-    const rel = dp.layout.raw;
-    const r = await safeResolve(projectReal, rel, { mustExist: false });
-    if (!r.ok) throw new UploadError(r.status === 403 ? 403 : 400, r.status === 403 ? "outside_root" : "invalid_path", r.reason);
-    const expected = path.join(projectReal, ...rel.split("/"));
-    await fsp.mkdir(expected, { recursive: true });
-    await this.assertPlainDir(projectReal, expected);
-    return expected;
-  }
-
-  /** `dir` must be a directory inside the project with no symlink on any segment below the (real) project folder. */
-  private async assertPlainDir(projectReal: string, dir: string): Promise<void> {
-    const rel = path.relative(projectReal, dir);
-    if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) throw new UploadError(403, "outside_root", "the raw folder leaves the project");
-    let cur = projectReal;
-    for (const seg of rel.split(path.sep)) {
-      cur = path.join(cur, seg);
-      let st;
-      try {
-        st = await fsp.lstat(cur);
-      } catch {
-        throw new UploadError(404, "not_found", "the raw folder is gone");
-      }
-      if (st.isSymbolicLink()) throw new UploadError(403, "outside_root", "the raw folder must not be a symlink");
-      if (!st.isDirectory()) throw new UploadError(403, "outside_root", "the raw folder is not a directory");
-    }
   }
 
   private countFor(principal: Principal): number {
@@ -414,22 +436,22 @@ export class UploadManager {
     let reserved = 0;
     for (const s of this.sessions.values()) {
       if (s === self) continue;
-      const other = s.rawDir === dir ? dev : await fsp.stat(s.rawDir).then((st) => st.dev, () => null);
+      const other = s.destDir === dir ? dev : await fsp.stat(s.destDir).then((st) => st.dev, () => null);
       // same device, or unknown (counted: better to refuse than to fill the disk)
       if (dev === null || other === null || other === dev) reserved += Math.max(0, s.doc.size - s.offset);
     }
     if (free - remaining - reserved < MIN_FREE_BYTES) throw new UploadError(507, "no_space", "not enough free space on the computer (at least 2 GiB must stay free after the upload)");
   }
 
-  /** A free final name in `rawDir`: not on disk (lstat, so a dangling symlink counts) and not reserved by a session. */
-  private async freeName(rawDir: string, name: string): Promise<string> {
+  /** A free final name in `destDir`: not on disk (lstat, so a dangling symlink counts) and not reserved by a session. */
+  private async freeName(destDir: string, name: string): Promise<string> {
     const reserved = new Set<string>();
-    for (const s of this.sessions.values()) if (s.rawDir === rawDir) reserved.add(nameKey(s.doc.finalName));
+    for (const s of this.sessions.values()) if (s.destDir === destDir) reserved.add(nameKey(s.doc.finalName));
     for (let n = 1; n <= 10_000; n++) {
       const candidate = suffixed(name, n);
       if (reserved.has(nameKey(candidate))) continue;
       try {
-        await fsp.lstat(path.join(rawDir, candidate));
+        await fsp.lstat(path.join(destDir, candidate));
       } catch (e) {
         if (isEnoent(e)) return candidate;
         throw e;
@@ -438,15 +460,16 @@ export class UploadManager {
     throw new UploadError(409, "conflict", "too many files with this name");
   }
 
-  async create(principal: Principal, dp: DiscoveredProject, projectAbs: string, body: { name: string; size: number; lastModified: number }): Promise<{ status: 200 | 201; session: UploadSession }> {
+  async create(principal: Principal, dp: DiscoveredProject, projectAbs: string, body: { dest?: UploadDest; name: string; size: number; lastModified: number }): Promise<{ status: 200 | 201; session: UploadSession }> {
     await this.init();
-    const name = sanitizeUploadName(body.name);
+    const dest: UploadDest = body.dest ?? "raw";
+    const name = sanitizeUploadName(body.name, dest);
     if (!name.ok) throw new UploadError(name.status, "bad_name", name.reason);
     if (body.size > this.maxUploadBytes) throw new UploadError(413, "too_large", `the file is larger than the upload limit (${+(this.maxUploadBytes / GIB).toFixed(2)} GB)`);
     // resuming the same file: the caller's open session for the same project, name, size and lastModified
     for (const [id, s] of this.sessions) {
       const d = s.doc;
-      if (d.principal === principal && d.project === dp.path && d.originalName === name.name && d.size === body.size && d.lastModified === body.lastModified) {
+      if (d.principal === principal && d.project === dp.path && d.dest === dest && d.originalName === name.name && d.size === body.size && d.lastModified === body.lastModified) {
         s.lastActivity = Math.max(s.lastActivity, this.now());
         return { status: 200, session: { uploadId: id, offset: s.offset, finalName: d.finalName } };
       }
@@ -456,19 +479,19 @@ export class UploadManager {
       throw new UploadError(429, "too_many_uploads", "too many uploads in progress; finish or cancel one first", {}, { "Retry-After": "60" });
     }
     if (this.rateLimited(principal)) throw new UploadError(429, "too_many_uploads", "too many uploads started; wait a minute", {}, { "Retry-After": "60" });
-    const rawDir = await this.rawDirOf(projectAbs, dp, true);
-    if (!rawDir) throw new UploadError(404, "not_found", "the project has no raw folder");
-    await this.assertSpace(rawDir, body.size);
-    const finalName = await this.freeName(rawDir, name.name);
+    const destDir = await destDirOf(projectAbs, dp, dest, true);
+    if (!destDir) throw new UploadError(404, "not_found", `the project has no ${DEST_LABEL[dest]} folder`);
+    await this.assertSpace(destDir, body.size);
+    const finalName = await this.freeName(destDir, name.name);
     const uploadId = randomBytes(16).toString("hex");
-    const part = path.join(rawDir, `.${finalName}.${uploadId}.part`);
+    const part = path.join(destDir, `.${finalName}.${uploadId}.part`);
     const json = `${part}.json`;
     const doc: SessionDoc = {
       v: 1,
       uploadId,
       principal,
       project: dp.path,
-      dest: "raw",
+      dest,
       finalName,
       originalName: name.name,
       size: body.size,
@@ -497,7 +520,7 @@ export class UploadManager {
       if ((e as NodeJS.ErrnoException).code === "ENOSPC") throw new UploadError(507, "no_space", "the disk is full");
       throw e;
     }
-    this.sessions.set(uploadId, { doc, projectDir: await fsp.realpath(projectAbs), rawDir, part, json, ino, offset: 0, lastActivity: this.now(), busy: false });
+    this.sessions.set(uploadId, { doc, projectDir: await fsp.realpath(projectAbs), destDir, part, json, ino, offset: 0, lastActivity: this.now(), busy: false });
     return { status: 201, session: { uploadId, offset: 0, finalName } };
   }
 
@@ -559,10 +582,10 @@ export class UploadManager {
 
     s.busy = true;
     try {
-      await this.assertPlainDir(s.projectDir, s.rawDir).catch((e) => {
-        throw e instanceof UploadError ? e : new UploadError(403, "outside_root", "the raw folder changed");
+      await assertPlainDir(s.projectDir, s.destDir).catch((e) => {
+        throw e instanceof UploadError ? e : new UploadError(403, "outside_root", "the destination folder changed");
       });
-      if (remaining > 0) await this.assertSpace(s.rawDir, remaining, s);
+      if (remaining > 0) await this.assertSpace(s.destDir, remaining, s);
       let fh: FileHandle;
       try {
         fh = await fsp.open(s.part, FS.O_WRONLY | FS.O_NOFOLLOW);
@@ -634,13 +657,13 @@ export class UploadManager {
       await fh.close();
     }
     // re-validate the folder right before the link (TOCTOU)
-    await this.assertPlainDir(s.projectDir, s.rawDir);
+    await assertPlainDir(s.projectDir, s.destDir);
     let finalName: string | null = null;
     let useRename = false;
     for (let n = 1; n <= 10_000 && !finalName; n++) {
       const candidate = suffixed(s.doc.finalName, n);
-      if (n > 1 && [...this.sessions.values()].some((o) => o !== s && o.rawDir === s.rawDir && nameKey(o.doc.finalName) === nameKey(candidate))) continue;
-      const target = path.join(s.rawDir, candidate);
+      if (n > 1 && [...this.sessions.values()].some((o) => o !== s && o.destDir === s.destDir && nameKey(o.doc.finalName) === nameKey(candidate))) continue;
+      const target = path.join(s.destDir, candidate);
       if (!useRename) {
         try {
           await this.linkFn(s.part, target);
@@ -666,7 +689,7 @@ export class UploadManager {
     if (!finalName) throw new UploadError(409, "conflict", "too many files with this name");
     if (!useRename) await fsp.unlink(s.part).catch(() => undefined);
     await unlinkQuiet(s.json);
-    await fsyncDir(s.rawDir);
+    await fsyncDir(s.destDir);
     this.sessions.delete(id);
     this.finished.set(id, { principal: s.doc.principal, size: s.doc.size, finalName, at: this.now() });
     return { offset: s.doc.size, done: true, finalName };
@@ -692,7 +715,10 @@ function send(res: Response, e: UploadError): void {
   res.status(e.status).json({ error: e.message, code: e.code, ...e.extra });
 }
 
-/** Mounts the upload routes. Must be called before the `/api` catch-all; capabilities.ts maps them to `upload.raw`. */
+/**
+ * Mounts the upload routes. Must be called before the `/api` catch-all; capabilities.ts maps them to `upload.raw`, and a
+ * `context` destination also needs `context.write`.
+ */
 export function mountUploadRoutes(app: Express, opts: UploadRoutesOptions): UploadManager {
   const manager = new UploadManager(opts.index, opts);
   const principalOf = (res: Response): Principal => (res.locals.principal as Principal | undefined) ?? "reviewer";
@@ -708,7 +734,7 @@ export function mountUploadRoutes(app: Express, opts: UploadRoutesOptions): Uplo
         if (e instanceof UploadError) return res.headersSent ? res.end() : send(res, e);
         const code = (e as NodeJS.ErrnoException)?.code;
         if (code === "ENOSPC") return send(res, new UploadError(507, "no_space", "the disk is full"));
-        if (code === "EACCES" || code === "EPERM" || code === "ELOOP") return send(res, new UploadError(403, "forbidden", "the raw folder is not writable"));
+        if (code === "EACCES" || code === "EPERM" || code === "ELOOP") return send(res, new UploadError(403, "forbidden", "the destination folder is not writable"));
         next(e);
       });
     };
@@ -723,14 +749,15 @@ export function mountUploadRoutes(app: Express, opts: UploadRoutesOptions): Uplo
         throw new UploadError(400, "invalid_path", `${issue?.path.join(".") || "body"}: ${issue?.message ?? "invalid"}`);
       }
       const body = parsed.data;
-      if (body.dest !== "raw") throw new UploadError(400, "invalid_path", "only dest 'raw' is available");
+      if (!isDest(body.dest)) throw new UploadError(400, "invalid_path", "dest must be 'raw' or 'context'");
+      if (body.dest === "context" && !can(principal, "context.write")) throw new UploadError(403, "forbidden", "not available for this access");
       const lex = checkRelPath(body.path);
       if (!lex.ok || lex.rel === "") throw new UploadError(400, "invalid_path", lex.ok ? "path is required" : lex.reason);
       const r = await safeResolve(opts.index!.root, lex.rel);
       if (!r.ok) throw new UploadError(r.status, r.code === "outside_root" ? "outside_root" : r.status === 404 ? "not_found" : "invalid_path", r.reason);
       const dp = await opts.index!.find(lex.rel);
       if (!dp) throw new UploadError(404, "not_found", "not a project");
-      const { status, session } = await manager.create(principal, dp, r.abs, body);
+      const { status, session } = await manager.create(principal, dp, r.abs, { ...body, dest: body.dest });
       res.status(status).json(session);
     }),
   );

@@ -69,6 +69,7 @@
  *  PUT    /api/uploads/:id  (Upload-Offset header, octet-stream ≤ 8 MiB) -> UploadProgress (409 offset_mismatch)
  *  GET    /api/uploads/:id                         -> UploadProgress
  *  DELETE /api/uploads/:id                         -> UploadProgress
+ *  POST   /api/project/context  ContextNoteRequest -> ContextNoteResponse      (EP-005 R4; context.write; contexto/<YYYY-MM-DD_HHMMSS>_nota.md|_link.md, ≤ 64 KB, links never fetched)
  *  POST   /api/project/final  ApproveFinalRequest  -> ApproveFinalResponse | ApproveFinalPreview (N9; final.approve; 409 open_comments)
  *  POST   /api/project/adopt/plan  {path}          -> AdoptPlan                  (N10; adopt.plan)
  *  POST   /api/project/adopt/apply AdoptApplyRequest -> AdoptApplyResponse       (N11; local only; 409 plan_stale|conflicts|busy|locked|unfinished)
@@ -549,8 +550,27 @@ export interface OpenReviewRequest {
 /** The registered review, without the absolute `reviewDir`. */
 export type OpenReviewResponse = Omit<RegisterReviewResponse, "reviewDir">;
 
-/** Upload destination folder (layout key). `context` is used from EP-005 (voice notes, PDFs). */
+/** Upload destination folder (layout key). `context` (EP-005 R4): voice notes, PDFs… — capability `context.write` too. */
 export type UploadDest = "raw" | "context";
+
+/**
+ * EP-005 R4 (BL-068): a note or a list of links for the agent, written as plain-text Markdown into `contexto/`
+ * (`<YYYY-MM-DD_HHMMSS>_nota.md` / `_link.md`; never overwrites: `-2`, `-3`…). The whole file ≤ 64 KB. Links: 1–50
+ * absolute http(s) URLs, validated and **never fetched** by the server. PROTOCOL §9.10.
+ */
+export type ContextNoteRequest =
+  | { path: string; kind: "note"; text: string }
+  | { path: string; kind: "link"; urls: string[]; text?: string };
+
+export interface ContextNoteResponse {
+  /** project path */
+  path: string;
+  /** the file written, relative to the project (`contexto/2026-11-22_143005_nota.md`) */
+  file: string;
+  /** its name */
+  name: string;
+  bytes: number;
+}
 
 export interface CreateUploadRequest {
   path: string;

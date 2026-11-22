@@ -86,6 +86,7 @@ import { mountFinalRoutes, type FinalOptions } from "./finals.js";
 import { mountFolderRoutes } from "./folders.js";
 import { mountProjectRoutes } from "./projects.js";
 import { mountUploadRoutes, type UploadOptions } from "./uploads.js";
+import { mountContextRoutes } from "./context.js";
 import { streamEvents } from "./sse.js";
 
 export interface AppOptions {
@@ -564,6 +565,7 @@ export function createApp(opts: AppOptions): express.Express {
 
   const { index } = mountProjectRoutes(app, { registry, root: opts.root, summary });
   mountUploadRoutes(app, { ...opts.uploads, index });
+  mountContextRoutes(app, { index });
   mountFileRoutes(app, { index, registry });
   mountFinalRoutes(app, { ...opts.finals, index });
   mountAdoptRoutes(app, { index, registry });

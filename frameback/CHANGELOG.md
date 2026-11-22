@@ -23,6 +23,14 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- Context for the agent from the phone (BL-068, EP-005 R4; PROTOCOL §9.10): Files ▸ **Add context** (primary in the
+  Context folder) writes notes and link lists to `contexto/<YYYY-MM-DD_HHMMSS>_nota.md` / `_link.md`
+  (`POST /api/project/context`, capability `context.write`; ≤ 64 KB, never overwrites, links validated as http(s) and
+  never fetched), records voice notes in the browser (MediaRecorder: `audio/mp4` on iPhone, `audio/webm` elsewhere;
+  denied / no microphone / not https → clear message and "Upload an audio file") and uploads them, PDFs and other files
+  to `contexto/` with the resumable protocol (`dest: "context"`, same allowlist and limits as `raw/`). The skill tells
+  agents where to read it.
+
 - Publishing asset review contract (BL-057, EP-004 P1; PROTOCOL §10): covers / thumbnails (with variants a, b, c… to
   compare) and the post text are reviewed like the video. Additive, `schemaVersion` stays 1: optional `Review.subject`
   (`video` default — absent on every older review —, `image-set` {artifact, variants[{id, file, fingerprint}]},

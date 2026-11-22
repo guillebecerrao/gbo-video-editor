@@ -8,7 +8,7 @@
  * - session ids are remembered per browser (localStorage, wrapped in try/catch); after a reload the item waits for the
  *   same file (name + size + lastModified) to be chosen again and continues from the server's offset.
  */
-import type { CreateUploadRequest, UploadProgress, UploadSession } from "@core/api";
+import type { CreateUploadRequest, UploadDest, UploadProgress, UploadSession } from "@core/api";
 
 export const MAX_PARALLEL = 2;
 export const CHUNK_BYTES = 4 * 1024 * 1024;
@@ -35,8 +35,10 @@ export interface UploadItem {
   message: string | null;
   /** retry attempt in progress (0 = none) */
   attempt: number;
-  /** name in raw/ (known once the session exists; final when done) */
+  /** name in raw/ or contexto/ (known once the session exists; final when done) */
   finalName: string | null;
+  /** destination folder (BL-068: `context` for voice notes, PDFs…); absent = raw */
+  dest?: UploadDest;
   /** present while the file is held in memory (absent after a reload until it is chosen again) */
   file?: File | Blob;
   uploadId?: string;
@@ -50,6 +52,7 @@ export interface StoredItem {
   lastModified: number;
   uploadId?: string;
   finalName?: string | null;
+  dest?: UploadDest;
 }
 
 export class UploadHttpError extends Error {
@@ -105,7 +108,7 @@ export function classify(err: unknown, attempt: number): Verdict {
   if (status === 409) return { kind: "retry", wait: backoffMs(attempt), message: "Server busy with this file" };
   if (status === 404) return { kind: "recreate" };
   if (status === 413) return { kind: "fatal", message: "Too large: the file is above this server's upload limit." };
-  if (status === 415) return { kind: "fatal", message: "This file type or name is not accepted in raw/." };
+  if (status === 415) return { kind: "fatal", message: "This file type or name is not accepted here." };
   if (status === 507) return { kind: "fatal", message: "The computer is out of disk space (2 GiB must stay free). Free some space and retry." };
   if (status === 429) return { kind: "retry", wait: BUSY_WAIT_MS, message: "Too many uploads open on the server. Waiting for a free slot…" };
   if (status === 0 || status === 408 || status >= 500) return { kind: "retry", wait: backoffMs(attempt), message: status === 0 ? "Connection lost" : "Server error" };
@@ -113,7 +116,7 @@ export function classify(err: unknown, attempt: number): Verdict {
 }
 
 export function toStored(i: UploadItem): StoredItem {
-  return { id: i.id, name: i.name, size: i.size, lastModified: i.lastModified, uploadId: i.uploadId, finalName: i.finalName };
+  return { id: i.id, name: i.name, size: i.size, lastModified: i.lastModified, uploadId: i.uploadId, finalName: i.finalName, ...(i.dest && i.dest !== "raw" ? { dest: i.dest } : {}) };
 }
 
 type Listener = () => void;
@@ -157,8 +160,11 @@ export class UploadQueue {
   }
 
   // ----------------------------------------------------------------- actions ----
-  /** Adds the chosen files. A file matching a restored item (name+size+lastModified) resumes it. Returns how many were taken. */
-  add(files: Array<File | (Blob & { name: string; lastModified: number })>): number {
+  /**
+   * Adds the chosen files for `dest` (default raw). A file matching a restored item (name+size+lastModified) resumes it,
+   * into that item's own destination. Returns how many were taken.
+   */
+  add(files: Array<File | (Blob & { name: string; lastModified: number })>, dest: UploadDest = "raw"): number {
     let taken = 0;
     for (const f of files) {
       const meta = { name: f.name, size: f.size, lastModified: f.lastModified };
@@ -169,7 +175,7 @@ export class UploadQueue {
         this.set(waiting, { state: "queued", message: null });
         taken++;
       } else if (same.length === 0) {
-        this.items.push({ id: `u${Date.now().toString(36)}${(this.seq++).toString(36)}`, ...meta, file: f, state: "queued", offset: 0, speed: 0, message: null, attempt: 0, finalName: null });
+        this.items.push({ id: `u${Date.now().toString(36)}${(this.seq++).toString(36)}`, ...meta, file: f, state: "queued", offset: 0, speed: 0, message: null, attempt: 0, finalName: null, ...(dest !== "raw" ? { dest } : {}) });
         taken++;
       }
     }
@@ -267,7 +273,7 @@ export class UploadQueue {
         const signal = ctl.signal;
         try {
           if (needSession) {
-            const s = await this.transport.create({ path: this.projectPath, dest: "raw", name: it.name, size: it.size, lastModified: it.lastModified });
+            const s = await this.transport.create({ path: this.projectPath, dest: it.dest ?? "raw", name: it.name, size: it.size, lastModified: it.lastModified });
             needSession = false;
             this.set(it, { uploadId: s.uploadId, offset: s.offset, finalName: s.finalName });
           } else if (needStatus) {
@@ -360,7 +366,11 @@ export function browserStorage(projectPath: string): Storage {
       try {
         const raw = localStorage.getItem(storageKey(projectPath));
         const list = raw ? (JSON.parse(raw) as unknown) : [];
-        return Array.isArray(list) ? (list as StoredItem[]).filter((s) => s && typeof s.name === "string" && typeof s.size === "number" && typeof s.id === "string") : [];
+        return Array.isArray(list)
+          ? (list as StoredItem[])
+              .filter((s) => s && typeof s.name === "string" && typeof s.size === "number" && typeof s.id === "string")
+              .map((s) => (s.dest === "context" ? s : { ...s, dest: undefined }))
+          : [];
       } catch {
         return [];
       }

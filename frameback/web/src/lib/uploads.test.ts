@@ -61,6 +61,30 @@ describe("classify", () => {
 });
 
 describe("UploadQueue", () => {
+  it("BL-068: sends each item's destination; a restored context item keeps it", async () => {
+    const { t } = fakeServer(4);
+    const dests: string[] = [];
+    const create = t.create;
+    t.create = (req) => (dests.push(req.dest), create(req));
+    const mem = new Mem();
+    const q = new UploadQueue("p", t, mem, clock());
+    q.add([file(4, "voz.m4a")], "context");
+    q.add([file(4, "clip.mp4")]);
+    await until(() => q.getItems().every((i) => i.state === "done"));
+    expect(dests.sort()).toEqual(["context", "raw"]);
+    expect(q.getItems().find((i) => i.name === "voz.m4a")!.dest).toBe("context");
+
+    // after a reload: the stored context item resumes into contexto/ even if re-chosen from the raw picker
+    const mem2 = new Mem();
+    mem2.data = [{ id: "a", name: "memo.webm", size: 4, lastModified: 1, uploadId: "s9", dest: "context" }];
+    const { t: t2 } = fakeServer(4);
+    const q2 = new UploadQueue("p", t2, mem2, clock());
+    expect(q2.getItems()[0].dest).toBe("context");
+    q2.add([file(4, "memo.webm")]);
+    expect(q2.getItems()[0].dest).toBe("context");
+    expect(mem2.data[0]?.dest ?? "context").toBe("context");
+  });
+
   it("uploads in chunks and reports the final name", async () => {
     const { t, state } = fakeServer(10);
     const q = new UploadQueue("p", t, new Mem(), clock(), { chunk: 4 });

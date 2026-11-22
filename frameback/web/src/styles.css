@@ -1432,6 +1432,34 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .upq-status--error { color: var(--warn); opacity: 1; font-weight: 500; }
 .upq-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .upq-actions button { min-height: 44px; min-width: 88px; padding: 8px 16px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--bg-3); color: var(--text); font-weight: 600; }
+
+/* Add context for the agent (BL-068) */
+.ctx { gap: 14px; }
+.ctx-intro { margin: 0; font-size: 0.9rem; }
+.ctx-intro code { font-size: 0.85em; }
+.ctx-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 4px; border-radius: 12px; background: var(--bg-3); }
+.ctx-tab { min-height: 44px; border: 0; border-radius: 9px; background: transparent; color: var(--text-2); font-weight: 600; font-size: 0.95rem; }
+.ctx-tab[aria-selected="true"] { background: var(--bg-2); color: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); }
+.ctx-panel { min-height: 180px; }
+.ctx-form { display: grid; gap: 8px; }
+.ctx-label { font-size: 0.85rem; font-weight: 600; color: var(--text); }
+.ctx-text, .ctx-input { width: 100%; box-sizing: border-box; border: 1px solid var(--line-2); border-radius: 10px; background: var(--bg-1, var(--bg)); color: var(--text); padding: 10px 12px; font: inherit; font-size: 16px; }
+.ctx-text { resize: vertical; min-height: 96px; }
+.ctx-input { min-height: 44px; }
+.ctx-meta { margin: 0; font-size: 0.82rem; color: var(--text-3, var(--text-2)); }
+.ctx-meta--error, .ctx-error { color: var(--danger); }
+.ctx-error { margin: 0; padding: 10px 12px; border-radius: 10px; background: rgba(255, 90, 90, 0.08); font-size: 0.9rem; }
+.ctx-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ctx-done { display: grid; gap: 12px; }
+.ctx-done p { margin: 0; color: var(--ok, var(--text)); font-weight: 600; word-break: break-word; }
+.ctx-rec { display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
+.ctx-rec-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: #ff4d4d; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85); }
+.ctx-rec-dot--live { animation: ctx-pulse 1.2s ease-in-out infinite; box-shadow: none; }
+@keyframes ctx-pulse { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .ctx-rec-dot--live { animation: none; } }
+.ctx-recording, .ctx-recorded { display: grid; gap: 10px; }
+.ctx-timer { margin: 0; display: flex; align-items: center; gap: 10px; font-size: 1.4rem; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--text); }
+.ctx-audio { width: 100%; }
 .files--landscape .upq { max-height: 60vh; }
 /* BL-053: adopt the template dialog */
 .adopt { padding: 12px 16px 16px; display: grid; gap: 10px; }
