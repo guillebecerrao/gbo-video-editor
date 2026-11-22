@@ -4,7 +4,7 @@
  * The engine lives in lib/uploads.ts (one queue per project for the life of the page); this is only its view.
  * Owner / local only: FilesView never mounts it for reviewers, and it renders nothing for them either.
  */
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import type { Principal } from "@core/api";
 import { formatBytes, queueFor, type UploadItem } from "../lib/uploads";
 
@@ -15,6 +15,9 @@ export interface UploadQueueProps {
   principal?: Principal;
   /** called when a file finished: the Files list reloads so it shows up without a page refresh */
   onUploaded?: (finalName: string | null) => void;
+  /** BL-068: extra buttons in the bar ("Add context"); `lead` puts them before "Upload to raw" */
+  actions?: ReactNode;
+  lead?: boolean;
 }
 
 function eta(it: UploadItem): string {
@@ -30,12 +33,15 @@ function statusText(it: UploadItem): string {
     case "queued": return "Waiting for a free slot";
     case "uploading": return [`${formatBytes(it.offset)} of ${formatBytes(it.size)}`, it.speed ? `${formatBytes(it.speed)}/s` : "", eta(it)].filter(Boolean).join(" · ");
     case "paused": return `Paused at ${formatBytes(it.offset)} of ${formatBytes(it.size)}`;
-    case "done": return it.finalName && it.finalName !== it.name ? `Saved in raw/ as ${it.finalName}` : "Saved in raw/";
+    case "done": {
+      const where = it.dest === "context" ? "contexto/" : "raw/";
+      return it.finalName && it.finalName !== it.name ? `Saved in ${where} as ${it.finalName}` : `Saved in ${where}`;
+    }
     default: return it.message ?? "";
   }
 }
 
-export function UploadQueue({ projectPath, principal, onUploaded }: UploadQueueProps) {
+export function UploadQueue({ projectPath, principal, onUploaded, actions, lead }: UploadQueueProps) {
   const q = queueFor(projectPath);
   const items = useSyncExternalStore(q.subscribe, q.getItems, q.getItems);
   const input = useRef<HTMLInputElement>(null);
@@ -100,9 +106,11 @@ export function UploadQueue({ projectPath, principal, onUploaded }: UploadQueueP
   return (
     <section className="upq" aria-label="Upload to raw">
       <div className="upq-bar">
-        <button type="button" className="files-btn files-btn--primary upq-pick" onClick={pick}>
+        {lead && actions}
+        <button type="button" className={lead ? "files-btn upq-pick" : "files-btn files-btn--primary upq-pick"} onClick={pick}>
           Upload to raw
         </button>
+        {!lead && actions}
         {hasDone && (
           <button type="button" className="upq-link" onClick={() => q.clearDone()}>
             Clear finished

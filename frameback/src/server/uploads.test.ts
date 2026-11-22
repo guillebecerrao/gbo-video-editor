@@ -466,10 +466,9 @@ describe("confinement of the project path and the raw folder", () => {
     expect((await fs.lstat(rawDir)).isDirectory()).toBe(true);
   });
 
-  it("dest other than raw → 400; no root configured → 404 no_root", async () => {
+  it("dest other than raw/context → 400; no root configured → 404 no_root", async () => {
     const a = api((await local()).port);
-    expect((await a.create({ ...file("x.mp4", 1), dest: "context" })).status).toBe(400);
-    expect((await a.create({ ...file("x.mp4", 1), dest: "../final" })).status).toBe(400);
+    for (const dest of ["../final", "final", "contexto", "RAW", "", "context/../final"]) expect((await a.create({ ...file("x.mp4", 1), dest })).status, dest).toBe(400);
     const app = createApp({ registry: new Registry() });
     const server = http.createServer(app);
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));

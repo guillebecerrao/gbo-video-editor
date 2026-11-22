@@ -1,7 +1,7 @@
 /** Thin typed wrapper over the HTTP contract in src/core/api.ts. */
 import type {
   FilesListResponse, FilesSort, ApproveFinalPreview, ApproveFinalRequest, ApproveFinalResponse,
-  AdoptApplyRequest, AdoptApplyResponse, AdoptPlan, AdoptUndoRequest,
+  AdoptApplyRequest, AdoptApplyResponse, AdoptPlan, AdoptUndoRequest, ContextNoteRequest, ContextNoteResponse,
   Comment, CommentPatch, CreateCommentRequest, HumanStatus, OpenReviewRequest, OpenReviewResponse, ProjectDetail, ProjectsResponse, Review, ReviewBundle, ReviewPresence, ReviewSummary, ScriptVersionDoc, ScriptVersionList, VideoInfo, VideoStatus, Waveform,
 } from "@core/api";
 
@@ -73,6 +73,8 @@ export const api = {
   adoptPlan: (path: string) => request<AdoptPlanView>("POST", "/api/project/adopt/plan", { path }),
   adoptApply: (body: AdoptApplyRequest) => request<AdoptApplyResponse>("POST", "/api/project/adopt/apply", body),
   adoptUndo: (body: AdoptUndoRequest) => request<AdoptApplyResponse>("POST", "/api/project/adopt/undo", body),
+  /** EP-005 R4 (BL-068): a note or a list of links for the agent, into contexto/ (owner / local only). */
+  addContext: (body: ContextNoteRequest) => request<ContextNoteResponse>("POST", "/api/project/context", body),
   listReviews: () => request<ReviewSummary[]>("GET", "/api/reviews"),
   bundle: (rid: string) => request<ReviewBundle>("GET", r(rid)),
   scriptVersions: (rid: string) => request<ScriptVersionList>("GET", `${r(rid)}/script-versions`),
