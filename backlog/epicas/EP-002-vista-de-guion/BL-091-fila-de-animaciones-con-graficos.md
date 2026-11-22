@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: null
 padre: EP-002
-estado: en-curso
+estado: en-validacion
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -24,6 +24,8 @@ resultado: {senal: null, revisar: null, observado: null, experimento: null}   # 
 historial:
   - {estado: aprobado, fecha: 2026-11-22T18:41}
   - {estado: en-curso, fecha: 2026-11-22T18:41}
+  - {estado: en-revision, fecha: 2026-11-22T18:50}
+  - {estado: en-validacion, fecha: 2026-11-22T18:50, por: "orquestador: integrado 88e7371, tests y smoke verdes, Playwright bl091/bl079/mobr3/bl038r2"}
 ---
 
 ## Problema / intención
