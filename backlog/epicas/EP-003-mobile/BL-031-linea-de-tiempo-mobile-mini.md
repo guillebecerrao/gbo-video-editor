@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Guillermo"
 padre: EP-003
-estado: aprobado
+estado: en-curso
 creado: 2026-11-21
 actualizado: 2026-11-21
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -14,7 +14,7 @@ riesgo: null          # bajo | medio | alto
 puntaje: null
 toca: ["frameback/web/src/components/Timeline.tsx", "frameback/web/src/styles.css", "frameback/web/src/App.tsx", "frameback/web/src/lib/virtual.ts"]              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: [BL-027, BL-029]
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "bl031", worktree: "../gbo-video-editor-bl031", rama: "feat/bl-031-mobile-timeline"}
 lote: mobile-1
 trazabilidad: {objetivo: null, origen: "auditoría mobile + referentes, aprobado por Guillermo 2026-11-21", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -24,6 +24,7 @@ resultado: {senal: "Guillermo marca un rango preciso en un reel desde el teléfo
 historial:
   - {estado: propuesto, fecha: 2026-11-21T22:37}
   - {estado: aprobado, fecha: 2026-11-21T22:37, por: "Guillermo"}
+  - {estado: en-curso, fecha: 2026-11-21T22:50}
 ---
 
 ## Problema / intención
@@ -48,3 +49,4 @@ Ver `backlog/epicas/EP-003-mobile/AUDITORIA.md` (hallazgos y layout). Uso real: 
 ## Registro
 
 - 2026-11-21 — creado (auditoría mobile + referentes, aprobado por Guillermo 2026-11-21).
+- 2026-11-21 — se lanza en paralelo con BL-029: el componente mobile vive en el slot `m-timeline-slot` y declara su propio `touch-action`; dependencia de BL-029 relajada.
