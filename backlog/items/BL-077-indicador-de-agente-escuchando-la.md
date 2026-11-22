@@ -40,3 +40,4 @@ historial:
 ## Registro
 
 - 2026-11-22 — creado (Guillermo 2026-11-22: comentó en HelloWorld (0.2.0) y nadie lo atendía; no había watch y la interfaz no lo decía).
+- 2026-11-22 — evidencia relacionada (ministra): dos review.submitted que el watch sí emitió (cursor guardado pasó el seq) pero el agente no vio; un indicador de 'último evento leído por el agente' lo habría hecho visible.
