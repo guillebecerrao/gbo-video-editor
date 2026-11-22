@@ -625,8 +625,8 @@ export async function listComments(reviewDir: string, opts: { includeDeleted?: b
       /* skip unreadable / half-migrated file */
     }
   }
-  // comments anchored only to the script (no time) go last
-  const key = (c: Comment) => c.anchor.time?.start ?? Number.POSITIVE_INFINITY;
+  // general comments (scope "video", BL-080) go first; comments anchored only to the script (no time) go last
+  const key = (c: Comment) => (c.anchor.scope === "video" ? Number.NEGATIVE_INFINITY : c.anchor.time?.start ?? Number.POSITIVE_INFINITY);
   return out.sort((a, b) => key(a) - key(b) || a.id.localeCompare(b.id));
 }
 
@@ -702,6 +702,8 @@ export async function createComment(reviewDir: string, input: NewComment, opts: 
 /** Everything an agent needs to act on a single notification. */
 export function eventSummary(c: Comment): Record<string, unknown> {
   return {
+    /** "video" for a general comment about the whole video (BL-080: no time, no target), otherwise null */
+    scope: c.anchor.scope ?? null,
     time: c.anchor.time,
     region: c.anchor.region ?? null,
     entity: c.anchor.entity ?? null,

@@ -75,6 +75,21 @@ describe("frameback MCP server", () => {
     expect(out.lastSeq).toBe(3);
   });
 
+  it("general comments (BL-080): listed first with scope video, explicit in get_comment, wait_for_events and the instructions", async () => {
+    await S.createComment(dir, nc("timed", 2));
+    await S.createComment(dir, { anchor: { scope: "video" }, category: "pacing", body: "slow overall" });
+    expect(client.getInstructions()).toMatch(/scope \\?"video\\?".*WHOLE video/);
+    const out = (await call("frameback_get_review", { review: dir })).json();
+    expect(out.comments.map((c: { body: string; scope: string | null }) => [c.body, c.scope])).toEqual([["slow overall", "video"], ["timed", null]]);
+    const one = await call("frameback_get_comment", { review: dir, id: "c-0002" });
+    expect(one.json()).toMatchObject({ scope: "video", target: null, anchor: { scope: "video" } });
+    expect(one.content).toHaveLength(1);
+    const ev = (await call("frameback_wait_for_events", { review: dir, sinceSeq: 0, timeoutSec: 1 })).json();
+    expect(ev.events.find((e: { commentId?: string }) => e.commentId === "c-0002").data.scope).toBe("video");
+    const { tools } = await client.listTools();
+    expect(tools.find((t) => t.name === "frameback_wait_for_events")!.description).toContain('data.scope: "video"');
+  });
+
   it("returns the snapshot as image content", async () => {
     const c = await S.createComment(dir, nc("see frame"), { snapshot: JPEG });
     const { content } = await call("frameback_get_comment", { review: dir, id: c.id });

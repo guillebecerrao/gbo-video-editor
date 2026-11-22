@@ -231,3 +231,11 @@ describe("script selection -> highlight, time range and anchor", () => {
   });
 });
 
+
+describe("general comment anchor (BL-080)", () => {
+  it("a whole-video draft builds just {scope: video}, ignoring time, region and entity", () => {
+    const a = buildAnchor({ start: 3, end: 5, region: { shape: "point", x: 0.5, y: 0.5 }, entity: null, scope: "video", timeless: true }, 24, null);
+    expect(a).toEqual({ scope: "video" });
+    expect(suggestCategory({ start: 0, end: null, region: null, entity: null, scope: "video", timeless: true })).toBe("other");
+  });
+});

@@ -98,9 +98,14 @@ export function filterCounts(comments: Comment[]): Record<FilterId, number> {
   return out;
 }
 
-/** Comments anchored only to the script (no time) sort after all timed ones. */
+/** BL-080: a general comment about the whole video (anchor `scope: "video"`: no time, no target, no timeline marker). */
+export function isGeneral(c: Comment): boolean {
+  return c.anchor.scope === "video";
+}
+
+/** General comments (whole video) are pinned first; comments anchored only to the script (no time) sort after all timed ones. */
 export function sortByTime(comments: Comment[]): Comment[] {
-  const key = (c: Comment) => c.anchor.time?.start ?? Number.POSITIVE_INFINITY;
+  const key = (c: Comment) => (isGeneral(c) ? Number.NEGATIVE_INFINITY : c.anchor.time?.start ?? Number.POSITIVE_INFINITY);
   return [...comments].sort((a, b) => key(a) - key(b) || a.id.localeCompare(b.id));
 }
 

@@ -15,6 +15,8 @@ export interface Draft {
   target?: ScriptTarget | null;
   /** target without a place in the video (global item, omitted section): the anchor carries no time */
   timeless?: boolean;
+  /** BL-080: a general comment about the whole video; the anchor is just `{scope: "video"}` (no time, no target) */
+  scope?: "video" | null;
 }
 
 /** In/out marks set with I / O or by dragging the ruler; they become the comment's range. */
@@ -84,6 +86,7 @@ export function suggestCategory(draft: Omit<Draft, "id">): Category {
 }
 
 export function buildAnchor(draft: Omit<Draft, "id">, fps: number, timeline: Timeline | null): Anchor {
+  if (draft.scope === "video") return { scope: "video" };
   const target = draft.target ?? undefined;
   if (draft.timeless && target) return { target };
   const isRange = draft.end != null && draft.end > draft.start;

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Comment } from "@core/schema";
-import { filterCounts, hasUnansweredQuestion, isAnsweredWaiting } from "../lib/comments";
+import { filterCounts, hasUnansweredQuestion, isAnsweredWaiting, isGeneral } from "../lib/comments";
 import { formatTimecode } from "../lib/time";
 import { Modal } from "./Modal";
 import { SendIcon } from "./icons";
@@ -23,6 +23,9 @@ export function ProcessDialog({ comments, fps, onConfirm, onClose, onSeek }: {
     ["Already prepared by the agent", counts.prepared],
     ["Waiting on the agent", counts.needs_action],
   ];
+  // BL-080: general comments are sent like any other; say how many so the reviewer sees they count
+  const general = comments.filter(isGeneral).length;
+  if (general > 0) rows.splice(1, 0, ["About the whole video", general]);
 
   const confirm = async () => {
     setBusy(true);
@@ -47,7 +50,7 @@ export function ProcessDialog({ comments, fps, onConfirm, onClose, onSeek }: {
             <ul>
               {questions.slice(0, 5).map((c) => (
                 <li key={c.id}>
-                  <button className="link mono" onClick={() => { if (c.anchor.time) onSeek(c.anchor.time.start); onClose(); }}>{formatTimecode(c.anchor.time?.start ?? 0, fps)}</button>{" "}
+                  <button className="link mono" onClick={() => { if (c.anchor.time) onSeek(c.anchor.time.start); onClose(); }}>{isGeneral(c) ? "Whole video" : formatTimecode(c.anchor.time?.start ?? 0, fps)}</button>{" "}
                   {c.body.length > 70 ? `${c.body.slice(0, 70)}…` : c.body}
                 </li>
               ))}

@@ -126,6 +126,8 @@ Other events:
 - Act only on comments whose human status is `open` or `reopened`.
 - Batch renders: one render per submitted review, not one per comment.
 - Keep replies to one or two short sentences; the reviewer is mid-review.
+- A comment with `anchor.scope: "video"` (event `data.scope: "video"`, `whole-video` in text output) is a **general
+  comment about the whole video**: it has no time or target; treat it as a note on the whole cut (pace, tone, music…).
 - Times are seconds in the **reviewed video** (output time). Map back to sources through the timeline/EDL
   (`frameback timeline <video> --json`) or the comment's `anchor.source` / `anchor.entity`.
 - `--state closed` only when the user says the review is finished.

@@ -8,7 +8,8 @@
  *   4. `frameback update` an agent status and read it back through the API
  *   5. the agent writes a script change proposal with the CLI; the reviewer accepts it over HTTP; watch sees
  *      comment.proposal_accepted before review.submitted
- *   6. open a copied `_v2` file (script v2, same ids): both comments are carried, the script one by target
+ *   6. a general comment about the whole video (`anchor.scope: "video"`, BL-080): watch sees data.scope, `list` prints whole-video
+ *   7. open a copied `_v2` file (script v2, same ids): all comments are carried, the script one by target, the general one intact
  *
  * FRAMEBACK_SMOKE_PORT picks the port (default: a free one).
  * Exits 0 on PASS, 1 on FAIL.
@@ -163,6 +164,16 @@ async function main() {
   await waitFor(() => events.some((e) => e.type === "comment.created" && e.commentId === scriptComment.id), "script comment on watch");
   check("watch --json shows the target", events.find((e) => e.commentId === scriptComment.id).data.target?.quote === quote);
 
+  // BL-080: a general comment about the whole video (no time, no target, no snapshot)
+  const generalComment = await api(base, "POST", `/api/reviews/${rid}/comments`, {
+    comment: { anchor: { scope: "video" }, category: "pacing", body: "Smoke test: the whole video drags." },
+  });
+  check("general comment (scope video) created without time or snapshot", JSON.stringify(generalComment.anchor) === '{"scope":"video"}' && !generalComment.snapshot);
+  await waitFor(() => events.some((e) => e.type === "comment.created" && e.commentId === generalComment.id), "general comment on watch");
+  check("watch --json shows data.scope = video", events.find((e) => e.commentId === generalComment.id).data.scope === "video");
+  const listed = (await fb("list", v1)).stdout;
+  check("`frameback list` prints the general comment first as whole-video", /^c-0003 {2}whole-video/m.test(listed) && listed.indexOf("c-0003") < listed.indexOf("c-0001"), listed);
+
   await fb("update", v1, comment.id, "--status", "prepared", "--plan", "smoke plan", "--reply", "smoke reply");
   const afterUpdate = (await api(base, "GET", `/api/reviews/${rid}/comments`)).find((c) => c.id === comment.id);
   check("agent update is visible through the API", afterUpdate?.agent.status === "prepared" && afterUpdate.agent.plan === "smoke plan");
@@ -190,7 +201,7 @@ async function main() {
   await fb("open", v2, "--no-open", "--port", String(port));
   const carried = await waitFor(async () => {
     const list = await api(base, "GET", "/api/reviews/final_smoke_v2/comments");
-    return list.length >= 2 ? list : null;
+    return list.length >= 3 ? list : null;
   }, "carried comments on v2");
   const first = carried.find((c) => c.carriedFrom?.id === comment.id);
   check("v2 carries the comment for verification", first?.human.status === "open");
@@ -199,6 +210,12 @@ async function main() {
     "v2 carries the script comment by target (script v2)",
     byTarget?.carriedFrom?.remap?.method === "target" && byTarget.anchor.target?.scriptVersion === 2 && byTarget.anchor.target?.quote === quote,
     JSON.stringify(byTarget?.carriedFrom),
+  );
+  const carriedGeneral = carried.find((c) => c.carriedFrom?.id === generalComment.id);
+  check(
+    "v2 carries the general comment with its anchor intact (identity / exact)",
+    JSON.stringify(carriedGeneral?.anchor) === '{"scope":"video"}' && carriedGeneral.carriedFrom.remap?.method === "identity" && carriedGeneral.carriedFrom.remap?.status === "exact",
+    JSON.stringify(carriedGeneral),
   );
 }
 
