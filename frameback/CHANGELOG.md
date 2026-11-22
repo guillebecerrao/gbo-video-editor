@@ -21,6 +21,10 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Fixed
 
+- Two Frameback servers on the same host (e.g. `:4748` and `:4749` over Tailscale) no longer overwrite each other's
+  access cookies (BL-084): opening the link of one used to make the other answer 401 ("This review is private"), clear
+  the cookie and count a failed attempt. Cookie names now carry a random per-process id (`frameback_owner_<id>`,
+  `frameback_key_<id>`); cookies of another server are ignored. Flags, expiry and rate limiting are unchanged.
 - Version chain after `deliver.py` archives the previous version into `entregas/anteriores/` (BL-074, BL-075): a dead
   `nextVideo` and the script-versions chain are re-resolved by name (`parseAssetName`, adjacent version) across
   `entregas/`, `entregas/anteriores/` and the current folder, confined to the project root with `safeResolve`. The repaired

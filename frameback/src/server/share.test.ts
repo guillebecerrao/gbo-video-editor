@@ -15,6 +15,7 @@ import {
   newShareKey,
   parseShareTtl,
   planNetwork,
+  shareCookieName,
   remoteAllowed,
   shareBindConflict,
   type ShareNetwork,
@@ -67,7 +68,7 @@ const local = (s: RunningServer) => ({ Host: `127.0.0.1:${s.port}` });
 
 /** A peer coming through a local proxy (`tailscale serve` style): loopback socket, foreign Host, with the key cookie. */
 function proxied(s: RunningServer) {
-  const cookie = `frameback_key=${s.share!.key}`;
+  const cookie = `${shareCookieName(s.share!)}=${s.share!.key}`;
   return (p: string, o: { method?: string; json?: unknown; headers?: Record<string, string> } = {}) =>
     raw(
       s.port,
@@ -124,7 +125,7 @@ describe("S1 · remote allowlist (peer with a valid key)", () => {
     const id = (JSON.parse(created.body) as { id: string }).id;
     expect((await send(`/api/reviews/${rid}/comments/${id}`, { method: "PATCH", json: { body: "tighter" } })).status).toBe(200);
     expect((await send(`/api/reviews/${rid}/comments/${id}/thread`, { method: "POST", json: { text: "and here" } })).status).toBe(200);
-    const snap = await raw(s.port, `/api/reviews/${rid}/comments/${id}/snapshot`, { Host: TS_NAME, Cookie: `frameback_key=${s.share!.key}`, "Content-Type": "image/jpeg" }, { method: "PUT", body: JPEG });
+    const snap = await raw(s.port, `/api/reviews/${rid}/comments/${id}/snapshot`, { Host: TS_NAME, Cookie: `${shareCookieName(s.share!)}=${s.share!.key}`, "Content-Type": "image/jpeg" }, { method: "PUT", body: JPEG });
     expect(snap.status).toBe(200);
     expect((await send(`/media/${rid}/snapshots/${id}.jpg`)).status).toBe(200);
     expect((await send(`/api/reviews/${rid}/comments`)).status).toBe(200);
@@ -373,7 +374,7 @@ describe.skipIf(!lan)("S8 · a real peer on this machine's LAN address", () => {
     expect(s.share!.listening).toEqual(["127.0.0.1", lan]);
     expect((await raw(s.port, "/api/reviews", host, { via: lan })).status).toBe(401);
     expect((await raw(s.port, `/?r=${rid}&key=${s.share!.key}`, host, { via: lan })).status).toBe(302);
-    const Cookie = `frameback_key=${s.share!.key}`;
+    const Cookie = `${shareCookieName(s.share!)}=${s.share!.key}`;
     expect((await raw(s.port, `/api/reviews/${rid}`, { ...host, Cookie }, { via: lan })).status).toBe(200);
     expect((await raw(s.port, `/media/${rid}/video`, { ...host, Cookie, Range: "bytes=0-9" }, { via: lan })).status).toBe(206);
     const post = await raw(s.port, "/api/reviews", { ...host, Cookie, "Content-Type": "application/json" }, { via: lan, method: "POST", body: JSON.stringify({ video: "/etc/hosts" }) });

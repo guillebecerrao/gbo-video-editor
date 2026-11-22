@@ -76,15 +76,20 @@ How it is enforced:
   response, of `review/`, events or logs. `frameback open --share` attaching to a running server cannot reprint it.
   Tests assert that the owner key is absent from stdout, `/api/share` and every other response, and that
   `serve --share` prints the owner link on stderr only.
-  Opening the owner link answers a small page that sets the `frameback_owner` cookie (**HttpOnly, SameSite=Strict**,
+  Opening the owner link answers a small page that sets the `frameback_owner_<id>` cookie (**HttpOnly, SameSite=Strict**,
   `Max-Age` = what is left of the TTL) and moves on to the same URL without the key. It is not a 302 on purpose: a
   `Strict` cookie is not sent on a redirect chain that started on another site (a link tapped in a chat app), so a
   redirect would loop into 401; the page's own refresh is a same-site navigation. An owner link also upgrades a browser
   that holds a reviewer cookie. The owner is still a remote peer: no absolute paths, `no-store`, redacted errors, and a
   request relayed by a local proxy with the owner cookie is the owner, never the trusted local client. EP-005 replaces
   this per-process key with paired, revocable devices.
-- **Keys are not interchangeable.** The reviewer key works only in `frameback_key`, the owner key only in
-  `frameback_owner`. An owner cookie that does not match (forged, or left over from an earlier run) counts as a failed
+- **Cookie names are per server (BL-084).** Cookies ignore ports, so the names carry a random per-process id:
+  `frameback_key_<id>` (reviewer) and `frameback_owner_<id>` (owner). Two servers on one host (`:4748`, `:4749`) keep
+  separate cookies and no longer overwrite each other. A cookie with another name (another server, or an earlier run of
+  this one) is ignored: not cleared, not counted as a failed attempt. The id is public and not a secret; it is random
+  rather than the port because a published container port or a proxy can put two servers on the same inner port.
+- **Keys are not interchangeable.** The reviewer key works only in `frameback_key_<id>`, the owner key only in
+  `frameback_owner_<id>`. An owner cookie with this server's name that does not match (forged) counts as a failed
   attempt and is cleared; if the request also carries a valid reviewer cookie it continues as the reviewer, never as
   the owner. All key comparisons are constant time over SHA-256 digests (neither content nor length leaks).
 - **Allowlist.** Reviewer requests may only reach the review routes listed in `src/server/share.ts` (`remoteAllowed`);
