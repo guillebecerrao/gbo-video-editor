@@ -168,7 +168,14 @@ export interface SelectionTarget {
   selection?: TimeSpan;
   /** the selection crossed fields or sections and was cut to where it started */
   clipped: boolean;
+  /** what to highlight (Frameback's own highlight, independent of the native selection) */
+  highlight: Highlight;
 }
+
+/** The stretch of script text the Frameback highlight covers: transcript words (display indexes) or text offsets. */
+export type Highlight =
+  | { kind: "transcript"; id: string; g0: number; g1: number }
+  | { kind: "text"; id: string; field: "title" | "purpose" | "text"; start: number; end: number };
 
 const ELEMENT = 1, TEXT = 3;
 const isEl = (n: NodeLike | null | undefined): n is NodeLike => !!n && n.nodeType === ELEMENT;
@@ -261,25 +268,35 @@ export function selectionTarget(range: RangeLike, words: WordsLike, script: Scri
     else last = lastWordOf(a);
     if (!first || !last) return null;
     const g0 = Number(first.dataset!.w), g1 = Number(last.dataset!.w);
-    if (!Number.isFinite(g0) || !Number.isFinite(g1) || g1 < g0) return null;
-    let quote = "";
-    let gEnd = g0;
-    for (let g = g0; g <= g1; g++) {
-      const next = quote ? `${quote} ${words.text[g]}` : words.text[g];
-      if (next.length > SCRIPT_LIMITS.quote) break;
-      quote = next;
-      gEnd = g;
-    }
-    if (!quote) return null;
-    let s = words.start[g0], e = words.end[gEnd];
-    if (e < s) [s, e] = [e, s];
-    return {
-      target: { kind: "transcript", id, quote, label, scriptVersion },
-      selection: { start: s, end: e > s ? e : null },
-      clipped: !sameSection,
-    };
+    return transcriptSelection(words, script, auto, id, g0, g1, !sameSection);
   }
   return null;
+}
+
+/**
+ * A run of transcript words [g0, g1] (display indexes, inclusive) of section `id` as a comment target: the quote (capped
+ * at SCRIPT_LIMITS.quote), the span from the first word's start to the last word's end, and the highlight to draw.
+ * Shared by the mouse selection (DOM range -> words) and the touch selection (long-press + drag over words).
+ */
+export function transcriptSelection(words: WordsLike, script: Script, auto: boolean, id: string, g0: number, g1: number, clipped = false): SelectionTarget | null {
+  if (!Number.isFinite(g0) || !Number.isFinite(g1) || g1 < g0 || g0 < 0 || g1 >= words.text.length) return null;
+  let quote = "";
+  let gEnd = g0;
+  for (let g = g0; g <= g1; g++) {
+    const next = quote ? `${quote} ${words.text[g]}` : words.text[g];
+    if (next.length > SCRIPT_LIMITS.quote) break;
+    quote = next;
+    gEnd = g;
+  }
+  if (!quote) return null;
+  let s = words.start[g0], e = words.end[gEnd];
+  if (e < s) [s, e] = [e, s];
+  return {
+    target: { kind: "transcript", id, quote, label: targetLabel(script, "transcript", id), scriptVersion: auto ? null : script.version },
+    selection: { start: s, end: e > s ? e : null },
+    clipped,
+    highlight: { kind: "transcript", id, g0, g1: gEnd },
+  };
 }
 
 function lastWordOf(root: NodeLike): NodeLike | null {
@@ -300,5 +317,6 @@ function finishText(p: { id: string; field: "title" | "purpose" | "text"; full: 
   return {
     target: { kind: "text", id: p.id, field: p.field, quote: p.full.slice(start, end), offsets: { start, end }, label: p.label, scriptVersion: p.scriptVersion },
     clipped: p.clipped,
+    highlight: { kind: "text", id: p.id, field: p.field, start, end },
   };
 }

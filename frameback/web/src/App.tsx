@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ReviewBundle, ReviewSummary, Waveform } from "@core/api";
 import type { Comment, CommentPatch, HumanStatus, Review, ScriptTarget, TimeSpan, TimelineItem } from "@core/schema";
 import { resolveTargetTime } from "@core/script";
@@ -27,6 +27,7 @@ import { isAdjustingRegion, regionPhase, type RegionEvent, type RegionPhase } fr
 import { useLayoutState } from "./hooks/useLayoutState";
 import { ScriptPane } from "./components/ScriptPane";
 import { commentOnScriptSelection } from "./lib/script-selection";
+import { getHighlightState, subscribeHighlight, unlockHighlight } from "./lib/script-highlight";
 import type { ScriptFocus } from "./components/ScriptComments";
 import { resolveScriptDoc } from "./lib/script-view";
 import { SplitLayout } from "./components/SplitLayout";
@@ -34,6 +35,8 @@ import type { SheetSnap } from "./lib/sheet";
 import { FALLBACK_FPS, frameCenter, frameIndex } from "./lib/time";
 
 const NO_MARKS: Marks = { in: null, out: null };
+/** A fragment of the script text (written script or transcript words): its composer is anchored under the highlight. */
+const isFragment = (t: ScriptTarget | null | undefined) => t?.kind === "text" || t?.kind === "transcript";
 const TL_HEIGHT_KEY = "frameback.timelineHeight";
 
 /** Height a timeline needs to show every lane, capped to a share of the window. */
@@ -198,7 +201,8 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
       setSheetTab("comments");
       setSheetSnap((s) => (s === "peek" ? "half" : s));
     }
-    setDrawerOpen(true);
+    // a fragment of the script gets its own card under the highlighted text: the comments drawer would cover the script
+    if (mobile || !isFragment(patch.target)) setDrawerOpen(true);
     rdo("comment");
     setDraft((d) => {
       if (d) return { ...d, ...patch };
@@ -219,6 +223,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   };
 
   const cancelComposing = () => {
+    unlockHighlight();
     draftBody.current = "";
     setDraft(null);
     setMarks(NO_MARKS);
@@ -440,8 +445,14 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // Frameback's highlight of script text (live selection, touch selection, or the fragment being commented) and the
+  // time it covers: shown on the timeline while selecting and composing, like a range comment
+  const scriptSpan = useSyncExternalStore(subscribeHighlight, () => getHighlightState().span, () => null);
+  const draftTarget = draft?.target ?? null;
+  useEffect(() => { if (!isFragment(draftTarget)) unlockHighlight(); }, [draftTarget]);
   const selection = draft
     ? { start: draft.start, end: draft.end }
+    : scriptSpan ? { start: scriptSpan.start, end: scriptSpan.end ?? null }
     : marks.in != null ? { start: marks.in, end: marks.out }
     : marks.out != null ? { start: marks.out, end: null } : null;
 
@@ -458,6 +469,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
         onCancel={cancelComposing}
         onBody={setBody}
         compact={mobile}
+        floating={!mobile && isFragment(draft.target)}
         minimized={mobile && rphase === "minimized"}
         onMinimize={() => rdo("minimize")}
         onRestore={() => rdo("restore")}
@@ -465,6 +477,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
         onNudge={seek}
       />
     );
+  const floatingComposer = !mobile && editable && draft && isFragment(draft.target);
 
   const commentsPanel = (
     <CommentsPanel
@@ -473,7 +486,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
       fps={fps}
       state={review.state}
       focusId={focusId}
-      composer={mobile && editable ? null : composer}
+      composer={(mobile && editable) || floatingComposer ? null : composer}
       hideResolvedOnTimeline={hideResolved}
       onHideResolvedOnTimeline={setHideResolved}
       draftId={editable && draft ? draft.id : null}
@@ -602,6 +615,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
           </div>
         </>
       )}
+      {floatingComposer && composer}
       {showProcess && <ProcessDialog comments={comments} fps={fps} onConfirm={submit} onClose={() => setShowProcess(false)} onSeek={seek} />}
       {showHelp && <HelpOverlay onClose={() => setShowHelp(false)} />}
     </div>

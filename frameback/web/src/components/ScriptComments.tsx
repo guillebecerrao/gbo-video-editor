@@ -1,4 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
+import { resolveTargetTime } from "@core/script";
+import { getHighlightState, getTouchResult, hasTouchHighlight, lockHighlight, setLiveHighlight, setTouchHighlight, subscribeHighlight } from "../lib/script-highlight";
 import { createPortal } from "react-dom";
 import type { Comment, ScriptTarget, TimeSpan } from "@core/schema";
 import { registerSelectionComment } from "../lib/script-selection";
@@ -88,15 +90,19 @@ export function Proposals({ k }: { k: string }) {
 
 // ------------------------------------------------------------------ selection ----
 
-interface Pending { result: SelectionTarget; x: number; y: number }
+interface Pending { result: SelectionTarget; x: number; y: number; touch: boolean }
 
-const coarse = () => { try { return matchMedia("(pointer: coarse)").matches; } catch { return false; } };
 
 /**
- * Floating "Comment on selection" button. It follows the current text selection inside the script scroller:
- * a fragment of the written script, or whole words of the transcript. On touch the system selection (long-press)
- * provides the handles and callout; the button sits below the selection so it does not fight the callout.
- * Pressing it must not collapse the selection first, and the target is captured when the selection settles.
+ * Floating "Comment on selection" button, and Frameback's own highlight of what is selected.
+ *
+ * Mouse: follows the native selection inside the script scroller (a fragment of the written script, or whole words of
+ * the transcript). While selecting, the words are drawn with Frameback's highlight and the time they cover is shown on
+ * the timeline; pressing the button (or C) locks that highlight so it survives the native selection collapsing when
+ * focus moves into the composer. Pressing must not collapse the selection first, and the target is captured when the
+ * selection settles.
+ * Touch: the selection is Frameback's (`useTouchSelection`: long-press + drag, tap to move the end); this bar offers
+ * Comment and Cancel below the highlighted words.
  */
 export function SelectionAffordance({ scroller, view }: { scroller: RefObject<HTMLDivElement | null>; view: ScriptView }) {
   const ctx = useScriptComments();
@@ -104,71 +110,124 @@ export function SelectionAffordance({ scroller, view }: { scroller: RefObject<HT
   const ref = useRef<Pending | null>(null);
   ref.current = pending;
   const timer = useRef(0);
+  const raf = useRef(0);
   /** a press on the button is in flight: the selection collapsing under the finger must not unmount it first */
   const pressed = useRef(0);
+  const hl = useSyncExternalStore(subscribeHighlight, getHighlightState, getHighlightState);
+
+  const nativeResult = useCallback((): { result: SelectionTarget; range: Range } | null => {
+    const sc = scroller.current;
+    const sel = window.getSelection();
+    if (!sc || !sel || sel.rangeCount === 0 || sel.isCollapsed || sc.clientHeight === 0) return null;
+    const range = sel.getRangeAt(0);
+    if (!sc.contains(range.commonAncestorContainer) && !sc.contains(range.startContainer)) return null;
+    const result = selectionTarget(range as unknown as RangeLike, view.words, view.script, view.auto);
+    return result ? { result, range } : null;
+  }, [scroller, view]);
+
+  /** the highlight and its timeline span follow the native selection immediately (no debounce) */
+  const trackLive = useCallback(() => {
+    raf.current = 0;
+    if (hasTouchHighlight()) return;
+    const r = nativeResult();
+    if (!r) { setLiveHighlight(null, null); return; }
+    const span = resolveTargetTime(view.script, r.result.target, { selection: r.result.selection ?? null });
+    setLiveHighlight(r.result.highlight, span);
+  }, [nativeResult, view]);
 
   const measure = useCallback(() => {
     if (performance.now() - pressed.current < 800) return;
+    if (hasTouchHighlight()) return;
     const sc = scroller.current;
-    const sel = window.getSelection();
-    if (!sc || !sel || sel.rangeCount === 0 || sel.isCollapsed || sc.clientHeight === 0) { setPending(null); return; }
-    const range = sel.getRangeAt(0);
-    if (!sc.contains(range.commonAncestorContainer) && !sc.contains(range.startContainer)) { setPending(null); return; }
-    const result = selectionTarget(range as unknown as RangeLike, view.words, view.script, view.auto);
-    if (!result) { setPending(null); return; }
-    const rects = range.getClientRects();
-    const r = rects.length ? rects[rects.length - 1] : range.getBoundingClientRect();
+    const r = nativeResult();
+    if (!sc || !r) { setPending(null); return; }
+    const rects = r.range.getClientRects();
+    const rect = rects.length ? rects[rects.length - 1] : r.range.getBoundingClientRect();
     const box = sc.getBoundingClientRect();
-    if (r.bottom < box.top || r.top > box.bottom) { setPending(null); return; }
-    setPending({ result, x: Math.min(Math.max(r.right, box.left + 90), box.right - 8), y: coarse() ? r.bottom + 34 : r.bottom + 8 });
-  }, [scroller, view]);
+    if (rect.bottom < box.top || rect.top > box.bottom) { setPending(null); return; }
+    setPending({ result: r.result, touch: false, x: Math.min(Math.max(rect.right, box.left + 90), box.right - 8), y: rect.bottom + 8 });
+  }, [scroller, nativeResult]);
 
   useEffect(() => {
-    const onChange = () => { window.clearTimeout(timer.current); timer.current = window.setTimeout(measure, 120); };
+    const onChange = () => {
+      if (!raf.current) raf.current = requestAnimationFrame(trackLive);
+      window.clearTimeout(timer.current); timer.current = window.setTimeout(measure, 120);
+    };
     document.addEventListener("selectionchange", onChange);
     const sc = scroller.current;
     sc?.addEventListener("scroll", onChange, { passive: true });
-    return () => { document.removeEventListener("selectionchange", onChange); sc?.removeEventListener("scroll", onChange); window.clearTimeout(timer.current); };
-  }, [measure, scroller]);
+    return () => {
+      document.removeEventListener("selectionchange", onChange); sc?.removeEventListener("scroll", onChange);
+      window.clearTimeout(timer.current); cancelAnimationFrame(raf.current); raf.current = 0;
+      setLiveHighlight(null, null);
+    };
+  }, [measure, trackLive, scroller]);
+
+  // touch selection: the bar sits under the last highlighted word, re-measured as the pane scrolls
+  useEffect(() => {
+    if (hl.phase !== "touch") return;
+    const sc = scroller.current;
+    const place = () => {
+      const result = getTouchResult();
+      const h = getHighlightState().highlight;
+      if (!sc || !result || !h || h.kind !== "transcript") { setPending(null); return; }
+      const last = sc.querySelector<HTMLElement>(`[data-w="${h.g1}"]`);
+      const first = sc.querySelector<HTMLElement>(`[data-w="${h.g0}"]`);
+      const box = sc.getBoundingClientRect();
+      const el = last ?? first;
+      if (!el) { setPending(null); return; }
+      const r = el.getBoundingClientRect();
+      if (r.bottom < box.top || r.top > box.bottom) { setPending(null); return; }
+      setPending({ result, touch: true, x: Math.min(Math.max(r.right, box.left + 150), box.right - 8), y: r.bottom + 40 });
+    };
+    place();
+    sc?.addEventListener("scroll", place, { passive: true });
+    window.addEventListener("resize", place);
+    return () => { sc?.removeEventListener("scroll", place); window.removeEventListener("resize", place); };
+  }, [hl, scroller]);
+  useEffect(() => { if (hl.phase !== "touch" && ref.current?.touch) setPending(null); }, [hl.phase]);
 
   const act = useCallback(() => {
     const p = ref.current;
     if (!p || !ctx || ctx.readOnly) return;
+    lockHighlight(); // before the native selection goes away: the highlight stays until sent or cancelled
     window.getSelection()?.removeAllRanges();
     setPending(null);
+    if (p.touch) setTouchHighlight(null, null);
     ctx.onComment(p.result.target, p.result.selection ?? null);
   }, [ctx]);
+  const cancelTouch = useCallback(() => { setTouchHighlight(null, null); setPending(null); }, []);
 
   // C comments on the selection (App's key handler asks here first; with nothing selected it comments at the playhead)
   useEffect(() => registerSelectionComment(() => {
     if (ctx?.readOnly) return false;
-    const sc = scroller.current;
-    const sel = window.getSelection();
-    if (!sc || !ctx || !sel || sel.rangeCount === 0 || sel.isCollapsed || sc.clientHeight === 0) return false;
-    const range = sel.getRangeAt(0);
-    if (!sc.contains(range.commonAncestorContainer) && !sc.contains(range.startContainer)) return false;
-    const result = selectionTarget(range as unknown as RangeLike, view.words, view.script, view.auto);
-    if (!result) return false;
-    sel.removeAllRanges();
+    if (!ctx) return false;
+    const touchResult = hasTouchHighlight() ? getTouchResult() : null;
+    const r = touchResult ?? nativeResult()?.result ?? null;
+    if (!r) return false;
+    lockHighlight();
+    window.getSelection()?.removeAllRanges();
     setPending(null);
-    ctx.onComment(result.target, result.selection ?? null);
+    if (touchResult) setTouchHighlight(null, null);
+    ctx.onComment(r.target, r.selection ?? null);
     return true;
-  }), [ctx, scroller, view]);
+  }), [ctx, nativeResult]);
 
   if (!pending || !ctx || ctx.readOnly) return null;
-  const { result, x, y } = pending;
+  const { result, x, y, touch } = pending;
   const width = typeof window === "undefined" ? 1000 : window.innerWidth;
   return createPortal(
-    <div className="sp-selbar" role="group" aria-label="Selection" style={{ left: Math.min(x, width - 12), top: y }}>
+    <div className={`sp-selbar${touch ? " touch" : ""}`} role="group" aria-label="Selection" style={{ left: Math.min(x, width - 12), top: y }}>
       <button
         type="button" className={`btn small primary sp-selbtn${ctx.editable ? "" : " locked"}`}
         onPointerDown={(e) => { pressed.current = performance.now(); if (e.pointerType === "mouse") e.preventDefault(); }}
         onMouseDown={(e) => e.preventDefault()}
         onClick={act}
       >
-        <CommentIcon />Comment on selection
+        <CommentIcon />{touch ? "Comment" : "Comment on selection"}
       </button>
-      {result.clipped && <span className="sp-selnote">Cut to where it starts</span>}
+      {touch && <button type="button" className="btn small sp-selcancel" onClick={cancelTouch} aria-label="Cancel selection">Cancel</button>}
+      {!touch && result.clipped && <span className="sp-selnote">Cut to where it starts</span>}
     </div>,
     document.body,
   );
