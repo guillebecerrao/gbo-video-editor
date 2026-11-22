@@ -1,0 +1,43 @@
+---
+id: BL-085
+titulo: "Inicio reconoce proyectos antiguos con raw/ y edit/ aunque no tengan brief.md (HelloWorld no aparece)"
+tipo: fix
+via: evidencia
+acepta: null
+padre: EP-006
+estado: propuesto
+creado: 2026-11-22
+actualizado: 2026-11-22
+valor: {estrategico: null, urgencia: null, habilita: null}
+tamano: null          # XS | S | M | L
+riesgo: null          # bajo | medio | alto
+puntaje: null
+toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+depende_de: []
+asignacion: {carril: null, agente: null, worktree: null, rama: null}
+lote: null
+trazabilidad: {objetivo: null, origen: "orquestador 2026-11-22: HelloWorld-Frameback no aparece en Projects del 4749", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
+retrabajos: 0
+prs: []
+release: null
+resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+historial:
+  - {estado: propuesto, fecha: 2026-11-22T17:40}
+---
+
+## Problema / intención
+
+## Resultado esperado
+
+## Criterios de aceptación
+
+- [ ]
+
+## Fuera de alcance
+
+## Preguntas abiertas
+
+## Registro
+
+- 2026-11-22 — creado (orquestador 2026-11-22: HelloWorld-Frameback no aparece en Projects del 4749).
+- 2026-11-22 — causa: la heurística de discover exige un archivo de HEURISTIC_FILES (brief.md…) además de una carpeta de HEURISTIC_DIRS; HelloWorld tiene raw/ y edit/ pero no brief.md.
