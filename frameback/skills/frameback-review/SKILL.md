@@ -98,6 +98,32 @@ Other events:
 | `comment.human_status` | `reopened` means the earlier fix was not accepted: treat like a new comment. `verified`/`resolved_by_human`: nothing to do. |
 | `comment.proposal_accepted` | The reviewer accepted your script change proposal (`data.revision`, `before` → `after`). Record it in the **next** script version as an `active` decision with `origin: {review, comment}` (and apply the text change there). Never edit the frozen script. |
 | `review.state` with `reopened: true` | The reviewer added more feedback after submitting: go back to triage, render later. |
+| `thread.message` (author `human`) with `data.about` | The reviewer answered about one file you attached (`data.about.path`, relative to `attachmentsRoot` of `show --json`): e.g. "I'll keep B". Continue from that file. |
+
+## 2b. Deliver files in the thread (prototypes, variations, drafts)
+
+When the reviewer asks for options ("show me two versions of the lower third", "try three covers"), **never answer with
+local paths in the text**: they may be on their phone or another computer. Attach the files to the reply; Frameback
+shows them as thumbnails in the thread (a compare grid when there are several), the reviewer opens each one in the
+preview (download / save to phone) and answers about one of them.
+
+```sh
+frameback reply <video> <id> "Two options for the lower third: which one?" --ask \
+  --attach edit/variaciones/lt_a.png --label "A · warm" \
+  --attach edit/variaciones/lt_b.png --label "B · more contrast"
+# no comment to answer (you deliver something on your own):
+frameback reply <video> --general "Three cover options for the next version" --attach covers/a.jpg --attach covers/b.jpg --attach covers/c.jpg
+```
+
+- Files must be inside the project folder (where `proyecto.json` is; for a loose video, the video's folder) and not
+  hidden (no dot-files, no `review/` internals, no sidecars). Paths: relative to that folder, relative to your current
+  directory, or absolute. Up to 12 per message; `--label` captions the `--attach` at the same position.
+- Images (`png/jpg/webp/gif`), short videos (`mp4/mov/webm`), text (`md/txt/srt`) preview inline; PDF, SVG and the rest
+  are offered as downloads. Render a PNG/JPG or a short MP4 when you want the reviewer to SEE it.
+- MCP: `frameback_reply` with `attachments: [{path, label}]` (and `general: true` instead of `id`).
+- `--ask` when you need their choice; without it the message is informative ("here is the B-roll I used").
+- Their answer arrives as `thread.message` (author `human`) with `data.about = {path, label}` when they answered from
+  a file's preview.
 
 ## 3. When the review is submitted (`review.submitted`)
 

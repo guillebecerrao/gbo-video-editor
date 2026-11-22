@@ -225,6 +225,32 @@ describe("agent commands", () => {
     expect(JSON.parse(run("export", video, "--format", "json").stdout).comments).toHaveLength(1);
   });
 
+  it("reply --attach delivers files, --general opens a message of the agent's own (BL-089)", async () => {
+    const { dir } = await S.openReview(video);
+    await S.createComment(dir, nc("two options please"));
+    await fs.mkdir(path.join(tmp, "vars"));
+    await fs.writeFile(path.join(tmp, "vars", "a.png"), "a");
+    await fs.writeFile(path.join(tmp, "vars", "b.png"), "b");
+    await fs.writeFile(path.join(os.tmpdir(), `fb-outside-${process.pid}.png`), "x");
+    const r = run("reply", video, "c-0001", "Two", "options", "--attach", "vars/a.png", "--label", "A", "--attach", path.join(tmp, "vars", "b.png"), "--ask");
+    expect(r.stderr).toBe("");
+    expect(r.stdout).toContain("c-0001 asked with 2 attachments");
+    const c = await S.readComment(dir, "c-0001");
+    expect(c.thread[0]).toMatchObject({ text: "Two options", asks: true, attachments: [{ path: "vars/a.png", label: "A", kind: "image" }, { path: "vars/b.png", kind: "image" }] });
+    // outside the project folder: a clear error, nothing written
+    const bad = run("reply", video, "c-0001", "x", "--attach", path.join(os.tmpdir(), `fb-outside-${process.pid}.png`));
+    expect(bad.status).toBe(1);
+    expect(bad.stderr).toMatch(/outside the project folder/);
+    await fs.rm(path.join(os.tmpdir(), `fb-outside-${process.pid}.png`), { force: true });
+    expect((await S.readComment(dir, "c-0001")).thread).toHaveLength(1);
+    // --general: no comment id, the whole argument list is the message
+    const g = run("reply", video, "--general", "Three", "covers", "--attach", "vars/a.png", "--json");
+    const opened = JSON.parse(g.stdout);
+    expect(opened).toMatchObject({ id: "c-0002", openedBy: "agent", anchor: { scope: "video" }, body: "Three covers", attachmentsRoot: await fs.realpath(tmp) });
+    expect(run("show", video, "c-0002").stdout).toContain("vars/a.png");
+    expect(run("reply", video, "c-0001").stderr).toMatch(/message is empty/);
+  });
+
   it("carry copies comments into the next version", async () => {
     const { dir } = await S.openReview(video);
     await S.createComment(dir, nc("carry me"));

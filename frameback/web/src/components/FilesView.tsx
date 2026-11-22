@@ -7,7 +7,7 @@
  * (AppShell, BL-046) mounts it as the Files section at `/p/<path>/files/<sub…>`.
  * Names and text are rendered as text (React escapes); nothing here uses dangerouslySetInnerHTML.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { FileEntry, FilesListResponse, FilesSort, Principal } from "@core/api";
 import { api, ApiError } from "../api/client";
 import { useMediaQuery } from "../hooks/useMediaQuery";
@@ -356,7 +356,7 @@ function WorkshopSection({ projectPath, dir, onOpenDir, onOpenFile }: { projectP
 
 // ----------------------------------------------------------------- preview ----
 
-interface PreviewProps {
+export interface PreviewProps {
   projectPath: string;
   entry: FileEntry;
   phone: boolean;
@@ -369,17 +369,25 @@ interface PreviewProps {
   onOpenReview?: (file: string, rid: string | null) => Promise<void>;
   onPrev?: () => void;
   onNext?: () => void;
+  /** BL-089: the file's own URLs (an agent attachment is served by the review, not by Files) */
+  src?: string;
+  downloadUrl?: string;
+  /** BL-089: extra content under the actions (e.g. "Reply to the agent about this file") */
+  extra?: ReactNode;
+  /** BL-089: label of the close button (back to where the preview was opened from) */
+  closeLabel?: string;
 }
 
 /** A current or previous versioned file (not a sidecar) can be approved as final. */
 const approvable = (e: FileEntry) =>
   e.type === "file" && (e.class === "current" || e.class === "previous") && !!e.asset && !e.asset.sidecar && !e.asset.final && e.asset.version != null;
 
-function Preview({ projectPath, entry, phone, landscape, env, template, onApproved, onClose, onOpenReview, onPrev, onNext }: PreviewProps) {
+/** The preview pane of a file (Files, and the attachments of agent replies, BL-089). */
+export function Preview({ projectPath, entry, phone, landscape, env, template, onApproved, onClose, onOpenReview, onPrev, onNext, src: srcOverride, downloadUrl, extra, closeLabel }: PreviewProps) {
   const [approving, setApproving] = useState(false);
   const kind = previewKind(entry);
-  const src = fileUrl(projectPath, entry.path);
-  const download = fileUrl(projectPath, entry.path, { download: true });
+  const src = srcOverride ?? fileUrl(projectPath, entry.path);
+  const download = downloadUrl ?? fileUrl(projectPath, entry.path, { download: true });
   const closeRef = useRef<HTMLButtonElement>(null);
   const [reviewState, setReviewState] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
   const canReview = !!onOpenReview && entry.type === "file" && !!entry.reviewable;
@@ -411,7 +419,7 @@ function Preview({ projectPath, entry, phone, landscape, env, template, onApprov
   return (
     <aside className={cls} role={phone ? "dialog" : "complementary"} aria-modal={phone ? true : undefined} aria-label={`Preview of ${entry.name}`}>
       <div className="files-preview-bar">
-        <button ref={closeRef} type="button" className="files-icon-btn" onClick={onClose} aria-label="Close preview"><CloseIcon /></button>
+        <button ref={closeRef} type="button" className="files-icon-btn" onClick={onClose} aria-label={closeLabel ?? "Close preview"} title={closeLabel}><CloseIcon /></button>
         <span className="files-preview-name" title={entry.name}>{entry.name}</span>
         <button type="button" className="files-icon-btn" onClick={onPrev} disabled={!onPrev} aria-label="Previous file"><FramePrevIcon /></button>
         <button type="button" className="files-icon-btn" onClick={onNext} disabled={!onNext} aria-label="Next file"><FrameNextIcon /></button>
@@ -454,6 +462,7 @@ function Preview({ projectPath, entry, phone, landscape, env, template, onApprov
           {reviewState.error && <span className="files-hint files-hint--error" role="alert">{reviewState.error}</span>}
         </div>
         {approvable(entry) && template === "none" && <p className="files-hint files-hint--muted">{TEMPLATE_REQUIRED_HINT}</p>}
+        {extra}
       </div>
       {approving && <ApproveFinalDialog projectPath={projectPath} file={entry.path} onClose={() => setApproving(false)} onApproved={onApproved} />}
     </aside>

@@ -24,6 +24,9 @@ import {
   Event,
   Script,
   SCRIPT_LIMITS,
+  Attachment,
+  AttachmentRef,
+  ThreadMessage,
   type Actor,
   type AgentStatus,
   type EventType,
@@ -736,6 +739,7 @@ export async function updateCommentHuman(reviewDir: string, id: string, patch: C
     const r = Review.parse(await readJson(p.review(reviewDir)));
     assertReviewing(r);
     const c = await readComment(reviewDir, id);
+    if (c.openedBy === "agent") throw new StoreError("conflict", `comment ${id} was opened by the agent: reply in its thread instead of editing it`);
     const changed = CONTENT_FIELDS.filter(
       (k) => parsed[k] !== undefined && JSON.stringify(parsed[k]) !== JSON.stringify((c as any)[k]),
     );
@@ -880,25 +884,109 @@ export async function acceptProposal(reviewDir: string, id: string, revision: nu
   });
 }
 
+export interface ThreadMessageOptions {
+  /** agent only (BL-073): the message is a question that waits for the human */
+  asks?: boolean;
+  /**
+   * agent only (BL-089): files delivered with the message, ALREADY validated against the attachment root (see
+   * `core/attachments.ts`, which every writer goes through). Here they are only checked for shape.
+   */
+  attachments?: Attachment[];
+  /** human only (BL-089): the attachment the message is about; must be an attachment of an agent message of this thread */
+  about?: { path: string } | null;
+}
+
+/** The thread message to append, after the per-author rules (BL-073, BL-089). */
+function buildThreadMessage(c: Comment, author: "human" | "agent", text: string, at: string, opts: ThreadMessageOptions): ThreadMessage {
+  const msg: ThreadMessage = { author, at, text };
+  if (author === "agent") {
+    msg.asks = opts.asks === true;
+    if (opts.attachments?.length) msg.attachments = opts.attachments.map((a) => Attachment.parse(a));
+  } else {
+    if (opts.attachments?.length) throw new StoreError("invalid", "only the agent can attach files");
+    if (opts.about) {
+      const ref = AttachmentRef.parse({ path: opts.about.path });
+      const found = c.thread.filter((m) => m.author === "agent").flatMap((m) => m.attachments ?? []).find((a) => a.path === ref.path);
+      if (!found) throw new StoreError("invalid", "that file is not an attachment of this thread");
+      msg.about = { path: found.path, ...(found.label ? { label: found.label } : {}) };
+    }
+  }
+  return ThreadMessage.parse(msg);
+}
+
+/** What a `thread.message` event carries besides author and text. */
+function threadEventData(m: ThreadMessage): Record<string, unknown> {
+  return {
+    author: m.author,
+    text: m.text,
+    ...(m.author === "agent" ? { asks: m.asks === true } : {}),
+    ...(m.attachments?.length ? { attachments: m.attachments } : {}),
+    ...(m.about ? { about: m.about } : {}),
+  };
+}
+
 /**
  * Append a thread message (human or agent). Allowed in any review state. An agent message is informative unless
- * `opts.asks` is true (BL-073: only questions wait for the human); human messages never carry `asks`.
+ * `opts.asks` is true (BL-073: only questions wait for the human); human messages never carry `asks`. An agent message
+ * may carry `attachments` and a human one may point `about` one of them (BL-089).
  */
 export async function addThreadMessage(
-  reviewDir: string, id: string, author: "human" | "agent", text: string, opts: { asks?: boolean } = {},
+  reviewDir: string, id: string, author: "human" | "agent", text: string, opts: ThreadMessageOptions = {},
 ): Promise<Comment> {
   if (!text.trim()) throw new StoreError("invalid", "empty message");
   return withLock(reviewDir, async () => {
     const r = Review.parse(await readJson(p.review(reviewDir)));
     const c = await readComment(reviewDir, id);
     const at = now();
-    const asks = author === "agent" ? { asks: opts.asks === true } : {};
-    const next: Comment = { ...c, thread: [...c.thread, { author, at, text, ...asks }], updatedAt: at };
+    const msg = buildThreadMessage(c, author, text, at, opts);
+    const next: Comment = Comment.parse({ ...c, thread: [...c.thread, msg], updatedAt: at });
     await atomicWriteJson(p.comment(reviewDir, id), next);
     await appendEventLocked(reviewDir, {
-      type: "thread.message", review: r.id, actor: author, commentId: id, data: { author, text, ...asks },
+      type: "thread.message", review: r.id, actor: author, commentId: id, data: threadEventData(msg),
     });
     return next;
+  });
+}
+
+/**
+ * BL-089: the agent opens a message of its own at review level, when it delivers something with no comment to answer
+ * (`frameback reply --general`). It is a general comment (`anchor.scope: "video"`) with `openedBy: "agent"`, whose
+ * `body` repeats the message (older readers show it) and whose thread starts with the agent message (with its
+ * attachments and `asks`). Allowed in any review state. Agent status `applied`: nothing is pending for the agent until
+ * the human answers. One event: `thread.message` (actor agent) with `opened: true` and the comment summary.
+ */
+export async function openAgentComment(reviewDir: string, text: string, opts: Omit<ThreadMessageOptions, "about"> = {}): Promise<Comment> {
+  if (!text.trim()) throw new StoreError("invalid", "empty message");
+  return withLock(reviewDir, async () => {
+    const r = Review.parse(await readJson(p.review(reviewDir)));
+    const id = await nextCommentIdLocked(reviewDir);
+    const t = now();
+    const draft = { thread: [] } as unknown as Comment;
+    const msg = buildThreadMessage(draft, "agent", text, t, opts);
+    const c: Comment = Comment.parse({
+      schemaVersion: SCHEMA_VERSION,
+      id,
+      createdAt: t,
+      updatedAt: t,
+      anchor: { scope: "video" },
+      category: "other",
+      action: null,
+      priority: "should",
+      body: text,
+      snapshot: null,
+      human: { status: "open", revision: 1 },
+      agent: { status: "applied", plan: null, reply: null, appliedIn: null, seenRevision: 1, updatedAt: t },
+      thread: [msg],
+      carriedFrom: null,
+      openedBy: "agent",
+    });
+    await fs.mkdir(p.comments(reviewDir), { recursive: true });
+    await atomicWriteJson(p.comment(reviewDir, id), c);
+    await appendEventLocked(reviewDir, {
+      type: "thread.message", review: r.id, actor: "agent", commentId: id,
+      data: { ...threadEventData(msg), opened: true, scope: "video" },
+    });
+    return c;
   });
 }
 
@@ -935,8 +1023,9 @@ export async function carryComments(fromReviewDir: string, toReviewDir: string):
   }
   const from = await readReview(fromReviewDir);
   // comments the reviewer already closed (verified / resolved) are not verification work any more
+  // agent-opened messages (BL-089) are a conversation about that version, not feedback to verify: never carried
   const src = (await listComments(fromReviewDir)).filter(
-    (c) => c.human.status !== "verified" && c.human.status !== "resolved_by_human",
+    (c) => c.human.status !== "verified" && c.human.status !== "resolved_by_human" && c.openedBy !== "agent",
   );
   return withLock(toReviewDir, async () => {
     const to = Review.parse(await readJson(p.review(toReviewDir)));

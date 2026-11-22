@@ -21,7 +21,7 @@
  *  PUT    /api/reviews/:rid/comments/:id/snapshot  (image/jpeg body) -> Comment
  *  POST   /api/reviews/:rid/comments/:id/status  {status: HumanStatus} -> Comment (verified|reopened|resolved_by_human|open)
  *  DELETE /api/reviews/:rid/comments/:id                           -> Comment     (soft delete)
- *  POST   /api/reviews/:rid/comments/:id/thread  {text}            -> Comment     (author = human)
+ *  POST   /api/reviews/:rid/comments/:id/thread  {text, about?: {path}} -> Comment (author = human; `about` = an attachment of an agent message of this thread, BL-089)
  *  POST   /api/reviews/:rid/submit                                 -> Review      ("Process review")
  *  POST   /api/reviews/:rid/reopen                                 -> Review
  *  POST   /api/reviews/:rid/video-info  Partial<VideoInfo>         -> Review      (UI reports duration/size if ffprobe missing)
@@ -33,6 +33,11 @@
  *  GET    /api/reviews/:rid/presence               -> ReviewPresence (BL-077: is an agent listening, how far it read)
  *  GET    /media/:rid/video                         -> the video bytes, with HTTP Range support
  *  GET    /media/:rid/snapshots/:id.jpg             -> snapshot image
+ *  GET    /media/:rid/attachments/:id/:message/:index[?download=1] -> a file the agent attached to thread message
+ *                                                     `message` (0-based) of comment `id` (BL-089). Re-validated on every request
+ *                                                     (inside the attachment root, not hidden, no symlink escape); Files content
+ *                                                     policy (inline only for safe media and text ≤ 1 MB, nosniff). Reviewer: only
+ *                                                     reviews in their scope (404 otherwise), even without Files access.
  *  GET    /media/:rid/next                           -> 302 to the UI for review.nextVideo once delivered (registers it); a dead stored path is re-resolved by name inside the project (BL-074), except for a reviewer (stored, existing nextVideo only; BL-087); 409 {code:"ambiguous",candidates} when several files fit
  *  GET    /media/:rid/previous                       -> 302 to the UI for the previous version (found by name, also in entregas/anteriores/)
  *  GET    /*                                        -> web UI (dist/web); UI route: /?r=<rid>

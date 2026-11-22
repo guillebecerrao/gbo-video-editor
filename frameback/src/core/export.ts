@@ -139,7 +139,11 @@ export async function renderComment(reviewDir: string, c: Comment): Promise<stri
   out.push("", ...meta);
   if (c.thread.length) {
     out.push("", "Thread:");
-    for (const m of c.thread) out.push(`- **${m.author}**: ${m.text.trim().replace(/\n/g, " ")}`);
+    for (const m of c.thread) {
+      const files = m.attachments?.length ? ` [files: ${m.attachments.map((a) => (a.label ? `${a.path} (${a.label})` : a.path)).join(", ")}]` : "";
+      const about = m.about ? ` [about: ${m.about.path}${m.about.label ? ` (${m.about.label})` : ""}]` : "";
+      out.push(`- **${m.author}**${about}: ${m.text.trim().replace(/\n/g, " ")}${files}`);
+    }
   }
   return out;
 }

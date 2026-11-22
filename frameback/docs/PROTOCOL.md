@@ -95,6 +95,8 @@ lock with `seq = last seq + 1` (starting at 1).
   "thread": [ { "author": "agent", "at": "…", "text": "Do you prefer a cut or a zoom?", "asks": true },
               { "author": "human", "at": "…", "text": "A cut." },
               { "author": "agent", "at": "…", "text": "Done, cut at 00:12.", "asks": false } ],
+  // an agent message may carry "attachments": [{ "path": "edit/variaciones/b.png", "label": "B", "kind": "image" }] and a
+  // human message "about": { "path": "edit/variaciones/b.png", "label": "B" } — see §3.2
   "carriedFrom": null       // when carried over: { "review": "final_v1", "id": "c-0003",
                             //   "time": { "start": 25, "end": null },   // anchor time in the previous version (optional)
                             //   "remap": { "method": "source", "status": "exact" } }  // optional, see §7
@@ -148,6 +150,59 @@ music is too loud everywhere"). Its anchor is exactly:
   cannot parse; `show <id>` fails for that one comment). Script-only comments (§8.6) already behave this way. Agents
   must upgrade to see general comments in `list` / MCP.
 
+### 3.2 Files in agent replies — `thread[].attachments` (BL-089)
+
+The agent can deliver files in the thread (prototypes, graphic variations, a draft cut) instead of writing local paths
+the reviewer cannot open from another device. The reviewer previews them inside Frameback (Mac and phone), downloads or
+saves them, and answers about one of them.
+
+```jsonc
+// agent message
+{ "author": "agent", "at": "…", "text": "Two options for the lower third", "asks": true,
+  "attachments": [ { "path": "edit/variaciones/a.png", "label": "A · warm", "kind": "image" },
+                   { "path": "edit/variaciones/b.png", "label": "B · more contrast", "kind": "image" } ] }
+// human answer about one of them
+{ "author": "human", "at": "…", "text": "I'll keep B, a bit more contrast.",
+  "about": { "path": "edit/variaciones/b.png", "label": "B · more contrast" } }
+```
+
+- **Attachment root.** `path` is relative to the review's attachment root: the project folder (the folder with
+  `proyecto.json` / `frameback.project.json`, or the template parent of `entregas/`), else — a loose video or a legacy
+  project — the video's own folder. `/`-separated; no `..`, no empty or `.` segments, no absolute paths, no control
+  characters, at most 1024 characters. `label` is plain text (≤ 200); `kind` is `image | video | audio | text | pdf |
+  other` (filled from the extension when the agent leaves it out). At most 12 attachments per message.
+- **Validated when written** (`frameback reply --attach`, MCP `frameback_reply attachments`): the file must exist, be a
+  regular file inside the attachment root (symlinks resolved: one whose target leaves the root is refused) and must not
+  be hidden — dot-files and dot-dirs, `review/` folders, `.timeline.json` / `.script.json` sidecars, `*.part` (the same
+  rules as Files, §9.4, case-insensitive). The CLI and MCP accept a path relative to the root, relative to the current
+  directory (CLI) / the MCP root, or absolute; it is stored relative to the root. Anything else is a clear error and
+  nothing is written. The same file twice in one message is stored once.
+- **Validated again when served**: `GET /media/:rid/attachments/:commentId/:message/:index[?download=1]` addresses a file
+  by position (0-based thread message, 0-based attachment), never by a path from the client, re-runs every check above
+  against the current disk and serves with the Files content policy (§9.6): inline only for video, audio,
+  `jpg|jpeg|png|webp|gif` and text ≤ 1 MB (`text/plain`); everything else (`svg`, `html`, PDF, unknown…) as
+  `application/octet-stream` attachment; always `X-Content-Type-Options: nosniff`; a sandboxing CSP on anything that is
+  not media; single `Range`, `HEAD`. A file swapped for a symlink that leaves the root after it was attached answers
+  `403`; a missing, hidden or out-of-range one `404`. Deleted comments serve nothing.
+- **Who can open them.** The owner and the local client. A `--share` reviewer opens the attachments of the reviews in
+  their scope (BL-087) — and only those: another review answers `404` like any route of it — even though Files
+  (`/media/project/file`) stays closed to them.
+- **About one file.** `POST /api/reviews/:rid/comments/:id/thread {text, about: {path}}`: `about.path` must be an
+  attachment of an agent message of this thread (`400` otherwise); Frameback copies its `label`. The agent receives it
+  in the `thread.message` event (`data.about`). Human messages never carry `attachments`; agent messages never `about`.
+- **A message of the agent's own** (`frameback reply --general`, MCP `general: true`): when the agent delivers something
+  with no comment to answer, it opens a general comment (§3.1) with `"openedBy": "agent"`, `category: "other"`,
+  `body` = the message (so older readers show it), `agent.status: "applied"` (nothing pending for the agent until the
+  human answers) and `thread[0]` = the agent message with its attachments and `asks`. Allowed in any review state. The
+  UI shows it pinned at the top as "From the agent", without repeating the body; the human answers in its thread and
+  cannot edit it (`PATCH` → `409`). It is never carried to the next version (a conversation about that version).
+- Agent messages with attachments are ordinary agent messages: they count for the presence indicator (BL-077) and,
+  with `asks: true`, as an unanswered question ("Agent asks").
+- **Compatibility.** All fields are optional and additive. Readers that predate them (frameback ≤ 0.1.2) parse the
+  comment and ignore `attachments`, `about` and `openedBy` (zod strips unknown keys); they show an agent-opened message
+  as a general comment whose body is the agent's text. A writer that predates them drops those fields from a comment
+  it rewrites, so agents and servers on one review should be upgraded together.
+
 ## 4. Events — `events.ndjson`
 
 Every line: `{ "seq": 12, "at": "ISO", "type": "<type>", "review": "<stem>", "commentId"?: "c-0007", "actor": "human"|"agent"|"system", "data"?: {...} }`
@@ -162,7 +217,7 @@ Every line: `{ "seq": 12, "at": "ISO", "type": "<type>", "review": "<stem>", "co
 | `comment.human_status` | human | verified / reopened / resolved_by_human | `{ status, body, time, agentStatus }` |
 | `comment.agent_status` | agent | status / plan / reply / proposal change | `{ status, plan, reply, appliedIn, proposal, proposalChanged? }` |
 | `comment.proposal_accepted` | human | the reviewer accepted the agent's script change proposal (§8.7) | `{ revision, target, before, after, body, time }` |
-| `thread.message` | human\|agent | message appended | `{ author, text, asks? }` (`asks` on agent messages: true = question) |
+| `thread.message` | human\|agent | message appended | `{ author, text, asks?, attachments?, about?, opened?, scope? }` (`asks` on agent messages: true = question; `attachments` / `about` §3.2; `opened: true, scope: "video"` when the agent opened its own message with `reply --general`) |
 | `review.submitted` | human | **Process review** pressed | `{ counts: { total, open, … } }` |
 | `review.video_adopted` | human | `frameback open --force` accepted a video that changed after it was opened | `{ previous, current }` (fingerprints) |
 | `review.link_repaired` | system | the stored `nextVideo` no longer existed (the producer archived the version) and Frameback re-resolved it by name inside the project (§9.2) | `{ field: "nextVideo", from, to }` (paths relative to the review dir) |
@@ -178,7 +233,8 @@ frameback list  <video|reviewDir> [--agent-status pending,needs_info] [--json]
 frameback show  <reviewDir> <commentId> [--json]
 frameback update <reviewDir> <commentId> --status <agentStatus> [--plan …] [--reply …] [--applied-in <stem>] [--seen-revision <n>] [--json]
                  [--propose-target <kind:id[:field]> --propose-before <text> --propose-after <text> | --proposal-file <json|-> | --clear-proposal]   # §8.7
-frameback reply <reviewDir> <commentId> [--ask] "<message>"   # informative by default; --ask = a question (asks: true)
+frameback reply <reviewDir> <commentId> [--ask] [--attach <path> [--label <text>]]… "<message>"   # informative by default; --ask = a question (asks: true); files §3.2
+frameback reply <reviewDir> --general [--ask] [--attach <path>]… "<message>"                       # a message of the agent's own (no comment to answer)
 frameback review <reviewDir> --state <processing|delivered|closed> [--next-video <path>]
 frameback carry <fromVideo> <toVideo>
 frameback export <reviewDir> [--format md|json]       # FEEDBACK.md-style summary for the agent
@@ -196,7 +252,7 @@ view and prints a stderr notice; agents must pass `--json`.
 
 Tools: `frameback_list_reviews`, `frameback_get_review`, `frameback_get_comment` (includes the snapshot image),
 `frameback_update_comment` (accepts `proposal`, §8.7), `frameback_reply` (`asks: true` for a question; informative by
-default), `frameback_set_review_state`, `frameback_wait_for_events` (long-poll: blocks up to
+default; `attachments: [{path, label?, kind?}]` and `general: true` instead of `id`, §3.2), `frameback_set_review_state`, `frameback_wait_for_events` (long-poll: blocks up to
 `timeoutSec` until events after `sinceSeq` exist), `frameback_export`.
 
 ## 6. Timeline sidecar — `<video stem>.timeline.json` (optional)

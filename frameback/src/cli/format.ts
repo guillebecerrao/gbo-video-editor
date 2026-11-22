@@ -63,7 +63,11 @@ export function formatEventText(ev: Event, reviewDir: string): string {
       detail = `proposal accepted rev=${d.revision} ${proposalText(d)}`;
       break;
     case "thread.message":
-      detail = `${d.author}: ${quote(String(d.text ?? ""))}`;
+      detail = [
+        `${d.author}${d.opened ? " (new message)" : ""}${d.asks ? " asks" : ""}: ${quote(String(d.text ?? ""))}`,
+        Array.isArray(d.attachments) && d.attachments.length ? `files=${(d.attachments as { path: string }[]).map((a) => a.path).join(",")}` : "",
+        d.about && typeof d.about === "object" ? `about=${(d.about as { path: string }).path}` : "",
+      ].filter(Boolean).join(" ");
       break;
     case "review.opened":
       detail = `video=${d.video}`;

@@ -266,6 +266,70 @@ function toEntry(e: Listed, dp: DiscoveredProject, registry: Registry): FileEntr
 
 const isHidden = (rel: string, dp: DiscoveredProject) => classify(rel, { layout: dp.layout, template: dp.template }).class === "hidden";
 
+/**
+ * Streams a file already confined by `safeResolve` to `rootAbs`: O_NOFOLLOW open, fstat (regular file), the L4 re-check
+ * (`openedInside`), the content policy of `contentPolicy` (inline only for safe media/text; nosniff; sandboxing CSP on
+ * anything that is not media), single Range, HEAD. Shared by Files and the attachments of agent replies (BL-089).
+ */
+export async function sendConfinedFile(req: Request, res: Response, rootAbs: string, abs: string, name: string): Promise<void> {
+  let fh: fsp.FileHandle;
+  try {
+    fh = await fsp.open(abs, fsc.O_RDONLY | (fsc.O_NOFOLLOW ?? 0));
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") return sendError(res, 404, "not_found", "not found");
+    if (code === "ELOOP") return sendError(res, 403, "outside_root", "symlinks are not followed");
+    if (code === "EISDIR") return sendError(res, 400, "invalid_path", "not a file");
+    return sendError(res, 403, "invalid_path", "file is not readable");
+  }
+  let handedOff = false;
+  try {
+    const st = await fh.stat();
+    if (!st.isFile()) return sendError(res, 400, "invalid_path", "not a file");
+    if (!(await openedInside(fh.fd, st, rootAbs, abs))) return sendError(res, 403, "outside_root", "the file moved while it was opened");
+    const download = req.query.download === "1" || req.query.download === "true";
+    const policy = contentPolicy(name, st.size, download);
+    const etag = `W/"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`;
+
+    res.setHeader("Content-Type", policy.type);
+    res.setHeader("Content-Disposition", contentDisposition(policy.disposition, name));
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Accept-Ranges", "bytes");
+    res.setHeader("Last-Modified", st.mtime.toUTCString());
+    res.setHeader("ETag", etag);
+    if (policy.disposition === "attachment" || policy.type.startsWith("text/")) {
+      // nothing served here may run: even if a browser renders it, it is a sandboxed document without scripts
+      res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox; frame-ancestors 'none'; base-uri 'none'");
+    }
+
+    const ifRange = req.headers["if-range"];
+    const rangeHeader = ifRange && ifRange !== etag ? undefined : req.headers.range;
+    const range = parseRange(rangeHeader, st.size);
+    if (range === "unsatisfiable") {
+      res.setHeader("Content-Range", `bytes */${st.size}`);
+      return sendError(res, 416, "invalid_range", "range not satisfiable");
+    }
+    const start = range ? range.start : 0;
+    const end = range ? range.end : st.size - 1;
+    if (range) {
+      res.status(206);
+      res.setHeader("Content-Range", `bytes ${start}-${end}/${st.size}`);
+    }
+    res.setHeader("Content-Length", String(st.size === 0 ? 0 : end - start + 1));
+    if (req.method === "HEAD" || st.size === 0) return void res.end();
+
+    // A client that went away during the awaits above already fired "close": streaming to it would leave the
+    // FileHandle open until GC, which kills the process on Node ≥ 24. Then the `finally` closes the handle.
+    if (res.destroyed || req.socket.destroyed) return;
+    const stream = createReadStream("", { fd: fh, start, end, autoClose: true });
+    handedOff = true;
+    // pipeline destroys the read stream (closing the handle) whenever the response closes or fails
+    pipeline(stream, res, () => undefined);
+  } finally {
+    if (!handedOff) await fh.close().catch(() => {});
+  }
+}
+
 // ------------------------------------------------------------------ routes ----
 
 export interface FileRoutesOptions {
@@ -376,63 +440,7 @@ export function mountFileRoutes(app: Express, opts: FileRoutesOptions): void {
       const r = await safeResolve(projectAbs, lex.rel);
       if (!r.ok) return sendResolveError(res, r);
 
-      let fh: fsp.FileHandle;
-      try {
-        fh = await fsp.open(r.abs, fsc.O_RDONLY | (fsc.O_NOFOLLOW ?? 0));
-      } catch (e) {
-        const code = (e as NodeJS.ErrnoException).code;
-        if (code === "ENOENT") return sendError(res, 404, "not_found", "not found");
-        if (code === "ELOOP") return sendError(res, 403, "outside_root", "symlinks are not followed");
-        if (code === "EISDIR") return sendError(res, 400, "invalid_path", "not a file");
-        return sendError(res, 403, "invalid_path", "file is not readable");
-      }
-      let handedOff = false;
-      try {
-        const st = await fh.stat();
-        if (!st.isFile()) return sendError(res, 400, "invalid_path", "not a file");
-        if (!(await openedInside(fh.fd, st, projectAbs, r.abs))) return sendError(res, 403, "outside_root", "the file moved while it was opened");
-        const name = path.basename(lex.rel);
-        const download = req.query.download === "1" || req.query.download === "true";
-        const policy = contentPolicy(name, st.size, download);
-        const etag = `W/"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`;
-
-        res.setHeader("Content-Type", policy.type);
-        res.setHeader("Content-Disposition", contentDisposition(policy.disposition, name));
-        res.setHeader("X-Content-Type-Options", "nosniff");
-        res.setHeader("Accept-Ranges", "bytes");
-        res.setHeader("Last-Modified", st.mtime.toUTCString());
-        res.setHeader("ETag", etag);
-        if (policy.disposition === "attachment" || policy.type.startsWith("text/")) {
-          // nothing served here may run: even if a browser renders it, it is a sandboxed document without scripts
-          res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox; frame-ancestors 'none'; base-uri 'none'");
-        }
-
-        const ifRange = req.headers["if-range"];
-        const rangeHeader = ifRange && ifRange !== etag ? undefined : req.headers.range;
-        const range = parseRange(rangeHeader, st.size);
-        if (range === "unsatisfiable") {
-          res.setHeader("Content-Range", `bytes */${st.size}`);
-          return sendError(res, 416, "invalid_range", "range not satisfiable");
-        }
-        const start = range ? range.start : 0;
-        const end = range ? range.end : st.size - 1;
-        if (range) {
-          res.status(206);
-          res.setHeader("Content-Range", `bytes ${start}-${end}/${st.size}`);
-        }
-        res.setHeader("Content-Length", String(st.size === 0 ? 0 : end - start + 1));
-        if (req.method === "HEAD" || st.size === 0) return void res.end();
-
-        // A client that went away during the awaits above already fired "close": streaming to it would leave the
-        // FileHandle open until GC, which kills the process on Node ≥ 24. Then the `finally` closes the handle.
-        if (res.destroyed || req.socket.destroyed) return;
-        const stream = createReadStream("", { fd: fh, start, end, autoClose: true });
-        handedOff = true;
-        // pipeline destroys the read stream (closing the handle) whenever the response closes or fails
-        pipeline(stream, res, () => undefined);
-      } finally {
-        if (!handedOff) await fh.close().catch(() => {});
-      }
+      await sendConfinedFile(req, res, projectAbs, r.abs, path.basename(lex.rel));
     }),
   );
 }

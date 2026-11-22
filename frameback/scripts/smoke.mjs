@@ -9,6 +9,7 @@
  *   5. the agent writes a script change proposal with the CLI; the reviewer accepts it over HTTP; watch sees
  *      comment.proposal_accepted before review.submitted
  *   6. a general comment about the whole video (`anchor.scope: "video"`, BL-080): watch sees data.scope, `list` prints whole-video
+ *   6b. BL-089: `reply --attach` two files, fetch one over HTTP, refuse one outside the project, answer about one (watch sees `about`)
  *   7. open a copied `_v2` file (script v2, same ids): all comments are carried, the script one by target, the general one intact
  *
  * FRAMEBACK_SMOKE_PORT picks the port (default: a free one).
@@ -173,6 +174,27 @@ async function main() {
   check("watch --json shows data.scope = video", events.find((e) => e.commentId === generalComment.id).data.scope === "video");
   const listed = (await fb("list", v1)).stdout;
   check("`frameback list` prints the general comment first as whole-video", /^c-0003 {2}whole-video/m.test(listed) && listed.indexOf("c-0003") < listed.indexOf("c-0001"), listed);
+
+  // BL-089: the agent delivers files in the thread; the reviewer previews one and answers about it
+  await mkdir(path.join(editDir, "variaciones"));
+  const PNG = Buffer.from("89504e470d0a1a0a0000000d4948445200000001000000010806000000", "hex");
+  await writeFile(path.join(editDir, "variaciones", "a.png"), PNG);
+  await writeFile(path.join(editDir, "variaciones", "b.png"), PNG);
+  const attached = (await fb("reply", v1, comment.id, "Two options", "--ask", "--attach", path.join(editDir, "variaciones", "a.png"), "--label", "A", "--attach", path.join(editDir, "variaciones", "b.png"))).stdout;
+  check("`frameback reply --attach` delivers two files", attached.includes(`${comment.id} asked with 2 attachments`), attached);
+  const withFiles = await api(base, "GET", `/api/reviews/${rid}/comments/${comment.id}`);
+  const files = withFiles.thread.at(-1).attachments ?? [];
+  check("the comment carries them relative to the video folder", files.map((a) => a.path).join(",") === "variaciones/a.png,variaciones/b.png" && files[0].label === "A" && files[0].kind === "image", JSON.stringify(files));
+  const msgIdx = withFiles.thread.length - 1;
+  const media = await fetch(`${base}/media/${rid}/attachments/${comment.id}/${msgIdx}/1`);
+  const bytes = Buffer.from(await media.arrayBuffer());
+  check("GET /media/:rid/attachments/… serves the file (image/png, nosniff)", media.status === 200 && media.headers.get("content-type") === "image/png" && media.headers.get("x-content-type-options") === "nosniff" && bytes.equals(PNG), `status=${media.status}`);
+  check("an attachment index that does not exist is 404", (await fetch(`${base}/media/${rid}/attachments/${comment.id}/${msgIdx}/7`)).status === 404);
+  const outside = await fb("reply", v1, comment.id, "x", "--attach", path.join(tmp, "nope.png")).then(() => null, (e) => e);
+  check("an attachment outside the project is refused by the CLI", outside && /outside the project folder|not found/.test(outside.stderr), outside?.stderr);
+  await api(base, "POST", `/api/reviews/${rid}/comments/${comment.id}/thread`, { text: "Keep B", about: { path: "variaciones/b.png" } });
+  await waitFor(() => events.some((e) => e.type === "thread.message" && e.data?.about?.path === "variaciones/b.png"), "thread.message with about on watch");
+  check("watch --json shows the human answer about the attachment", events.some((e) => e.type === "thread.message" && e.actor === "human" && e.data.about.path === "variaciones/b.png"));
 
   await fb("update", v1, comment.id, "--status", "prepared", "--plan", "smoke plan", "--reply", "smoke reply");
   const afterUpdate = (await api(base, "GET", `/api/reviews/${rid}/comments`)).find((c) => c.id === comment.id);
