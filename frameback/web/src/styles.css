@@ -502,22 +502,6 @@ select { background: var(--bg); border: 1px solid var(--line-2); border-radius: 
 .m-main > .player { flex: 1 1 0; }
 .m-timeline-slot { flex: none; background: var(--bg-2); border-top: 1px solid var(--line); }
 
-.m-progress { padding: 0 14px; outline-offset: -2px; }
-.m-progress-track { position: relative; height: 44px; touch-action: none; cursor: pointer; user-select: none; -webkit-user-select: none; }
-.m-progress-rail { position: absolute; left: 0; right: 0; top: 50%; height: 6px; margin-top: -3px; border-radius: 3px; background: var(--bg-4); overflow: hidden; }
-.m-progress-rail i { display: block; height: 100%; background: var(--accent); }
-.m-range { position: absolute; top: 50%; height: 6px; margin-top: 4px; border-radius: 3px; background: var(--st); opacity: 0.55; pointer-events: none; }
-.m-range.resolved { background: var(--cm-resolved); opacity: 0.3; }
-.m-marker {
-  position: absolute; top: 0; width: 44px; height: 44px; margin-left: -22px; padding: 0; background: none; border: 0;
-}
-.m-marker::before {
-  content: ""; position: absolute; left: 50%; top: 50%; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px;
-  transform: rotate(45deg); background: var(--st); box-shadow: 0 0 0 1.5px var(--bg-2);
-}
-.m-marker.resolved::before { background: var(--cm-resolved); opacity: 0.6; }
-.m-marker.focus::before { outline: 2px solid #ffd166; outline-offset: 2px; }
-.m-playhead { position: absolute; top: 8px; bottom: 8px; width: 2px; margin-left: -1px; background: var(--mark); border-radius: 1px; pointer-events: none; }
 
 .sheet {
   --sheet-peek: 64px;
@@ -669,4 +653,11 @@ select { background: var(--bg); border: 1px solid var(--line-2); border-radius: 
 .vg-flash.forward { right: 14%; }
 .vg-fast { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); padding: 3px 12px; border-radius: 14px; background: rgba(0, 0, 0, 0.65); color: #fff; font: 700 14px var(--mono); pointer-events: none; z-index: 5; }
 @keyframes vg-flash { 0% { opacity: 0; transform: scale(0.85); } 20% { opacity: 1; transform: scale(1); } 100% { opacity: 0; } }
+/* BL-031 compact default: mini-map + toggle in one 44px row */
+.mt-top { display: flex; align-items: center; }
+.mt-top .mm { flex: 1 1 0; min-width: 0; padding-right: 0; }
+.mt-toggle { flex: none; width: 44px; height: 44px; display: grid; place-items: center; background: none; border: 0; color: var(--text-2); }
+.mt-toggle svg { width: 20px; height: 20px; transform: rotate(180deg); transition: transform 0.15s; }
+.mt-toggle.open svg { transform: none; }
+.mt.collapsed .mm-track, .mt.collapsed .mm-marker { height: 44px; }
 /* ---- end BL-031 ---- */

@@ -13,6 +13,7 @@ import {
   itemsTrackFor, LONG_PRESS_MS, moveHandle, pinchPps, rangeEnd, rangeFromItem, rangeReady, SKIP_SECONDS, TAP_SLOP_PX,
   tapSide, thumbFrame, timeToX, TRACK_LABEL, trackById, viewportFraction, visibleSpan, xToTime, type RangeDraft, type TrackChoice,
 } from "../lib/mobileTimeline";
+import { ChevronIcon } from "./icons";
 import { ThumbCache } from "../lib/thumbs";
 import { formatClock, formatTimecode } from "../lib/time";
 import { indexTrack, itemEnd, mergeRuns, tickStep, visibleItems } from "../lib/virtual";
@@ -25,6 +26,7 @@ const LANE_H = 34;
 const DRAG_SLOP_PX = 6;
 const DENSE_ITEMS = 60;
 const TRACK_KEY = "frameback.mobileTrack";
+const OPEN_KEY = "frameback.mobileTimelineOpen";
 
 interface Props {
   rid: string;
@@ -71,6 +73,14 @@ export function MobileTimeline(p: Props) {
     return saved && availableTracks(timeline).includes(saved) ? saved : defaultTrack(timeline);
   });
   const [wave, setWave] = useState<Waveform | null>(null);
+  // Compact by default (mini-map only) so the video keeps most of the screen; the choice is remembered per browser.
+  const [open, setOpen] = useState(() => { try { return localStorage.getItem(OPEN_KEY) === "1"; } catch { return false; } });
+  const toggleOpen = () => {
+    const next = !open;
+    setOpen(next);
+    if (!next) { setRange(null); setHighlight(null); }
+    try { localStorage.setItem(OPEN_KEY, next ? "1" : "0"); } catch { /* storage unavailable */ }
+  };
 
   useEffect(() => {
     const el = rootRef.current;
@@ -121,17 +131,25 @@ export function MobileTimeline(p: Props) {
   const highlightedRange = rangeFromItem(highlight?.item);
 
   return (
-    <div className="mt" ref={rootRef}>
-      <MiniMap
-        video={video} duration={duration} width={width} pps={pps} comments={p.comments} focusId={p.focusId}
-        onSeek={p.onSeek} onFocusComment={p.onFocusComment}
-      />
-      <Strip
+    <div className={`mt${open ? "" : " collapsed"}`} ref={rootRef}>
+      <div className="mt-top">
+        <MiniMap
+          video={video} duration={duration} width={width} pps={pps} comments={p.comments} focusId={p.focusId}
+          onSeek={p.onSeek} onFocusComment={p.onFocusComment}
+        />
+        <button
+          className={`mt-toggle${open ? " open" : ""}`} onClick={toggleOpen} aria-expanded={open}
+          aria-label={open ? "Hide timeline strip" : "Show timeline strip, tracks and Range"}
+        >
+          <ChevronIcon />
+        </button>
+      </div>
+      {open && <Strip
         {...p} width={width} pps={pps} choice={choice} wave={wave} highlight={highlight} range={range} setRange={setRange}
         setHighlight={setHighlight}
         onZoom={(next) => setUserPps(next)} ppsRef={ppsRef}
-      />
-      <div className="mt-bar">
+      />}
+      {open && <div className="mt-bar">
         {range ? (
           <RangeBar video={video} fps={fps} duration={duration} range={range} onCancel={() => setRange(null)} onConfirm={(s, e) => composeRange(s, e, null)} />
         ) : (
@@ -151,7 +169,7 @@ export function MobileTimeline(p: Props) {
             </div>
           </>
         )}
-      </div>
+      </div>}
       <VideoGestures video={video} />
     </div>
   );
