@@ -19,7 +19,8 @@ import { useVideo } from "./hooks/useVideo";
 import { buildAnchor, entityRef, type Draft, type Marks } from "./lib/anchor";
 import { canEdit, isResolved } from "./lib/comments";
 import { captureSnapshot } from "./lib/snapshot";
-import { LANDSCAPE_QUERY, MOBILE_QUERY } from "./lib/layout";
+import { MOBILE_QUERY } from "./lib/layout";
+import { usePhoneLayout } from "./hooks/usePhoneLayout";
 import type { SheetSnap } from "./lib/sheet";
 import { FALLBACK_FPS, frameCenter, frameIndex } from "./lib/time";
 
@@ -118,7 +119,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   const video = useVideo(fps, review.video.duration ?? bundle.timeline?.duration ?? null);
   const duration = video.duration || review.video.duration || bundle.timeline?.duration || 0;
   const editable = canEdit(review.state);
-  const landscape = useMediaQuery(LANDSCAPE_QUERY);
+  const { landscape, keyboardOpen } = usePhoneLayout();
   const mobile = useMediaQuery(MOBILE_QUERY) || landscape;
 
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -450,7 +451,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   const focusById = (id: string) => { const c = comments.find((x) => x.id === id); if (c) focusComment(c); };
 
   return (
-    <div className={`app${mobile ? " is-mobile" : ""}${landscape ? " is-landscape" : ""}${landscape && !awake ? " ui-hidden" : ""}${mobile && !landscape && sheetSnap === "full" ? " sheet-full" : ""}`} onPointerDownCapture={landscape ? wake : undefined}>
+    <div className={`app${mobile ? " is-mobile" : ""}${landscape ? " is-landscape" : ""}${keyboardOpen ? " kb-open" : ""}${landscape && !awake ? " ui-hidden" : ""}${mobile && !landscape && sheetSnap === "full" ? " sheet-full" : ""}`} onPointerDownCapture={landscape ? wake : undefined}>
       <TopBar bundle={bundle} review={review} comments={comments} live={live} compact={mobile} onProcess={() => setShowProcess(true)} onHelp={() => setShowHelp(true)} />
       {bundle.videoStatus?.changed && (
         <div className="banner warn" role="alert">

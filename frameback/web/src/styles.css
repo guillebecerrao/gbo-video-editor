@@ -539,7 +539,7 @@ select { background: var(--bg); border: 1px solid var(--line-2); border-radius: 
 /* ------------------------------------------------------------- phone layout ---- */
 /* Keep 700px in sync with MOBILE_QUERY in lib/layout.ts. */
 
-@media (max-width: 700px), (orientation: landscape) and (max-height: 500px) and (max-width: 1000px) and (pointer: coarse) {
+@media (max-width: 700px), (max-height: 500px) and (max-width: 1000px) and (pointer: coarse) {
   html, body { overscroll-behavior: none; }
   body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
   .app { height: 100dvh; }
@@ -631,7 +631,10 @@ select { background: var(--bg); border: 1px solid var(--line-2); border-radius: 
     bottom: 0; border-radius: 0;
   }
   .composer.compact .composer-actions .btn { height: 44px; min-width: 88px; font-size: 15px; }
-  .composer.compact textarea { height: 64px; min-height: 64px; resize: none; }
+  .composer.compact textarea { height: 64px; min-height: 64px; flex: none; resize: none; }
+  /* Keyboard up: the field goes first so it is never scrolled out of the short sheet; the sheet may use the whole visible area. */
+  .app.kb-open .composer.compact { max-height: calc(100dvh - var(--kb-inset, 0px) - 8px); }
+  .app.kb-open .composer.compact textarea { order: -1; }
   .composer.compact .transcript { margin: 0; max-height: 40px; overflow: hidden; font-size: 12px; }
   .composer.compact .anchor-chips { align-items: center; }
   .nudge { display: inline-flex; gap: 4px; }
@@ -663,7 +666,7 @@ select { background: var(--bg); border: 1px solid var(--line-2); border-radius: 
 /* ---- BL-028 mobile landscape ---- */
 /* Phone held sideways (LANDSCAPE_QUERY in lib/layout.ts): the video is the whole screen; topbar, controls and progress
    float over it and hide while playing; the comments open as a right-hand panel (~40% of the width) over the video. */
-@media (orientation: landscape) and (max-height: 500px) and (max-width: 1000px) and (pointer: coarse) {
+@media (max-height: 500px) and (max-width: 1000px) and (pointer: coarse) {
   .app.is-landscape { position: relative; display: block; height: 100dvh; overflow: hidden; }
   .app.is-landscape .m-main { position: absolute; inset: 0; display: block; }
   .app.is-landscape .m-main > .player { position: absolute; inset: 0; }
@@ -688,12 +691,12 @@ select { background: var(--bg); border: 1px solid var(--line-2); border-radius: 
   .app.is-landscape .topbar.compact, .app.is-landscape .controls.compact, .app.is-landscape .m-timeline-slot { transition: opacity 0.2s ease; }
   .app.is-landscape.ui-hidden .topbar.compact, .app.is-landscape.ui-hidden .controls.compact, .app.is-landscape.ui-hidden .m-timeline-slot { opacity: 0; pointer-events: none; }
 
-  .controls.compact .ls-comments { position: relative; }
-  .controls.compact .ls-comments.on { background: var(--accent); color: #fff; }
-  .controls.compact .ls-comments .count {
+  .app.is-landscape .controls.compact .ls-comments { position: relative; }
+  .app.is-landscape .controls.compact .ls-comments.on { background: var(--accent); color: #fff; }
+  .app.is-landscape .controls.compact .ls-comments .count {
     position: absolute; top: 2px; right: 0; min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: #fff; font: 700 10px/16px var(--font);
   }
-  .controls.compact .ls-add { font: 600 24px/1 var(--font); }
+  .app.is-landscape .controls.compact .ls-add { font: 600 24px/1 var(--font); }
 
   /* The sheet becomes the side panel: 40% wide, full height, slides in from the right. */
   .app.is-landscape .sheet.side {
@@ -707,6 +710,15 @@ select { background: var(--bg); border: 1px solid var(--line-2); border-radius: 
   .app.is-landscape .sheet.side .sheet-tabs { flex: none; align-items: center; touch-action: pan-y; }
   .app.is-landscape .sheet-close { margin-left: auto; flex: none; display: grid; place-items: center; width: 44px; height: 40px; background: none; border: 0; color: var(--text-2); }
   .app.is-landscape.sheet-full .m-main { visibility: visible; }
+
+  /* Keyboard up in landscape (rare): the composer leaves the side panel and becomes a full-width sheet above the keyboard. */
+  .app.is-landscape.kb-open .sheet.side { transform: none; transition: none; }
+  .app.is-landscape.kb-open .composer.compact {
+    position: fixed; left: 0; right: 0; bottom: var(--kb-inset, 0px); z-index: 40; max-height: calc(100dvh - var(--kb-inset, 0px) - 8px); overflow-y: auto; gap: 8px;
+    padding: 10px max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
+    border-width: 1px 0 0; border-radius: 14px 14px 0 0; box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.5);
+  }
+  .app.is-landscape.kb-open .composer.compact textarea { height: 64px; min-height: 64px; flex: none; order: -1; resize: none; }
 }
 
 /* ---- BL-031 mobile timeline ---- */
