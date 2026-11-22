@@ -25,6 +25,8 @@ interface PanelProps {
   onDelete: (id: string) => Promise<void>;
   onStatus: (id: string, status: HumanStatus) => Promise<void>;
   onReply: (id: string, text: string) => Promise<void>;
+  /** inside the mobile sheet: the tab already names and counts the panel, so no title and no side border */
+  embedded?: boolean;
 }
 
 export function CommentsPanel(p: PanelProps) {
@@ -57,9 +59,9 @@ export function CommentsPanel(p: PanelProps) {
 
 
   return (
-    <aside className="panel" aria-label="Comments">
+    <aside className={`panel${p.embedded ? " embedded" : ""}`} aria-label="Comments">
       <header className="panel-head">
-        <h2>{p.comments.length === 1 ? "Comment" : "Comments"} <span className="count">{p.comments.length}</span></h2>
+        {!p.embedded && <h2>{p.comments.length === 1 ? "Comment" : "Comments"} <span className="count">{p.comments.length}</span></h2>}
         <div className="filters" role="tablist" aria-label="Filter comments">
           {FILTERS.filter((f) => f.id === "all" || counts[f.id] > 0 || filter === f.id).map((f) => (
             <button key={f.id} role="tab" aria-selected={filter === f.id} className={filter === f.id ? "on" : ""} onClick={() => setFilter(f.id)}>
@@ -133,12 +135,14 @@ function EmptyState() {
     <div className="empty">
       <h3>Review the edit, frame by frame</h3>
       <ol>
-        <li>Scrub or play, then press <kbd>C</kbd> to comment at the playhead.</li>
-        <li>Press <kbd>I</kbd> / <kbd>O</kbd> or drag the timeline ruler to anchor a range.</li>
-        <li>Press <kbd>R</kbd> and drag on the video to point at something in the frame.</li>
-        <li>Click a cut, caption or word on the timeline to comment on that exact element.</li>
+        <li className="touch-only">Play or scrub, then tap <b>+ Comment here</b> to comment at that moment.</li>
+        <li className="touch-only">Tap the region button on the controls, then drag on the video to point at something in the frame.</li>
+        <li className="kb-only">Scrub or play, then press <kbd>C</kbd> to comment at the playhead.</li>
+        <li className="kb-only">Press <kbd>I</kbd> / <kbd>O</kbd> or drag the timeline ruler to anchor a range.</li>
+        <li className="kb-only">Press <kbd>R</kbd> and drag on the video to point at something in the frame.</li>
+        <li className="kb-only">Click a cut, caption or word on the timeline to comment on that exact element.</li>
       </ol>
-      <p>Every comment is saved the moment you send it, so your agent can start working while you keep reviewing. Press <kbd>?</kbd> for all shortcuts.</p>
+      <p>Every comment is saved the moment you send it, so your agent can start working while you keep reviewing.<span className="kb-only"> Press <kbd>?</kbd> for all shortcuts.</span></p>
     </div>
   );
 }

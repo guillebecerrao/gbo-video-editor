@@ -3,17 +3,23 @@ import type { ReviewBundle, ReviewSummary, Waveform } from "@core/api";
 import type { Comment, CommentPatch, HumanStatus, Review, TimelineItem } from "@core/schema";
 import { api } from "./api/client";
 import { Composer, LockedComposer, type ComposerPayload } from "./components/Composer";
+import { ActionBar } from "./components/ActionBar";
 import { CommentsPanel } from "./components/CommentsPanel";
 import { HelpOverlay, ProcessDialog } from "./components/Dialogs";
+import { MobileProgress } from "./components/MobileProgress";
 import { Player } from "./components/Player";
+import { Sheet, type SheetTab } from "./components/Sheet";
 import { Timeline } from "./components/Timeline";
 import { TopBar } from "./components/TopBar";
+import { useMediaQuery } from "./hooks/useMediaQuery";
 import { useReview, type ReviewApi } from "./hooks/useReview";
 import { useToasts } from "./hooks/useToasts";
 import { useVideo } from "./hooks/useVideo";
 import { buildAnchor, entityRef, type Draft, type Marks } from "./lib/anchor";
 import { canEdit, isResolved } from "./lib/comments";
 import { captureSnapshot } from "./lib/snapshot";
+import { MOBILE_QUERY } from "./lib/layout";
+import type { SheetSnap } from "./lib/sheet";
 import { FALLBACK_FPS, frameCenter, frameIndex } from "./lib/time";
 
 const NO_MARKS: Marks = { in: null, out: null };
@@ -111,6 +117,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   const video = useVideo(fps, review.video.duration ?? bundle.timeline?.duration ?? null);
   const duration = video.duration || review.video.duration || bundle.timeline?.duration || 0;
   const editable = canEdit(review.state);
+  const mobile = useMediaQuery(MOBILE_QUERY);
 
   const [draft, setDraft] = useState<Draft | null>(null);
   const [marks, setMarks] = useState<Marks>(NO_MARKS);
@@ -120,6 +127,8 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   const [waveform, setWaveform] = useState<Waveform | null>(null);
   const [showHelp, setShowHelp] = useState(false);
   const [showProcess, setShowProcess] = useState(false);
+  const [sheetSnap, setSheetSnap] = useState<SheetSnap>("peek");
+  const [sheetTab, setSheetTab] = useState("comments");
   const [tlHeight, setTlHeight] = useState(() => readStoredHeight() ?? autoHeight(bundle.timeline?.tracks.length ?? 0, true));
   const draftCounter = useRef(0);
   const draftBody = useRef("");
@@ -135,11 +144,11 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
 
   // Waveform is optional: no ffmpeg on the server means no lane.
   useEffect(() => {
-    if (!duration) return;
+    if (!duration || mobile) return; // the phone layout has no waveform lane
     let cancelled = false;
     void api.waveform(rid, Math.min(20000, Math.ceil(duration * 50))).then((w) => { if (!cancelled) setWaveform(w); });
     return () => { cancelled = true; };
-  }, [rid, Math.round(duration)]);
+  }, [rid, Math.round(duration), mobile]);
 
   // Report what the browser learned about the video when the server could not probe it.
   const reported = useRef(false);
@@ -160,6 +169,9 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   const startComposing = (patch: Partial<Draft> = {}) => {
     if (!editable) return;
     video.pause();
+    // On the phone the composer lives in the Comments tab of the sheet: bring it into view.
+    setSheetTab("comments");
+    setSheetSnap((s) => (s === "peek" ? "half" : s));
     setDraft((d) => {
       if (d) return { ...d, ...patch };
       const now = video.time.get();
@@ -362,9 +374,53 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
       />
     );
 
+  const commentsPanel = (
+    <CommentsPanel
+      rid={rid}
+      comments={comments}
+      fps={fps}
+      state={review.state}
+      focusId={focusId}
+      composer={composer}
+      hideResolvedOnTimeline={hideResolved}
+      onHideResolvedOnTimeline={setHideResolved}
+      draftId={editable && draft ? draft.id : null}
+      onFocus={focusComment}
+      onPatch={patchComment}
+      onDelete={deleteComment}
+      onStatus={setStatus}
+      onReply={reply}
+      embedded={mobile}
+    />
+  );
+
+  // Bottom-sheet panels on the phone. Adding a panel (Script, Covers…) is one more entry here.
+  const sheetTabs: SheetTab[] = [
+    { id: "comments", label: "Comments", badge: comments.length, render: () => commentsPanel },
+  ];
+
+  const player = (
+    <Player
+      video={video}
+      videoUrl={bundle.videoUrl}
+      fps={fps}
+      comments={comments}
+      focusId={focusId}
+      region={draft?.region ?? null}
+      regionTool={regionTool && editable}
+      canAnnotate={editable}
+      marks={marks}
+      onRegion={onRegion}
+      onToggleRegionTool={() => setRegionTool((on) => !on)}
+      onComment={() => startComposing()}
+      compact={mobile}
+    />
+  );
+  const focusById = (id: string) => { const c = comments.find((x) => x.id === id); if (c) focusComment(c); };
+
   return (
-    <div className="app">
-      <TopBar bundle={bundle} review={review} comments={comments} live={live} onProcess={() => setShowProcess(true)} onHelp={() => setShowHelp(true)} />
+    <div className={`app${mobile ? " is-mobile" : ""}${mobile && sheetSnap === "full" ? " sheet-full" : ""}`}>
+      <TopBar bundle={bundle} review={review} comments={comments} live={live} compact={mobile} onProcess={() => setShowProcess(true)} onHelp={() => setShowHelp(true)} />
       {bundle.videoStatus?.changed && (
         <div className="banner warn" role="alert">
           <span>
@@ -374,56 +430,48 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
         </div>
       )}
       <Banner rid={rid} review={review} bundle={bundle} onReopen={reopen} />
-      <main className="main">
-        <Player
-          video={video}
-          videoUrl={bundle.videoUrl}
-          fps={fps}
-          comments={comments}
-          focusId={focusId}
-          region={draft?.region ?? null}
-          regionTool={regionTool && editable}
-          canAnnotate={editable}
-          marks={marks}
-          onRegion={onRegion}
-          onToggleRegionTool={() => setRegionTool((on) => !on)}
-          onComment={() => startComposing()}
-        />
-        <CommentsPanel
-          rid={rid}
-          comments={comments}
-          fps={fps}
-          state={review.state}
-          focusId={focusId}
-          composer={composer}
-          hideResolvedOnTimeline={hideResolved}
-          onHideResolvedOnTimeline={setHideResolved}
-          draftId={editable && draft ? draft.id : null}
-          onFocus={focusComment}
-          onPatch={patchComment}
-          onDelete={deleteComment}
-          onStatus={setStatus}
-          onReply={reply}
-        />
-      </main>
-      <Timeline
-        timeline={bundle.timeline}
-        timelineInfo={review.timeline}
-        fps={fps}
-        duration={duration}
-        comments={hideResolved ? comments.filter((c) => !isResolved(c) || c.id === focusId) : comments}
-        time={video.time}
-        selection={selection}
-        entity={draft?.entity ?? null}
-        focusId={focusId}
-        waveform={waveform}
-        height={tlHeight}
-        onHeight={resizeTimeline}
-        onSeek={seek}
-        onPickEntity={onPickEntity}
-        onRange={onRange}
-        onFocusComment={(id) => { const c = comments.find((x) => x.id === id); if (c) focusComment(c); }}
-      />
+      {mobile ? (
+        <>
+          <main className="m-main">
+            {player}
+            {/* SLOT for BL-031: the mobile mini-timeline replaces <MobileProgress> here. */}
+            <div className="m-timeline-slot">
+              <MobileProgress video={video} duration={duration} comments={comments} focusId={focusId} onSeek={seek} onFocusComment={(c) => focusById(c.id)} />
+            </div>
+          </main>
+          <Sheet label="Review panels" tabs={sheetTabs} snap={sheetSnap} onSnap={setSheetSnap} activeTab={sheetTab} onTab={setSheetTab} />
+          <ActionBar
+            onComment={() => (editable ? startComposing() : lockedHint())}
+            onSubmit={() => setShowProcess(true)}
+            canSubmit={review.state === "reviewing"}
+          />
+        </>
+      ) : (
+        <>
+          <main className="main">
+            {player}
+            {commentsPanel}
+          </main>
+          <Timeline
+            timeline={bundle.timeline}
+            timelineInfo={review.timeline}
+            fps={fps}
+            duration={duration}
+            comments={hideResolved ? comments.filter((c) => !isResolved(c) || c.id === focusId) : comments}
+            time={video.time}
+            selection={selection}
+            entity={draft?.entity ?? null}
+            focusId={focusId}
+            waveform={waveform}
+            height={tlHeight}
+            onHeight={resizeTimeline}
+            onSeek={seek}
+            onPickEntity={onPickEntity}
+            onRange={onRange}
+            onFocusComment={focusById}
+          />
+        </>
+      )}
       {showProcess && <ProcessDialog comments={comments} fps={fps} onConfirm={submit} onClose={() => setShowProcess(false)} onSeek={seek} />}
       {showHelp && <HelpOverlay onClose={() => setShowHelp(false)} />}
     </div>
