@@ -1,0 +1,46 @@
+---
+id: BL-054
+titulo: "Navegación N12: seguridad, ataques, smoke y docs"
+tipo: chore
+via: apuesta
+acepta: "Guillermo"
+padre: EP-006
+estado: propuesto
+creado: 2026-11-22
+actualizado: 2026-11-22
+valor: {estrategico: null, urgencia: null, habilita: null}
+tamano: S          # XS | S | M | L
+riesgo: null          # bajo | medio | alto
+puntaje: null
+toca: ["frameback/src/server/hardening.test.ts", "frameback/src/server/share.test.ts", "frameback/scripts/smoke.mjs", "frameback/SECURITY.md", "frameback/README.md", "frameback/docs/INTEGRATION.md", "backlog/revisiones/"]              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+depende_de: [BL-044, BL-045, BL-046, BL-047, BL-048, BL-049, BL-050, BL-051, BL-052, BL-053]
+asignacion: {carril: null, agente: null, worktree: null, rama: null}
+lote: nav-1
+trazabilidad: {objetivo: null, origen: "SPEC EP-006, decisiones de Guillermo 2026-11-22", evidencia: [], spec: "backlog/epicas/EP-006-navegacion-y-carpetas/SPEC.md"}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
+retrabajos: 0
+prs: []
+release: null
+resultado: {senal: "ninguna: cierre de seguridad del lote nav-1", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+historial:
+  - {estado: propuesto, fecha: 2026-11-22T10:56}
+---
+
+## Problema / intención
+Parte N12 de `backlog/epicas/EP-006-navegacion-y-carpetas/SPEC.md` (§9 y N12 de §10); la spec es autoritativa. Dependencias: BL-044, BL-045, BL-046, BL-047, BL-048, BL-049, BL-050, BL-051, BL-052, BL-053.
+
+## Resultado esperado
+
+## Criterios de aceptación
+
+- [ ] Ataques rechazados (tests): traversal (`..`, encoded, absoluta, NUL, Unicode), symlink que escapa, reviewer en rutas de proyecto, owner en `adopt/apply`, parte > 8 MiB, svg/html servidos inline, CSRF con Origin ajeno.
+- [ ] Smoke cubre: serve con raíz demo → Inicio → Archivos → subir a raw → aprobar final → `/?r=` viejo redirige.
+- [ ] Sin raíz y sin gbo-video, el smoke actual pasa sin cambios.
+- [ ] Revisión de seguridad registrada en `backlog/revisiones/` antes de cualquier push; README/SECURITY documentan raíz, owner link y límites.
+
+## Fuera de alcance
+
+## Preguntas abiertas
+
+## Registro
+
+- 2026-11-22 — creado (SPEC EP-006, decisiones de Guillermo 2026-11-22).

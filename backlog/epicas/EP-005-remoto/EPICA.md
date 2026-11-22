@@ -1,13 +1,13 @@
 ---
 id: EP-005
 titulo: "Frameback desde el teléfono lejos del Mac: acceso estable y material para reels on the go"
-estado: aclarando
+estado: clara; ítems propuestos
 via: apuesta
 acepta: "Guillermo"
 creado: 2026-11-21
 origen: "pedido de Guillermo, 2026-11-21"
-spec: null
-items: "— (se generan cuando la épica esté clara)"
+spec: backlog/epicas/EP-005-remoto/SPEC.md
+items: "BL-065 a BL-071 (lote remoto-1); externo BL-072"
 resultado: ""
 ---
 
@@ -49,8 +49,22 @@ R.- Todo eso. quizá alguna vez suba un pdf para que muestre algunas páginas es
 6. **Prioridad.** ¿Va antes o después de la vista de guion (EP-002) y de thumbnails/covers (BL-024)?
 R.- Decidelo tu en función de opmitimizar el desarrollo. 
 
+## Alcance aclarado (2026-11-22)
+
+**Dentro (lote `remoto-1`, ver `SPEC.md`):**
+- Entrada fija en el teléfono = **Inicio** de EP-006 (guardable en la pantalla de inicio), con **dispositivos emparejados** persistentes y revocables (reemplazan la clave owner por proceso de EP-006).
+- Crear proyecto con selector de carpeta dentro de la raíz configurada (p. ej. `video-creation/`), con subcarpetas en línea; crea `AAAA-MM-DD_topico_situacion` + `raw/` + `contexto/` + `proyecto.json`.
+- Subir material de a poco (protocolo reanudable de EP-006) y contexto: notas de texto, links, notas de voz, PDF en `contexto/`.
+- **Pedido al agente, solo opción A:** archivo en `contexto/pedidos/` que la sesión del agente recoge; Frameback muestra su estado. **Frameback no lanza procesos.**
+- Bajar al carrete con la hoja de compartir del sistema (fallback descarga).
+
+**Fuera:** opción B (despachador que vigila pedidos; requiere revisión de seguridad dedicada, otra épica) y C (lanzar procesos: nunca); publicar desde Frameback; acceso sin Tailscale/red privada; procesar PDFs en Frameback.
+
+**Dependencias:** EP-006 (BL-045 principales, BL-044 índice, BL-047 Inicio, BL-048 Archivos, BL-049/BL-050 subida). Externo a gbo-video: BL-072 (recoger pedidos).
+
 ## Registro
 
 - 2026-11-21 — creado (pedido de Guillermo, 2026-11-21).
 - 2026-11-21 — alcance según Guillermo: desde el teléfono (1) pedir un proyecto nuevo, que crea su carpeta en el Mac; (2) subir fotos y videos, que quedan en `raw/` de ese proyecto; (3) pasarle contexto; (4) que se levante un orquestador con gbo-video y Frameback para hacer el ciclo de edición y revisión; (5) traer el video final exportado al teléfono; (6) publicarlo, con cover y texto de publicación (conecta con BL-024).
   - Nota del orquestador para refinar: "levantar un orquestador" implica lanzar sesiones de agente en el Mac desde la red; puede apoyarse en remote control / sesiones de Claude Code en vez de que Frameback ejecute agentes. Requiere revisión de seguridad fuerte (subida de archivos, ejecución remota).
+- 2026-11-22 — alcance aclarado (respuestas `R.-` + decisión 1 de EP-006: opción A); spec v0.1 y corte en 7 ítems BL-065..BL-071 (lote `remoto-1`, propuestos) + externo BL-072.

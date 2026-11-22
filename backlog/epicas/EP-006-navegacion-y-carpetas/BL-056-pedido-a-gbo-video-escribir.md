@@ -1,0 +1,44 @@
+---
+id: BL-056
+titulo: "Pedido a gbo-video: escribir en las carpetas de la plantilla"
+tipo: chore
+via: apuesta
+acepta: "Guillermo"
+padre: EP-006
+estado: externo
+creado: 2026-11-22
+actualizado: 2026-11-22
+valor: {estrategico: null, urgencia: null, habilita: null}
+tamano: S          # XS | S | M | L
+riesgo: null          # bajo | medio | alto
+puntaje: null
+toca: ["repo externo gbo-video-method: SKILL.md (Estructura)", "repo externo gbo-video-method: scripts de render y scaffold"]              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+depende_de: [BL-043]
+asignacion: {carril: null, agente: null, worktree: null, rama: null}
+lote: nav-1
+trazabilidad: {objetivo: null, origen: "SPEC EP-006, decisiones de Guillermo 2026-11-22", evidencia: [], spec: "backlog/epicas/EP-006-navegacion-y-carpetas/SPEC.md"}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
+retrabajos: 0
+prs: []
+release: null
+resultado: {senal: "ninguna: lo valida el orquestador de gbo-video", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+historial:
+  - {estado: externo, fecha: 2026-11-22T10:56}
+---
+
+## Problema / intención
+Necesidad en el repo gbo-video-method (no se implementa aquí; regla de PERFIL 2026-11-22): `backlog/epicas/EP-006-navegacion-y-carpetas/SPEC.md` §3, §4 y §12. Pedido: `backlog/epicas/EP-006-navegacion-y-carpetas/PEDIDO-gbo-video.md`.
+
+## Resultado esperado
+
+## Criterios de aceptación
+
+- [ ] Pedido entregado con `PEDIDO-gbo-video.md` §2 (referencia a PROTOCOL §9 en main).
+- [ ] En un proyecto nuevo, gbo-video crea `proyecto.json` si falta, entrega a `entregas/`, mueve la versión anterior a `entregas/anteriores/` y deja el taller en `edit/`; nunca escribe en `final/`.
+
+## Fuera de alcance
+
+## Preguntas abiertas
+
+## Registro
+
+- 2026-11-22 — creado (SPEC EP-006, decisiones de Guillermo 2026-11-22).

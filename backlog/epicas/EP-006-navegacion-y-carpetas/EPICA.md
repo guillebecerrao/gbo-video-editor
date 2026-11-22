@@ -1,13 +1,13 @@
 ---
 id: EP-006
 titulo: "Arquitectura de información: navegación por pestañas en Frameback y estructura de carpetas del proyecto"
-estado: clara
+estado: clara; ítems propuestos
 via: apuesta
 acepta: "Guillermo"
 creado: 2026-11-22
 origen: "respuestas de Guillermo en EP-004 (pregunta 4) y EP-005 (pregunta 2), 2026-11-22"
-spec: null
-items: "— (se generan cuando la épica esté clara)"
+spec: backlog/epicas/EP-006-navegacion-y-carpetas/SPEC.md
+items: "BL-043 a BL-054 (lote nav-1); externos BL-055, BL-056"
 resultado: "Guillermo encuentra en segundos, desde el teléfono o el Mac, la versión final y sus assets (covers, thumbnails, texto del post, subtítulos) y lo que está en proceso"
 ---
 
@@ -35,3 +35,4 @@ resultado: "Guillermo encuentra en segundos, desde el teléfono o el Mac, la ver
   - Escritura: minúsculas, sin tildes ni ñ, `-` dentro de cada parte y `_` entre partes.
   - No se aplica a la revisión en curso de la ministra (para no enredar); rige para proyectos y renders nuevos.
 - 2026-11-22 — **decisiones de Guillermo sobre la propuesta (§ preguntas abiertas):** (1) lanzar agente desde el teléfono: A ahora (Frameback deja un pedido y Guillermo abre la sesión), B después de una revisión de seguridad dedicada, C nunca; (2) "final" lo declara Guillermo y Frameback copia a `final/`; (3) covers y texto con contador de versiones propio; (4) carpetas `entregas/`, `final/`, `edit/` (taller); (5) migración opt-in proyecto por proyecto, **ejecutada por un subagente** (nunca en el hilo principal del orquestador); (6) Inicio como lista por actividad reciente con búsqueda. Estado: clara.
+- 2026-11-22 — spec v0.1 (`SPEC.md`) y corte en 12 ítems atómicos BL-043..BL-054 (lote `nav-1`, propuestos) + 2 externos a gbo-video (BL-055 nombres, BL-056 plantilla); pedido en `PEDIDO-gbo-video.md`. Dos preguntas abiertas en SPEC §13 (adopción por ejecutor determinista vs. subagente; alias del manifiesto).

@@ -1,0 +1,46 @@
+---
+id: BL-065
+titulo: "Remoto R1: dispositivos emparejados persistentes y revocables"
+tipo: historia
+via: apuesta
+acepta: "Guillermo"
+padre: EP-005
+estado: propuesto
+creado: 2026-11-22
+actualizado: 2026-11-22
+valor: {estrategico: null, urgencia: null, habilita: null}
+tamano: M          # XS | S | M | L
+riesgo: null          # bajo | medio | alto
+puntaje: null
+toca: ["frameback/src/server/devices.ts", "frameback/src/server/devices.test.ts", "frameback/src/server/share.ts", "frameback/src/server/app.ts", "frameback/src/server/index.ts", "frameback/src/cli/devices.ts", "frameback/src/cli/index.ts", "frameback/SECURITY.md"]              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+depende_de: [BL-045]
+asignacion: {carril: null, agente: null, worktree: null, rama: null}
+lote: remoto-1
+trazabilidad: {objetivo: null, origen: "SPEC EP-005, decisiones de Guillermo 2026-11-22", evidencia: [], spec: "backlog/epicas/EP-005-remoto/SPEC.md"}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
+retrabajos: 0
+prs: []
+release: null
+resultado: {senal: "Guillermo abre Frameback desde el teléfono días después, tras reinicios del Mac, sin pedir un link nuevo", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+historial:
+  - {estado: propuesto, fecha: 2026-11-22T10:56}
+---
+
+## Problema / intención
+Parte R1 de `backlog/epicas/EP-005-remoto/SPEC.md` (§3 y R1 de §9); la spec es autoritativa. Dependencias: BL-045.
+
+## Resultado esperado
+
+## Criterios de aceptación
+
+- [ ] `frameback devices pair` (solo local) emite link de un uso válido 10 min; reuso o vencido → página clara.
+- [ ] El teléfono queda con cookie `frameback_device` HttpOnly, SameSite=Strict, 90 días deslizante; en disco solo el sha256 (archivo 0600).
+- [ ] Tras reiniciar el servidor el dispositivo sigue entrando; `devices revoke` corta en la siguiente request.
+- [ ] Principal = owner (matriz EP-006 §9); link de revisión sin cambios; > 20 dispositivos → 409.
+
+## Fuera de alcance
+
+## Preguntas abiertas
+
+## Registro
+
+- 2026-11-22 — creado (SPEC EP-005, decisiones de Guillermo 2026-11-22).

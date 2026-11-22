@@ -1,0 +1,46 @@
+---
+id: BL-047
+titulo: "Navegación N5: Inicio con actividad reciente y búsqueda"
+tipo: historia
+via: apuesta
+acepta: "Guillermo"
+padre: EP-006
+estado: propuesto
+creado: 2026-11-22
+actualizado: 2026-11-22
+valor: {estrategico: null, urgencia: null, habilita: null}
+tamano: S          # XS | S | M | L
+riesgo: null          # bajo | medio | alto
+puntaje: null
+toca: ["frameback/web/src/components/HomeView.tsx", "frameback/web/src/lib/home.ts", "frameback/web/src/lib/home.test.ts", "frameback/web/src/api/client.ts", "frameback/web/src/styles.css"]              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+depende_de: [BL-044, BL-046]
+asignacion: {carril: null, agente: null, worktree: null, rama: null}
+lote: nav-1
+trazabilidad: {objetivo: null, origen: "SPEC EP-006, decisiones de Guillermo 2026-11-22", evidencia: [], spec: "backlog/epicas/EP-006-navegacion-y-carpetas/SPEC.md"}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
+retrabajos: 0
+prs: []
+release: null
+resultado: {senal: "Guillermo abre Inicio y llega a un proyecto concreto (búsqueda o lista) en < 10 s en el teléfono", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+historial:
+  - {estado: propuesto, fecha: 2026-11-22T10:56}
+---
+
+## Problema / intención
+Parte N5 de `backlog/epicas/EP-006-navegacion-y-carpetas/SPEC.md` (§6 y N5 de §10); la spec es autoritativa. Dependencias: BL-044, BL-046.
+
+## Resultado esperado
+
+## Criterios de aceptación
+
+- [ ] Lista por actividad reciente con chips (`vNN en revisión · N abiertos`, `Final ✓`, `Sin plantilla`, `invalid manifest`).
+- [ ] Búsqueda insensible a mayúsculas y tildes sobre nombre + ruta (test: `entrevista` encuentra `Entrevísta`); sin resultados → mensaje con la consulta.
+- [ ] Estados: sin raíz (aviso con el flag), raíz inaccesible, índice truncado, servidor caído con reintento.
+- [ ] Revisiones fuera de proyectos aparecen en "Other reviews".
+
+## Fuera de alcance
+
+## Preguntas abiertas
+
+## Registro
+
+- 2026-11-22 — creado (SPEC EP-006, decisiones de Guillermo 2026-11-22).

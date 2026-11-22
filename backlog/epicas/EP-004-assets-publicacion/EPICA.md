@@ -1,13 +1,13 @@
 ---
 id: EP-004
 titulo: "Generar y gestionar thumbnails, covers y captions desde la interfaz"
-estado: aclarando
+estado: clara; ítems propuestos
 via: apuesta
 acepta: "Guillermo"
 creado: 2026-11-21
 origen: "pedido de Guillermo desde el uso real, 2026-11-21"
-spec: null
-items: "— (se generan cuando la épica esté clara)"
+spec: backlog/epicas/EP-004-assets-publicacion/SPEC.md
+items: "BL-057 a BL-063 (lote publicar-1); externo BL-064"
 resultado: ""
 ---
 
@@ -42,6 +42,20 @@ R.- Por ahora esos.
 R.- Nunca usé esa revisión como si fueran videos, fue un invento del agente, nunca lo pedí, nunca lo usé. Quiero que un agente designer haga el análisis y proponga una evolución del sitio pra permitir estas funcionalidades. Quizá un riel vertical a la izquierda que tenga pestañas diferentes para revisar video y guion, otra para covers y texto del post y otra para explorar archios, subir y bajar, etc. 
 5. **¿Termina en Frameback o sigue hasta publicar?** ¿Elegir el cover y aprobar el texto deja todo listo para que tú publiques, o quieres que se publique desde ahí (conecta con BL-026)?
 R.- Yo publico. Pero quizá más adelante le integre la publicación.
+## Alcance aclarado (2026-11-22)
+
+**Dentro (lote `publicar-1`, ver `SPEC.md`):**
+- Sección **Publicar** del marco de EP-006: revisar e iterar covers/thumbnails (16:9, 9:16, 4:5) y el texto del post con el mismo patrón que el video.
+- Anclas: región de imagen sobre una variante y fragmento de texto del post, **reutilizando `Anchor.target` de EP-002** (kinds nuevos `image` y `copy`; no se crea otro tipo de ancla).
+- Contador de versiones propio por artefacto; variantes lado a lado; vista a tamaño de feed; elegir variante; pedir variantes al agente.
+- Paquete de publicación (estado por artefacto + bajar zip de los finales). "Final" por artefacto con *Aprobar como final* de EP-006.
+- Superficie del agente (CLI/MCP) y seguridad/ataques antes de push.
+
+**Fuera:** publicar desde Frameback (Guillermo publica); que Frameback genere imágenes o texto; elegir un frame del video como cover; subtítulos como objeto de revisión propio (se bajan como archivo junto al video); propuestas antes/después en el texto (se reutilizará EP-002 S10 más adelante).
+
+**Dependencias:** EP-006 (BL-043 contratos, BL-044 índice, BL-046 marco, BL-051 final); EP-002 (BL-041 toca `schema.ts`: P1 va después). Externo a gbo-video: BL-064.
+
 ## Registro
 
 - 2026-11-21 — creado (pedido de Guillermo desde el uso real, 2026-11-21).
+- 2026-11-22 — alcance aclarado con las respuestas `R.-` y las decisiones de EP-006; spec v0.1 y corte en 7 ítems BL-057..BL-063 (lote `publicar-1`, propuestos) + externo BL-064.
