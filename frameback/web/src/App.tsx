@@ -65,6 +65,13 @@ export function App() {
   // a reviewer link (403), a bare `frameback open` and any failure get the review view exactly as before.
   const probe = useFrameProbe();
   if (probe.status === "loading") return <Splash title="Loading…" />;
+  if (probe.status === "down") {
+    return (
+      <Splash title="Cannot reach Frameback" text={probe.message}>
+        <p><button type="button" className="btn primary" onClick={probe.retry}>Try again</button></p>
+      </Splash>
+    );
+  }
   if (probe.status === "frame") {
     return <FramedApp data={probe.data} renderReview={(rid) => <ReviewLoader rid={rid} />} splash={(title, text) => <Splash title={title} text={text} />} />;
   }
@@ -88,7 +95,7 @@ function ReviewChooser() {
   if (error) return <Splash title="Cannot reach Frameback" text={error} />;
   if (!list) return <Splash title="Loading…" />;
   if (list.length === 0) {
-    return <Splash title="No review open" text="Run `frameback open <video>` to start reviewing a video." />;
+    return <Splash title="No review open" text="Run `frameback open <video>` to start reviewing a video, or `frameback serve --root <folder>` to browse your projects here." />;
   }
   return (
     <Splash title="Choose a review">
