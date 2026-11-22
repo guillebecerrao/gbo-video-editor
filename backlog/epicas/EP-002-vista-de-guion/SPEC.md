@@ -177,6 +177,12 @@ Anchor = {
   ancla queda en la sección, `clamped`. Si el objeto no existe → se intenta el remap por fuente actual con `time`;
   `target.missing = true`; status `lost` si tampoco hay tiempo. `transcript` usa el remap por fuente (como hoy) y
   re-apunta `id` a la sección de v2 que contiene el tiempo nuevo. Auto-script: siempre remap por tiempo.
+- **Decisiones de borde (S4):** (a) auto-script = `target.scriptVersion` null → remap por tiempo, el target no se toca.
+  (b) Si el guion congelado de v2 está `stale` (o no hay guion), no se usa: remap por tiempo y el target queda igual
+  (sus rangos no describen ese video). (c) Objeto presente pero sin lugar en el corte (omitida/global): se quita
+  `time` (y `frame`/`region`/`entity`), `exact`, el target sigue. (d) `transcript` cuyo tiempo nuevo no cae en
+  ninguna sección de v2: `target.missing = true`. (e) `text`: la quote se busca literal (`indexOf`) en el campo; sin
+  quote o campo vacío → `clamped`. (f) Objeto eliminado y sin tiempo: `method: target`, `lost`, `missing: true`.
 
 ## 5. Loop del agente
 

@@ -366,7 +366,7 @@ describe("schema: Anchor.target, Comment, Review.script", () => {
   });
 });
 
-describe("carry of a script-only anchor (until carry by target exists)", () => {
+describe("carry of a script-only anchor without a new script", () => {
   it("remapAnchor leaves an anchor without time untouched", async () => {
     const { remapAnchor } = await import("./remap.js");
     const anchor = Anchor.parse({ target: { kind: "decision", id: "d-002", scriptVersion: 2 } });
@@ -374,5 +374,20 @@ describe("carry of a script-only anchor (until carry by target exists)", () => {
     expect(res.anchor).toEqual(anchor);
     expect(res.from).toBeUndefined();
     expect(res.remap).toEqual({ method: "identity", status: "exact" });
+  });
+
+  it("a transcript target is remapped through source and re-pointed to the section holding the new time", async () => {
+    const { remapAnchor } = await import("./remap.js");
+    const v2 = Script.parse({
+      ...JSON.parse(readFileSync(path.join(dir, "prewritten.script.json"), "utf8")),
+      video: { file: "x.mp4", duration: 40, hash: null },
+    });
+    const anchor = Anchor.parse({
+      time: { start: 1, end: 2 },
+      target: { kind: "transcript", id: "s-solution", quote: "hello there", scriptVersion: 1 },
+    });
+    const res = remapAnchor(timeline, timeline, anchor, 24, v2);
+    expect(res.anchor.target).toMatchObject({ kind: "transcript", id: "s-hook", scriptVersion: 2 });
+    expect(res.remap.method).toBe("source");
   });
 });

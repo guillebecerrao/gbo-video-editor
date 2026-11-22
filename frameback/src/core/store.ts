@@ -819,7 +819,8 @@ export function isStale(c: Comment): boolean {
  * Copies non-deleted comments that are not verified/resolved; keeps agent fields as they were (no rework is triggered),
  * sets human.status = "open", carriedFrom = {review, id}, and emits `comment.carried` (actor system).
  * Anchors are remapped through source time using both reviews' frozen timelines (see remap.ts); without source
- * info the times are kept as-is (method "identity"). Skips comments already carried.
+ * info the times are kept as-is (method "identity"). Anchors with a script `target` are carried by target when the new
+ * review has a (non-stale) frozen script (method "target"). Skips comments already carried.
  */
 export async function carryComments(fromReviewDir: string, toReviewDir: string): Promise<Comment[]> {
   if (path.resolve(fromReviewDir) === path.resolve(toReviewDir)) {
@@ -838,6 +839,8 @@ export async function carryComments(fromReviewDir: string, toReviewDir: string):
     const out: Comment[] = [];
     const oldTl = await readTimeline(fromReviewDir);
     const newTl = await readTimeline(toReviewDir);
+    // a stale script does not describe this video: its ranges would misplace comments, so carry by time instead
+    const newScript = to.script?.status === "stale" ? null : await readScript(toReviewDir);
     for (const c of src) {
       if (already.has(`${from.id}/${c.id}`)) continue;
       const id = await nextCommentIdLocked(toReviewDir);
@@ -851,7 +854,7 @@ export async function carryComments(fromReviewDir: string, toReviewDir: string):
         }
       }
       const t = now();
-      const { anchor, from: oldTime, remap } = remapAnchor(oldTl, newTl, c.anchor, to.video.fps);
+      const { anchor, from: oldTime, remap } = remapAnchor(oldTl, newTl, c.anchor, to.video.fps, newScript);
       const nc: Comment = Comment.parse({
         ...c,
         anchor,

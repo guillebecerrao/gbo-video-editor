@@ -8,9 +8,10 @@
  * Primary track: the track with id `cuts` if it has `range` items carrying `source`; otherwise the first track
  * that has such items. Both the EDL adapter and the gbo-video sidecar name it `cuts`.
  */
-import type { Anchor, Timeline, TimelineItem, TimeSpan } from "./schema.js";
+import type { Anchor, Script, Timeline, TimelineItem, TimeSpan } from "./schema.js";
+import { findTarget, resolveTargetTime, sectionAt } from "./script.js";
 
-export type RemapMethod = "source" | "identity";
+export type RemapMethod = "source" | "identity" | "target";
 export type RemapStatus = "exact" | "clamped" | "lost";
 export interface RemapInfo {
   method: RemapMethod;
@@ -183,10 +184,27 @@ export interface RemappedAnchor {
   remap: RemapInfo;
 }
 
-/** Remap a whole anchor: time, frame (when `fps` is known) and entity. The region is left untouched. */
-export function remapAnchor(oldTl: Timeline | null | undefined, newTl: Timeline | null | undefined, anchor: Anchor, fps?: number | null): RemappedAnchor {
+/**
+ * Remap a whole anchor: time, frame (when `fps` is known) and entity. The region is left untouched.
+ * With `newScript` (the frozen script of the new version) an anchor that has a `target` is carried by target first
+ * (PROTOCOL §8.8); without it, or for anchors without target, behaviour is the time/source remap only.
+ */
+export function remapAnchor(
+  oldTl: Timeline | null | undefined,
+  newTl: Timeline | null | undefined,
+  anchor: Anchor,
+  fps?: number | null,
+  newScript?: Script | null,
+): RemappedAnchor {
+  const t = anchor.target;
+  // targets taken from the auto-script (scriptVersion null) are always remapped by time
+  if (t && newScript && t.scriptVersion !== null) return remapByTarget(oldTl, newTl, anchor, t, newScript, fps);
+  return remapByTime(oldTl, newTl, anchor, fps);
+}
+
+function remapByTime(oldTl: Timeline | null | undefined, newTl: Timeline | null | undefined, anchor: Anchor, fps?: number | null): RemappedAnchor {
   const from = anchor.time;
-  // anchored only to the script: nothing to move in time (re-targeting by script object is the carry's job)
+  // anchored only to the script and not carried by target: nothing to move in time
   if (!from) return { anchor: { ...anchor }, remap: { method: "identity", status: "exact" } };
   const res = mapSpan(oldTl, newTl, from, anchor.source ?? null);
   const next: Anchor = { ...anchor, time: res.time.end != null ? { start: res.time.start, end: res.time.end } : { start: res.time.start } };
@@ -203,6 +221,72 @@ export function remapAnchor(oldTl: Timeline | null | undefined, newTl: Timeline 
     else delete next.entity;
   }
   return { anchor: next, from, remap: { method: res.method, status: res.status } };
+}
+
+function remapByTarget(
+  oldTl: Timeline | null | undefined,
+  newTl: Timeline | null | undefined,
+  anchor: Anchor,
+  t: NonNullable<Anchor["target"]>,
+  script: Script,
+  fps?: number | null,
+): RemappedAnchor {
+  const obj = findTarget(script, t);
+
+  if (t.kind === "transcript" && obj) {
+    // spoken words move with the media: remap through source, then point at the section that now holds them
+    const r = remapByTime(oldTl, newTl, anchor, fps);
+    const at = r.anchor.time && r.remap.status !== "lost" ? sectionAt(script, r.anchor.time.start) : null;
+    const target = { ...t, scriptVersion: script.version, ...(at ? { id: at } : { missing: true }) };
+    if (at) delete target.missing;
+    return { ...r, anchor: { ...r.anchor, target } };
+  }
+
+  if (!obj) {
+    // the object is gone in this version: keep what the time says, flag the target
+    const target = { ...t, missing: true };
+    if (!anchor.time) return { anchor: { ...anchor, target }, remap: { method: "target", status: "lost" } };
+    const r = remapByTime(oldTl, newTl, anchor, fps);
+    return { ...r, anchor: { ...r.anchor, target } };
+  }
+
+  const from = anchor.time;
+  const span = resolveTargetTime(script, t, { timeline: newTl });
+  const next: Anchor = { ...anchor };
+  const target = { ...t, scriptVersion: script.version };
+  delete target.missing;
+  let status: RemapStatus = "exact";
+
+  if (t.kind === "text" && obj.kind === "section") {
+    const value = t.field ? obj.section[t.field] : null;
+    const at = value && t.quote ? value.indexOf(t.quote) : -1;
+    if (at >= 0) target.offsets = { start: at, end: at + t.quote!.length };
+    else {
+      delete target.offsets;
+      status = "clamped";
+    }
+  }
+
+  if (span) {
+    next.time = span.end != null ? { start: span.start, end: span.end } : { start: span.start };
+    if (anchor.frame !== undefined && (!from || Math.abs(span.start - from.start) > EPS)) {
+      if (fps && fps > 0) next.frame = Math.max(0, Math.floor(span.start * fps + 1e-4));
+      else delete next.frame;
+    }
+    if (anchor.entity) {
+      const ent = remapEntity(oldTl, newTl, anchor.entity, span.start);
+      if (ent) next.entity = ent;
+      else delete next.entity;
+    }
+  } else {
+    // the object has no place in this cut (global item, omitted section): time, frame, region and entity no longer apply
+    delete next.time;
+    delete next.frame;
+    delete next.region;
+    delete next.entity;
+  }
+  next.target = target;
+  return { anchor: next, ...(from ? { from } : {}), remap: { method: "target", status } };
 }
 
 function remapEntity(oldTl: Timeline | null | undefined, newTl: Timeline | null | undefined, ref: NonNullable<Anchor["entity"]>, newT: number) {

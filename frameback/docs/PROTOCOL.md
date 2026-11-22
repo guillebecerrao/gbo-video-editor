@@ -435,7 +435,9 @@ vN+1's frozen script: `carriedFrom.remap.method = "target"`, `anchor.time` is re
 offsets; not found → offsets dropped, anchored to the section, `clamped`. When the object no longer exists: the time
 is remapped through source time as in §7 (when there is a time), `target.missing = true`, and the status is `lost`
 if there is no time either. `transcript` targets use the source remap and their `id` is re-pointed to the vN+1
-section containing the new time. Targets on the auto-script are always remapped by time.
+section containing the new time (`target.missing = true` if none does). Targets on the auto-script are always remapped by
+time, and a `stale` (or absent) script in vN+1 is not used: the carry falls back to time. An object that exists but has
+no place in the cut (omitted/global) loses `time`, `frame` and `region`.
 
 ### 8.9 Agent loop
 
