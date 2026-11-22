@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Guillermo"
 padre: EP-003
-estado: en-validacion
+estado: validado
 creado: 2026-11-21
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -30,6 +30,7 @@ historial:
   - {estado: en-curso, fecha: 2026-11-22T16:12}
   - {estado: en-revision, fecha: 2026-11-22T16:25}
   - {estado: en-validacion, fecha: 2026-11-22T16:25, por: "orquestador: integrado en main dd8baba, 638 tests, smoke 16/16"}
+  - {estado: validado, fecha: 2026-11-22T17:04, por: "Guillermo 2026-11-22, iPhone real y Mac: giro, región y selección funcionan muy bien"}
 ---
 
 ## Problema / intención
