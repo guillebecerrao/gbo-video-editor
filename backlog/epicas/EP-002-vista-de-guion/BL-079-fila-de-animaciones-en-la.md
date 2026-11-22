@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: null
 padre: EP-002
-estado: aprobado
+estado: en-curso
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -14,7 +14,7 @@ riesgo: null          # bajo | medio | alto
 puntaje: null
 toca: ["frameback/web/src/components/Timeline.tsx", "frameback/web/src/components/MobileTimeline.tsx", "frameback/web/src/lib/anchor.ts", "frameback/web/src/styles.css"]              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: []
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "bl079", worktree: "../gbo-video-editor-bl079", rama: "feat/bl-079-fila-animaciones"}
 lote: null
 trazabilidad: {objetivo: null, origen: "Guillermo 2026-11-22: quiere comentar sobre animaciones y renders de Remotion desde el timeline", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -23,6 +23,7 @@ release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: aprobado, fecha: 2026-11-22T16:36}
+  - {estado: en-curso, fecha: 2026-11-22T16:46}
 ---
 
 ## Problema / intención

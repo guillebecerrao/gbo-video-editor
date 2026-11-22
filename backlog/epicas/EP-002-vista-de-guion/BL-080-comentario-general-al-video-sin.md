@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: null
 padre: EP-002
-estado: aprobado
+estado: en-curso
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -14,7 +14,7 @@ riesgo: null          # bajo | medio | alto
 puntaje: null
 toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: []
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "bl080", worktree: "../gbo-video-editor-bl080", rama: "feat/bl-080-comentario-general"}
 lote: null
 trazabilidad: {objetivo: null, origen: "Guillermo 2026-11-22: preguntó si hay comentarios generales; hoy los hace como rango sobre una parte", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -24,6 +24,7 @@ resultado: {senal: null, revisar: null, observado: null, experimento: null}   # 
 historial:
   - {estado: propuesto, fecha: 2026-11-22T16:43}
   - {estado: aprobado, fecha: 2026-11-22T16:45, por: "Guillermo 2026-11-22"}
+  - {estado: en-curso, fecha: 2026-11-22T16:46}
 ---
 
 ## Problema / intención
