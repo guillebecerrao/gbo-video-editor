@@ -5,7 +5,7 @@ tipo: historia
 via: apuesta
 acepta: "Guillermo"
 padre: EP-002
-estado: en-revision
+estado: en-validacion
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -26,6 +26,7 @@ historial:
   - {estado: aprobado, fecha: 2026-11-22T10:33, por: "Guillermo"}
   - {estado: en-curso, fecha: 2026-11-22T12:13}
   - {estado: en-revision, fecha: 2026-11-22T12:46}
+  - {estado: en-validacion, fecha: 2026-11-22T12:53}
 ---
 
 ## Problema / intención
@@ -47,3 +48,4 @@ Parte S9 de `backlog/epicas/EP-002-vista-de-guion/SPEC.md` (spec autoritativa, i
 
 - 2026-11-22 — creado (SPEC EP-002, decisiones de Guillermo 2026-11-22).
 - 2026-11-22 — entregado (6 commits, f64c5ce último): revisión de seguridad en backlog/revisiones/2026-11-22-seguridad-guion.md; 0 altos, 1 medio corregido (PATCH no validaba target), 6 bajos como seguimiento; 394 tests, smoke 16/16, Playwright 3 rondas verdes; test inestable arreglado en el producto (fin de cuadro).
+- 2026-11-22 — integrado en main 83d2c7c (394 tests, smoke 16/16, Playwright verde).
