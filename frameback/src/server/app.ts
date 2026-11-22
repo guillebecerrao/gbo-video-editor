@@ -60,6 +60,7 @@ import {
   type ShareConfig,
   type ShareLink,
 } from "./share.js";
+import { mountProjectRoutes } from "./projects.js";
 import { streamEvents } from "./sse.js";
 
 export interface AppOptions {
@@ -74,6 +75,8 @@ export interface AppOptions {
   shareLinks?: (rid?: string) => ShareLink[];
   /** override the share-mode failure limiter (tests) */
   limiter?: FailureLimiter;
+  /** projects root (`frameback serve --root`); without it GET /api/projects answers `root.configured: false` */
+  root?: string;
 }
 
 const COMMENT_ID = /^c-\d{4,}$/;
@@ -383,6 +386,10 @@ export function createApp(opts: AppOptions): express.Express {
     const { entry: next } = await registry.register(fromReview(entry.reviewDir, review.nextVideo), { carryFrom: entry.reviewDir });
     res.redirect(302, `/?r=${encodeURIComponent(next.rid)}`);
   }));
+
+  // ---------------------------------------------------------------- projects --
+
+  mountProjectRoutes(app, { registry, root: opts.root, summary });
 
   // --------------------------------------------------------------- static UI --
 
