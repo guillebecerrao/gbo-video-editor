@@ -37,12 +37,31 @@
  *
  *  GET    /api/share?rid=                          -> { links, urls, mode, expiresAt } (share mode, trusted local clients only)
  *
+ * Projects (EP-006; contract fixed by N1, routes land in N2/N6/N7/N9/N10/N11; types below). `path` = project path
+ * relative to the projects root (`frameback serve --root`), never absolute; file paths are relative to the project.
+ *  GET    /api/me                                  -> WhoAmI                     (every principal; proposed for N3)
+ *  GET    /api/projects?q=&cursor=                 -> ProjectsResponse           (N2; owner/local: projects.read)
+ *  GET    /api/project?path=                       -> ProjectDetail              (N2; projects.read)
+ *  POST   /api/project/open-review  OpenReviewRequest -> RegisterReviewResponse  (N2; review.open)
+ *  GET    /api/project/files?path=&dir=&cursor=    -> FilesListResponse          (N6; files.read)
+ *  GET    /media/project/file?path=&file=[&download=1] -> bytes (Range; unsafe types always as attachment)  (N6; files.read)
+ *  POST   /api/project/uploads  CreateUploadRequest -> UploadSession             (N7; upload.raw / context.write)
+ *  PUT    /api/uploads/:id  (Upload-Offset header, octet-stream ≤ 8 MiB) -> UploadProgress (409 offset_mismatch)
+ *  GET    /api/uploads/:id                         -> UploadProgress
+ *  DELETE /api/uploads/:id                         -> UploadProgress
+ *  POST   /api/project/final  ApproveFinalRequest  -> ApproveFinalResponse       (N9; final.approve; 409 open_comments)
+ *  POST   /api/project/adopt/plan  {path}          -> AdoptPlan                  (N10; adopt.plan)
+ *  POST   /api/project/adopt/apply AdoptApplyRequest -> AdoptApplyResponse       (N11; local only; 409 plan_stale)
+ * Errors use { error, code } with `code` from ProjectErrorCode. Who may call what: CAPABILITY_MATRIX below
+ * (enforced by src/server/capabilities.ts). Normative manifest/naming/classification: src/core/project.ts, PROTOCOL §9.
+ *
  * Security: bind 127.0.0.1 only; never serve paths that were not registered; ids validated by regex.
  * Share mode (`open --share`): also listens on private addresses. Peers that are not a trusted local client (loopback
  * socket + loopback Host + no proxy headers) need the key and may only call the review routes (allowlist in
  * src/server/share.ts: read the review, comment, submit, reopen); anything else is 403. For them `reviewDir` is left
  * out of ReviewSummary and absolute paths are removed from error messages.
  */
+import type { AssetClass, AssetName, FinalPointer, MediaKind, ProjectLayout, ProjectManifest } from "./project.js";
 import type { Comment, Review, Script, ScriptStatus, Timeline, VideoInfo, VideoFingerprint, HumanStatus, CommentPatch, NewComment, Event } from "./schema.js";
 
 export type { Comment, Review, Script, ScriptStatus, Timeline, VideoInfo, HumanStatus, CommentPatch, NewComment, Event };
@@ -158,3 +177,275 @@ export interface CreateCommentRequest {
 }
 
 export const DEFAULT_PORT = 4747;
+
+// ------------------------------------------------------------------ projects (EP-006) --
+
+/** Who is calling (EP-006 §9). `owner` = owner key (N3) or paired device (EP-005); `reviewer` = `--share` link key. */
+export type Principal = "local" | "owner" | "reviewer";
+export const PRINCIPALS: readonly Principal[] = ["local", "owner", "reviewer"];
+
+/**
+ * Capability actions (EP-006 §9; EP-004 and EP-005 actions already included). Middleware maps each route to one action;
+ * a route without an action is denied.
+ */
+export const CAPABILITY_ACTIONS = [
+  // review (the share.ts allowlist; includes EP-004 `choice` and asset media of the review the reviewer holds)
+  "review",
+  // projects and files (EP-006 N2/N6)
+  "projects.read",
+  "files.read",
+  "review.open",
+  "upload.raw",
+  "final.approve",
+  "adopt.plan",
+  "adopt.apply",
+  "adopt.undo",
+  // publishing package zip of a piece's finals (EP-004 P5)
+  "publish.package",
+  // remote (EP-005)
+  "project.create",
+  "folder.create",
+  "context.write",
+  "request.create",
+  "devices.manage",
+  // local-only server functions
+  "review.register",
+  "review.video-info",
+  "share.links",
+  "health",
+  // never, for anyone, over HTTP
+  "files.delete",
+  "files.move",
+  "files.rename",
+  "process.exec",
+] as const;
+export type CapabilityAction = (typeof CAPABILITY_ACTIONS)[number];
+
+/** The normative matrix (EP-006 §9). Default deny: anything not listed as true is denied. */
+export const CAPABILITY_MATRIX: Readonly<Record<CapabilityAction, Readonly<Record<Principal, boolean>>>> = Object.freeze({
+  review: { local: true, owner: true, reviewer: true },
+  "projects.read": { local: true, owner: true, reviewer: false },
+  "files.read": { local: true, owner: true, reviewer: false },
+  "review.open": { local: true, owner: true, reviewer: false },
+  "upload.raw": { local: true, owner: true, reviewer: false },
+  "final.approve": { local: true, owner: true, reviewer: false },
+  "adopt.plan": { local: true, owner: true, reviewer: false },
+  "adopt.apply": { local: true, owner: false, reviewer: false },
+  "adopt.undo": { local: true, owner: false, reviewer: false },
+  "publish.package": { local: true, owner: true, reviewer: false },
+  "project.create": { local: true, owner: true, reviewer: false },
+  "folder.create": { local: true, owner: true, reviewer: false },
+  "context.write": { local: true, owner: true, reviewer: false },
+  "request.create": { local: true, owner: true, reviewer: false },
+  "devices.manage": { local: true, owner: false, reviewer: false },
+  "review.register": { local: true, owner: false, reviewer: false },
+  "review.video-info": { local: true, owner: false, reviewer: false },
+  "share.links": { local: true, owner: false, reviewer: false },
+  health: { local: true, owner: false, reviewer: false },
+  "files.delete": { local: false, owner: false, reviewer: false },
+  "files.move": { local: false, owner: false, reviewer: false },
+  "files.rename": { local: false, owner: false, reviewer: false },
+  "process.exec": { local: false, owner: false, reviewer: false },
+});
+for (const row of Object.values(CAPABILITY_MATRIX)) Object.freeze(row);
+
+/** GET /api/me — lets the UI decide between the project frame (owner/local) and the bare review view (reviewer). */
+export interface WhoAmI {
+  principal: Principal;
+  capabilities: CapabilityAction[];
+  /** a projects root is configured */
+  root: boolean;
+}
+
+export type ProjectErrorCode =
+  | "no_root"
+  | "not_found"
+  | "invalid_path"
+  | "outside_root"
+  | "forbidden"
+  | "invalid_manifest"
+  | "template_required"
+  | "not_versioned"
+  | "open_comments"
+  | "conflict"
+  | "plan_stale"
+  | "offset_mismatch"
+  | "upload_busy"
+  | "too_many_uploads"
+  | "too_large"
+  | "bad_name"
+  | "no_space";
+
+export type ManifestStatus = "ok" | "invalid" | "none";
+
+/** One project in Inicio. */
+export interface ProjectSummary {
+  /** relative to the root, `/`-separated */
+  path: string;
+  name: string;
+  template: "v1" | "none";
+  manifest: ManifestStatus;
+  /** readable reason when manifest = invalid */
+  manifestError?: string;
+  /** ISO; max mtime of manifest, deliveries, final and the project's review events */
+  activityAt: string | null;
+  /** current version under review of the main piece (e.g. 7 for `_v07`), when any */
+  currentVersion?: number | null;
+  /** open comments across the project's current reviews */
+  openComments?: number;
+  hasFinal?: boolean;
+  /** existing snapshot to use as thumbnail (URL), if any; never generated by the server */
+  thumbUrl?: string | null;
+}
+
+export interface ProjectsResponse {
+  /** false: no `--root`/FRAMEBACK_ROOT; projects is empty and the UI shows the hint */
+  root: boolean;
+  /** set when the root is not accessible; shown as "(root)" — never an absolute path */
+  rootError?: string | null;
+  projects: ProjectSummary[];
+  /** the discovery budget ran out; the list is partial */
+  truncated: boolean;
+  /** projects matching the query in total (the page holds ≤ 200) */
+  total: number;
+  cursor: string | null;
+  /** registered reviews outside every project ("Other reviews") */
+  otherReviews: ReviewSummary[];
+}
+
+export interface FileEntry {
+  name: string;
+  /** relative to the project */
+  path: string;
+  type: "file" | "dir";
+  size: number | null;
+  /** ISO */
+  mtime: string | null;
+  class: AssetClass;
+  media: MediaKind;
+  /** parsed name (version, variant, piece…) when it follows the convention */
+  asset?: AssetName;
+  /** why it is unclassified */
+  reason?: string;
+  /** review id when the file has a registered or existing review */
+  rid?: string | null;
+}
+
+export interface ArtifactState {
+  artifact: AssetName["artifact"];
+  /** current (in deliveries) files of this artifact: one, or one per variant */
+  current: FileEntry[];
+  previous: FileEntry[];
+  final: FinalPointer | null;
+}
+
+export interface PieceSummary {
+  /** `reel`, `reel-2-backstage` */
+  id: string;
+  format: AssetName["format"];
+  label?: string;
+  platforms?: string[];
+  /** declared in the manifest (true) or deduced from file names (false) */
+  declared: boolean;
+  artifacts: ArtifactState[];
+}
+
+export interface ProjectDetail {
+  project: ProjectSummary;
+  layout: ProjectLayout;
+  /** null for legacy projects and invalid manifests */
+  manifest: ProjectManifest | null;
+  pieces: PieceSummary[];
+  /** showcase files whose names do not follow the convention */
+  unclassified: FileEntry[];
+}
+
+export interface FilesListResponse {
+  /** project path */
+  path: string;
+  /** directory relative to the project ("" = project root) */
+  dir: string;
+  entries: FileEntry[];
+  /** next page (directories with > 2000 entries) */
+  cursor: string | null;
+}
+
+export interface OpenReviewRequest {
+  path: string;
+  /** video relative to the project */
+  file: string;
+}
+
+/** Upload destination folder (layout key). `context` is used from EP-005 (voice notes, PDFs). */
+export type UploadDest = "raw" | "context";
+
+export interface CreateUploadRequest {
+  path: string;
+  dest: UploadDest;
+  /** original file name (sanitised, kept; originals do not follow the convention) */
+  name: string;
+  size: number;
+  lastModified: number;
+}
+
+export interface UploadSession {
+  uploadId: string;
+  /** bytes already stored (resume from here) */
+  offset: number;
+  /** name the file will get (suffix -2, -3… when taken; never overwrites) */
+  finalName: string;
+}
+
+export interface UploadProgress {
+  offset: number;
+  done: boolean;
+}
+
+export interface ApproveFinalRequest {
+  path: string;
+  /** versioned file (current or previous) relative to the project */
+  file: string;
+  /** approve even with open comments ("Approve anyway") */
+  acknowledgeOpen?: boolean;
+}
+
+export interface ApproveFinalResponse {
+  piece: string;
+  artifact: AssetName["artifact"];
+  final: FinalPointer;
+  /** where the replaced final copy went (`final/.previous/<iso>/…`), if any */
+  replaced: string | null;
+}
+
+export type AdoptOpKind = "mkdir" | "move" | "write-manifest" | "rewrite-review";
+
+export interface AdoptOp {
+  op: AdoptOpKind;
+  /** relative to the project */
+  from?: string;
+  to: string;
+  /** why this op (e.g. "latest version of reel → entregas/") */
+  why: string;
+}
+
+export interface AdoptPlan {
+  path: string;
+  /** sha256 of the plan + source mtimes; apply with it (409 plan_stale when the disk changed) */
+  planHash: string;
+  ops: AdoptOp[];
+  /** left as is, with reason */
+  untouched: { path: string; reason: string }[];
+  /** blocking conflicts (collisions, symlinks, cross-volume) */
+  conflicts: { path: string; reason: string }[];
+}
+
+export interface AdoptApplyRequest {
+  path: string;
+  planHash: string;
+}
+
+export interface AdoptApplyResponse {
+  applied: number;
+  /** relative path of the adopt log (`.frameback/adopt/<iso>.json`) for undo */
+  log: string;
+}
