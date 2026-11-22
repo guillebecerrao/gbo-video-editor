@@ -13,9 +13,9 @@
 |---|---|---|
 | Refinar | 4 | BL-020 · ayudar-cuando-el-link-de; BL-023 · vista-de-guion-diseno-concep; BL-024 · generar-y-gestionar-thumbnai; BL-025 · experiencia-mobile-de-la-rev |
 | Listo | 1 | BL-001 · frameback-v0-1 |
-| En curso | 0 | — |
+| En curso | 2 | BL-028 · mobile-horizontal-video-a-pa; BL-030 · comentar-y-responder-en-el |
 | Revisión | 8 | BL-002 · l1-servidor-http-cli-adaptad; BL-003 · l2-ui-web-player-regiones; BL-004 · l3-servidor-mcp-list-get; BL-005 · l4-kit-de-agente-skill; BL-006 · l5-integracion-opcional-en-g; BL-007 · revision-multi-agente-post-i; BL-008 · comentarios-traspasados-apun; BL-009 · comentarios-verificados-cola |
-| Validar | 8 | BL-019 · cada-comentario-llega-al-age; BL-021 · despues-de-los-pr-de; BL-022 · endurecer-docker-y-webhook-a; BL-027 · base-mobile-una-columna-en; BL-028 · mobile-horizontal-video-a-pa; BL-029 · gestos-tactiles-regiones-con; BL-030 · comentar-y-responder-en-el; BL-031 · linea-de-tiempo-mobile-mini |
+| Validar | 6 | BL-019 · cada-comentario-llega-al-age; BL-021 · despues-de-los-pr-de; BL-022 · endurecer-docker-y-webhook-a; BL-027 · base-mobile-una-columna-en; BL-029 · gestos-tactiles-regiones-con; BL-031 · linea-de-tiempo-mobile-mini |
 | Validado | 2 | BL-013 · revisar-pr-1-externo-docker; BL-017 · revisar-pr-2-externo-webhook |
 | Prod | 5 | últimos: BL-018 · revisar-las-7-vulnerabilidad; BL-016 · actualizar-enlaces-gbo-video; BL-015 · revisar-desde-otro-computado; BL-012 · avisar-si-el-video-cambio; BL-011 · frameback-watch-reanuda-desd |
 | Ideas | 3 | ver `items/` |
