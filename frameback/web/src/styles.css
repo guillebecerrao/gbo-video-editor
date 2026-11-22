@@ -555,7 +555,7 @@ select { background: var(--bg); border: 1px solid var(--line-2); border-radius: 
 /* ------------------------------------------------------------- phone layout ---- */
 /* Keep 700px in sync with MOBILE_QUERY in lib/layout.ts. */
 
-@media (max-width: 700px) {
+@media (max-width: 700px), (orientation: landscape) and (max-height: 500px) and (max-width: 1000px) and (pointer: coarse) {
   html, body { overscroll-behavior: none; }
   body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
   .app { height: 100dvh; }
@@ -674,4 +674,53 @@ select { background: var(--bg); border: 1px solid var(--line-2); border-radius: 
 }
 @media (pointer: coarse) {
   .field select, .composer select, .edit select { font-size: 16px; }
+}
+
+/* ---- BL-028 mobile landscape ---- */
+/* Phone held sideways (LANDSCAPE_QUERY in lib/layout.ts): the video is the whole screen; topbar, controls and progress
+   float over it and hide while playing; the comments open as a right-hand panel (~40% of the width) over the video. */
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 1000px) and (pointer: coarse) {
+  .app.is-landscape { position: relative; display: block; height: 100dvh; overflow: hidden; }
+  .app.is-landscape .m-main { position: absolute; inset: 0; display: block; }
+  .app.is-landscape .m-main > .player { position: absolute; inset: 0; }
+  .app.is-landscape .stage { position: absolute; inset: 0; }
+
+  .app.is-landscape .topbar.compact {
+    position: absolute; top: 0; left: 0; right: 0; z-index: 5; height: calc(44px + env(safe-area-inset-top));
+    background: linear-gradient(rgba(5, 6, 10, 0.75), transparent); border-bottom: 0;
+  }
+  .app.is-landscape .topbar.compact .video-name { max-width: 40vw; }
+  .app.is-landscape .controls.compact {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 4;
+    padding: 0 max(12px, env(safe-area-inset-right)) calc(2px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    background: linear-gradient(transparent, rgba(5, 6, 10, 0.8));
+  }
+  .app.is-landscape .m-timeline-slot {
+    position: absolute; left: 0; right: 0; z-index: 4; bottom: calc(48px + env(safe-area-inset-bottom));
+    padding: 0 max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left)); background: none; border-top: 0;
+  }
+  .app.is-landscape .banner { position: absolute; top: calc(44px + env(safe-area-inset-top)); left: 0; right: 0; z-index: 5; }
+  .app.is-landscape .stage-hint { bottom: 110px; }
+  .app.is-landscape .topbar.compact, .app.is-landscape .controls.compact, .app.is-landscape .m-timeline-slot { transition: opacity 0.2s ease; }
+  .app.is-landscape.ui-hidden .topbar.compact, .app.is-landscape.ui-hidden .controls.compact, .app.is-landscape.ui-hidden .m-timeline-slot { opacity: 0; pointer-events: none; }
+
+  .controls.compact .ls-comments { position: relative; }
+  .controls.compact .ls-comments.on { background: var(--accent); color: #fff; }
+  .controls.compact .ls-comments .count {
+    position: absolute; top: 2px; right: 0; min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: #fff; font: 700 10px/16px var(--font);
+  }
+  .controls.compact .ls-add { font: 600 24px/1 var(--font); }
+
+  /* The sheet becomes the side panel: 40% wide, full height, slides in from the right. */
+  .app.is-landscape .sheet.side {
+    position: absolute; z-index: 6; top: 0; right: 0; bottom: 0; width: 40%; max-width: 440px; flex: none;
+    padding-right: env(safe-area-inset-right); padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom);
+    border-radius: 14px 0 0 14px; border-top: 0; border-left: 1px solid var(--line-2); box-shadow: -8px 0 24px rgba(0, 0, 0, 0.45);
+    transform: translateX(0); transition: transform 0.2s ease;
+  }
+  .app.is-landscape .sheet.side[data-snap="peek"] { transform: translateX(110%); visibility: hidden; transition: transform 0.2s ease, visibility 0s 0.2s; }
+  .app.is-landscape .sheet.side[data-snap="peek"] .sheet-body { visibility: inherit; }
+  .app.is-landscape .sheet.side .sheet-tabs { flex: none; align-items: center; touch-action: pan-y; }
+  .app.is-landscape .sheet-close { margin-left: auto; flex: none; display: grid; place-items: center; width: 44px; height: 40px; background: none; border: 0; color: var(--text-2); }
+  .app.is-landscape.sheet-full .m-main { visibility: visible; }
 }

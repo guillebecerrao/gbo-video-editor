@@ -25,3 +25,6 @@ export const LockIcon = () => <svg {...base}><rect x="3.5" y="7" width="9" heigh
 export const EditIcon = () => <svg {...base}><path d="m10.5 3 2.5 2.5L6 12.5l-3 .5.5-3z" /></svg>;
 export const TrashIcon = () => <svg {...base}><path d="M3 4.5h10M6.2 4.5V3h3.6v1.5M4.5 4.5l.6 8.2a1 1 0 0 0 1 .8h3.8a1 1 0 0 0 1-.8l.6-8.2" /></svg>;
 export const MoreIcon = () => <svg {...filled}><circle cx="3.5" cy="8" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle cx="12.5" cy="8" r="1.4" /></svg>;
+export const FullscreenIcon = () => <svg {...base}><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" /></svg>;
+export const ExitFullscreenIcon = () => <svg {...base}><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5" /></svg>;
+export const CloseIcon = () => <svg {...base}><path d="m3.5 3.5 9 9M12.5 3.5l-9 9" /></svg>;
