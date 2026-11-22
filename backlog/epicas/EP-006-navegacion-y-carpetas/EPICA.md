@@ -1,7 +1,7 @@
 ---
 id: EP-006
 titulo: "Arquitectura de información: navegación por pestañas en Frameback y estructura de carpetas del proyecto"
-estado: aclarando
+estado: clara
 via: apuesta
 acepta: "Guillermo"
 creado: 2026-11-22
@@ -34,3 +34,4 @@ resultado: "Guillermo encuentra en segundos, desde el teléfono o el Mac, la ver
   - Archivos dentro del proyecto: **sin fecha** (la fecha vive solo en la carpeta, para que sea fácil de leer). `topico_situacion_formato_vNN.ext` (formato `reel` | `yt` | `feed`; `vNN` con dos dígitos; `_final` en vez de `_vNN` para la versión final). Assets con la misma base: `_cover-9x16_vNN.jpg`, `_thumb-16x9_vNN.jpg`, `_post_vNN.md`.
   - Escritura: minúsculas, sin tildes ni ñ, `-` dentro de cada parte y `_` entre partes.
   - No se aplica a la revisión en curso de la ministra (para no enredar); rige para proyectos y renders nuevos.
+- 2026-11-22 — **decisiones de Guillermo sobre la propuesta (§ preguntas abiertas):** (1) lanzar agente desde el teléfono: A ahora (Frameback deja un pedido y Guillermo abre la sesión), B después de una revisión de seguridad dedicada, C nunca; (2) "final" lo declara Guillermo y Frameback copia a `final/`; (3) covers y texto con contador de versiones propio; (4) carpetas `entregas/`, `final/`, `edit/` (taller); (5) migración opt-in proyecto por proyecto, **ejecutada por un subagente** (nunca en el hilo principal del orquestador); (6) Inicio como lista por actividad reciente con búsqueda. Estado: clara.
