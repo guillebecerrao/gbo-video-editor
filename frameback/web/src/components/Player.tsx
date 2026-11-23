@@ -143,7 +143,8 @@ function ExistingRegions({ video, comments, focusId }: { video: VideoController;
   );
 }
 
-function EditableRegion({ region, layerRef, onChange, locked }: {
+/** The draft region with its handles (BL-029); also used on the covers of an image-set review (BL-059). */
+export function EditableRegion({ region, layerRef, onChange, locked }: {
   region: Region;
   layerRef: React.RefObject<HTMLDivElement>;
   onChange: (r: Region) => void;

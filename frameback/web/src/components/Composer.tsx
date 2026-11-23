@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ACTIONS, CATEGORIES, PRIORITIES, type Action, type Category, type Priority, type ReviewState, type Timeline } from "@core/schema";
 import { buildAnchor, suggestCategory, targetChipText, targetKindLabel, type Draft } from "../lib/anchor";
@@ -36,14 +36,22 @@ interface ComposerProps {
   minimized?: boolean;
   onMinimize?: () => void;
   onRestore?: () => void;
+  /** EP-004 (BL-059): text the composer starts with (a preset such as "Ask for variants") */
+  initialBody?: string;
+  /** EP-004: placeholder of the text field (default: about the video) */
+  placeholder?: string;
+  /** EP-004: what a general comment is about ("Whole video" by default; "Whole set" for covers) */
+  generalLabel?: string;
+  /** EP-004: an extra row under the anchor chips (the variants request of the covers view) */
+  extra?: ReactNode;
 }
 
-export function Composer({ draft, fps, timeline, onChange, onSend, onCancel, onBody, compact = false, duration = Infinity, onNudge, floating = false, minimized = false, onMinimize, onRestore }: ComposerProps) {
+export function Composer({ draft, fps, timeline, onChange, onSend, onCancel, onBody, compact = false, duration = Infinity, onNudge, floating = false, minimized = false, onMinimize, onRestore, initialBody = "", placeholder, generalLabel = "Whole video", extra }: ComposerProps) {
   const [category, setCategory] = useState<Category>(() => suggestCategory(draft));
   const [touched, setTouched] = useState(false);
   const [action, setAction] = useState<Action | null>(null);
   const [priority, setPriority] = useState<Priority>("should");
-  const [body, setBody] = useState("");
+  const [body, setBody] = useState(initialBody);
   const [sending, setSending] = useState(false);
   const [more, setMore] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
@@ -59,7 +67,11 @@ export function Composer({ draft, fps, timeline, onChange, onSend, onCancel, onB
     wasMin.current = minimized;
   }, [minimized]);
 
-  useEffect(() => { area.current?.focus({ preventScroll: true }); }, []);
+  useEffect(() => {
+    const el = area.current;
+    el?.focus({ preventScroll: true });
+    if (el && initialBody) el.setSelectionRange(el.value.length, el.value.length); // a preset: keep typing after it
+  }, []);
   useEffect(() => { onBody?.(body); }, [body, onBody]);
   useEffect(() => {
     if (!touched) setCategory(suggestCategory(draft));
@@ -95,7 +107,7 @@ export function Composer({ draft, fps, timeline, onChange, onSend, onCancel, onB
       <div className="anchor-chips">
         {general && (
           <Chip label="General">
-            <span data-general-chip>Whole video</span>
+            <span data-general-chip>{generalLabel}</span>
           </Chip>
         )}
         {target && (
@@ -129,6 +141,7 @@ export function Composer({ draft, fps, timeline, onChange, onSend, onCancel, onB
         )}
         {anchor.source && <Chip label="Source"><span className="mono">{anchor.source.name} @ {anchor.source.time.toFixed(2)}s</span></Chip>}
       </div>
+      {extra}
       {target?.quote && <blockquote className="transcript">“{target.quote}”</blockquote>}
       {anchor.transcript && !target?.quote && <blockquote className="transcript">“{anchor.transcript}”</blockquote>}
 
@@ -167,7 +180,7 @@ export function Composer({ draft, fps, timeline, onChange, onSend, onCancel, onB
         onKeyDown={(e) => {
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send(); }
         }}
-        placeholder={general ? "What should change across the whole video? (pace, tone, music, length…)" : "What should change? Be specific — the agent reads the frame and this text."}
+        placeholder={placeholder ?? (general ? "What should change across the whole video? (pace, tone, music, length…)" : "What should change? Be specific — the agent reads the frame and this text.")}
         rows={3}
         aria-label="Comment text"
       />

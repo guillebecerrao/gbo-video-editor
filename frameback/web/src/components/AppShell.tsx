@@ -16,6 +16,7 @@ import { FilesView } from "./FilesView";
 import { AdoptDialog } from "./AdoptDialog";
 import { HomeView } from "./HomeView";
 import { AgentRequestsBar } from "./RequestSheet";
+import { PublishSection } from "./CoverReviewList";
 
 export interface NavItem {
   id: "home" | Section;
@@ -270,12 +271,8 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
       />
     );
   } else {
-    body = (
-      <div className="page">
-        <h2>Publish</h2>
-        <p className="muted">Covers and text for this project will be prepared here. Coming soon.</p>
-      </div>
-    );
+    // EP-004 (BL-059): the project's asset reviews by piece; `?r=` opens one (covers view / post text view, App.tsx)
+    body = <PublishSection project={route.project} piece={urlPiece} rid={rid} detail={detail} loadError={detailState?.error ?? null} renderReview={renderReview} />;
   }
 
   const showBar = mode === "bottom" && route.kind === "project";
@@ -355,7 +352,8 @@ function ReviewSection({ project, piece, rid, v, list, detail, loadError, render
     const file = (v ? all.find((f) => f.asset?.version === Number(v)) : null) ?? video.current[0] ?? video.previous[0];
     return { piece: p.id, file: file?.path ?? null };
   }, [detail, rid, piece, v]);
-  const rows = detail?.reviewables ?? [];
+  // covers / post text (EP-004) live in Publish: the Review section lists videos
+  const rows = (detail?.reviewables ?? []).filter((r) => !r.subject);
   const live = rows.filter(isLive);
   const direct = !rid && !piece && !list && live.length === 1 ? live[0] : null;
 
