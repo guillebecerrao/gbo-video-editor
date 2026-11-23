@@ -21,6 +21,7 @@
  *   9. Files: list raw/; upload a file to raw/ (resumable session, one chunk); it is listed; the name never overwrites
  *  10. open the review of the current version (open-review), comment, approve it as final (409 with open comments,
  *      then acknowledged): the copy lands in final/<piece>/, the manifest points at it
+ *  10b. BL-061: the package of the piece shows the video ✓ final and `Download package` streams a zip holding it
  *  11. an old `/?r=<rid>` link: the page is served and the project detail resolves the rid to its project route
  *  12. adopt dry-run on the legacy project (CLI `adopt --json` and HTTP plan): a plan, nothing moved
  *
@@ -343,6 +344,14 @@ async function navigation() {
   check("approve as final (acknowledged) copies to final/<piece>/", JSON.stringify(approved).includes(finalRel) && (await readFile(path.join(proj, ...finalRel.split("/")))).equals(await readFile(demoVideo)), JSON.stringify(approved));
   const manifest = JSON.parse(await readFile(path.join(proj, "proyecto.json"), "utf8"));
   check("the manifest points at the new final, from v07", manifest.finals?.reel?.video?.file === finalRel && manifest.finals.reel.video.from === v07, JSON.stringify(manifest.finals));
+
+  // 10b. BL-061: the publishing package of the piece shows the final video and the zip streams it
+  const pkg = await api(base, "GET", `/api/project/package?path=${q(P)}&piece=reel`);
+  const video = pkg.pieces?.[0]?.elements?.find((e) => e.key === "video");
+  check("package: the video is ✓ final; the zip lists final/reel/ only", video?.status === "final" && video.file.path === finalRel && pkg.pieces[0].zip.disabled === null && pkg.pieces[0].zip.entries.every((e) => e.path.startsWith("final/reel/")), JSON.stringify(pkg.pieces?.[0]?.zip));
+  const zip = await fetch(`${base}/media/project/package?path=${q(P)}&piece=reel`);
+  const zipBuf = Buffer.from(await zip.arrayBuffer());
+  check("package zip: 200 application/zip, exact length, PK header, the final's bytes inside", zip.status === 200 && zip.headers.get("content-type") === "application/zip" && Number(zip.headers.get("content-length")) === zipBuf.length && zipBuf.readUInt32LE(0) === 0x04034b50 && zipBuf.includes((await readFile(demoVideo)).subarray(0, 4096)), `status=${zip.status}`);
 
   const old = await fetch(`${base}/?r=${q(rid)}`);
   check("an old /?r=<rid> link still serves the page", old.status === 200 && (old.headers.get("content-type") ?? "").includes("text/html"));

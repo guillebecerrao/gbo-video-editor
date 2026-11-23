@@ -4,10 +4,11 @@ import type {
   AdoptApplyRequest, AdoptApplyResponse, AdoptPlan, AdoptUndoRequest, ContextNoteRequest, ContextNoteResponse,
   AgentRequestView, AgentRequestsResponse, CreateAgentRequest,
   CreateFolderRequest, CreateFolderResponse, CreateProjectRequest, CreateProjectResponse, FoldersResponse, WhoAmI,
-  Comment, CommentPatch, CreateCommentRequest, HumanStatus, OpenReviewRequest, OpenReviewResponse, ProjectDetail, ProjectsResponse, Review, ReviewBundle, ReviewPresence, ReviewSummary, ScriptVersionDoc, ScriptVersionList, VideoInfo, VideoStatus, Waveform,
+  Comment, CommentPatch, CreateCommentRequest, HumanStatus, OpenReviewRequest, OpenReviewResponse, PackageResponse, ProjectDetail, ProjectsResponse, Review, ReviewBundle, ReviewPresence, ReviewSummary, ScriptVersionDoc, ScriptVersionList, VideoInfo, VideoStatus, Waveform,
 } from "@core/api";
 
 import { filesListUrl } from "../lib/files";
+import { packageUrl } from "../lib/publishPackage";
 
 /** The plan as the server sends it (core/adopt.ts AdoptPlanX, project-relative) plus the project's adopt logs. */
 export interface AdoptPlanView extends AdoptPlan {
@@ -77,6 +78,8 @@ export const api = {
   approveFinalPreview: (body: Omit<ApproveFinalRequest, "dryRun" | "acknowledgeOpen">) =>
     request<ApproveFinalPreview>("POST", "/api/project/final", { ...body, dryRun: true }),
   approveFinal: (body: Omit<ApproveFinalRequest, "dryRun">) => request<ApproveFinalResponse>("POST", "/api/project/final", body),
+  /** EP-004 P5 (BL-061): the publishing package of one piece (with its post blocks) or of every piece (owner / local only). */
+  publishPackage: (path: string, piece?: string | null) => request<PackageResponse>("GET", packageUrl(path, piece)),
   /** EP-006 N10/N11: adopt the template. Plan: owner / local; apply and undo: this computer only. */
   adoptPlan: (path: string) => request<AdoptPlanView>("POST", "/api/project/adopt/plan", { path }),
   adoptApply: (body: AdoptApplyRequest) => request<AdoptApplyResponse>("POST", "/api/project/adopt/apply", body),

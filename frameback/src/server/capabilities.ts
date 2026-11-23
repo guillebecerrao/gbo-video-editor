@@ -63,6 +63,9 @@ const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
   [["POST"], /^\/api\/project\/context\/?$/, "context.write"],
   // approve as final (N9)
   [["POST"], /^\/api\/project\/final\/?$/, "final.approve"],
+  // publishing package of a piece (EP-004 P5): status per element and the zip of its finals
+  [["GET"], /^\/api\/project\/package\/?$/, "publish.package"],
+  [["GET"], /^\/media\/project\/package\/?$/, "publish.package"],
   // adopt the template (N10/N11): plan for owner and local, apply/undo local only
   [["POST"], /^\/api\/project\/adopt\/plan\/?$/, "adopt.plan"],
   [["POST"], /^\/api\/project\/adopt\/apply\/?$/, "adopt.apply"],

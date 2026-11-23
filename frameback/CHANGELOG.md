@@ -34,6 +34,12 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- Publishing package per piece (BL-061, EP-004 P5): the Publish section lists every piece with a strip `Video ✓ final ·
+  Subtitles ✓ · Thumb 16:9 — · Cover 9:16 ◐ ★ b · Cover 4:5 ◐ v01 · Text ◐ v02` (each chip opens its viewer), and a
+  piece's package shows each element with Download, “Save to phone” (share sheet), Copy per platform block of the post
+  text, “Approve as final” for a chosen variant or a lone current version (BL-051), and “Download package”: a store zip
+  of the piece's `final/<piece>/` files, streamed (owner and local only; disabled with a reason while nothing is final).
+
 - Context for the agent from the phone (BL-068, EP-005 R4; PROTOCOL §9.13): Files ▸ **Add context** (primary in the
   Context folder) writes notes and link lists to `contexto/<YYYY-MM-DD_HHMMSS>_nota.md` / `_link.md`
   (`POST /api/project/context`, capability `context.write`; ≤ 64 KB, never overwrites, links validated as http(s) and
