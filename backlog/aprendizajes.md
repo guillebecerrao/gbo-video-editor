@@ -33,3 +33,8 @@
 - **Pruebas emuladas del teclado móvil fallaron dos veces en el iPhone real** (Chrome iOS achica el layout viewport y además el visual viewport). → Para UI móvil con teclado, simular los tres comportamientos (resize de layout, visualViewport, scroll-into-view) y pedir prueba real antes de dar por cerrado.
 - **Épicas como BL fue un error de método** (corrección de Guillermo) → `EPICA.md` + BL atómicos; issue en P60 #1.
 - **Lote guion-1 (EP-002) completo en el día:** 10 ítems con 1–4 carriles; retrabajos solo menores (tecla C, chip). Lo que funcionó: contrato primero (BL-032) con espacio reservado para S10/S11, y un integrador corto por rama con Playwright acumulado (cada integración corre las suites anteriores). Lo que más consumió: integraciones con conflictos al final de `styles.css` (cada carril agrega su bloque). → Considerar CSS por componente para reducir choques.
+
+## 2026-11-22 (noche)
+- Reinicié el 4749 sin comprobar antes que Tailscale estuviera activo; `--share tailscale` se negó y el acceso remoto quedó caído (Tailscale ya estaba Logged out en el Mac). Regla: antes de detener un servidor compartido, verificar `Tailscale status`; si no está activo, no reiniciar.
+- Borré builds (rc4/rc8) que usaban procesos de sesiones pares. Regla en el perfil: revisar `ps` antes de borrar un build; pares usan `../frameback-estable`.
+- Los agentes dejaban servidores de prueba vivos al terminar; se agregó "hygiene: stop every server you start" a los encargos.
