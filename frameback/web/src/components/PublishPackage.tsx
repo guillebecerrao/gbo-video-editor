@@ -33,6 +33,8 @@ import {
 import { ApproveFinalDialog, TEMPLATE_REQUIRED_HINT } from "./ApproveFinalDialog";
 import { SaveToPhone } from "./FilesView";
 import { copyText } from "./PostReview";
+import { isImageArtifact } from "../lib/coverReview";
+import { coversHref } from "./CoverReviewList";
 import "./PublishPackage.css";
 
 const makeFile = (name: string, type: string) => new File([], name, { type });
@@ -64,6 +66,8 @@ async function openTarget(projectPath: string, pkg: PiecePackage, e: PackageElem
   const t = chipTarget(pkg, e, layout);
   if (t.kind === "files") return navigate(formatRoute(projectPath, "files", t.dir ? t.dir.split("/") : []));
   const rid = t.rid ?? (await api.openReview({ path: projectPath, file: t.file })).rid;
+  // BL-059: covers and thumbnails open in their side-by-side view inside Publish (`/publish/<piece>/covers?r=`)
+  if (isImageArtifact(e.key)) return navigate(coversHref(projectPath, pkg.piece, rid));
   navigate(`${formatRoute(projectPath, "review")}?r=${encodeURIComponent(rid)}`);
 }
 

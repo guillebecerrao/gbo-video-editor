@@ -139,7 +139,8 @@ export function targetChipText(t: ScriptTarget): string {
   const label = t.label ?? t.id;
   if (t.kind === "section") return `§ ${label}`;
   if (t.kind === "text" || t.kind === "transcript") return t.quote ? `§ ${label} · “${clip(oneLine(t.quote), 60)}”` : `§ ${label}`;
-  if (t.kind === "image") return t.variant ? `${label} · ${t.variant.toUpperCase()}` : label;
+  // labels written by the UI / agents usually already name the variant ("Cover 9:16 · B"): never say it twice
+  if (t.kind === "image") return t.variant && !label.toUpperCase().endsWith(` · ${t.variant.toUpperCase()}`) ? `${label} · ${t.variant.toUpperCase()}` : label;
   if (t.kind === "copy") return t.quote ? `${label} · “${clip(oneLine(t.quote), 60)}”` : label;
   return label;
 }

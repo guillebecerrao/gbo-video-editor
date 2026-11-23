@@ -7,6 +7,7 @@ import {
 } from "../lib/comments";
 import { formatSpan, formatTimecode } from "../lib/time";
 import { targetChipText, targetKindLabel } from "../lib/anchor";
+import { requestText } from "../lib/coverReview";
 import { CheckIcon, EditIcon, RegionIcon, TrashIcon } from "./icons";
 import { Modal } from "./Modal";
 import { ProposalView } from "./ProposalView";
@@ -41,7 +42,12 @@ interface PanelProps {
   onGeneralComment?: () => void;
   /** BL-060: what to show when there are no comments, for reviews that are not about a video (the post text) */
   emptyHint?: ReactNode;
+  /** EP-004 (BL-059): what a general comment is about ("Whole video" by default, "Whole set" in a covers review) */
+  generalLabel?: string;
 }
+
+/** The place of a comment without time: the variant of a cover (EP-004), else the script. */
+const placeLabel = (c: Comment) => (c.anchor.target?.kind === "image" ? (c.anchor.target.variant ?? "").toUpperCase() || "Image" : "Script");
 
 export function CommentsPanel(p: PanelProps) {
   const [filter, setFilter] = useState<FilterId>("all");
@@ -128,7 +134,7 @@ export function CommentsPanel(p: PanelProps) {
                   onClick={() => { p.onFocus(c); setOpenRows((s) => new Set(s).add(c.id)); }}
                 >
                   <span className="mono rr-num">#{c.id.replace(/^c-0*/, "")}</span>
-                  <span className="mono rr-tc">{isGeneral(c) ? "Video" : c.anchor.time ? formatSpan(c.anchor.time.start, c.anchor.time.end, p.fps) : "Script"}</span>
+                  <span className="mono rr-tc">{isGeneral(c) ? (p.generalLabel ? "All" : "Video") : c.anchor.time ? formatSpan(c.anchor.time.start, c.anchor.time.end, p.fps) : placeLabel(c)}</span>
                   <span className="rr-text">{firstLine(c.body)}</span>
                   <CheckIcon />
                 </button>
@@ -174,7 +180,7 @@ function EmptyState() {
 
 type CardProps = PanelProps & { comment: Comment; focused: boolean };
 
-function CommentCard({ comment: c, rid, fps, state, focused, onFocus, onPatch, onDelete, onStatus, onReply, script, onAcceptProposal }: CardProps) {
+function CommentCard({ comment: c, rid, fps, state, focused, onFocus, onPatch, onDelete, onStatus, onReply, script, onAcceptProposal, generalLabel = "Whole video" }: CardProps) {
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [replying, setReplying] = useState(false);
@@ -204,12 +210,12 @@ function CommentCard({ comment: c, rid, fps, state, focused, onFocus, onPatch, o
             <PinIcon /> From the agent
           </span>
         ) : general ? (
-          <span className="tc-link general-tag" title="General comment: about the whole video, pinned at the top">
-            <PinIcon /> Whole video
+          <span className="tc-link general-tag" title={`General comment: about the ${generalLabel.toLowerCase()}, pinned at the top`}>
+            <PinIcon /> {generalLabel}
           </span>
         ) : (
-          <button className="tc-link mono" onClick={() => onFocus(c)} title={c.anchor.time ? "Seek to this comment" : "Show in the script"}>
-            {c.anchor.time ? formatSpan(c.anchor.time.start, c.anchor.time.end, fps) : "Script"}
+          <button className="tc-link mono" onClick={() => onFocus(c)} title={c.anchor.time ? "Seek to this comment" : c.anchor.target?.kind === "image" ? "Show on the cover" : "Show in the script"}>
+            {c.anchor.time ? formatSpan(c.anchor.time.start, c.anchor.time.end, fps) : placeLabel(c)}
           </button>
         )}
         {!agentOpened && <span className="cat" title={c.category}><span aria-hidden>{CATEGORY_ICON[c.category]}</span>{c.category}</span>}
@@ -233,15 +239,16 @@ function CommentCard({ comment: c, rid, fps, state, focused, onFocus, onPatch, o
       {c.anchor.target && (
         <button
           type="button" className={`target-link${c.anchor.target.missing ? " missing" : ""}`} data-target-link={`${c.anchor.target.kind}:${c.anchor.target.id}`}
-          onClick={() => onFocus(c)} title="Show in the script"
+          onClick={() => onFocus(c)} title={c.anchor.target.kind === "image" ? "Show on the cover" : "Show in the script"}
         >
           <span className="target-kind">{targetKindLabel(c.anchor.target.kind)}</span>
           <span className="target-text">{targetChipText(c.anchor.target)}</span>
           {c.anchor.target.missing && <span className="muted small"> · no longer in this version</span>}
         </button>
       )}
-      {(c.anchor.entity || region || c.anchor.source) && (
+      {(c.anchor.entity || region || c.anchor.source || c.request) && (
         <div className="meta">
+          {c.request && <span className="meta-item request-chip" data-request>↻ {requestText(c.request)}</span>}
           {c.anchor.entity && <span className="meta-item">{c.anchor.entity.label ?? c.anchor.entity.id}</span>}
           {region && <span className="meta-item"><RegionIcon /> {region.shape}</span>}
           {c.anchor.source && <span className="meta-item mono">{c.anchor.source.name} @ {c.anchor.source.time.toFixed(2)}s</span>}

@@ -17,6 +17,7 @@ import { PublishSection } from "./PublishPackage";
 import { AdoptDialog } from "./AdoptDialog";
 import { HomeView } from "./HomeView";
 import { AgentRequestsBar } from "./RequestSheet";
+import { CoverList } from "./CoverReviewList";
 
 export interface NavItem {
   id: "home" | Section;
@@ -271,8 +272,13 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
       />
     );
   } else {
-    // BL-061: the publishing package per piece (/publish = every piece, /publish/<piece> = its package)
-    body = <PublishSection projectPath={route.project} piece={route.rest[0] ?? null} onBack={mode === "bottom" ? () => navigate(HOME) : undefined} />;
+    // BL-061: the publishing package per piece (/publish = every piece, /publish/<piece> = its package);
+    // BL-059: `?r=` opens an asset review in place (covers / post text), `/publish/<piece>/covers` lists its covers
+    body = rid
+      ? <div className="review-slot" key={rid}>{renderReview(rid)}</div>
+      : route.rest[1] === "covers" && route.rest[0]
+        ? <CoverList project={route.project} piece={route.rest[0]} detail={detail} loadError={detailState?.error ?? null} />
+        : <PublishSection projectPath={route.project} piece={route.rest[0] ?? null} onBack={mode === "bottom" ? () => navigate(HOME) : undefined} />;
   }
 
   const showBar = mode === "bottom" && route.kind === "project";
@@ -352,7 +358,8 @@ function ReviewSection({ project, piece, rid, v, list, detail, loadError, render
     const file = (v ? all.find((f) => f.asset?.version === Number(v)) : null) ?? video.current[0] ?? video.previous[0];
     return { piece: p.id, file: file?.path ?? null };
   }, [detail, rid, piece, v]);
-  const rows = detail?.reviewables ?? [];
+  // covers / post text (EP-004) live in Publish: the Review section lists videos
+  const rows = (detail?.reviewables ?? []).filter((r) => !r.subject);
   const live = rows.filter(isLive);
   const direct = !rid && !piece && !list && live.length === 1 ? live[0] : null;
 

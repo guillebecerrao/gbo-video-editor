@@ -72,7 +72,8 @@ export function useReview(rid: string): ReviewApi {
         stopStream = openEventStream(rid, bundle.lastSeq, {
           onConnection: (live) => setData((d) => (d.status === "ready" ? { ...d, live } : d)),
           onEvent: (e) => {
-            if (e.type.startsWith("review.")) refreshBundle();
+            // EP-004 (BL-059): a variant chosen elsewhere (another device, the agent's view) changes the review too
+            if (e.type.startsWith("review.") || e.type === "choice.set") refreshBundle();
             else refreshComments();
           },
         });

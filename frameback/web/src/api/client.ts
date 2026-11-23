@@ -109,6 +109,8 @@ export const api = {
   reply: (rid: string, id: string, text: string, about?: { path: string }) => request<Comment>("POST", `${c(rid, id)}/thread`, about ? { text, about } : { text }),
   acceptProposal: (rid: string, id: string, revision: number) => request<Comment>("POST", `${c(rid, id)}/accept-proposal`, { revision }),
   submit: (rid: string) => request<Review>("POST", `${r(rid)}/submit`),
+  /** EP-004 (BL-059): choose (★) a variant of an image-set review; `null` clears it. A reviewer action. */
+  choose: (rid: string, variant: string | null) => request<Review>("POST", `${r(rid)}/choice`, { variant }),
   /** BL-077: is an agent listening to this review, and how far it has read. */
   presence: (rid: string) => request<ReviewPresence>("GET", `${r(rid)}/presence`),
   reopen: (rid: string) => request<Review>("POST", `${r(rid)}/reopen`),
