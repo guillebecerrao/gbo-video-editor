@@ -13,6 +13,7 @@ import { FolderIcon, HomeIcon, PublishNavIcon, ReviewNavIcon } from "./icons";
 import { NavRail } from "./NavRail";
 import { SectionBar } from "./SectionBar";
 import { FilesView } from "./FilesView";
+import { PublishSection } from "./PublishPackage";
 import { AdoptDialog } from "./AdoptDialog";
 import { HomeView } from "./HomeView";
 import { AgentRequestsBar } from "./RequestSheet";
@@ -270,12 +271,8 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
       />
     );
   } else {
-    body = (
-      <div className="page">
-        <h2>Publish</h2>
-        <p className="muted">Covers and text for this project will be prepared here. Coming soon.</p>
-      </div>
-    );
+    // BL-061: the publishing package per piece (/publish = every piece, /publish/<piece> = its package)
+    body = <PublishSection projectPath={route.project} piece={route.rest[0] ?? null} onBack={mode === "bottom" ? () => navigate(HOME) : undefined} />;
   }
 
   const showBar = mode === "bottom" && route.kind === "project";

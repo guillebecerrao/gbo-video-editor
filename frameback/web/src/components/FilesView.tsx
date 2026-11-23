@@ -534,7 +534,7 @@ type SaveState =
  * turns into "Save now" and the next tap opens the sheet with the file already in memory. Where files cannot be
  * shared, it is a normal download.
  */
-function SaveToPhone({ entry, env, downloadUrl }: { projectPath: string; entry: FileEntry; env: { coarse: boolean; canShareFiles: boolean }; downloadUrl: string }) {
+export function SaveToPhone({ entry, env, downloadUrl }: { projectPath: string; entry: FileEntry; env: { coarse: boolean; canShareFiles: boolean }; downloadUrl: string }) {
   const [state, setState] = useState<SaveState>({ s: "idle" });
   const abort = useRef<AbortController | null>(null);
   useEffect(() => () => abort.current?.abort(), []);
