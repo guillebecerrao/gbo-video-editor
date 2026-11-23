@@ -275,7 +275,7 @@ async function makePlan(projectAbs: string, dp: DiscoveredProject, file: string)
 /** Copies `src` into a new hidden temp file in `dir` (O_EXCL|O_NOFOLLOW), fsynced. Returns its path and inode. */
 async function copyToTemp(src: string, dir: string, name: string, expect: { ino: number; size: number } | null, fault?: () => Promise<void> | void): Promise<string> {
   const tmp = path.join(dir, `.${name}.${randomBytes(8).toString("hex")}.tmp`);
-  const input = await fsp.open(src, FS.O_RDONLY | FS.O_NOFOLLOW);
+  const input = await fsp.open(src, FS.O_RDONLY | FS.O_NOFOLLOW | FS.O_NONBLOCK);
   let out: FileHandle | undefined;
   try {
     const st = await input.stat();
@@ -344,7 +344,7 @@ async function readManifestRaw(file: string): Promise<{ text: string; raw: Recor
   const st = await lstatOrNull(file);
   if (!st || st.isSymbolicLink() || !st.isFile()) throw new FinalError(409, "template_required", "Adopt the template first: the project manifest is missing");
   if (st.size > MAX_MANIFEST_BYTES) throw new FinalError(409, "invalid_manifest", "the project manifest is too large");
-  const fh = await fsp.open(file, FS.O_RDONLY | FS.O_NOFOLLOW);
+  const fh = await fsp.open(file, FS.O_RDONLY | FS.O_NOFOLLOW | FS.O_NONBLOCK);
   let text: string;
   try {
     text = await fh.readFile("utf8");

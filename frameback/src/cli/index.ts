@@ -28,6 +28,7 @@ import {
   readComment,
   readReview,
   renderComment,
+  terminalSafe,
   resolveReviewDir,
   resolveTimeline,
   reviewExists,
@@ -79,7 +80,8 @@ async function existingReviewDir(target: string): Promise<string> {
   return dir;
 }
 
-const out = (text: string) => console.log(text);
+/** stdout of every command: control characters of reviewer text are made visible (BL-063, `terminalSafe`). */
+const out = (text: string) => console.log(terminalSafe(text));
 const printJson = (value: unknown) => out(JSON.stringify(value, null, 2));
 
 function shareArg(value: string): "tailscale" {
@@ -281,7 +283,7 @@ program
         exitOn,
         actors: o.actor ? parseActors(o.actor) : undefined,
         signal: controller.signal,
-        write: (line) => new Promise<void>((resolve) => process.stdout.write(`${line}\n`, () => resolve())),
+        write: (line) => new Promise<void>((resolve) => process.stdout.write(`${terminalSafe(line)}\n`, () => resolve())),
         log: (message) => console.error(`frameback: ${message}`),
       });
     }),
@@ -498,7 +500,7 @@ program
   .action(
     action(async (target: string, o: { format: string }) => {
       if (o.format !== "md" && o.format !== "json") throw new Error("--format must be md or json");
-      process.stdout.write(await exportReview(await existingReviewDir(target), o.format));
+      process.stdout.write(terminalSafe(await exportReview(await existingReviewDir(target), o.format)));
     }),
   );
 

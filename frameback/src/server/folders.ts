@@ -13,7 +13,7 @@
  *   would never be discovered (no nested projects).
  * - Depth: a parent has ≤ MAX_PARENT_DEPTH (4) segments, so a new folder sits at depth ≤ 4 and a new project at depth ≤ 5
  *   (as deep as discovery looks; deeper would be created but never listed).
- * - Folder names: NFC, trimmed, 1..80 characters, no `/` `\` NUL/control/bidi characters, no leading dot, not
+ * - Folder names: NFC, trimmed, 1..80 characters, no `/` `\` NUL/control (C0, C1, U+2028/2029)/bidi characters, no leading dot, not
  *   `node_modules`. Project names: `YYYY-MM-DD_<topic>_<situation>` with the parts of EP-006 §4 (`[a-z0-9]+(-[a-z0-9]+)*`).
  * - Never overwrites: a folder is created with a plain `mkdir` (EEXIST → 409). A project is built in a hidden temporary
  *   folder next to it (`.frameback-new-<name>-XXXXXX`: raw/, contexto/, proyecto.json, fsync'ed) and renamed into
@@ -67,8 +67,9 @@ export function checkFolderName(raw: unknown): FolderNameCheck {
   if (name === "") return { ok: false, reason: "name is empty" };
   if ([...name].length > MAX_FOLDER_NAME) return { ok: false, reason: `name is longer than ${MAX_FOLDER_NAME} characters` };
   if (name.includes("\u0000")) return { ok: false, reason: "name contains a NUL byte" };
+  // C0, DEL, C1 (incl. NEL) and the Unicode line/paragraph separators (BL-063: YAML 1.1 readers and terminals treat them as breaks)
   // eslint-disable-next-line no-control-regex
-  if (/[\u0001-\u001f\u007f]/.test(name)) return { ok: false, reason: "name contains control characters" };
+  if (/[\u0001-\u001f\u007f-\u009f\u2028\u2029]/.test(name)) return { ok: false, reason: "name contains control characters" };
   if (/[‎‏‪-‮⁦-⁩]/.test(name)) return { ok: false, reason: "name contains direction-control characters" };
   if (name.includes("/") || name.includes("\\")) return { ok: false, reason: "name must be a single folder (no '/' or '\\')" };
   if (name.startsWith(".")) return { ok: false, reason: "name must not start with '.'" };

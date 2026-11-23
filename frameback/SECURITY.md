@@ -45,7 +45,8 @@ The server knows three principals (EP-006 §9; the matrix is `CAPABILITY_MATRIX`
 | Projects, files: list, preview, download; open a project video's review | yes | yes | yes | no |
 | Upload to `raw/`, approve as final, adoption plan (read-only) | yes | yes | yes | no |
 | Create a folder or a project under the root (BL-067) | yes | yes | yes | no |
-| Context notes, agent requests, publish package (EP-004/EP-005, when their routes ship) | yes | yes | yes | no |
+| Context notes and uploads, agent requests, publishing package (EP-004/EP-005) | yes | yes | yes | no |
+| See the variants / post text of a publishing asset review and choose a variant (EP-004) | yes, every review | yes, every review | yes, every review | only the review(s) the link was issued for |
 | Apply/undo an adoption, register arbitrary videos, `video-info`, `/api/share`, `/api/health` | yes | no | no | no |
 | Pair, list or revoke devices | CLI on this Mac only (`frameback devices`); no HTTP route | no | no | no |
 | Delete, move, rename files, run processes | no | no | no | no |
@@ -65,6 +66,7 @@ allowlist and scope when it carries only a reviewer key.
 | `GET /api/reviews`, `GET /api/reviews/:rid` and its `video-status`, `timeline`, `waveform`, `events`, `comments`, `script-versions[/…]`, `presence` | `review` | yes | yes | in scope |
 | `POST /api/reviews/:rid/comments`, `GET/PATCH/DELETE …/comments/:id`, `POST …/comments/:id/{status,thread,accept-proposal}`, `PUT …/comments/:id/snapshot`, `POST /api/reviews/:rid/{submit,reopen}` | `review` | yes | yes | in scope |
 | `GET /media/:rid/video`, `/media/:rid/next`, `/media/:rid/snapshots/:file`, `/media/:rid/attachments/…` | `review` | yes | yes | in scope (`next`: stored `nextVideo` only) |
+| `GET /media/:rid/asset/<a-z>`, `GET /media/:rid/asset/post`, `POST /api/reviews/:rid/choice` (EP-004) | `review` | yes | yes | in scope |
 | `GET /media/:rid/previous`, `GET /api/me` | `review` (not in the reviewer allowlist) | yes | yes | no |
 | `GET /api/projects`, `GET /api/project`, `GET /api/folders` | `projects.read` | yes | yes | no |
 | `POST /api/project/open-review` | `review.open` | yes | yes | no |
@@ -72,6 +74,8 @@ allowlist and scope when it carries only a reviewer key.
 | `POST /api/project/uploads`, `GET/PUT/DELETE /api/uploads/:id` | `upload.raw` | yes | yes | no |
 | `POST /api/project/final` | `final.approve` | yes | yes | no |
 | `GET /api/project/package`, `GET /media/project/package` (zip of `final/<piece>/`, sanitized names, no symlinks) | `publish.package` | yes | yes | no |
+| `POST /api/project/context` (notes, links) | `context.write` | yes | yes | no |
+| `POST /api/project/requests` / `GET /api/project/requests` | `request.create` / `projects.read` | yes | yes | no |
 | `POST /api/project/adopt/plan` | `adopt.plan` | yes | yes | no |
 | `POST /api/project/adopt/apply`, `POST /api/project/adopt/undo` | `adopt.apply`, `adopt.undo` | yes | no | no |
 | `POST /api/folders` | `folder.create` | yes | yes | no |
@@ -121,6 +125,10 @@ owner is not explicitly allowed to call (including unknown ones) is 403.
 | Upload chunk / file / open sessions / creations | 8 MiB / `--max-upload-gb` (default 8, max 50) / 4 per principal, 16 in total / 30 per minute | 413 / 413 / 429 / 429 |
 | Free space after an upload (counting the other open uploads) / after an approval as final | 2 GiB / 64 MiB | 507 |
 | Script sidecar / project manifest / app icon file | 2 MB / 256 KB / 1 MB | ignored or invalid |
+| Asset image (variant) / post text / choice body (EP-004) | 40 MB / 64 KB / 4 KB | 413 / 413 or `too_large` / 413 |
+| Context note or link list / links per note / URL (BL-068) | 64 KB / 50 / 2 048 characters | 413 / 400 / 400 |
+| Agent request text / refs / per paired device (BL-069) | 16 KB / 20 / 30 per hour | 400 `too_large` / 400 / 429 |
+| Zip entries per package (BL-061) | 256 | 413 |
 | Failed key, device or pairing attempts per address | 20 per minute | 429 for the rest of the minute |
 | Paired devices / pending pairing links | 20 / 10 | 409 / the oldest link is dropped |
 
@@ -264,6 +272,32 @@ How it is enforced:
   the same residual window. Both need local write access to the project (same family as H5).
 - **Upload free space** counts every open upload on the same disk: at least 2 GiB must stay free after this upload and
   what the other open ones still have to write.
+
+- **Publishing assets (EP-004, reviewed in BL-063).** Variants and the post text are addressed by letter / `post`, never
+  by a path: the files come from the review manifest and are confined to the project (`safeResolve`, `O_NOFOLLOW`,
+  re-checked after open). An image is served only when its extension is `jpg|jpeg|png|webp` **and** its first bytes are
+  that format (an svg or html disguised as `.jpg`, jpeg bytes in a `.png`, RIFF/WAVE as `.webp` → 415). A polyglot that
+  starts like a real JPEG (HTML after the marker) is served only as `image/jpeg` with `nosniff` and a `sandbox` CSP, so a
+  browser never runs it. The server never decodes pixels: it reads the header for the size (a PNG claiming 100 000 ×
+  100 000 pixels is answered at once); decoding happens in the viewer's browser, bounded by the 40 MB limit. The post
+  text is `text/plain` and shown as text, never Markdown or HTML. Choosing a variant is a reviewer action (allowlisted,
+  scoped; foreign `Origin` 403); the choice can steer which variant the owner approves, never approve it.
+- **Publishing package.** Only regular files of `final/<piece>/` (no symlink anywhere, no dot-files), opened before the
+  first byte is sent; names in the zip are bare `[A-Za-z0-9._-]` (zip slip impossible); streamed with backpressure;
+  `HEAD` answers the exact length; `Range` is ignored (always the whole archive). Owner and local only. A hard link
+  planted in `final/` by someone with local write access is served like any file there (same family as L4).
+- **FIFOs and other special files (BL-063).** Files that can be served or read for a remote request are opened with
+  `O_NONBLOCK` and refused unless `fstat` says regular file, and a manifest that is not a regular file is invalid, so a
+  named pipe planted in a project (local write access) cannot hang the server's I/O threads.
+- **Terminal and agent output (BL-063).** Text written by a reviewer (comment bodies, replies, quotes) is printed by
+  `frameback watch --text`, `show`, `list` and `export` (and the MCP Markdown export) with every C0/C1 control character
+  other than TAB and LF and the bidi overrides shown as visible `\u001b`-style escapes: no ESC/OSC sequences (clipboard,
+  title, hidden text), no carriage-return overwrites. JSON outputs keep the exact text (escaped by JSON). Context notes
+  refuse control characters (TAB, LF, CR kept); folder names refuse C1 controls and U+2028/U+2029.
+- **Agent request files (BL-069, BL-063).** The header is the first `---` block, written by the server; the user's text
+  stands between two `frameback-text <textFence>` lines whose 16-hex fence is random per file and listed in the header,
+  so a `---` block, YAML or a copied header inside the text cannot pass for header fields (PROTOCOL §11.1). Header values
+  never contain a raw line break (C1/NEL/U+2028/U+2029 escaped).
 
 - **Webhook.** With `--share` and a webhook configured, comments, replies and submits written by the remote reviewer
   are human events, so their text is POSTed to the configured `FRAMEBACK_WEBHOOK_URL` like local ones. That includes

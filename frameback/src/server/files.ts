@@ -282,7 +282,7 @@ const isHidden = (rel: string, dp: DiscoveredProject) => classify(rel, { layout:
 export async function sendConfinedFile(req: Request, res: Response, rootAbs: string, abs: string, name: string): Promise<void> {
   let fh: fsp.FileHandle;
   try {
-    fh = await fsp.open(abs, fsc.O_RDONLY | (fsc.O_NOFOLLOW ?? 0));
+    fh = await fsp.open(abs, fsc.O_RDONLY | (fsc.O_NOFOLLOW ?? 0) | (fsc.O_NONBLOCK ?? 0));
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
     if (code === "ENOENT") return sendError(res, 404, "not_found", "not found");

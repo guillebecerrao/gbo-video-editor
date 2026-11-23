@@ -404,7 +404,7 @@ async function reviewAt(dir: string): Promise<Review | null> {
 async function readBlocks(f: Found): Promise<Pick<PackageElement, "blocks" | "postError">> {
   let fh: FileHandle | undefined;
   try {
-    fh = await fsp.open(f.abs, fsc.O_RDONLY | (fsc.O_NOFOLLOW ?? 0));
+    fh = await fsp.open(f.abs, fsc.O_RDONLY | (fsc.O_NOFOLLOW ?? 0) | (fsc.O_NONBLOCK ?? 0));
     const st = await fh.stat();
     if (!st.isFile()) return { postError: "the post file is missing" };
     if (st.size > POST_LIMITS.maxBytes) return { postError: "the post text is larger than 64 KB" };
@@ -592,7 +592,7 @@ export function mountPackageRoutes(app: Express, opts: PackageRoutesOptions): vo
         for (const [i, f] of pkg.finals.entries()) {
           let fh: FileHandle;
           try {
-            fh = await fsp.open(f.abs, fsc.O_RDONLY | (fsc.O_NOFOLLOW ?? 0));
+            fh = await fsp.open(f.abs, fsc.O_RDONLY | (fsc.O_NOFOLLOW ?? 0) | (fsc.O_NONBLOCK ?? 0));
           } catch (e) {
             const code = errno(e);
             if (code === "ELOOP") return sendError(res, 403, "outside_root", "symlinks are not followed");

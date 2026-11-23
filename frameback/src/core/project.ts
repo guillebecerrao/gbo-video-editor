@@ -716,6 +716,8 @@ export interface DirEntryLike {
 export interface StatLike {
   size: number;
   mtimeMs: number;
+  /** optional for test doubles: absent = a regular file */
+  isFile?(): boolean;
 }
 
 /** The bit of the fs `discover` needs. `readdir` must not follow symlinks (report them as symlinks); `stat` is lstat. */
@@ -882,7 +884,9 @@ async function asProject(fs: DiscoverFs, abs: string, rel: string, depth: number
     try {
       const st = await fs.lstat(mabs);
       mtimes.push(st.mtimeMs);
-      if (st.size > MAX_MANIFEST_BYTES) manifestError = `manifest is larger than ${MAX_MANIFEST_BYTES / 1024} KB (${Math.ceil(st.size / 1024)} KB)`;
+      // BL-063: only a regular file (a FIFO would block the read forever; a symlink is not followed)
+      if (st.isFile && !st.isFile()) manifestError = "manifest is not a regular file";
+      else if (st.size > MAX_MANIFEST_BYTES) manifestError = `manifest is larger than ${MAX_MANIFEST_BYTES / 1024} KB (${Math.ceil(st.size / 1024)} KB)`;
       else {
         const parsed = parseManifest(await fs.readFile(mabs));
         if (parsed.ok) manifest = parsed.manifest;

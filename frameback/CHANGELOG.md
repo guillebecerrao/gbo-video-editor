@@ -7,6 +7,18 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Security
 
+- Publishing close-out (BL-063): an end-to-end attack suite over the EP-004 surface and what came after the navigation
+  review (context notes, agent requests, folder/project creation): svg/html disguised as images, HTML-in-JPEG
+  polyglots, huge declared dimensions, variant and choice parameter attacks, request validation, XSS in the post text
+  and comments, zip names/symlinks/HEAD/Range/parallel downloads, reviewer scope on asset routes, link schemes in
+  context notes, header spoofing in agent requests, creation races; and a publishing flow in `npm run smoke` (cover with
+  variants → region comment → ask for variants → choose → approve final → download package). Fixes: reviewer text is
+  printed by `watch --text`, `show`, `list` and `export` with control characters made visible (no terminal escape
+  injection); agent request files frame the user's text between two lines with a random `textFence` listed in the
+  header (and escape NEL/U+2028/U+2029 in header values); files served or read for a remote request are opened
+  non-blocking and must be regular files, and a manifest that is not a regular file is invalid (a FIFO can no longer
+  hang the server); context notes refuse control characters; folder names refuse C1 controls and U+2028/U+2029.
+
 - Navigation close-out (BL-054): an end-to-end attack suite over every EP-006 route and principal (traversal with
   encoded, absolute, NUL and Unicode look-alike paths, symlinks out of the root, reviewer on project routes, owner and
   paired device on adopt apply/undo, upload parts over 8 MiB, svg/html never inline, foreign `Origin` on every write)
