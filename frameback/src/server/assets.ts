@@ -369,25 +369,30 @@ export async function buildAssetView(rid: string, reviewDir: string, review: Rev
   };
 }
 
-/** Versions of the artifact in the folder of the review (one row per version: its primary file), oldest first. */
+/**
+ * Versions of the artifact (one row per version: its primary file), oldest first. BL-096: the whole chain, i.e. the
+ * folder of the review plus its `anteriores/` (or, for a review of an archived version, the folder above); a version
+ * present in both counts once, the one next to the review first.
+ */
 export async function assetVersions(entry: RegistryEntry, registry: Registry): Promise<ReviewBundle["versions"]> {
   const cur = reviewableAssetName(path.basename(entry.videoPath));
   if (!cur) return [];
   const dir = path.dirname(entry.videoPath);
   const base = artifactBaseOf(cur);
-  const byVersion = new Map<number, string>();
-  for (const name of (await fs.readdir(dir).catch(() => [] as string[])).sort()) {
-    const a = reviewableAssetName(name);
-    if (!a || artifactBaseOf(a) !== base || a.version == null) continue;
-    if (!byVersion.has(a.version)) byVersion.set(a.version, name);
+  const archive = path.basename(dir) === "anteriores";
+  const dirs = [dir, archive ? path.dirname(dir) : path.join(dir, "anteriores")];
+  const byVersion = new Map<number, string>(); // version -> absolute path
+  for (const d of dirs) {
+    for (const name of (await fs.readdir(d).catch(() => [] as string[])).sort()) {
+      const a = reviewableAssetName(name);
+      if (!a || artifactBaseOf(a) !== base || a.version == null) continue;
+      if (!byVersion.has(a.version)) byVersion.set(a.version, path.join(d, name));
+    }
   }
   const currentDir = entry.reviewDir;
   return [...byVersion.entries()]
     .sort((a, b) => a[0] - b[0])
-    .map(([, name]) => {
-      const abs = path.join(dir, name);
-      return { name, rid: registry.byVideo(abs)?.rid ?? null, isCurrent: reviewDirForVideo(abs) === currentDir };
-    });
+    .map(([, abs]) => ({ name: path.basename(abs), rid: registry.byVideo(abs)?.rid ?? null, isCurrent: reviewDirForVideo(abs) === currentDir }));
 }
 
 // ------------------------------------------------------------------- validation --

@@ -139,7 +139,13 @@
 .cr-compare.grid .cr-media { width: 100%; }
 .cr-compare.grid .cr-star, .cr-app.is-landscape .cr-star { height: 36px; }
 .cr-app.is-landscape .cr-row { gap: 10px; }
-.cr-app.is-mobile .cr-toolbar .seg button { padding: 0 10px; }
+.cr-app.is-mobile .cr-toolbar .seg button { padding: 0 8px; }
+/* BL-096: one line at 393 px: "+ Variants" never drops to a second row; the selects give way first */
+.cr-app.is-mobile .cr-toolbar { flex-wrap: nowrap; }
+.cr-app.is-mobile .cr-toolbar .cr-select { flex: 0 1 auto; min-width: 0; }
+.cr-app.is-mobile .cr-toolbar .cr-select select { max-width: 100%; padding: 0 4px 0 8px; }
+.cr-app.is-mobile .cr-toolbar .spacer { flex: 1 1 0; min-width: 0; }
+.cr-app.is-mobile .cr-toolbar .cr-ask { padding: 0 10px; white-space: nowrap; }
 .cr-app.is-mobile .cr-feed { padding: 12px; }
 .cr-app.is-mobile .cr-feed-cols { gap: 20px; }
 .cr-app.is-mobile .cr-thumb-card, .cr-app.is-mobile .cr-thumb-card .cr-ft-media { max-width: 100%; }

@@ -8,6 +8,8 @@ import { navigate, onLinkClick } from "../lib/routes";
 import { useFrame } from "./AppShell";
 import { AgentPresence } from "./AgentPresence";
 import { ApproveFinalDialog, TEMPLATE_REQUIRED } from "./ApproveFinalDialog";
+
+const CHOOSE_FIRST = "Choose a variant first (star one)";
 import { BackToIcon, ChevronIcon, HelpIcon, MoreIcon, SendIcon } from "./icons";
 
 interface TopBarProps {
@@ -58,7 +60,7 @@ export function TopBar({ bundle, review, comments, live, onProcess, onHelp, comp
         <i /> {live ? "Live" : "Offline"}
       </span>
       <button className="icon-btn" onClick={onHelp} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><HelpIcon /></button>
-      <ApproveFinalButton />
+      <ApproveFinalButton bundle={bundle} />
       <button className="btn primary big" onClick={onProcess} disabled={!canProcess} title={canProcess ? "Send everything to the agent" : "This review was already sent"}>
         <SendIcon /> Process review
       </button>
@@ -134,25 +136,36 @@ function VersionSwitcher({ bundle }: { bundle: ReviewBundle }) {
  * BL-051: "Approve as final" for the owner inside the project frame (never for a reviewer, who has no frame). A
  * project without the template shows it disabled with "Adopt the template first".
  */
-function useApproveFinal() {
+export function approvalFileOf(reviewFile: string | null, bundle: ReviewBundle): { file: string | null; needsChoice: boolean } {
+  const set = bundle.asset?.kind === "image-set" ? bundle.asset : null;
+  if (!set || !reviewFile) return { file: reviewFile, needsChoice: false };
+  // BL-096: a cover review approves the CHOSEN variant (same folder as the primary file), never the primary by accident
+  const v = set.choice ? set.variants.find((x) => x.id === set.choice!.variant && !x.missing) : null;
+  if (!v) return { file: reviewFile, needsChoice: true };
+  const i = reviewFile.lastIndexOf("/");
+  return { file: `${i >= 0 ? reviewFile.slice(0, i + 1) : ""}${v.name}`, needsChoice: false };
+}
+
+function useApproveFinal(bundle: ReviewBundle) {
   const frame = useFrame();
   const [open, setOpen] = useState(false);
   const project = frame?.project;
-  const file = frame?.reviewFile ?? null;
+  const { file, needsChoice } = approvalFileOf(frame?.reviewFile ?? null, bundle);
   const available = !!project && !!file;
-  const enabled = available && project!.template === "v1";
+  const enabled = available && project!.template === "v1" && !needsChoice;
+  const hint = needsChoice ? CHOOSE_FIRST : TEMPLATE_REQUIRED;
   const dialog = open && project && file ? (
     <ApproveFinalDialog projectPath={project.path} file={file} onClose={() => setOpen(false)} onApproved={() => frame?.refresh?.()} />
   ) : null;
-  return { available, enabled, open: () => setOpen(true), dialog };
+  return { available, enabled, hint, open: () => setOpen(true), dialog };
 }
 
-function ApproveFinalButton() {
-  const a = useApproveFinal();
+function ApproveFinalButton({ bundle }: { bundle: ReviewBundle }) {
+  const a = useApproveFinal(bundle);
   if (!a.available) return null;
   return (
     <>
-      <button className="btn ok big approve-final" onClick={a.open} disabled={!a.enabled} title={a.enabled ? "Copy this version to the project's final folder" : TEMPLATE_REQUIRED}>
+      <button className="btn ok big approve-final" onClick={a.open} disabled={!a.enabled} title={a.enabled ? "Copy this version to the project's final folder" : a.hint}>
         Approve as final
       </button>
       {a.dialog}
@@ -174,7 +187,7 @@ function CompactTopBar({ bundle, review, counts, live, onHelp, presence }: {
   const ref = useRef<HTMLDivElement>(null);
   const touch = useMediaQuery(NO_HOVER_QUERY);
   const frame = useFrame();
-  const approve = useApproveFinal();
+  const approve = useApproveFinal(bundle);
 
   useEffect(() => {
     if (!open) return;
@@ -222,8 +235,8 @@ function CompactTopBar({ bundle, review, counts, live, onHelp, presence }: {
               </a>
             ))}
             {approve.available && (
-              <button className="menu-item" role="menuitem" disabled={!approve.enabled} onClick={() => { setOpen(false); approve.open(); }} title={approve.enabled ? undefined : TEMPLATE_REQUIRED}>
-                ✓ {approve.enabled ? "Approve as final" : `Approve as final · ${TEMPLATE_REQUIRED}`}
+              <button className="menu-item" role="menuitem" disabled={!approve.enabled} onClick={() => { setOpen(false); approve.open(); }} title={approve.enabled ? undefined : approve.hint}>
+                ✓ {approve.enabled ? "Approve as final" : `Approve as final · ${approve.hint}`}
               </button>
             )}
             {!touch && (

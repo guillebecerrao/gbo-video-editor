@@ -210,6 +210,22 @@ describe("version chain (BL-074/075): assets chain by their own counter", () => 
   });
 });
 
+describe("BL-096 · the version list of an asset review covers the whole chain", () => {
+  it("lists the folder of the review and its anteriores/ (v01 archived, v02 current), once per version", async () => {
+    const root = copyRoot();
+    const s = await serve(root);
+    const { rid } = await register(s, file(root, "ia_charla_reel-1-hook_cover-9x16_a_v02.jpg"));
+    const b = json<ReviewBundle>(await local(s)(`/api/reviews/${rid}`));
+    expect(b.versions.map((v) => v.name)).toEqual(["ia_charla_reel-1-hook_cover-9x16_a_v01.jpg", "ia_charla_reel-1-hook_cover-9x16_a_v02.jpg"]);
+    expect(b.versions.map((v) => v.isCurrent)).toEqual([false, true]);
+    // the archived version, seen from its own review, lists the same chain
+    const r1 = await register(s, path.join(root, PROJECT_NAME, PIECE, "anteriores", "ia_charla_reel-1-hook_cover-9x16_a_v01.jpg"));
+    const old = json<ReviewBundle>(await local(s)(`/api/reviews/${r1.rid}`));
+    expect(old.versions.map((v) => v.name)).toEqual(b.versions.map((v) => v.name));
+    expect(old.versions.map((v) => v.isCurrent)).toEqual([true, false]);
+  });
+});
+
 // ------------------------------------------------------------------- HTTP --
 
 describe("AC2/AC3/AC4 · media, choice and comments over HTTP", () => {
@@ -244,7 +260,7 @@ describe("AC2/AC3/AC4 · media, choice and comments over HTTP", () => {
     });
     expect(b.timeline).toBeNull();
     expect(b.script).toBeNull();
-    expect(b.versions.map((v) => [v.name, v.isCurrent])).toEqual([["ia_charla_reel-1-hook_cover-9x16_a_v02.jpg", true]]);
+    expect(b.versions.map((v) => [v.name, v.isCurrent])).toEqual([["ia_charla_reel-1-hook_cover-9x16_a_v01.jpg", false], ["ia_charla_reel-1-hook_cover-9x16_a_v02.jpg", true]]); // BL-096: anteriores/ included
     expect((await local(s)(`/media/${rid}/video`)).status).toBe(404);
     expect((await local(s)(`/api/reviews/${rid}/waveform`)).status).toBe(404);
     // a video review has no `asset`

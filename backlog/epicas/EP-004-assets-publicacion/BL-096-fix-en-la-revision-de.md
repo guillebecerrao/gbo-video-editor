@@ -28,11 +28,18 @@ historial:
 
 ## Problema / intención
 
+Tres fallos hallados por BL-059: (1) en la revisión de covers, "Approve as final" de la barra superior aprueba el archivo primario (variante A) y no la variante elegida; (2) `assetVersions` (BL-058) solo lista la carpeta actual, no `entregas/<pieza>/anteriores/`; (3) en iPhone (393 px) "+ Variants" de la barra de CoverReview salta a una segunda línea.
+
 ## Resultado esperado
+
+La barra superior aprueba la variante elegida (consistente con el paquete BL-061 y finals.ts BL-051: el final pierde la letra); el selector de versiones muestra toda la cadena; la barra de covers cabe en una línea en 393 px.
 
 ## Criterios de aceptación
 
-- [ ]
+- [ ] En una revisión image-set, "Approve as final" (barra y menú de teléfono) aprueba el archivo de `Review.choice`; sin elección queda deshabilitado con la pista "Choose a variant first". Una revisión de video no cambia.
+- [ ] `assetVersions` incluye `entregas/<pieza>/anteriores/` (y, desde una versión archivada, la carpeta superior), una fila por versión, la de la carpeta de la revisión primero; `isCurrent` correcto.
+- [ ] En 393 px la barra de CoverReview ("+ Variants" incluido) queda en una sola línea, sin scroll horizontal.
+- [ ] Tests (1) y (2); comprobación Playwright de (3); typecheck, test, build y smoke en verde.
 
 ## Fuera de alcance
 
