@@ -109,7 +109,7 @@ async function probeImage(abs: string): Promise<Probe> {
   if (!promised) return { ok: false, status: 415, reason: "only jpg, jpeg, png and webp images are shown (never svg)" };
   let fh: fs.FileHandle;
   try {
-    fh = await fs.open(abs, fsc.O_RDONLY | (fsc.O_NOFOLLOW ?? 0));
+    fh = await fs.open(abs, fsc.O_RDONLY | (fsc.O_NOFOLLOW ?? 0) | (fsc.O_NONBLOCK ?? 0));
   } catch {
     return { ok: false, status: 404, reason: "not found" };
   }
@@ -320,7 +320,7 @@ export async function readPostOf(reviewDir: string, review: Review): Promise<{ b
   if (!r.ok || path.extname(r.abs).toLowerCase() !== ".md") return { error: { code: "missing", reason: "the post file is missing" } };
   let fh: fs.FileHandle;
   try {
-    fh = await fs.open(r.abs, fsc.O_RDONLY | (fsc.O_NOFOLLOW ?? 0));
+    fh = await fs.open(r.abs, fsc.O_RDONLY | (fsc.O_NOFOLLOW ?? 0) | (fsc.O_NONBLOCK ?? 0));
   } catch {
     return { error: { code: "missing", reason: "the post file is missing" } };
   }
@@ -481,7 +481,7 @@ async function openConfined(reviewDir: string, rel: string): Promise<{ fh: fs.Fi
   if (!r.ok) throw new AssetHttpError(r.status, r.status === 403 ? "outside the project" : "file not found", r.status === 403 ? "outside_root" : "not_found");
   let fh: fs.FileHandle;
   try {
-    fh = await fs.open(r.abs, fsc.O_RDONLY | (fsc.O_NOFOLLOW ?? 0));
+    fh = await fs.open(r.abs, fsc.O_RDONLY | (fsc.O_NOFOLLOW ?? 0) | (fsc.O_NONBLOCK ?? 0));
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
     if (code === "ELOOP") throw new AssetHttpError(403, "symlinks are not followed", "outside_root");

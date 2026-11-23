@@ -25,7 +25,13 @@
  *  11. an old `/?r=<rid>` link: the page is served and the project detail resolves the rid to its project route
  *  12. adopt dry-run on the legacy project (CLI `adopt --json` and HTTP plan): a plan, nothing moved
  *
- * FRAMEBACK_SMOKE_PORT picks the port (default: a free one); the navigation server takes the next one.
+ * Publishing (EP-004, BL-063), on a third server: `serve --root` over a copy of the asset fixture project:
+ *  13. open the cover with variants (open-review) → comment a region of variant b → ask for variants (request x3 from b)
+ *      → choose b (choice.set) → approve the chosen variant as final (letter dropped, in final/<piece>/) → the package
+ *      shows the cover ✓ final and `Download package` streams a zip with safe names holding exactly the finals
+ *
+ * FRAMEBACK_SMOKE_PORT picks the port (default: a free one); the navigation server takes the next one, publishing the
+ * one after.
  * Exits 0 on PASS, 1 on FAIL.
  */
 import { spawn, execFile } from "node:child_process";
@@ -369,6 +375,81 @@ async function navigation() {
   check("adopt dry-run moved nothing (RAW/ still there, no manifest written)", (await exists(path.join(legacyDir, "RAW"))) && !(await exists(path.join(legacyDir, "proyecto.json"))) && !(await exists(path.join(legacyDir, ".frameback"))));
 }
 
+// ------------------------------------------------------------------------------------------- publishing --
+
+/** Central directory names of a store zip (enough to check what is inside, no unzip needed). */
+function zipNames(buf) {
+  const eocd = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  if (eocd < 0) return null;
+  const count = buf.readUInt16LE(eocd + 10);
+  let off = buf.readUInt32LE(eocd + 16);
+  const names = [];
+  for (let i = 0; i < count && off < buf.length; i++) {
+    if (buf.readUInt32LE(off) !== 0x02014b50) return null;
+    const n = buf.readUInt16LE(off + 28), x = buf.readUInt16LE(off + 30), c = buf.readUInt16LE(off + 32);
+    names.push(buf.subarray(off + 46, off + 46 + n).toString("utf8"));
+    off += 46 + n + x + c;
+  }
+  return names;
+}
+
+async function publishing() {
+  const projects = path.join(tmp, "publish");
+  await cp(path.join(root, "src/core/__fixtures__/assets/project"), projects, { recursive: true });
+  const P = "2026-11-22_ia_charla";
+  const PIECE = "reel-1-hook";
+  const dir = `entregas/${PIECE}`;
+  const coverB = `${dir}/ia_charla_reel-1-hook_cover-9x16_b_v02.jpg`;
+  const base0 = Number(process.env.FRAMEBACK_SMOKE_PORT) || 0;
+  const wanted = base0 ? base0 + 2 : await freePort();
+  const server = spawn(process.execPath, [cli, "serve", "--root", projects, "--no-open", "--port", String(wanted)], { stdio: ["ignore", "pipe", "inherit"] });
+  children.push(server);
+  let out = "";
+  server.stdout.on("data", (c) => (out += c));
+  const base = await waitFor(() => /Frameback: (http:\/\/127\.0\.0\.1:\d+)\//.exec(out)?.[1], "serve --root (publishing) to listen");
+  const q = encodeURIComponent;
+  const post = (route, body) => fetch(base + route, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+  const opened = await api(base, "POST", "/api/project/open-review", { path: P, file: coverB });
+  const rid = opened.rid;
+  const bundle = await api(base, "GET", `/api/reviews/${q(rid)}`);
+  const ids = bundle.asset?.variants?.map((v) => v.id) ?? [];
+  check("publishing: open-review of a cover opens its image-set (variants a|b|c)", bundle.asset?.kind === "image-set" && ["a", "b", "c"].every((v) => ids.includes(v)), JSON.stringify(ids));
+  const region = await post(`/api/reviews/${q(rid)}/comments`, { comment: { anchor: { target: { kind: "image", id: "cover-9x16", variant: "b" }, region: { shape: "rect", x: 0.1, y: 0.1, w: 0.5, h: 0.2 } }, category: "framing", body: "Smoke: title too close to the edge" } });
+  check("comment a region of variant b → 201", region.status === 201, `status=${region.status}`);
+  const ask = await post(`/api/reviews/${q(rid)}/comments`, { comment: { anchor: { scope: "video" }, category: "other", body: "Smoke: three more like b", request: { kind: "variants", count: 3, basedOn: "b" } } });
+  const askBody = await ask.json();
+  check("ask for variants (request variants x3 based on b) → stored on the comment", ask.status === 201 && askBody.request?.kind === "variants" && askBody.request.count === 3 && askBody.request.basedOn === "b", JSON.stringify(askBody.request));
+  const badChoice = await post(`/api/reviews/${q(rid)}/choice`, { variant: "z" });
+  const chosen = await api(base, "POST", `/api/reviews/${q(rid)}/choice`, { variant: "b" });
+  check("choose b (an unknown variant is 400)", badChoice.status === 400 && chosen.choice?.variant === "b", JSON.stringify(chosen.choice));
+
+  let pkg = await api(base, "GET", `/api/project/package?path=${q(P)}&piece=${PIECE}`);
+  let cover = pkg.pieces[0].elements.find((e) => e.key === "cover-9x16");
+  check("package: the cover is ★ chosen b and approve points at variant b", cover?.status === "chosen" && cover.chosen === "b" && cover.approve === coverB, JSON.stringify(cover));
+  let fin = await post("/api/project/final", { path: P, file: cover.approve });
+  if (fin.status === 409) fin = await post("/api/project/final", { path: P, file: cover.approve, acknowledgeOpen: true });
+  const finalRel = `final/${PIECE}/ia_charla_reel-1-hook_cover-9x16_final.jpg`;
+  check("approve the chosen cover as final: the letter is dropped, the bytes are variant b's", fin.status === 200 && (await readFile(path.join(projects, P, ...finalRel.split("/")))).equals(await readFile(path.join(projects, P, ...coverB.split("/")))), `status=${fin.status}`);
+
+  pkg = await api(base, "GET", `/api/project/package?path=${q(P)}&piece=${PIECE}`);
+  cover = pkg.pieces[0].elements.find((e) => e.key === "cover-9x16");
+  check("package: the cover is ✓ final; the zip is enabled", cover?.status === "final" && pkg.pieces[0].zip.disabled === null, JSON.stringify(pkg.pieces[0].zip));
+  const head = await fetch(`${base}/media/project/package?path=${q(P)}&piece=${PIECE}`, { method: "HEAD" });
+  const zip = await fetch(`${base}/media/project/package?path=${q(P)}&piece=${PIECE}`);
+  const buf = Buffer.from(await zip.arrayBuffer());
+  const names = zipNames(buf);
+  check(
+    "Download package: application/zip attachment, exact length (HEAD agrees), safe names, exactly the finals",
+    zip.status === 200 && zip.headers.get("content-type") === "application/zip" && /^attachment/.test(zip.headers.get("content-disposition") ?? "") &&
+      Number(zip.headers.get("content-length")) === buf.length && head.status === 200 && head.headers.get("content-length") === zip.headers.get("content-length") &&
+      JSON.stringify(names) === JSON.stringify(["ia_charla_reel-1-hook_cover-9x16_final.jpg"]) && buf.includes(await readFile(path.join(projects, P, ...coverB.split("/")))),
+    JSON.stringify({ status: zip.status, names }),
+  );
+  const events = (await readFile(path.join(projects, P, dir, "review", rid, "events.ndjson"), "utf8")).trim().split("\n").map((l) => JSON.parse(l));
+  check("the event log has the region comment, the request and choice.set", events.some((e) => e.type === "comment.created" && e.data?.region) && events.some((e) => e.type === "comment.created" && e.data?.request?.kind === "variants") && events.some((e) => e.type === "choice.set" && e.data?.variant === "b"));
+}
+
 function cleanup() {
   for (const child of children) if (child.exitCode === null) child.kill("SIGTERM");
 }
@@ -377,6 +458,7 @@ let failed = false;
 try {
   await main();
   await navigation();
+  await publishing();
 } catch (err) {
   failed = true;
   console.error(`\n${err.message}`);

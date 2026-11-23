@@ -10,7 +10,8 @@
  * - Name: `<YYYY-MM-DD_HHMMSS>_nota.md` / `_link.md` (server's local time). Never overwrites: the bytes go to a hidden
  *   `.…tmp` file created with O_EXCL|O_NOFOLLOW, fsynced, then `link()`ed to the first free name (`-2`, `-3`…; EEXIST
  *   means taken). Without hard links: O_EXCL create of the final name directly.
- * - Size: the whole file ≤ 64 KB UTF-8 (413). Text must not contain NUL (400). CRLF is kept as sent.
+ * - Size: the whole file ≤ 64 KB UTF-8 (413). Text must not contain NUL or other control characters except TAB, LF and
+ *   CR (400; BL-063). CRLF is kept as sent.
  * - Links: 1–50 absolute `http://` / `https://` URLs (≤ 2048 characters, no spaces or control characters, no user:pass).
  *   Stored as `URL.href` inside `<…>` (the WHATWG serialiser percent-encodes `<`, `>` and spaces, so the autolink can
  *   not be broken out of). **The server never fetches them.**
@@ -93,6 +94,9 @@ export type Rendered = { ok: true; content: string } | { ok: false; status: 400 
 export function renderContext(body: ContextBody): Rendered {
   const text = body.text ?? "";
   if (text.includes("\u0000")) return { ok: false, status: 400, reason: "the text must not contain NUL characters" };
+  // BL-063: plain text for agents and terminals: no ESC/CSI/OSC sequences, backspaces or C1 controls (TAB, LF, CR kept)
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0001-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/.test(text)) return { ok: false, status: 400, reason: "the text must not contain control characters" };
   let content: string;
   if (body.kind === "note") {
     if (!text.trim()) return { ok: false, status: 400, reason: "the note is empty" };

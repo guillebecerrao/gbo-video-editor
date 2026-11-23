@@ -34,9 +34,9 @@ Parte P7 de `backlog/epicas/EP-004-assets-publicacion/SPEC.md` (§6 y P7 de §7)
 
 ## Criterios de aceptación
 
-- [ ] Ataques rechazados: XSS en texto y nombres, svg disfrazado de png, zip slip, `variant` inexistente, reviewer pidiendo el paquete.
-- [ ] Smoke: abrir cover con variantes → comentar región → pedir variantes → elegir → aprobar final → bajar paquete.
-- [ ] Revisión de seguridad registrada en `backlog/revisiones/` antes de push.
+- [x] Ataques rechazados: XSS en texto y nombres, svg disfrazado de png, zip slip, `variant` inexistente, reviewer pidiendo el paquete.
+- [x] Smoke: abrir cover con variantes → comentar región → pedir variantes → elegir → aprobar final → bajar paquete.
+- [x] Revisión de seguridad registrada en `backlog/revisiones/` antes de push.
 
 ## Fuera de alcance
 
@@ -45,3 +45,4 @@ Parte P7 de `backlog/epicas/EP-004-assets-publicacion/SPEC.md` (§6 y P7 de §7)
 ## Registro
 
 - 2026-11-22 — creado (SPEC EP-004, decisiones de Guillermo 2026-11-22).
+- 2026-11-23 — implementado en `feat/bl-063-seguridad-publicar`: suite de ataques EP-004 en hardening.test.ts, fase de publicación en el smoke, revisión `backlog/revisiones/2026-11-23-seguridad-publicar.md` (L1–L3, I1–I2 corregidos).

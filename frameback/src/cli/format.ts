@@ -1,5 +1,5 @@
 /** Human-readable one-line renderings used by `watch --text` and `list`. */
-import { formatRequest, formatSpan, formatTarget, fromReview, isStale, WHOLE_VIDEO, type Comment, type Event } from "../core/index.js";
+import { formatRequest, formatSpan, formatTarget, fromReview, isStale, terminalSafe, WHOLE_VIDEO, type Comment, type Event } from "../core/index.js";
 
 export function truncate(text: string, max = 80): string {
   const flat = text.replace(/\s+/g, " ").trim();
@@ -85,7 +85,7 @@ export function formatEventText(ev: Event, reviewDir: string): string {
       detail = [`state=${d.state}`, d.nextVideo ? `next=${d.nextVideo}` : "", d.reopened ? `reopened round=${d.round}` : ""].filter(Boolean).join(" ");
       break;
   }
-  return [...head, detail].filter(Boolean).join(" ");
+  return terminalSafe([...head, detail].filter(Boolean).join(" ")); // BL-063: reviewer text never drives the terminal
 }
 
 /** One row of `frameback list`. */
@@ -95,7 +95,7 @@ export function formatCommentRow(c: Comment, reviewDir: string): string {
   const region = c.anchor.region && !c.anchor.time ? ` region(${c.anchor.region.shape})` : "";
   const request = c.request ? ` request(${formatRequest(c.request)})` : "";
   const snapshot = c.snapshot ? ` snapshot=${fromReview(reviewDir, c.snapshot)}` : "";
-  return [
+  const row = [
     c.id,
     c.anchor.scope === "video" ? WHOLE_VIDEO : c.anchor.time ? formatSpan(c.anchor.time) : c.anchor.target ? formatTarget(c.anchor.target) : formatSpan(undefined),
     c.priority,
@@ -104,4 +104,5 @@ export function formatCommentRow(c: Comment, reviewDir: string): string {
     ...flags,
     quote(c.body),
   ].join("  ") + withTarget + region + request + snapshot;
+  return terminalSafe(row);
 }

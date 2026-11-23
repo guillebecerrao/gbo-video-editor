@@ -11,6 +11,17 @@ import {
 } from "./store.js";
 import type { Comment, CommentRequest, Review, ScriptTarget } from "./schema.js";
 
+/**
+ * Text bound for a terminal or an agent's context (BL-063): C0/C1 control characters other than TAB and LF (ESC/CSI/OSC
+ * sequences, CR, BEL, backspace…) and the bidi override/isolate characters become visible `\u001b`-style escapes, so text
+ * written by a reviewer (comment bodies, replies, quotes) cannot drive the terminal of `frameback watch --text`, `show`,
+ * `list` or `export`: no hidden text, no rewritten lines, no clipboard or title escapes. CRLF becomes LF. Pure.
+ */
+export function terminalSafe(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/\r\n/g, "\n").replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+}
+
 /** `mm:ss.cc` (minutes keep growing past 59). */
 export function formatTimecode(seconds: number): string {
   const total = Math.round(Math.max(0, seconds) * 100);
@@ -120,7 +131,7 @@ export async function exportReview(reviewDir: string, format: "md" | "json" = "m
     for (const c of inGroup) lines.push("", ...(await renderComment(reviewDir, c)));
   }
   if (!comments.length) lines.push("", "_No comments yet._");
-  return lines.join("\n") + "\n";
+  return terminalSafe(lines.join("\n") + "\n");
 }
 
 /** Markdown block for one comment (used by the export and by `frameback show`). */
@@ -169,7 +180,7 @@ export async function renderComment(reviewDir: string, c: Comment): Promise<stri
       out.push(`- **${m.author}**${about}: ${m.text.trim().replace(/\n/g, " ")}${files}`);
     }
   }
-  return out;
+  return out.map(terminalSafe);
 }
 
 async function snapshotPath(reviewDir: string, rel: string): Promise<string> {
