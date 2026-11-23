@@ -278,7 +278,7 @@ export function CoverReview({ rid, bundle, review, comments, live, api: store }:
       script={null}
       onGeneralComment={editable ? startGeneral : undefined}
       generalLabel={GENERAL_LABEL}
-      emptyState={<CoversEmpty editable={editable} phone={phone && !landscape} />}
+      emptyHint={<CoversEmpty editable={editable} phone={phone && !landscape} />}
     />
   );
   const sheetTabs: SheetTab[] = [{ id: "comments", label: "Comments", badge: comments.length, render: () => commentsPanel }];

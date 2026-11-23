@@ -162,7 +162,7 @@ program
 
 program
   .command("open")
-  .argument("<video>", "video file to review")
+  .argument("<video>", "video file to review, or a cover/thumb image (`<piece>_cover-9x16_b_v02.jpg`) or post text (`<piece>_post_v01.md`): its asset review opens with every variant of that version")
   .description("start the review UI for a video (or attach to a running Frameback server)")
   .option("--port <n>", "preferred port; the next 10 are tried if it is taken", intArg("port"), DEFAULT_PORT)
   .option("--no-open", "do not open a browser")
@@ -472,7 +472,7 @@ program
         review = await setReviewState(dir, o.state as "processing" | "delivered" | "closed", { nextVideo: o.nextVideo ? path.resolve(o.nextVideo) : undefined, force: o.force });
       }
       if (o.json) return printJson({ review, counts: await countComments(dir) });
-      out(`${review.id} state=${review.state} round=${review.round}${review.nextVideo ? ` next=${review.nextVideo}` : ""}`);
+      out(`${review.id} state=${review.state} round=${review.round}${review.choice ? ` choice=${review.choice.variant}` : ""}${review.nextVideo ? ` next=${review.nextVideo}` : ""}`);
     }),
   );
 

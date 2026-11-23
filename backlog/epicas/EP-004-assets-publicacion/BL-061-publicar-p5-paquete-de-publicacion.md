@@ -5,7 +5,7 @@ tipo: historia
 via: apuesta
 acepta: "Guillermo"
 padre: EP-004
-estado: aprobado
+estado: en-validacion
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -14,7 +14,7 @@ riesgo: null          # bajo | medio | alto
 puntaje: null
 toca: ["frameback/src/server/package.ts", "frameback/src/server/package.test.ts", "frameback/src/server/app.ts", "frameback/web/src/components/PublishView.tsx", "frameback/web/src/components/PackageStrip.tsx"]              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: [BL-058, BL-051]
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "bl061", worktree: "../gbo-video-editor-bl061", rama: "feat/bl-061-paquete"}
 lote: publicar-1
 trazabilidad: {objetivo: null, origen: "SPEC EP-004, decisiones de Guillermo 2026-11-22", evidencia: [], spec: "backlog/epicas/EP-004-assets-publicacion/SPEC.md"}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -24,6 +24,9 @@ resultado: {senal: "Guillermo baja en un paso todo lo final de una pieza para pu
 historial:
   - {estado: propuesto, fecha: 2026-11-22T10:56}
   - {estado: aprobado, fecha: 2026-11-22T13:24, por: "Guillermo"}
+  - {estado: en-curso, fecha: 2026-11-22T20:51}
+  - {estado: en-revision, fecha: 2026-11-22T21:08}
+  - {estado: en-validacion, fecha: 2026-11-22T21:08, por: "orquestador: integrado b898208, tests y smoke verdes"}
 ---
 
 ## Problema / intención

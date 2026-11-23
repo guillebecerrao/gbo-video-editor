@@ -1127,6 +1127,13 @@ Restricted Markdown (`parsePost`, `src/core/post.ts`):
 - `ReviewBundle.asset` (`src/core/api.ts`, `AssetView`) carries what the viewer needs: the variants with their URLs and
   `missing` flag and the choice, or the parsed post blocks (plain text) with warnings / parse error.
 - Every string an asset brings (post text, block headings, file names, labels) is shown as escaped plain text.
+- Publishing package (BL-061, owner and local only, capability `publish.package`; the reviewer gets `403`):
+  `GET /api/project/package?path=[&piece=]` reports per piece the status of video, subtitles, thumb 16:9, cover 9:16,
+  cover 4:5 and post text (`final` = a `_final` file in `final/<piece>/`; `chosen` = the current version's review has a
+  choice; `in-review` = a current version in `entregas/<piece>/`; `missing`). `GET /media/project/package?path=&piece=`
+  streams a zip (store, no compression, exact `Content-Length`, zip64 when needed) holding only the regular files of
+  `final/<piece>/` that classify as finals of that piece; no symlink is followed, names inside the zip are bare
+  `[A-Za-z0-9._-]` file names (no folders, no `..`, no leading dot), `409 no_finals` when there is nothing final.
 
 ### 10.7 Agent
 

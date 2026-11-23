@@ -40,10 +40,10 @@ interface PanelProps {
   onAcceptProposal?: (id: string, revision: number) => Promise<void>;
   /** BL-080: start a general comment about the whole video (shown only while the review accepts comments) */
   onGeneralComment?: () => void;
+  /** BL-060: what to show when there are no comments, for reviews that are not about a video (the post text) */
+  emptyHint?: ReactNode;
   /** EP-004 (BL-059): what a general comment is about ("Whole video" by default, "Whole set" in a covers review) */
   generalLabel?: string;
-  /** EP-004: the empty state of a review that is not a video */
-  emptyState?: ReactNode;
 }
 
 /** The place of a comment without time: the variant of a cover (EP-004), else the script. */
@@ -107,7 +107,7 @@ export function CommentsPanel(p: PanelProps) {
       </header>
       <div className="panel-body" ref={listRef}>
         {p.composer}
-        {p.comments.length === 0 && p.draftId == null && (p.emptyState ?? <EmptyState />)}
+        {p.comments.length === 0 && p.draftId == null && (p.emptyHint ?? <EmptyState />)}
         {p.comments.length > 0 && shown.length === 0 && <p className="empty-filter">Nothing matches this filter.</p>}
         {shown.map((c) => (
           <CommentCard key={c.id} comment={c} {...p} focused={c.id === p.focusId} />

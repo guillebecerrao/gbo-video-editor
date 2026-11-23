@@ -13,10 +13,11 @@ import { FolderIcon, HomeIcon, PublishNavIcon, ReviewNavIcon } from "./icons";
 import { NavRail } from "./NavRail";
 import { SectionBar } from "./SectionBar";
 import { FilesView } from "./FilesView";
+import { PublishSection } from "./PublishPackage";
 import { AdoptDialog } from "./AdoptDialog";
 import { HomeView } from "./HomeView";
 import { AgentRequestsBar } from "./RequestSheet";
-import { PublishSection } from "./CoverReviewList";
+import { CoverList } from "./CoverReviewList";
 
 export interface NavItem {
   id: "home" | Section;
@@ -271,8 +272,13 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
       />
     );
   } else {
-    // EP-004 (BL-059): the project's asset reviews by piece; `?r=` opens one (covers view / post text view, App.tsx)
-    body = <PublishSection project={route.project} piece={urlPiece} rid={rid} detail={detail} loadError={detailState?.error ?? null} renderReview={renderReview} />;
+    // BL-061: the publishing package per piece (/publish = every piece, /publish/<piece> = its package);
+    // BL-059: `?r=` opens an asset review in place (covers / post text), `/publish/<piece>/covers` lists its covers
+    body = rid
+      ? <div className="review-slot" key={rid}>{renderReview(rid)}</div>
+      : route.rest[1] === "covers" && route.rest[0]
+        ? <CoverList project={route.project} piece={route.rest[0]} detail={detail} loadError={detailState?.error ?? null} />
+        : <PublishSection projectPath={route.project} piece={route.rest[0] ?? null} onBack={mode === "bottom" ? () => navigate(HOME) : undefined} />;
   }
 
   const showBar = mode === "bottom" && route.kind === "project";

@@ -46,6 +46,7 @@ A plan-only `update` does not clear STALE: only a status change or `--seen-revis
 | `comment.human_status` | human | `reopened`: treat as new. Others: nothing. |
 | `thread.message` | human / agent | Human message: re-read comment, resume if `needs_info`; `data.about.path` = the attached file they answered about. Your own: ignore. |
 | `comment.agent_status` | agent | Echo of your own update. Ignore. |
+| `choice.set` | human | Covers: the reviewer picked `data.variant` (null = cleared). Take it forward; not an approval. |
 | `review.submitted` | human | `--state processing`, finish, render once, `applied`, `--state delivered --next-video`, open next, then stop the old watch and watch the next video. |
 | `review.state` (`reopened: true`) | human | More feedback incoming: back to triage. |
 
@@ -53,6 +54,12 @@ Event envelope: `{"seq":12,"at":"…","type":"comment.created","review":"<stem>"
 `data` of comment events carries `scope`, `time`, `region`, `entity`, `target`, `category`, `action`, `priority`, `body`, `snapshot`, `revision`.
 `thread.message` data: `{author, text, asks?, attachments?, about?, opened?}`; attachment paths are relative to the project folder (`attachmentsRoot` in `show --json`), PROTOCOL §3.2.
 `scope: "video"` = a **general comment about the whole video** (no `time`, no `target`, no snapshot): apply it across the whole cut; `watch --text` / `list` print `whole-video` (PROTOCOL §3.1).
+
+## Covers and post text (EP-004, PROTOCOL §10)
+
+Files: `<piece>_<cover-9x16|cover-4x5|thumb-16x9>_<a|b|c…>_vNN.<jpg|png|webp>`, `<piece>_post_vNN.md`. `frameback open <any file of the version>` = one review per artifact + version with every variant; a new vNN chains `previous` and carries open comments.
+`target`: `{kind:"image",id,variant}` (`cover-9x16/b`) or `{kind:"copy",id:"<platform>",quote}` (`copy instagram "quote"`); `region` allowed on images. `request`: `{kind:"variants",count:1..6,basedOn?}`. `choice` = `review.choice.variant`.
+Deliver the next round as `vNN+1` + `reply --attach` + `review --state delivered --next-video` + `open`. MCP: `frameback_open_asset`.
 
 ## Files
 

@@ -73,6 +73,8 @@
  *  DELETE /api/uploads/:id                         -> UploadProgress
  *  POST   /api/project/context  ContextNoteRequest -> ContextNoteResponse      (EP-005 R4; context.write; contexto/<YYYY-MM-DD_HHMMSS>_nota.md|_link.md, ≤ 64 KB, links never fetched)
  *  POST   /api/project/final  ApproveFinalRequest  -> ApproveFinalResponse | ApproveFinalPreview (N9; final.approve; 409 open_comments)
+ *  GET    /api/project/package?path=[&piece=]      -> PackageResponse            (EP-004 P5; publish.package; one piece, or every piece without `piece`)
+ *  GET    /media/project/package?path=&piece=      -> application/zip (store, streamed; only the piece's files in final/<piece>/; 409 no_finals)  (publish.package)
  *  POST   /api/project/adopt/plan  {path}          -> AdoptPlan                  (N10; adopt.plan)
  *  POST   /api/project/adopt/apply AdoptApplyRequest -> AdoptApplyResponse       (N11; local only; 409 plan_stale|conflicts|busy|locked|unfinished)
  *  POST   /api/project/adopt/undo  AdoptUndoRequest  -> AdoptApplyResponse       (N11; local only; 409 stopped = first conflict)
@@ -605,6 +607,78 @@ export interface UploadProgress {
   done: boolean;
   /** when done: the name the file got in raw/ (may differ from UploadSession.finalName if that name was taken meanwhile) */
   finalName?: string;
+}
+
+// ------------------------------------------------------- publishing package (EP-004 P5, BL-061) ----
+
+/** The elements of a piece's publishing package, in strip order. `subtitles` = the `.srt` that travels with the video. */
+export const PACKAGE_ELEMENTS = ["video", "subtitles", "thumb-16x9", "cover-9x16", "cover-4x5", "post"] as const;
+export type PackageElementKey = (typeof PACKAGE_ELEMENTS)[number];
+/**
+ * - `final`: a `_final` file sits in `final/<piece>/` (✓)
+ * - `chosen`: the current version's review has a chosen variant (★), not approved yet (◐)
+ * - `in-review`: a current version exists in the deliveries (◐ vNN), with or without review
+ * - `missing`: nothing produced yet (—)
+ */
+export type PackageStatus = "final" | "chosen" | "in-review" | "missing";
+
+export interface PackageFile {
+  /** relative to the project */
+  path: string;
+  name: string;
+  size: number;
+  /** ISO */
+  mtime: string | null;
+  media: MediaKind;
+}
+
+export interface PackageElement {
+  key: PackageElementKey;
+  status: PackageStatus;
+  /** the file to download: the final; else the chosen variant; else the current file (first variant). null = missing */
+  file: PackageFile | null;
+  /** NN of the current version in the deliveries (null when there is none) */
+  version: number | null;
+  /** current variants of that version (letters), for image artifacts */
+  variants?: string[];
+  /** the chosen variant of the current version's review */
+  chosen?: string | null;
+  /** versioned file "Approve as final" (POST /api/project/final) would take: the chosen variant, a lone variant, the current post/video */
+  approve?: string | null;
+  /** the viewer of this element: the current version's file (open-review accepts it) and its registered review, if any */
+  review?: { file: string; rid: string | null; state: Review["state"] | null } | null;
+  /** post only: the blocks of `file` (when `piece` was asked for), or why they cannot be read */
+  blocks?: PostBlock[];
+  postError?: string;
+}
+
+/** One file of the zip: where it comes from (always `final/<piece>/…`) and its (sanitized) name inside the zip. */
+export interface PackageZipEntry {
+  path: string;
+  entry: string;
+  size: number;
+}
+
+export interface PiecePackage {
+  piece: string;
+  label?: string;
+  platforms?: string[];
+  elements: PackageElement[];
+  zip: {
+    /** download name: `<topic>_<situation>_<piece>_package.zip` */
+    name: string;
+    entries: PackageZipEntry[];
+    /** why "Download package" is disabled (no finals yet); null when it can be downloaded */
+    disabled: string | null;
+  };
+}
+
+export interface PackageResponse {
+  path: string;
+  /** template: approving finals needs `v1` */
+  template: "v1" | "none";
+  layout: ProjectLayout;
+  pieces: PiecePackage[];
 }
 
 export interface ApproveFinalRequest {

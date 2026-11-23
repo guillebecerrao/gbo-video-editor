@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Event } from "../core/schema.js";
-import { formatEventText, truncate } from "./format.js";
+import { formatCommentRow, formatEventText, truncate } from "./format.js";
+import { describeAsset, formatRequest } from "../core/export.js";
 
 const ev = (type: Event["type"], data: Record<string, unknown>, commentId?: string, seq = 7): Event => ({
   seq, at: "2026-01-01T00:00:00.000Z", type, review: "r", actor: "agent", commentId, data,
@@ -43,5 +44,20 @@ describe("formatEventText", () => {
   it("flattens and truncates long bodies", () => {
     expect(truncate("a\n  b", 10)).toBe("a b");
     expect(truncate("x".repeat(100), 10)).toBe("xxxxxxxxx…");
+  });
+});
+
+describe("asset rows and summaries (EP-004)", () => {
+  it("lists a variant comment with its region and request, and describes the asset", () => {
+    const c: any = {
+      id: "c-0002", priority: "should", category: "framing", action: "change", body: "warmer", human: { status: "open" }, agent: { status: "pending" }, thread: [],
+      anchor: { target: { kind: "image", id: "cover-9x16", variant: "b" }, region: { shape: "rect", x: 0, y: 0, w: 1, h: 1 } },
+      request: { kind: "variants", count: 3, basedOn: "b" },
+    };
+    expect(formatCommentRow(c, "/x")).toBe('c-0002  cover-9x16/b  should  framing/change  agent=pending  "warmer" region(rect) request(variants x3 based on b)');
+    expect(formatRequest(null)).toBe("");
+    const subject: any = { kind: "image-set", artifact: "cover-9x16", variants: [{ id: "a" }, { id: "b" }] };
+    expect(describeAsset({ subject, choice: { variant: "b", at: "t" } })).toBe("image-set cover-9x16 · variants a,b · choice b");
+    expect(describeAsset({ subject: { kind: "video" } })).toBeNull();
   });
 });

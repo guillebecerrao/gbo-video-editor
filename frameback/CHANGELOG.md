@@ -16,6 +16,13 @@ versioning follows [SemVer](https://semver.org/).
   prints every address it listens on (VM and container bridges included) and recommends `--share tailscale`.
   SECURITY.md has the full route table, the paired-device column and the limits.
 
+### Added
+
+- Agent surface for cover and post-text reviews (BL-062): `frameback open` prints what it opened (image set, variants,
+  choice, previous), `list`/`show`/`export` carry `request` (`request(variants x3 based on b)`) and the asset header,
+  `review` prints `choice=`, MCP `frameback_open_asset` plus `asset`, `choice`, `request` in `frameback_get_review`,
+  `frameback_list_reviews` and comments. INTEGRATION.md, the skill and its reference explain the variants and choice loop.
+
 ### Changed
 
 - Every piece has its own folder (BL-090): `entregas/<piece>/` (current version + its covers, thumbs, post text,
@@ -33,6 +40,12 @@ versioning follows [SemVer](https://semver.org/).
   SOMEONE ELSE" (stdout). The `--share` notice follows what was printed.
 
 ### Added
+
+- Publishing package per piece (BL-061, EP-004 P5): the Publish section lists every piece with a strip `Video ✓ final ·
+  Subtitles ✓ · Thumb 16:9 — · Cover 9:16 ◐ ★ b · Cover 4:5 ◐ v01 · Text ◐ v02` (each chip opens its viewer), and a
+  piece's package shows each element with Download, “Save to phone” (share sheet), Copy per platform block of the post
+  text, “Approve as final” for a chosen variant or a lone current version (BL-051), and “Download package”: a store zip
+  of the piece's `final/<piece>/` files, streamed (owner and local only; disabled with a reason while nothing is final).
 
 - Context for the agent from the phone (BL-068, EP-005 R4; PROTOCOL §9.13): Files ▸ **Add context** (primary in the
   Context folder) writes notes and link lists to `contexto/<YYYY-MM-DD_HHMMSS>_nota.md` / `_link.md`

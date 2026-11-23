@@ -6,6 +6,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createMcpServer } from "./server.js";
 import * as S from "../core/store.js";
+import { ASSET_PIECE_DIR, ASSET_PROJECT } from "../core/__fixtures__/assets/index.js";
 
 let tmp: string;
 let video: string;
@@ -44,7 +45,7 @@ describe("frameback MCP server", () => {
     expect(client.getInstructions()).toContain("frameback_wait_for_events");
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
-      "frameback_export", "frameback_get_comment", "frameback_get_review", "frameback_get_script", "frameback_list_reviews",
+      "frameback_export", "frameback_get_comment", "frameback_get_review", "frameback_get_script", "frameback_list_reviews", "frameback_open_asset",
       "frameback_reply", "frameback_set_review_state", "frameback_update_comment", "frameback_wait_for_events",
     ]);
   });
@@ -241,5 +242,42 @@ describe("frameback MCP server", () => {
     const c = await S.createComment(dir, { anchor: { target: { kind: "decision", id: "d-001", scriptVersion: 2 } }, category: "other", body: "x" });
     expect((await call("frameback_get_comment", { review: dir, id: c.id })).json().target.id).toBe("d-001");
     expect(client.getInstructions()).toContain("frameback_get_script");
+  });
+
+  it("covers and post text (EP-004): open an asset review, see target/request/choice, chain the next version", async () => {
+    const proj = path.join(tmp, "project");
+    await fs.cp(ASSET_PROJECT, proj, { recursive: true });
+    const piece = path.join(proj, "entregas", "reel-1-hook");
+    // the v02 review exists (fixture): opening any of its files again is idempotent
+    const again = (await call("frameback_open_asset", { file: path.join(piece, "ia_charla_reel-1-hook_cover-9x16_b_v02.jpg") })).json();
+    expect(again).toMatchObject({ id: "ia_charla_reel-1-hook_cover-9x16_v02", created: false, previous: "ia_charla_reel-1-hook_cover-9x16_v01" });
+    expect(again.asset).toContain("image-set cover-9x16 · variants a,b,c,d · no choice yet");
+
+    const rv = (await call("frameback_get_review", { review: again.reviewDir })).json();
+    expect(rv.asset).toBe(again.asset);
+    expect(rv.choice ?? null).toBeNull();
+    const withTarget = rv.comments.find((c: any) => c.target?.kind === "image");
+    expect(withTarget.target).toMatchObject({ id: "cover-9x16" });
+    expect(withTarget).toHaveProperty("request");
+
+    await S.setChoice(again.reviewDir, "b");
+    expect((await call("frameback_get_review", { review: again.reviewDir })).json().choice).toBe("b");
+    expect((await call("frameback_list_reviews", { root: piece })).json().find((r: any) => r.id === again.id)).toMatchObject({ choice: "b", asset: expect.stringContaining("cover-9x16") });
+
+    const c = await S.createComment(again.reviewDir, {
+      anchor: { target: { kind: "image", id: "cover-9x16", variant: "b" }, region: { shape: "rect", x: 0.1, y: 0.1, w: 0.3, h: 0.2 } },
+      category: "element", body: "more contrast", request: { kind: "variants", count: 3, basedOn: "b" },
+    } as never);
+    const got = (await call("frameback_get_review", { review: again.reviewDir })).json().comments.find((x: any) => x.id === c.id);
+    expect(got).toMatchObject({ request: { kind: "variants", count: 3, basedOn: "b" }, requestText: "variants x3 based on b" });
+    const md = (await call("frameback_export", { review: again.reviewDir })).content[0].text as string;
+    expect(md).toContain("- Request: variants x3 based on b");
+    expect(md).toContain("- Asset: image-set cover-9x16");
+
+    // deliver v03: a new review chained to v02, carrying what is still open
+    for (const l of ["a", "b"]) await fs.copyFile(path.join(piece, `ia_charla_reel-1-hook_cover-9x16_${l}_v02.jpg`), path.join(piece, `ia_charla_reel-1-hook_cover-9x16_${l}_v03.jpg`));
+    const v3 = (await call("frameback_open_asset", { file: path.join(piece, "ia_charla_reel-1-hook_cover-9x16_a_v03.jpg") })).json();
+    expect(v3).toMatchObject({ id: "ia_charla_reel-1-hook_cover-9x16_v03", created: true, previous: "ia_charla_reel-1-hook_cover-9x16_v02" });
+    expect(v3.carried).toBeGreaterThan(0);
   });
 });

@@ -34,6 +34,7 @@ import { getHighlightState, subscribeHighlight, unlockHighlight } from "./lib/sc
 import type { ScriptFocus } from "./components/ScriptComments";
 import { resolveScriptDoc } from "./lib/script-view";
 import { animationBlocks } from "./lib/animations";
+import { PostReview } from "./components/PostReview";
 import { SplitLayout } from "./components/SplitLayout";
 import { CoverReview } from "./components/CoverReview";
 import type { SheetSnap } from "./lib/sheet";
@@ -130,8 +131,9 @@ function ReviewLoader({ rid }: { rid: string }) {
   const { data } = review;
   if (data.status === "loading") return <Splash title="Loading review…" />;
   if (data.status === "error") return <Splash title="Cannot open this review" text={data.message} />;
-  // EP-004: covers side by side (BL-059); the post text viewer lands with P4 (until then a calm placeholder, never the video player)
+  // EP-004: each publishing asset has its own review view: covers side by side (BL-059), post text (BL-060)
   if (data.review.subject?.kind === "image-set") return <CoverReview rid={rid} bundle={data.bundle} review={data.review} comments={data.comments} live={data.live} api={review} />;
+  if (data.review.subject?.kind === "post") return <PostReview rid={rid} bundle={data.bundle} review={data.review} comments={data.comments} live={data.live} api={review} />;
   if (data.review.subject && data.review.subject.kind !== "video") return <AssetReviewPlaceholder bundle={data.bundle} review={data.review} comments={data.comments} />;
   return <ReviewView rid={rid} bundle={data.bundle} review={data.review} comments={data.comments} live={data.live} api={review} />;
 }
