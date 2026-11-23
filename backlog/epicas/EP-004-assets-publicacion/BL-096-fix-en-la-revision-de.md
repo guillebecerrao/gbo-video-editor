@@ -5,7 +5,7 @@ tipo: fix
 via: mantenimiento
 acepta: null
 padre: EP-004
-estado: aprobado
+estado: en-curso
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -14,7 +14,7 @@ riesgo: null          # bajo | medio | alto
 puntaje: null
 toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: []
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "bl096", worktree: "../gbo-video-editor-bl096", rama: "fix/bl-096-aprobar-cover"}
 lote: null
 trazabilidad: {objetivo: null, origen: "BL-059 2026-11-22 (notas del agente)", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -23,6 +23,7 @@ release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: aprobado, fecha: 2026-11-22T21:16}
+  - {estado: en-curso, fecha: 2026-11-22T21:17}
 ---
 
 ## Problema / intención

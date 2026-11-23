@@ -5,7 +5,7 @@ tipo: chore
 via: apuesta
 acepta: "Guillermo"
 padre: EP-004
-estado: aprobado
+estado: en-curso
 creado: 2026-11-22
 actualizado: 2026-11-22
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -14,7 +14,7 @@ riesgo: null          # bajo | medio | alto
 puntaje: null
 toca: ["frameback/src/server/hardening.test.ts", "frameback/src/server/share.test.ts", "frameback/scripts/smoke.mjs", "frameback/SECURITY.md", "backlog/revisiones/"]              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: [BL-058, BL-059, BL-060, BL-061, BL-062]
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "bl063", worktree: "../gbo-video-editor-bl063", rama: "feat/bl-063-seguridad-publicar"}
 lote: publicar-1
 trazabilidad: {objetivo: null, origen: "SPEC EP-004, decisiones de Guillermo 2026-11-22", evidencia: [], spec: "backlog/epicas/EP-004-assets-publicacion/SPEC.md"}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -24,6 +24,7 @@ resultado: {senal: "ninguna: cierre de seguridad del lote publicar-1", revisar: 
 historial:
   - {estado: propuesto, fecha: 2026-11-22T10:56}
   - {estado: aprobado, fecha: 2026-11-22T13:24, por: "Guillermo"}
+  - {estado: en-curso, fecha: 2026-11-22T21:17}
 ---
 
 ## Problema / intención
