@@ -1,0 +1,49 @@
+---
+id: BL-111
+titulo: "Subir fotos, videos y documentos a un proyecto es lentísimo (KB/s con buen wifi)"
+tipo: fix
+via: evidencia
+acepta: "Guillermo"
+padre: EP-007
+estado: aprobado
+creado: 2026-12-18
+actualizado: 2026-12-18
+valor: {estrategico: null, urgencia: null, habilita: null}
+tamano: M             # XS | S | M | L
+riesgo: medio         # bajo | medio | alto
+puntaje: null
+toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+depende_de: []
+asignacion: {carril: null, agente: null, worktree: null, rama: null}
+lote: null
+trazabilidad: {objetivo: null, origen: "Guillermo 2026-12-18: dos pruebas en proyectos distintos; un video de 10 s y 23 MB tarda minutos", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
+retrabajos: 0
+prs: []
+release: null
+resultado: {senal: "Guillermo sube un video de ~25 MB desde el iPhone en segundos, no minutos", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+historial:
+  - {estado: aprobado, fecha: 2026-12-18T00:31}
+---
+
+## Problema / intención
+Guillermo (2026-12-18): con buen wifi, al subir desde el teléfono a un proyecto nuevo (dos pruebas en proyectos distintos), un video de 10 s y 23 MB tarda minutos y avanza a KB/s. Pide investigar y refinar una forma de que la carga sea más rápida.
+
+Primer diagnóstico (orquestador, 2026-12-18): la conexión del iPhone al Mac por Tailscale es **directa** por la red local (192.168.0.10, 24 ms), no por un relay DERP. Así que la red no explica los KB/s, y lo más probable es la implementación de la subida. Hipótesis a medir: trozos (chunks) muy chicos con una ida y vuelta por trozo; un fsync o una escritura sincrónica por trozo; lectura del archivo en el navegador (base64 o FileReader en vez de un stream o Blob.slice); validación o hash por trozo; límites de Safari en iOS; el servicio launchd con prioridad baja (Nice o ProcessType Background en el plist) que lo frena.
+
+## Resultado esperado
+Un informe con la medición (dónde se va el tiempo: cliente, red, servidor o disco) y la corrección, más una medición antes y después con un archivo de 25 MB desde el iPhone y desde otro computador.
+
+## Criterios de aceptación
+
+- [ ] Medición reproducible del caso: 25 MB por Tailscale directo con el servicio launchd y con `frameback serve` en primer plano, para descartar la prioridad del servicio.
+- [ ] Causa identificada con evidencia (perfil del servidor o tiempos por trozo).
+- [ ] Corrección: 25 MB suben en menos de 15 s por wifi local o Tailscale directo, sin perder la reanudación ni la seguridad de la subida (solo el owner, solo raw/, límites de tamaño).
+- [ ] Barra de progreso con la velocidad real en la UI.
+
+## Fuera de alcance
+
+## Preguntas abiertas
+
+## Registro
+
+- 2026-12-18 — creado (Guillermo 2026-12-18: dos pruebas en proyectos distintos; un video de 10 s y 23 MB tarda minutos).
