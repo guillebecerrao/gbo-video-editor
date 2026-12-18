@@ -5,7 +5,7 @@ tipo: chore
 via: mantenimiento
 acepta: "Guillermo"
 padre: EP-007
-estado: aprobado
+estado: en-validacion
 creado: 2026-12-18
 actualizado: 2026-12-18
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -23,6 +23,7 @@ release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: aprobado, fecha: 2026-12-18T11:14}
+  - {estado: en-validacion, fecha: 2026-12-18T11:25, por: "orquestador: npm frameback@0.2.0 publicado (latest), tag v0.2.0 en GitHub", forzado: "publicado"}
 ---
 
 ## Problema / intención

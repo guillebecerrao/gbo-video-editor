@@ -5,7 +5,7 @@ tipo: fix
 via: mantenimiento
 acepta: "Guillermo"
 padre: EP-007
-estado: propuesto
+estado: en-validacion
 creado: 2026-12-18
 actualizado: 2026-12-18
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -23,6 +23,7 @@ release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: propuesto, fecha: 2026-12-18T02:10}
+  - {estado: en-validacion, fecha: 2026-12-18T11:25, por: "orquestador: verificado en la preparación de la release", forzado: "integrado en v0.2.0"}
 ---
 
 ## Problema / intención
