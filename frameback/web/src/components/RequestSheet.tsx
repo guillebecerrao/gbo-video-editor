@@ -11,7 +11,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { AgentRequestKind, AgentRequestView, AgentRequestsResponse, FileEntry, PieceSummary } from "@core/api";
 import { api } from "../api/client";
 import { BASE_PIECES } from "../lib/projectName";
-import { KIND_LABELS, MAX_REFS, MAX_TEXT_BYTES, deliveryOf, sessionPrompt, textBytes } from "../lib/agentRequests";
+import { CONTEXT_ONLY_LABEL, KIND_LABELS, MAX_REFS, MAX_TEXT_BYTES, deliveryOf, requestReadiness, sessionPrompt, textBytes } from "../lib/agentRequests";
 import { isOpenState, liveLine, openDuplicate, pollMs, sendGuard, stepOf } from "../lib/requestLive";
 import { DuplicateNotice, LiveRequestList } from "./LiveRequest";
 import { formatRoute, onLinkClick } from "../lib/routes";
@@ -88,12 +88,15 @@ export function RequestSheet({ projectPath, data, onClose, onSent, requestsHref,
   const [pieces, setPieces] = useState<string[]>([]);
   const [projectPieces, setProjectPieces] = useState<string[]>([]);
   const [refs, setRefs] = useState<string[]>([]);
+  // BL-117: "Everything is in the attached context" — save without text when files are attached
+  const [contextOnly, setContextOnly] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // BL-114: the request followed here (the one just sent, or the open twin the user chose to see) and the twin found
   const [sent, setSent] = useState<{ view: AgentRequestView; mine: boolean } | null>(null);
   const [dup, setDup] = useState<AgentRequestView | null>(null);
   const guard = useRef(sendGuard());
+  const whyId = useId();
   // the followed request as the shared poll sees it now (the answer of the POST until the poll brings it)
   const followed = sent ? data?.requests.find((r) => r.id === sent.view.id) ?? sent.view : null;
   useWatchRequests(watch, followed && isOpenState(followed.state) ? [followed.id] : []);
@@ -110,8 +113,9 @@ export function RequestSheet({ projectPath, data, onClose, onSent, requestsHref,
   }, [projectPath]);
 
   const bytes = textBytes(text);
-  const ready = bytes > 0 && bytes <= MAX_TEXT_BYTES && !busy;
-  const reset = () => { setSent(null); setDup(null); setText(""); setRefs([]); setPieces([]); guard.current.reset(); };
+  const draft = requestReadiness({ text, refs, contextOnly });
+  const ready = draft.ready && !busy;
+  const reset = () => { setSent(null); setDup(null); setText(""); setRefs([]); setPieces([]); setContextOnly(false); guard.current.reset(); };
   const allPieces = [...new Set([...BASE_PIECES, ...projectPieces, ...pieces])];
 
   /** `anyway`: the user saw the open twin and still wants another one */
@@ -119,12 +123,12 @@ export function RequestSheet({ projectPath, data, onClose, onSent, requestsHref,
     if (guard.current.busy) return;
     setError(null);
     if (!anyway) {
-      const twin = openDuplicate(data?.requests ?? [], { kind, pieces, text });
+      const twin = openDuplicate(data?.requests ?? [], { kind, pieces, text: draft.text });
       if (twin) { setDup(twin); return; }
     }
     setBusy(true);
     try {
-      const r = await guard.current.run((idempotencyKey) => api.createAgentRequest({ path: projectPath, kind, text, ...(refs.length ? { refs } : {}), ...(pieces.length ? { pieces } : {}), idempotencyKey }));
+      const r = await guard.current.run((idempotencyKey) => api.createAgentRequest({ path: projectPath, kind, text: draft.text, ...(refs.length ? { refs } : {}), ...(pieces.length ? { pieces } : {}), idempotencyKey }));
       if (r) { setDup(null); setSent({ view: r, mine: true }); onSent(); }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Cannot save the request.");
@@ -182,6 +186,12 @@ export function RequestSheet({ projectPath, data, onClose, onSent, requestsHref,
             </span>
           </section>
           <RefPicker projectPath={projectPath} contextDir={contextDir} value={refs} onChange={setRefs} />
+          {refs.length > 0 && (
+            <label className="agent-context-only">
+              <input type="checkbox" checked={contextOnly} onChange={(e) => { setContextOnly(e.target.checked); setDup(null); }} data-context-only />
+              <span>{CONTEXT_ONLY_LABEL} <small className="muted">saves without text</small></span>
+            </label>
+          )}
           {error && <div className="warn-box" role="alert" ref={errorRef}>{error}</div>}
           {data && data.requests.length > 0 && requestsHref && (
             <p className="muted small agent-req-lead">Your earlier requests ({data.requests.length}), their state and the agent&apos;s notes are in <SeeRequests href={requestsHref} onClose={onClose} />.</p>
@@ -192,10 +202,13 @@ export function RequestSheet({ projectPath, data, onClose, onSent, requestsHref,
               onSee={() => { setSent({ view: dup, mine: false }); setDup(null); }} onAnyway={() => void send(true)} busy={busy}
             />
           ) : (
-            <footer className="modal-foot np-foot">
-              <button type="button" className="btn" onClick={onClose}>Cancel</button>
-              <button type="submit" className="btn primary" disabled={!ready} aria-busy={busy} data-save-request>{busy ? "Saving…" : "Save request"}</button>
-            </footer>
+            <>
+              {draft.reason && <p className="muted small agent-req-lead agent-save-why" id={whyId} data-save-why>{draft.reason}</p>}
+              <footer className="modal-foot np-foot">
+                <button type="button" className="btn" onClick={onClose}>Cancel</button>
+                <button type="submit" className="btn primary" disabled={!ready} aria-busy={busy} aria-describedby={draft.reason ? whyId : undefined} data-save-request>{busy ? "Saving…" : "Save request"}</button>
+              </footer>
+            </>
           )}
         </form>
       )}

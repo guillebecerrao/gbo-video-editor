@@ -1860,3 +1860,6 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
   .live-dup-actions .btn { flex: 1 1 100%; min-height: 44px; }
   .live-req-track li { font-size: 10px; }
 }
+/* BL-117: save without text when everything is in the attached context; why Save is disabled */
+.agent-context-only { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: 13px; color: var(--text); }
+.agent-save-why { text-align: right; }

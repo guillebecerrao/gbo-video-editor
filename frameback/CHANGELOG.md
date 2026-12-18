@@ -5,6 +5,18 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- "Ask the agent": the "Tell the agent" box could not be typed into (on the phone and on the desktop). Dialogs now move
+  the focus in only when they open and give it back only when they close; before, a re-render of the page behind the
+  dialog took the focus back from the text field in a loop.
+
+### Added
+
+- "Ask the agent": when files to read first are picked, "Everything is in the attached context" saves the request
+  without text (it gets a short default text pointing to those files). When "Save request" is disabled, the sheet says
+  why.
+
 ## [0.2.0] - 2026-12-18
 
 Frameback grows from reviewing one video into a home for whole video projects you can reach from your phone. `serve --root`
