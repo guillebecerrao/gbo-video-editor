@@ -7,7 +7,7 @@ acepta: "Guillermo"
 padre: EP-004
 estado: en-validacion
 creado: 2026-12-17
-actualizado: 2026-12-17
+actualizado: 2026-12-18
 valor: {estrategico: null, urgencia: null, habilita: null}
 tamano: M             # XS | S | M | L
 riesgo: medio         # bajo | medio | alto
@@ -17,7 +17,7 @@ depende_de: []
 asignacion: {carril: null, agente: "bl101", worktree: "../gbo-video-editor-bl101", rama: "feat/bl-101-pedir-assets"}
 lote: null
 trazabilidad: {objetivo: null, origen: "uso real de Guillermo 2026-12-17 (saludos demo)", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
-retrabajos: 1
+retrabajos: 2
 prs: []
 release: null
 resultado: {senal: "Guillermo pide covers, variantes o un rehacer desde Publish sin salir de Frameback ni escribirle al agente aparte", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
@@ -59,3 +59,4 @@ Que Frameback genere imágenes o texto (SPEC EP-004: lo produce el agente).
 - 2026-12-17 — retrabajo 1: revisión de seguridad: (1) un revisor puede falsificar requestId/baseVideo en comentarios (app.ts:101-104); (2) reviewId no se valida contra el proyecto; (3) basedOn con stem completo no se valida contra variantes reales (assets.ts:93); más los comentarios a–e y los slugs de gbo-video
 - 2026-12-17 — worker (rama feat/bl-101-pedir-assets): control «Ask the agent» por artefacto en Publish (generar · variantes 1–6 · rehacer), pedido siempre como archivo en contexto/pedidos/ con requestId y baseVideo congelado por el servidor, comentario-pedido como aviso en vivo si hay agente escuchando; contrato aditivo en PROTOCOL §10.9 y §11.1. Verificado: typecheck, tests, build, smoke, Playwright escritorio y iPhone.
 - 2026-12-17 — retrabajo tras revisión de seguridad y de gbo-video: requestId/baseVideo solo como aviso de un archivo de pedido existente (reviewer nunca), reviewId y basedOn validados contra la pieza, slugs de post cerrados (+linkedin), §11.3 reanudar `picked`. Verificado: typecheck, tests, build, smoke y attack.mts.
+- 2026-12-18 — retrabajo 2: uso real: un pedido generate sobre un video ya final escribe baseVideo sin versión (demo_greetings_reel) en vez de …_reel_v03 (finals.reel.video.from); se quita _final pero no se resuelve la versión
