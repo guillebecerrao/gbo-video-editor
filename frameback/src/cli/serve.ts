@@ -58,7 +58,10 @@ export async function serveCommand(opts: ServeCommandOptions): Promise<void> {
     console.log(`Frameback: ${server.url}/`);
     console.log(`Projects root: ${root}`);
     if (server.share) {
-      for (const line of formatOwnerShare(server.share.ownerLinks())) console.error(line);
+      // Run as a service (`frameback service install`), stderr goes to a log file: the owner link (a credential) must
+      // not be written there. The service is entered with paired devices instead.
+      if (process.env.FRAMEBACK_SERVICE === "1") console.error("frameback: running as a service: the owner link is not printed; open Frameback from a paired device (`frameback devices pair`)");
+      else for (const line of formatOwnerShare(server.share.ownerLinks())) console.error(line);
       for (const line of shareWarning(opts.shareTtl ?? DEFAULT_SHARE_TTL_HOURS, false, "root")) console.error(line);
       for (const line of exposureWarning(server.share.mode, server.share.listening)) console.error(line);
       console.error(await devicesNotice());

@@ -116,6 +116,25 @@ owner is not explicitly allowed to call (including unknown ones) is 403.
   the root cannot pull in a video from outside it.
 - Without a root nothing of this applies: no project route answers (404 `no_root`) and Frameback behaves as before.
 
+### Running as a service (`frameback service install`, BL-099)
+
+Opt-in and per user: nothing is installed without the command, and it refuses to run as root. It writes one file
+(a launchd LaunchAgent in `~/Library/LaunchAgents`, or a `systemd --user` unit) that starts `frameback serve --no-open`
+at login and restarts it after a crash; it has no listener of its own.
+
+- **No credential in the logs.** The service sets `FRAMEBACK_SERVICE=1`, so `serve` does not print the owner link, the
+  one thing a log should never hold. The log directory is `0700` and the file `0600`, created before the service starts
+  (also tightened if it existed). The service is entered with a paired device (`frameback devices pair` from a terminal
+  on that computer), as described under "Paired devices".
+- **No silent widening.** `--share tailscale` that cannot find Tailscale at start exits, and the service manager retries
+  every 15 seconds (launchd `KeepAlive` + `ThrottleInterval`, systemd `Restart=on-failure` + `RestartSec`, with no start
+  limit). It never listens on the local network instead. The address set is exactly what `serve --share` documents above;
+  the service adds no new route.
+- **Scope of the file.** It names `node`, the `frameback` entry point, the projects root, the port and the share mode;
+  no secret. `uninstall` removes it and stops the process; it does not read or delete paired devices, projects or logs.
+- **Residual risk.** A service stays up while you are logged in, so a stolen paired device keeps working until you
+  `frameback devices revoke` it or it expires; the log is not rotated.
+
 ### Limits
 
 | What | Limit | Above it |

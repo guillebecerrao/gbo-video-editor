@@ -48,3 +48,4 @@ El despachador de sesiones (resto de EP-007). Windows.
 ## Registro
 
 - 2026-12-17 — creado (pedido de Guillermo 2026-12-17: funcionalidad pública opcional).
+- 2026-12-17 — construido en rama feat/bl-099-servicio: `frameback service install|status|uninstall` (launchd/systemd --user), 21 tests, README/SECURITY/CHANGELOG. Falta la prueba real en el Mac con Guillermo.

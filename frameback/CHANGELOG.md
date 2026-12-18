@@ -5,6 +5,12 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `frameback service install|status|uninstall`: optional per-user service (launchd on macOS, `systemd --user` on Linux)
+  that runs `frameback serve` from login and restarts it if it stops. No root, no owner link in its `0600` logs, and
+  `--share tailscale` retries until Tailscale is up instead of exposing the local network. See "Run as a service".
+
 ### Security
 
 - Publishing close-out (BL-063): an end-to-end attack suite over the EP-004 surface and what came after the navigation
