@@ -130,6 +130,10 @@ at login and restarts it after a crash; it has no listener of its own.
   every 15 seconds (launchd `KeepAlive` + `ThrottleInterval`, systemd `Restart=on-failure` + `RestartSec`, with no start
   limit). It never listens on the local network instead. The address set is exactly what `serve --share` documents above;
   the service adds no new route.
+- **Detection without the CLI.** If no Tailscale CLI answers with JSON (the app's CLI refuses to start under launchd),
+  Frameback takes the 100.64.0.0/10 IPv4 address of a tunnel interface (`utun*`, `tailscale0`). The same range on a
+  normal interface (`en0`, `eth0`: carrier-grade NAT) is ignored, and a CLI that reports Tailscale stopped is believed.
+  Listening and the Host guard still cover only that address (and the MagicDNS name when the CLI gave it) plus loopback.
 - **Scope of the file.** It names `node`, the `frameback` entry point, the projects root, the port and the share mode;
   no secret. `uninstall` removes it and stops the process; it does not read or delete paired devices, projects or logs.
 - **Residual risk.** A service stays up while you are logged in, so a stolen paired device keeps working until you

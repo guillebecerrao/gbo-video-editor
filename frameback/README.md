@@ -251,6 +251,8 @@ service instead of adding a second one). Other systems get a clear message and n
   that device.
 - **Tailscale not up yet?** With `--share tailscale` the service retries every 15 seconds until Tailscale is running
   (for example right after login). It never falls back to your local network; choose `--share lan` for that.
+  Under the service the Tailscale app's CLI may refuse to run, so Frameback also recognises Tailscale by its address
+  (100.64.0.0/10 on a tunnel interface such as `utun*` or `tailscale0`); it then has no `*.ts.net` name, only the IP.
 - **Logs** are at `~/Library/Logs/Frameback/service.log` (macOS) or `~/.local/state/frameback/service.log` (Linux), and
   are not rotated. `uninstall` leaves them, your paired devices and your projects alone.
 - Linux starts it at login; to have it start at boot without logging in, run `loginctl enable-linger $USER`.
