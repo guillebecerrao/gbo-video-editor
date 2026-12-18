@@ -14,6 +14,8 @@ import { ownerCookieName, type ShareNetwork } from "./share.js";
 import { ASSET_PROJECT } from "../core/__fixtures__/assets/index.js";
 import { Comment, findBinary, formatRequest, isQuarterTurn, validateCommentRequest } from "../core/index.js";
 import { coverArtifactForSize, readPendingCovers } from "./cover-state.js";
+import { readEvents } from "../core/store.js";
+import { formatEventText } from "../cli/format.js";
 
 const ffmpeg = await findBinary("ffmpeg");
 /** a real video of the given size (the cover to use depends on its aspect ratio) */
@@ -321,6 +323,30 @@ describe("what accepts a cover", () => {
     // changing the choice replaces it in place (still one pending change)
     expect((await owner(`/api/reviews/${coverRid}/choice`, "POST", { variant: "a" })).status).toBe(200);
     expect((await commentsOf(rid)).filter((c) => c.request?.kind === "cover").map((c) => (c.request as { basedOn: string }).basedOn)).toEqual([STEM_A]);
+  });
+
+  // BL-105 r2 (real use): after ★ the cover's own review has nothing to process; the change is on the VIDEO review, it is
+  // what its Process review sends, and the agent's stream (watch) carries it like any comment.
+  it.skipIf(!ffmpeg)("★ leaves the cover review empty; the video review sends the cover change and watch emits it", async () => {
+    const open = await owner("/api/project/open-review", "POST", { path: PROJECT, file: `${D}/ia_charla_${PIECE}_cover-9x16_a_v02.jpg` });
+    const coverRid = open.json.rid;
+    const before = (await commentsOf(coverRid)).length;
+    expect((await owner(`/api/reviews/${coverRid}/choice`, "POST", { variant: "b" })).status).toBe(200);
+    // nothing was added to the cover review: its Process review has nothing new to send
+    expect((await commentsOf(coverRid)).length).toBe(before);
+    const rid = await videoRid();
+    const open1 = (await commentsOf(rid)).filter((c) => c.human.status === "open");
+    expect(open1).toHaveLength(1);
+    expect(open1[0].request).toMatchObject({ kind: "cover", artifact: "cover-9x16", basedOn: STEM_B });
+    const sent = await owner(`/api/reviews/${rid}/submit`, "POST");
+    expect(sent.status, sent.body).toBe(200);
+    expect(sent.json.state).toBe("submitted");
+    const dir = P(`${D}/review/ia_charla_${PIECE}_v02`);
+    const evs = await readEvents(dir);
+    const submitted = evs.find((e) => e.type === "review.submitted")!;
+    expect(submitted.data).toMatchObject({ counts: { total: 1, pending: 1, must: 1 } });
+    const created = evs.find((e) => e.type === "comment.created")!;
+    expect(formatEventText(created, dir)).toContain(`request(cover use ${STEM_B})`);
   });
 
   it("Approve as final of the cover records it too, with the stem of the approved file", async () => {

@@ -1369,6 +1369,9 @@ final* on a `cover-9x16` / `cover-4x5` / `thumb-16x9`) or choosing "No cover" re
 - It appears like any comment: `comment.created` / `comment.updated` events (`data.request`), `watch` (text `request(cover use <stem>)`,
   `request(cover none)`), `list --json`, `show --json`, the export and MCP (`requestText`). **It is what makes Process review available**,
   also on a version approved as final (BL-100): the human still presses *Process review*; **Frameback never starts a render**.
+  *Process review* lives only on the video review, enabled exactly when it holds an open comment (this one counts), and its
+  confirmation names it (*"Cover change: use cover-9x16 b"*). The cover-variants view (opened from Publish) has no review top bar
+  and no send of its own: only back to Publish, ★ choose and *Approve as final*; comments on the covers reach a listening agent when saved.
 - **Queue.** If the video review is **sent or being processed** (`submitted` / `processing`) the change is not lost and the flow is not
   broken (comments may be in process in parallel): it is queued for the piece in `.frameback/cover-pending.json`
   (`{"<piece>": {"basedOn": <stem>|null, "artifact": …, "at": <iso>}}`, written only by Frameback, one entry per piece: a later choice, or

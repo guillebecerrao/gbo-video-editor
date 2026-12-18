@@ -54,6 +54,9 @@
 }
 .cr-star:hover:not(:disabled) { border-color: #ffd166; color: #ffd166; }
 .cr-star.on, .btn.cr-star.on { background: #ffd166; border-color: #ffd166; color: #1b1500; }
+/* BL-105 r2: the chosen star stays readable under the pointer (the hover colour used to paint the label in the fill colour:
+   an empty yellow pill after the click, and on touch where hover sticks) */
+.cr-star.on:hover:not(:disabled), .btn.cr-star.on:hover:not(:disabled) { background: #ffc94a; border-color: #ffc94a; color: #1b1500; }
 .cr-count { color: var(--text-3); font-size: 12px; }
 .cr-empty { padding: 32px 16px; text-align: center; }
 
@@ -182,3 +185,10 @@
   .cr-app.is-landscape .ls-comments .count { position: absolute; top: 0; right: 0; min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: #fff; font: 700 10px/16px var(--font); }
   .cr-app.is-landscape .cr-toolbar .ls-send { width: 44px; height: 40px; flex: none; }
 }
+
+/* BL-105 r2: the cover view's own header (never the video review's top bar) */
+.cr-app > .cr-header { display: flex; align-items: center; gap: 12px; height: 50px; padding: 0 14px; background: var(--bg-2); border-bottom: 1px solid var(--line); }
+.cr-app > .cr-header.compact { height: 48px; padding: 0 10px; gap: 8px; }
+.cr-header-title { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.cr-header .spacer { flex: 1; }
+.cr-header.compact .approve-final { padding: 6px 10px; font-size: 13px; }

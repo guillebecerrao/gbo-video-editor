@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coverInvitation, coverLabel, pendingCover } from "./videoCover";
+import { coverChangeLine, coverInvitation, coverLabel, hasSomethingToProcess, pendingCover } from "./videoCover";
 
 const c = (id: string, status: string, request: unknown) => ({ id, human: { status }, request }) as never;
 
@@ -25,3 +25,17 @@ describe("labels", () => {
     expect(coverInvitation(null)).toContain("without a cover frame");
   });
 });
+
+describe("BL-105 r2: the cover change on the send", () => {
+  it("coverChangeLine names it the way the confirmation shows it", () => {
+    expect(coverChangeLine("ia_charla_reel-1-hook_cover-9x16_b_v02")).toBe("Cover change: use cover-9x16 b");
+    expect(coverChangeLine("ia_charla_yt_thumb-16x9_v03")).toBe("Cover change: use thumb-16x9");
+    expect(coverChangeLine(null)).toBe("Cover change: no cover");
+  });
+  it("hasSomethingToProcess: open or reopened comments only", () => {
+    expect(hasSomethingToProcess([])).toBe(false);
+    expect(hasSomethingToProcess([c("c-1", "verified", null), c("c-2", "deleted", null)])).toBe(false);
+    expect(hasSomethingToProcess([c("c-3", "open", { kind: "cover", basedOn: null })])).toBe(true);
+  });
+});
+
