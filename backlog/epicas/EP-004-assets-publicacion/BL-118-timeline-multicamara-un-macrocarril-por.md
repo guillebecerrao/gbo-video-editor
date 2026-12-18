@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Guillermo"
 padre: EP-004
-estado: propuesto
+estado: en-curso
 creado: 2026-12-18
 actualizado: 2026-12-18
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -14,7 +14,7 @@ riesgo: null          # bajo | medio | alto
 puntaje: null
 toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: []
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "pendiente", worktree: "../gbo-video-editor-bl118", rama: "feat/bl118-multicam"}
 lote: null
 trazabilidad: {objetivo: null, origen: "Guillermo vía sesión gbo-video, 2026-12-18: primer caso real multicámara", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -23,6 +23,8 @@ release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: propuesto, fecha: 2026-12-18T20:10}
+  - {estado: aprobado, fecha: 2026-12-18T20:13, por: "Guillermo"}
+  - {estado: en-curso, fecha: 2026-12-18T20:13}
 ---
 
 ## Problema / intención
