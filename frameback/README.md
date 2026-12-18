@@ -90,9 +90,12 @@ npm run demo:projects && frameback serve --root examples/projects-demo   # from 
 
 - **Home** lists the projects under the root (5 levels deep), most recent activity first, with search. A project is a
   folder with a `proyecto.json`, or a legacy one (a brief plus `raw/` or `edit/`), shown as "No template".
-- Each project has **Review** (its videos and their reviews, by piece), **Publish** and **Files**: list, preview and
+- Each project has **Review** (its videos and their reviews, by piece), **Publish**, **Files** and **Requests**. Files: list, preview and
   download; upload from the phone into `raw/` (resumable, never overwrites); **Approve as final** copies a version into
   `final/<piece>/` and records it in the manifest (the previous final moves to `.previous/`, nothing is deleted).
+- **Requests** lists what you asked the agent from Publish or Files (Pending / Taken / Done / Declined), with the
+  agent's note and a link to what it delivered. Requests are files in `contexto/pedidos/`, so a session that was not
+  listening picks them up next time.
 - **Adopt the template** turns a legacy project into the folder template: `frameback adopt <dir>` shows the plan
   (dry-run), `--apply <planHash>` moves (only moves: never renames, deletes or overwrites) and `--undo` reverts it. The
   UI can show the plan; applying it is reserved to this Mac.

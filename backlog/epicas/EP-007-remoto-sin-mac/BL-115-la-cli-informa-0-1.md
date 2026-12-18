@@ -40,5 +40,6 @@ historial:
 ## Registro
 
 - 2026-12-18 — creado (lote nocturno 2026-12-18).
+- 2026-12-18 — resuelto en la rama release/0.2.0 (commit 760688f): `VERSION` sube desde su módulo hasta el primer package.json llamado frameback (funciona en dist y con tsx); cli.test, server.test y un nuevo version.test comparan contra package.json. El paquete instalado responde 0.2.0 en `--version` y `/api/health`.
 
 `frameback --version` dice 0.1.1 porque la versión está fija en la CLI (y en cli.test.ts), mientras package.json y el .tgz dicen 0.1.2. Leer la versión de package.json en build. Útil para que las sesiones comprueben que su CLI coincide con el servicio (BL-113).

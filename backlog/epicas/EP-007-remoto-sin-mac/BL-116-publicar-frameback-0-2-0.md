@@ -40,6 +40,7 @@ historial:
 ## Registro
 
 - 2026-12-18 — creado (Guillermo 2026-12-18: es hora de actualizar el instalador de npm).
+- 2026-12-18 — release preparado en la rama release/0.2.0 (sin push, merge, tag ni publish): BL-115 resuelto, versión 0.2.0 en package.json y lock, CHANGELOG [0.2.0] - 2026-12-18, README con la sección Requests. Tarball de 21 archivos (dist, docs, skills, README, LICENSE, SECURITY, CHANGELOG, package.json), 508 KB / 1,7 MB descomprimido, sin source maps; escaneo sin rutas de la máquina, IPs reales ni nombres fuera de la autoría y contacto públicos. Instalado en un prefijo temporal: `--version` 0.2.0, ayudas de service y devices pair, `serve` → 200 y `watch --json` funcionan. Typecheck, 1614 tests, build y smoke (59) en verde. Falta: merge, push, tag v0.2.0 y `npm publish` con la sesión de Guillermo.
 
 ## Criterios de aceptación
 - [ ] BL-115 resuelto: `frameback --version` lee la versión de package.json.
