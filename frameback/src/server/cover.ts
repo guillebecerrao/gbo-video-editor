@@ -101,7 +101,7 @@ const bodyOf = (basedOn: string | null) =>
 /**
  * Records "this video should carry <basedOn>" (or none) as an open general comment on the piece's current video review.
  * `basedOn` is the full stem of a cover file of the piece (it must exist) and of the artifact that fits the video's
- * aspect ratio (`coverArtifactForVideo`: the ratio of its name, else the measured one, BL-109). Throws `CoverError`.
+ * aspect ratio (`coverArtifactForVideo`: the measured one; the name's only when the size is unknown, BL-109). Throws `CoverError`.
  * - no review of that video yet: it is opened (registered) first, like open-review;
  * - the review was delivered (nothing newer): reopened, like "add more feedback";
  * - the review is sent or being processed: the change is QUEUED for the piece (`.frameback/cover-pending.json`), replacing an
@@ -117,7 +117,7 @@ export async function recordCoverChange(ctx: CoverContext, piece: string, basedO
   let review = await readReview(entry.reviewDir);
   const artifact = coverArtifactForVideo(path.basename(video.abs), review.video.width, review.video.height);
   const declared = parseAssetName(path.basename(video.abs));
-  const what = declared.ok && declared.asset.ratio ? `named ${declared.asset.ratio}` : `${review.video.width ?? "?"}x${review.video.height ?? "?"}`;
+  const what = review.video.width && review.video.height ? `${review.video.width}x${review.video.height}` : declared.ok && declared.asset.ratio ? `named ${declared.asset.ratio}` : "?x?";
   if (!artifact)
     throw new CoverError(409, "no_cover_for_ratio", `no cover suggested: this video is ${what}, not 9:16, 16:9 or 4:5`);
   if (basedOn !== null) {

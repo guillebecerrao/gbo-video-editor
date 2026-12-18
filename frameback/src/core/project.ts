@@ -443,6 +443,7 @@ export interface AssetName {
   sidecar: SidecarKind | null;
   mediaKind: MediaKind;
   /**
+   * the SERIES KEY (PROTOCOL §9.3; historical field name `base`, not the `<topic>_<situation>` base of the one-base rule):
    * the name without the version, the ratio (BL-109) and the extension: `ia_entrevista-calle_reel-2-backstage_cover-9x16_b`.
    * Versions of one piece share it with or without the ratio (`…_reel_v03` → `…_reel_9x16_v04` is one series).
    */

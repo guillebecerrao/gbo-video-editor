@@ -77,11 +77,14 @@ describe("checkAspect · warnings", () => {
 });
 
 describe("cover by the name's ratio (BL-105 + BL-109)", () => {
-  it("the name wins; without it, the measured size; 1x1 has no cover", () => {
-    expect(coverArtifactForVideo("ia_calle_reel_4x5_v02.mp4", 1080, 1920)).toBe("cover-4x5");
-    expect(coverArtifactForVideo("ia_calle_feed_9x16_v02.mp4", 1080, 1350)).toBe("cover-9x16");
+  it("the measured ratio wins on a mismatch; the name only while the size is unknown; 1x1 has no cover", () => {
+    expect(coverArtifactForVideo("ia_calle_reel_9x16_v02.mp4", 1080, 1920)).toBe("cover-9x16");
+    expect(coverArtifactForVideo("ia_calle_reel_4x5_v02.mp4", 1080, 1920)).toBe("cover-9x16");
+    expect(checkAspect("ia_calle_reel_4x5_v02.mp4", 1080, 1920).warnings).toHaveLength(1);
+    expect(coverArtifactForVideo("ia_calle_feed_9x16_v02.mp4", 1080, 1350)).toBe("cover-4x5");
     expect(coverArtifactForVideo("ia_calle_yt_16x9_v02.mp4", null, null)).toBe("thumb-16x9");
-    expect(coverArtifactForVideo("ia_calle_reel_1x1_v02.mp4", 1080, 1920)).toBeNull();
+    expect(coverArtifactForVideo("ia_calle_reel_1x1_v02.mp4", null, null)).toBeNull();
+    expect(coverArtifactForVideo("ia_calle_reel_1x1_v02.mp4", 1080, 1080)).toBeNull();
     expect(coverArtifactForVideo("ia_calle_feed_v02.mp4", 1080, 1350)).toBe("cover-4x5");
     expect(coverArtifactForVideo("ia_calle_feed_v02.mp4", 1080, 1080)).toBeNull();
   });

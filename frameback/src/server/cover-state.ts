@@ -19,13 +19,14 @@ export function coverArtifactForRatio(ratio: AspectRatio | null): CoverArtifactN
 }
 
 /**
- * BL-109: the cover of a video by the ratio its NAME declares (`…_reel_4x5_v02.mp4`), else by its measured size. A name
- * that says 1x1 has no cover even if the file measures otherwise (the mismatch is warned in the review).
+ * BL-109: the cover of a video. The MEASURED ratio wins (the cover frame must fit the real video), also when the name
+ * declares another one (that mismatch is warned in the review, `checkAspect`). The name's ratio is used only when the size
+ * is unknown (not probed yet).
  */
 export function coverArtifactForVideo(name: string, width: number | null | undefined, height: number | null | undefined): CoverArtifactName | null {
+  if (width && height && width > 0 && height > 0) return coverArtifactForSize(width, height);
   const parsed = parseAssetName(name);
-  if (parsed.ok && parsed.asset.ratio) return coverArtifactForRatio(parsed.asset.ratio);
-  return coverArtifactForSize(width, height);
+  return parsed.ok && parsed.asset.ratio ? coverArtifactForRatio(parsed.asset.ratio) : null;
 }
 
 /** The open cover request of an artifact on a video review's comments (at most one: a new choice replaces it). */
