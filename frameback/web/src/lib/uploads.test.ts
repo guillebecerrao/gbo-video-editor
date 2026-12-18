@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { UploadProgress } from "@core/api";
-import { backoffMs, classify, UploadHttpError, UploadQueue, type Clock, type StoredItem, type Storage, type Transport } from "./uploads";
+import { backoffMs, classify, stallWatch, STALL_MS, UploadHttpError, UploadQueue, type Clock, type StoredItem, type Storage, type Transport } from "./uploads";
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 async function until(f: () => boolean, ms = 2000) {
@@ -105,6 +105,75 @@ describe("UploadQueue", () => {
     expect(sleeps).toEqual([1000, 2000]);
     expect(state.statuses).toBe(2); // asked the server where it was before each retry
     expect(state.puts).toEqual([0, 4, 4, 4, 8]);
+  });
+
+  it("BL-111: a failure after bytes moved restarts the backoff (1 s), so hiccups in a long upload never wait 30 s", async () => {
+    // every PUT sends half its chunk, then the connection drops; the server keeps what arrived
+    const size = 40;
+    let stored = 0;
+    const sleeps: number[] = [];
+    const t: Transport = {
+      async create(req) { return { uploadId: "s1", offset: stored, finalName: req.name }; },
+      async status() { return { offset: stored, done: stored >= size }; },
+      async put(_id, offset, body, onProgress) {
+        if (offset !== stored) throw new UploadHttpError("offset", 409, "offset_mismatch", stored);
+        const half = Math.ceil(body.size / 2);
+        stored += half;
+        onProgress(half);
+        if (stored < size && half < body.size) throw new UploadHttpError("down", 0, "network");
+        stored = Math.min(size, offset + body.size);
+        return { offset: stored, done: stored >= size };
+      },
+      async cancel() {},
+    };
+    const q = new UploadQueue("p", t, new Mem(), clock(sleeps), { chunk: 8 });
+    q.add([file(size)]);
+    await until(() => q.getItems()[0].state === "done");
+    expect(sleeps.length).toBeGreaterThan(3);
+    expect(new Set(sleeps)).toEqual(new Set([1000]));
+  });
+
+  it("BL-111: stallWatch's default timers work where setTimeout must not be called as a method (browsers)", () => {
+    const real = { set: globalThis.setTimeout, clear: globalThis.clearTimeout };
+    // like a browser: setTimeout called with another `this` throws "Illegal invocation"
+    const strict = <F extends (...a: never[]) => unknown>(f: F) =>
+      function (this: unknown, ...a: Parameters<F>) {
+        if (this !== undefined && this !== globalThis) throw new TypeError("Illegal invocation");
+        return (f as unknown as (...x: unknown[]) => unknown)(...a);
+      };
+    vi.stubGlobal("setTimeout", strict(real.set));
+    vi.stubGlobal("clearTimeout", strict(real.clear));
+    try {
+      const w = stallWatch(1000, () => {});
+      w.touch();
+      w.stop();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("BL-111: stallWatch fires once without progress, never while progress keeps coming, and not after stop", () => {
+    vi.useFakeTimers();
+    try {
+      let fired = 0;
+      const w = stallWatch(STALL_MS, () => fired++);
+      for (let i = 0; i < 10; i++) {
+        vi.advanceTimersByTime(STALL_MS - 1);
+        w.touch();
+      }
+      expect(fired).toBe(0);
+      vi.advanceTimersByTime(STALL_MS);
+      expect(fired).toBe(1);
+      w.touch();
+      vi.advanceTimersByTime(STALL_MS * 3);
+      expect(fired).toBe(1);
+      const w2 = stallWatch(1000, () => fired++);
+      w2.stop();
+      vi.advanceTimersByTime(5000);
+      expect(fired).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("resyncs on 409 offset_mismatch without waiting", async () => {

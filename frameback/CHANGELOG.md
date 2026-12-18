@@ -169,6 +169,14 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Fixed
 
+- Uploads from a phone no longer stall for minutes after a connection hiccup (BL-111). A PUT whose connection went silent
+  mid-chunk held the upload's lock until Node's 5-minute request timeout, every retry got 409 `upload_busy` with a
+  backoff growing to 30 s, and the browser itself never gave up on the silent request. Now a new PUT (or DELETE)
+  supersedes the one in flight, the server cuts a body silent for 15 s, the web client cuts a PUT with no progress for
+  20 s (or no answer 30 s after its last byte) and resumes at once, and a failure after bytes moved restarts the
+  backoff at 1 s. Measured on loopback with a link frozen mid-chunk: stuck for more than 6 minutes before, done in
+  21-31 s after. Each finished upload of 1 MiB or more logs one line (size, time, rate, interrupted requests; no names)
+  to tell network from server on the next slow upload.
 - Two Frameback servers on the same host (e.g. `:4748` and `:4749` over Tailscale) no longer overwrite each other's
   access cookies (BL-084): opening the link of one used to make the other answer 401 ("This review is private"), clear
   the cookie and count a failed attempt. Cookie names now carry a random per-process id (`frameback_owner_<id>`,

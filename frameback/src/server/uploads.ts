@@ -21,8 +21,13 @@
  *   UTF-8 (the stem is cut), extension in the allowlist (else 415). The original name is kept otherwise.
  * - Limits: size ≤ `--max-upload-gb` (413); free space after this upload and every other open one on the same disk ≥ 2 GiB (507); ≤ 4 open sessions per principal
  *   and 16 in total (429); ≤ 30 session creations per principal per minute (429); a session idle 24 h is discarded.
- * - One PUT at a time per session (in-memory lock; a second one → 409 `upload_busy`). A wrong `Upload-Offset` → 409
- *   `offset_mismatch` with the real offset (body `offset` and header `Upload-Offset`).
+ * - One PUT at a time per session (in-memory lock). BL-111: a new PUT or DELETE of the same session (only its own
+ *   principal reaches it) **supersedes** the one in flight: that request is cut, the bytes it stored are kept, and the
+ *   new one goes on from the real offset. A PUT whose body sends nothing for `BODY_IDLE_MS` is cut the same way. Before,
+ *   a phone connection that went silent mid-chunk (Wi-Fi or tunnel hiccup, screen lock) held the lock until Node's
+ *   5-minute request timeout, and every retry got 409 `upload_busy`. `upload_busy` remains only if the cut request does
+ *   not let go within `TAKEOVER_WAIT_MS`. A wrong `Upload-Offset` → 409 `offset_mismatch` with the real offset (body
+ *   `offset` and header `Upload-Offset`).
  * - Sessions belong to the principal that created them: another principal gets 404, exactly like an unknown id. Ids
  *   are 128 random bits.
  * - Confinement: the project path goes through `safeResolve`; the destination folder must be a real directory inside the
@@ -52,6 +57,10 @@ export const MAX_NAME_BYTES = 120;
 export const CREATE_RATE = { max: 30, windowMs: 60_000 };
 /** How long a finished session still answers GET/PUT with `done: true` (a lost response can be recovered). */
 const DONE_TTL_MS = 24 * 3_600_000;
+/** BL-111: a PUT whose body sends no byte for this long is cut (its bytes are kept; the client resumes). */
+export const BODY_IDLE_MS = 15_000;
+/** BL-111: how long a superseding PUT/DELETE waits for the request it cut to let go of the session. */
+const TAKEOVER_WAIT_MS = 10_000;
 const SWEEP_MS = 3_600_000;
 
 export const UPLOAD_EXTENSIONS = [
@@ -162,6 +171,10 @@ interface Session {
   offset: number;
   lastActivity: number;
   busy: boolean;
+  /** BL-111: the request writing now (`busy`): `cut` ends it, `settled` resolves once it let go of the session */
+  inflight?: { cut: () => void; settled: Promise<void> };
+  /** BL-111: receipt stats for the one-line log on completion (memory only) */
+  stats?: { firstPutAt: number; puts: number; interrupted: number; bytes: number };
 }
 
 interface Finished {
@@ -191,6 +204,10 @@ export interface UploadOptions {
   now?: () => number;
   /** hard-link support (tests can force the rename fallback) */
   link?: (from: string, to: string) => Promise<void>;
+  /** BL-111: cut a PUT body silent for this long (default `BODY_IDLE_MS`; tests shorten it) */
+  bodyIdleMs?: number;
+  /** BL-111: one line per finished upload (size, time, rate; never a name or path). Default stderr; tests capture it. */
+  log?: (line: string) => void;
 }
 
 async function statfsFree(dir: string): Promise<number> {
@@ -294,6 +311,8 @@ export class UploadManager {
   private readonly freeBytes: (dir: string) => Promise<number>;
   private readonly now: () => number;
   private readonly linkFn: (from: string, to: string) => Promise<void>;
+  private readonly bodyIdleMs: number;
+  private readonly log: (line: string) => void;
   private ready: Promise<void> | null = null;
   private timer: NodeJS.Timeout | null = null;
 
@@ -302,6 +321,24 @@ export class UploadManager {
     this.freeBytes = opts.freeBytes ?? statfsFree;
     this.now = opts.now ?? (() => Date.now());
     this.linkFn = opts.link ?? ((a, b) => fsp.link(a, b));
+    this.bodyIdleMs = opts.bodyIdleMs ?? BODY_IDLE_MS;
+    this.log = opts.log ?? ((line) => process.stderr.write(`${line}\n`));
+  }
+
+  /**
+   * BL-111: the session's lock, taking it over from a request in flight. That request is cut (its bytes stay on disk)
+   * and we wait for it to let go, so a silent connection never blocks the retry. Same principal only (callers ran
+   * `lookup`). False when it did not let go in time (→ 409 upload_busy).
+   */
+  private async takeOver(s: Session): Promise<boolean> {
+    if (!s.busy) return true;
+    const prev = s.inflight;
+    if (!prev) return false;
+    prev.cut();
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([prev.settled, new Promise<void>((r) => (timer = setTimeout(r, TAKEOVER_WAIT_MS)))]);
+    clearTimeout(timer);
+    return !s.busy;
   }
 
   /** Rebuilds the sessions from the `.part` files of every indexed project (once), then sweeps idle ones. */
@@ -556,16 +593,25 @@ export class UploadManager {
     const { open, done } = this.lookup(principal, id);
     if (done) throw new UploadError(409, "conflict", "this upload is already complete; it cannot be cancelled");
     const s = open!;
-    if (s.busy) throw new UploadError(409, "upload_busy", "a chunk of this upload is being written");
+    if (!(await this.takeOver(s))) throw new UploadError(409, "upload_busy", "a chunk of this upload is being written");
+    if (this.sessions.get(id) !== s) throw new UploadError(404, "not_found", "unknown upload");
     this.sessions.delete(id);
     await this.removeFiles(s);
     return { offset: 0, done: false };
   }
 
-  /** Writes one chunk read from `body` at `offset`. */
-  async put(principal: Principal, id: string, offsetHeader: unknown, contentLength: number | null, body: AsyncIterable<Buffer>): Promise<UploadProgress> {
+  /**
+   * Writes one chunk read from `body` at `offset`. `cut` ends the request (the route destroys its socket): used when a
+   * newer request supersedes this one or the body goes silent (BL-111).
+   */
+  async put(principal: Principal, id: string, offsetHeader: unknown, contentLength: number | null, body: AsyncIterable<Buffer>, cut: () => void = () => undefined): Promise<UploadProgress> {
     await this.init();
-    const { open, done } = this.lookup(principal, id);
+    let { open, done } = this.lookup(principal, id);
+    const s0 = open;
+    if (s0?.busy) {
+      if (!(await this.takeOver(s0))) throw new UploadError(409, "upload_busy", "another chunk of this upload is being written");
+      ({ open, done } = this.lookup(principal, id)); // the cut request may have finished the upload, or it was cancelled
+    }
     if (done) {
       if (String(offsetHeader) === String(done.size) && !contentLength) return { offset: done.size, done: true, finalName: done.finalName };
       throw new UploadError(409, "offset_mismatch", "this upload is already complete", { offset: done.size }, { "Upload-Offset": String(done.size) });
@@ -581,6 +627,18 @@ export class UploadManager {
     if (contentLength !== null && contentLength > remaining) throw new UploadError(413, "too_large", "the chunk goes past the declared file size");
 
     s.busy = true;
+    let release!: () => void;
+    s.inflight = { cut, settled: new Promise<void>((r) => (release = r)) };
+    const stats = (s.stats ??= { firstPutAt: this.now(), puts: 0, interrupted: 0, bytes: 0 });
+    stats.puts++;
+    // BL-111: a body that goes silent (the phone's connection vanished without closing) is cut instead of holding the
+    // session for minutes; the bytes that arrived are kept and the client resumes from GET's offset
+    let idle: NodeJS.Timeout | undefined;
+    const arm = () => {
+      clearTimeout(idle);
+      idle = setTimeout(cut, this.bodyIdleMs);
+      idle.unref?.();
+    };
     try {
       await assertPlainDir(s.projectDir, s.destDir).catch((e) => {
         throw e instanceof UploadError ? e : new UploadError(403, "outside_root", "the destination folder changed");
@@ -606,7 +664,9 @@ export class UploadManager {
           throw new UploadError(409, "offset_mismatch", `expected offset ${s.offset}`, { offset: s.offset }, { "Upload-Offset": String(s.offset) });
         }
         try {
+          arm(); // only time spent waiting on the client counts, not our own checks above
           for await (const chunk of body) {
+            arm();
             if (written + chunk.length > allowed) {
               overflow = true;
               break;
@@ -626,8 +686,10 @@ export class UploadManager {
           await fh.truncate(offset);
           written = 0;
         }
+        clearTimeout(idle);
         const after = await fh.stat();
         s.offset = Math.min(after.size, s.doc.size);
+        stats.bytes += Math.max(0, s.offset - offset);
         if (s.offset > offset) s.lastActivity = this.now();
       } finally {
         await fh.close().catch(() => undefined);
@@ -636,13 +698,17 @@ export class UploadManager {
       if (failure) {
         if ((failure as NodeJS.ErrnoException).code === "ENOSPC") throw new UploadError(507, "no_space", "the disk is full", { offset: s.offset }, { "Upload-Offset": String(s.offset) });
         if (failure instanceof UploadError) throw failure;
-        // the connection dropped: the bytes that arrived are kept; resume from GET's offset
+        // the connection dropped (or was cut): the bytes that arrived are kept; resume from GET's offset
+        stats.interrupted++;
         throw new UploadError(400, "conflict", "the chunk was interrupted", { offset: s.offset }, { "Upload-Offset": String(s.offset) });
       }
       if (s.offset === s.doc.size) return await this.finish(id, s);
       return { offset: s.offset, done: false };
     } finally {
+      clearTimeout(idle);
       s.busy = false;
+      s.inflight = undefined;
+      release();
     }
   }
 
@@ -692,6 +758,12 @@ export class UploadManager {
     await fsyncDir(s.destDir);
     this.sessions.delete(id);
     this.finished.set(id, { principal: s.doc.principal, size: s.doc.size, finalName, at: this.now() });
+    if (s.stats && s.doc.size >= MIB) {
+      // BL-111: where the time goes, readable in the service log (no name, no path: only sizes and times; ≥ 1 MiB only)
+      const secs = Math.max(0.001, (this.now() - s.stats.firstPutAt) / 1000);
+      const mb = (n: number) => (n / MIB).toFixed(1);
+      this.log(`frameback: upload received ${mb(s.stats.bytes)} MiB in ${secs.toFixed(1)} s (${mb(s.stats.bytes / secs)} MiB/s; ${s.stats.puts} request(s), ${s.stats.interrupted} interrupted)`);
+    }
     return { offset: s.doc.size, done: true, finalName };
   }
 }
@@ -783,7 +855,9 @@ export function mountUploadRoutes(app: Express, opts: UploadRoutesOptions): Uplo
         if (!/^\d{1,16}$/.test(String(cl))) throw new UploadError(400, "invalid_path", "invalid Content-Length");
         contentLength = Number(cl);
       }
-      const progress = await manager.put(principal, String(req.params.id), req.headers["upload-offset"], contentLength, req);
+      // BL-111: `cut` ends this request when a newer one supersedes it or its body goes silent
+      const cut = () => req.destroy(new Error("upload request cut"));
+      const progress = await manager.put(principal, String(req.params.id), req.headers["upload-offset"], contentLength, req, cut);
       res.setHeader("Upload-Offset", String(progress.offset));
       res.json(progress);
     }),

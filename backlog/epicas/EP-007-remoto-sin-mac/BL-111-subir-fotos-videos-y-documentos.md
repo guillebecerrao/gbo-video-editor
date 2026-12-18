@@ -47,3 +47,4 @@ Un informe con la medición (dónde se va el tiempo: cliente, red, servidor o di
 ## Registro
 
 - 2026-12-18 — creado (Guillermo 2026-12-18: dos pruebas en proyectos distintos; un video de 10 s y 23 MB tarda minutos).
+- 2026-12-18 — worker (rama fix/bl-111-subida-rapida): medido en loopback, el código no es el cuello en el camino feliz (25 MB en 0,1-0,5 s; 2,3 s con 24 ms y 100 Mbit emulados). Causa encontrada: una conexión que queda muda a mitad de trozo bloquea la sesión 317,7 s (409 upload_busy hasta el timeout de 5 min de Node) y el navegador nunca corta el PUT (más de 6 min colgado). Corrección: un PUT/DELETE nuevo reemplaza al colgado, el servidor corta un cuerpo mudo a los 15 s, el cliente corta sin progreso a los 20 s (o sin respuesta 30 s tras el último byte) y el backoff vuelve a 1 s si hubo avance; con un enlace congelado termina en 21-31 s. Log de una línea por subida (MiB, s, MiB/s, interrumpidos) para medir en el iPhone real.

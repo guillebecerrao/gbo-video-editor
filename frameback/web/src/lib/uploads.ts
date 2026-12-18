@@ -3,7 +3,11 @@
  *
  * Framework-free: the transport, the storage and the clock are injected so the whole state machine is tested in node.
  * - at most `MAX_PARALLEL` files at a time, each sent in `CHUNK_BYTES` pieces (the server accepts ≤ 8 MiB per PUT);
- * - network error / 5xx / busy → retry with exponential backoff, always from the offset the server reports;
+ * - network error / 5xx / busy → retry with exponential backoff, always from the offset the server reports; a failure
+ *   after bytes moved starts the backoff over (1 s), so one hiccup in a long upload never costs 30 s (BL-111);
+ * - a PUT whose upload makes no progress for `STALL_MS`, or gets no answer `RESPONSE_MS` after its last byte, is cut
+ *   and resumed (BL-111): a phone connection that goes silent mid-chunk (Wi-Fi or tunnel hiccup, screen lock) no
+ *   longer waits on the browser's own timeout, which may never come;
  * - 409 offset_mismatch → adopt the server's offset and go on; 413 / 415 / 507 → stop with a clear message; 429 → wait;
  * - session ids are remembered per browser (localStorage, wrapped in try/catch); after a reload the item waits for the
  *   same file (name + size + lastModified) to be chosen again and continues from the server's offset.
@@ -17,6 +21,35 @@ export const MAX_ATTEMPTS = 10;
 export const MAX_RESYNCS = 5;
 /** wait before retrying a 429 (the server has too many open sessions) */
 export const BUSY_WAIT_MS = 20000;
+/** BL-111: a PUT with no upload progress for this long is cut and resumed from the server's offset */
+export const STALL_MS = 20000;
+/**
+ * BL-111: after the last byte left, the answer must come within this long (the server answers at once, except the last
+ * chunk: fsync and link). Otherwise the bytes may be stuck in a dead connection's buffers: cut and resume.
+ */
+export const RESPONSE_MS = 30000;
+
+/**
+ * BL-111: calls `onStall` once if `touch()` is not called within `ms`; `stop()` disarms it. Timers injectable (tests).
+ */
+export function stallWatch(ms: number, onStall: () => void, timers: { set: (f: () => void, ms: number) => unknown; clear: (t: unknown) => void } = { set: (f, ms) => setTimeout(f, ms), clear: (t) => clearTimeout(t as ReturnType<typeof setTimeout>) }) {
+  let t: unknown;
+  let stopped = false;
+  const touch = () => {
+    if (stopped) return;
+    if (t !== undefined) timers.clear(t);
+    t = timers.set(() => {
+      stopped = true;
+      onStall();
+    }, ms);
+  };
+  const stop = () => {
+    stopped = true;
+    if (t !== undefined) timers.clear(t);
+  };
+  touch();
+  return { touch, stop };
+}
 
 export type UploadState = "queued" | "uploading" | "paused" | "waiting" | "needs-file" | "done" | "error";
 
@@ -264,6 +297,8 @@ export class UploadQueue {
     this.set(it, { state: "uploading", message: null });
     let attempt = 0;
     let resyncs = 0;
+    /** bytes acknowledged or sent when the last failure happened: progress since then restarts the backoff (BL-111) */
+    let failedAt = -1;
     let needSession = !it.uploadId;
     let needStatus = !!it.uploadId;
     const chunk = this.opts.chunk ?? CHUNK_BYTES;
@@ -307,6 +342,8 @@ export class UploadQueue {
           return;
         } catch (err) {
           if (!stillMine()) return; // paused / removed
+          if (it.offset > failedAt) attempt = 0; // bytes moved since the last failure: a new hiccup, not a dead link
+          failedAt = it.offset;
           const v = classify(err, ++attempt);
           needStatus = it.uploadId !== undefined;
           if (v.kind === "resync") {
@@ -434,7 +471,23 @@ export const browserTransport: Transport = {
       xhr.open("PUT", `/api/uploads/${encodeURIComponent(id)}`);
       xhr.setRequestHeader("Content-Type", "application/octet-stream");
       xhr.setRequestHeader("Upload-Offset", String(offset));
-      xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded);
+      // BL-111: no upload progress for STALL_MS → cut and resume (the server keeps what arrived and lets the retry in)
+      let stalled = false;
+      const cut = () => {
+        stalled = true;
+        xhr.abort();
+      };
+      let watch = stallWatch(STALL_MS, cut);
+      xhr.upload.onprogress = (e) => {
+        watch.touch();
+        if (e.lengthComputable) onProgress(e.loaded);
+      };
+      // every byte handed to the network: now the answer has RESPONSE_MS to arrive
+      xhr.upload.onload = () => {
+        watch.stop();
+        watch = stallWatch(RESPONSE_MS, cut);
+      };
+      xhr.onloadend = () => watch.stop();
       xhr.onload = () => {
         let data: { error?: string; code?: string; offset?: number } & Partial<UploadProgress> = {};
         try { data = JSON.parse(xhr.responseText); } catch { /* empty */ }
@@ -443,7 +496,7 @@ export const browserTransport: Transport = {
       };
       xhr.onerror = () => reject(new UploadHttpError("Connection lost", 0, "network"));
       xhr.ontimeout = () => reject(new UploadHttpError("Connection timed out", 0, "network"));
-      xhr.onabort = () => reject(new DOMException("aborted", "AbortError"));
+      xhr.onabort = () => reject(stalled ? new UploadHttpError("Connection stalled", 0, "network") : new DOMException("aborted", "AbortError"));
       const abort = () => xhr.abort();
       if (signal.aborted) return abort();
       signal.addEventListener("abort", abort, { once: true });
