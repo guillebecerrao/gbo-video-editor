@@ -44,7 +44,7 @@ En Publish, por pieza y por artefacto (cover 9:16, cover 4:5, thumb 16:9, texto 
 Que Frameback genere imágenes o texto (SPEC EP-004: lo produce el agente).
 
 ## Decisiones (Guillermo, 2026-12-17: aprobó las tres recomendaciones)
-1. ¿Por dónde viaja el pedido? (a) archivo de pedido del proyecto (`contexto/pedidos/`, ya existe, kinds nuevos); (b) comentario-pedido en la revisión del video, que la sesión viva ya escucha. **Decidido:** (b) si hay una sesión escuchando, (a) si no (y luego el despachador de EP-007).
+1. ¿Por dónde viaja el pedido? (a) archivo de pedido del proyecto (`contexto/pedidos/`, ya existe, kinds nuevos); (b) comentario-pedido en la revisión del video, que la sesión viva ya escucha. **Decidido (ajustado 2026-12-17, propuesta de gbo-video aprobada por Guillermo):** el archivo en `contexto/pedidos/` se escribe SIEMPRE y es la fuente de verdad, con un `requestId` estable. Si hay una sesión escuchando, además le llega un comentario con `request` y el mismo id, como aviso en vivo. El estado vive en `.status.json`.
 2. Base de los covers antes del final: ¿se generan desde la última versión del video aunque no esté aprobada? **Decidido:** sí, desde la última versión, mostrando de cuál salen.
 3. Dependencia externa: que gbo-video sepa generar covers/thumbs/post a pedido (BL-064, `externo`). **Decidido:** preguntar a la sesión video-method en qué estado está.
 
@@ -52,3 +52,4 @@ Que Frameback genere imágenes o texto (SPEC EP-004: lo produce el agente).
 
 - 2026-12-17 — creado (uso real de Guillermo 2026-12-17 (saludos demo)).
 - 2026-12-17 — aprobado por Guillermo con las tres recomendaciones.
+- 2026-12-17 — Guillermo aprueba: el pedido siempre como archivo, con aviso en vivo si hay una sesión escuchando.
