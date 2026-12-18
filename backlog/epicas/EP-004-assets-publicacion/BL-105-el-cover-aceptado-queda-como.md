@@ -17,7 +17,7 @@ depende_de: []
 asignacion: {carril: null, agente: "bl104", worktree: "../gbo-video-editor-bl104", rama: "feat/bl-104-105-assets-carpetas-portada"}
 lote: null
 trazabilidad: {objetivo: null, origen: "pedido de Guillermo 2026-12-17: no tener que mandar el cover aparte al publicar", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
-retrabajos: 2
+retrabajos: 3
 prs: []
 release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
@@ -68,3 +68,4 @@ Que Frameback renderice (lo hace gbo-video).
 - 2026-12-18 — Guillermo aclara: en desktop, la barra superior con Process review sigue visible al revisar las versiones de covers desde Publish, y ahí no hay comentarios. En la revisión del video, la banda «hay un cover elegido, genera una versión nueva» funciona bien. Arreglo: no mostrar Process review en la revisión de assets desde Publish (mantener Aprobar como final) y, opcionalmente, enlazar a la revisión del video.
 - 2026-12-18 — Guillermo decide: en la vista de covers NO va un botón de enviar. Los comentarios se envían al escribirlos. Lo único que se necesitaba es que elegir un cover se considere al hacer Process review del video, para ponerlo como primer frame. Así quedó en 27e83c1 + 308c856.
 - 2026-12-18 — retrabajo 2 aplicado: la vista de variantes de cover (desde Publish) ya no muestra la barra superior de la review de video (ni Process review, ni estado, ni versiones de video): solo «‹ Publish», ★ elegir y Approve as final. Process review en la review del video se habilita solo con algo que procesar (el cambio de cover cuenta) y la confirmación lo nombra («Cover change: use cover-9x16 b»); submit y `watch` lo incluyen (test). Capturas antes/después en `.shots/`.
+- 2026-12-18 — retrabajo 3: uso real: tras procesar una versión que ya lleva el cover elegido, la banda «New cover chosen» sigue apareciendo. Causa: el traspaso de comentarios copia a la versión nueva el comentario de cambio de cover (humano abierto, agente applied), aunque esa versión ya lleve ese cover (cover del sidecar = basedOn)
