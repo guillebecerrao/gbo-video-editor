@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coverChangeLine, coverInvitation, coverLabel, hasSomethingToProcess, pendingCover } from "./videoCover";
+import { COVER_IN_COMMENTS, coverChangeLine, coverInvitation, coverLabel, hasSomethingToProcess, pendingCover } from "./videoCover";
 
 const c = (id: string, status: string, request: unknown) => ({ id, human: { status }, request }) as never;
 
@@ -20,6 +20,11 @@ describe("labels", () => {
     expect(coverLabel(null)).toBe("none");
     expect(coverLabel("something-else")).toBe("something-else");
   });
+  it("the review banner points at the comment (it may already be applied), short enough for a phone", () => {
+    expect(COVER_IN_COMMENTS).toBe("A cover change is in the comments. If this version already has it, mark that comment Verified.");
+    expect(COVER_IN_COMMENTS.length).toBeLessThan(100);
+  });
+
   it("coverInvitation leads to a regeneration and never says it starts by itself", () => {
     expect(coverInvitation("ia_charla_reel_cover-9x16_b_v03")).toBe("New cover chosen (Cover 9:16 · B · v03): regenerate the video with it.");
     expect(coverInvitation(null)).toContain("without a cover frame");
