@@ -3,7 +3,7 @@
  * sections. The review view itself is NOT changed: it is rendered by `renderReview` inside the frame.
  */
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
-import type { ProjectDetail, ProjectSummary, ProjectsResponse, ReviewableVideo } from "@core/api";
+import type { AgentRequestView, ProjectDetail, ProjectSummary, ProjectsResponse, ReviewableVideo } from "@core/api";
 import { groupByPiece, showGroupHeadings } from "../lib/reviewList";
 import { api } from "../api/client";
 import { usePhoneLayout } from "../hooks/usePhoneLayout";
@@ -17,6 +17,7 @@ import { PublishSection } from "./PublishPackage";
 import { AdoptDialog } from "./AdoptDialog";
 import { HomeView } from "./HomeView";
 import { useRequests } from "./RequestSheet";
+import { finishedSince } from "../lib/requestLive";
 import { AgentRequestsBar, RequestsSection, useSeen, type ProjectRequests } from "./RequestsView";
 import { unseenDone } from "../lib/agentRequests";
 import { CoverList } from "./CoverReviewList";
@@ -225,6 +226,13 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
     () => (detail?.pieces ?? []).flatMap((p) => p.artifacts.map((a) => a.final?.from).filter((f): f is string => !!f)), // BL-107: only the current pointer decides
     [detail],
   );
+  // BL-114: a request turned Done / Declined: re-read the project once so its delivery (new files, versions) shows
+  const lastReqs = useRef<AgentRequestView[] | null>(null);
+  useEffect(() => {
+    const next = polled.data?.requests ?? null;
+    if (finishedSince(lastReqs.current, next)) setTick((t) => t + 1);
+    lastReqs.current = next;
+  }, [polled.data]);
   const ctx: FrameContext = { mode, homeHref: HOME, project: summary, piece, pieces, items, reviewFile, approvedFiles, refresh: () => setTick((t) => t + 1), requests: projectPath ? { ...reqs, pieces: detail?.pieces } : null };
 
   // g p → Projects, g 1/2/3/4 → Review / Publish / Files / Requests. Capture phase so the `1/2/3` of the layout never also fires.

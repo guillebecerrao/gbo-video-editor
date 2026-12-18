@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentRequestView } from "@core/api";
 import type { Comment } from "@core/schema";
 import {
-  FAST_PENDING_MS, POLL_FAST_MS, POLL_SLOW_MS, commentNote, commentStep, isOpenState, liveLine, newIdempotencyKey, openDuplicate, openReviewAsk, pollMs,
+  FAST_PENDING_MS, POLL_FAST_MS, finishedSince, POLL_SLOW_MS, commentNote, commentStep, isOpenState, liveLine, newIdempotencyKey, openDuplicate, openReviewAsk, pollMs,
   reviewAsks, sameAsk, sendGuard, stepOf,
 } from "./requestLive";
 import { askTitle, withJustSent } from "./askAgent";
@@ -151,5 +151,19 @@ describe("BL-114 · Publish card helpers", () => {
     expect(withJustSent([sent], [sent], "reel", "cover-9x16").map((r) => r.id)).toEqual(["new"]);
     expect(withJustSent([], [sent], "yt", "cover-9x16")).toEqual([]);
     expect(withJustSent([], [sent], "reel", "post")).toEqual([]);
+  });
+});
+
+describe("BL-114 · re-read the project when a request finishes (for its delivery link)", () => {
+  it("true only on the open → done / declined transition, never on a first read or a quiet poll", () => {
+    const open = [req({ id: "a", state: "picked" }), req({ id: "b", state: "pending" })];
+    expect(finishedSince(null, open)).toBe(false);
+    expect(finishedSince(open, open)).toBe(false);
+    expect(finishedSince(open, [req({ id: "a", state: "done" }), open[1]])).toBe(true);
+    expect(finishedSince(open, [open[0], req({ id: "b", state: "declined" })])).toBe(true);
+    const after = [req({ id: "a", state: "done" }), open[1]];
+    expect(finishedSince(after, after)).toBe(false); // the next poll: already done, no second re-read
+    expect(finishedSince([], [req({ id: "c", state: "done" })])).toBe(false); // new and already done: nothing seen open
+    expect(finishedSince(open, null)).toBe(false);
   });
 });

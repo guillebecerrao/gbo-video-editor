@@ -158,3 +158,14 @@ export function commentNote(c: Comment): string | null {
   const last = [...c.thread].reverse().find((m) => m.author === "agent");
   return c.agent?.reply?.trim() || last?.text?.trim() || null;
 }
+
+/**
+ * BL-114: a request seen open in the previous poll is finished (done / declined) now. Only that transition is true: a
+ * first read (`prev` null) or a list that did not change says false, so the frame re-reads the project once per finish
+ * (the delivery link needs the new files), never on every poll.
+ */
+export function finishedSince(prev: AgentRequestView[] | null | undefined, next: AgentRequestView[] | null | undefined): boolean {
+  if (!prev || !next) return false;
+  const was = new Map(prev.map((r) => [r.id, r.state]));
+  return next.some((r) => (r.state === "done" || r.state === "declined") && isOpenState(was.get(r.id) ?? "done"));
+}
