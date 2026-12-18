@@ -7,6 +7,12 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- Agent requests are easy to find (BL-112): a **Requests** section in every project (rail, bottom bar, `g 4`) lists
+  each request with its state (Pending / Taken / Done / Declined), the agent's note and a link to what was delivered
+  (the newest video version of its pieces written after the request, or the asset it asked for). A strip on every
+  section shows what is open and turns into a **Done** notice with the note when a request finishes; the Home card shows
+  "Agent: done" or the open requests. "Seen" is a per-device marker in the browser's storage. Additive, read-only
+  fields for the owner: `ProjectSummary.requests` and `AgentRequestView.stateChangedAt` (PROTOCOL §11.2).
 - The accepted cover is the video's first frame (BL-105, Frameback side): choosing (★) or approving a cover / thumb records one general comment
   `request: {kind: "cover", basedOn}` on the piece's current video review ("no cover" too), which enables Process review (also on an
   approved final) and shows the invitation "New cover chosen: regenerate the video with it". Frameback never renders; gbo-video does. Publish and the

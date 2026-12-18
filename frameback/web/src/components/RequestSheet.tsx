@@ -4,20 +4,21 @@
  * starts anything here: after sending, the sheet shows what to paste into the session. The state of each request is
  * what the agent wrote back in `<request>.status.json` (pending / taken / done / declined), read by the server.
  *
- * `AgentRequestsBar` is the entry point the project frame hosts (Files section); owner / local only: it asks /api/me and
- * renders nothing without `request.create`.
+ * BL-112: the list of requests, their state and the agent's notes live in their own section (RequestsView.tsx); this
+ * sheet is only the form. Owner / local only (`request.create`).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AgentRequestKind, AgentRequestView, AgentRequestsResponse, FileEntry } from "@core/api";
 import { api } from "../api/client";
 import { BASE_PIECES } from "../lib/projectName";
-import { KIND_LABELS, MAX_REFS, MAX_TEXT_BYTES, STATE_LABELS, sessionPrompt, summarize, textBytes } from "../lib/agentRequests";
+import { KIND_LABELS, MAX_REFS, MAX_TEXT_BYTES, sessionPrompt, textBytes } from "../lib/agentRequests";
+import { onLinkClick } from "../lib/routes";
 import { Modal } from "./Modal";
 
 const POLL_MS = 20_000;
 
-/** The project's requests, re-read every 20 s while the page is visible. */
-function useRequests(projectPath: string, enabled: boolean) {
+/** The project's requests, re-read every 20 s while the page is visible (one poll per project frame, BL-112). */
+export function useRequests(projectPath: string, enabled: boolean) {
   const [data, setData] = useState<AgentRequestsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const reload = useCallback(() => {
@@ -28,6 +29,8 @@ function useRequests(projectPath: string, enabled: boolean) {
     );
   }, [projectPath, enabled]);
   useEffect(() => {
+    setData(null); // another project: never show the previous one's requests
+    setError(null);
     if (!enabled) return;
     void reload();
     const t = setInterval(() => { if (document.visibilityState === "visible") void reload(); }, POLL_MS);
@@ -36,39 +39,17 @@ function useRequests(projectPath: string, enabled: boolean) {
   return { data, error, reload };
 }
 
-export function AgentRequestsBar({ projectPath }: { projectPath: string }) {
-  const [allowed, setAllowed] = useState(false);
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    let live = true;
-    api.me().then((me) => live && setAllowed(me.capabilities.includes("request.create")), () => live && setAllowed(false));
-    return () => { live = false; };
-  }, []);
-  const { data, reload } = useRequests(projectPath, allowed);
-  const close = useCallback(() => { setOpen(false); void reload(); }, [reload]);
-  if (!allowed) return null;
-  const summary = summarize(data?.requests ?? []);
-  return (
-    <div className="agent-bar">
-      <span className="agent-bar-text">
-        <strong>Agent</strong>
-        <span className="muted">{summary || "Leave a request for the next agent session"}</span>
-      </span>
-      <button type="button" className="btn primary small agent-bar-btn" onClick={() => setOpen(true)}>Ask the agent</button>
-      {open && <RequestSheet projectPath={projectPath} initial={data} onClose={close} />}
-    </div>
-  );
-}
-
 interface RequestSheetProps {
   projectPath: string;
-  initial: AgentRequestsResponse | null;
+  data: AgentRequestsResponse | null;
   onClose: () => void;
+  /** a request was written: re-read the list */
+  onSent: () => void;
+  /** the Requests section; null when the sheet is opened from there */
+  requestsHref: string | null;
 }
 
-export function RequestSheet({ projectPath, initial, onClose }: RequestSheetProps) {
-  const { data: fresh, reload } = useRequests(projectPath, true);
-  const data = fresh ?? initial;
+export function RequestSheet({ projectPath, data, onClose, onSent, requestsHref }: RequestSheetProps) {
   const dir = data?.dir ?? "contexto/pedidos";
   const contextDir = dir.replace(/\/[^/]+$/, "") || "contexto";
   const [kind, setKind] = useState<AgentRequestKind>("first-version");
@@ -100,7 +81,7 @@ export function RequestSheet({ projectPath, initial, onClose }: RequestSheetProp
     try {
       const r = await api.createAgentRequest({ path: projectPath, kind, text, ...(refs.length ? { refs } : {}), ...(pieces.length ? { pieces } : {}) });
       setSent(r);
-      void reload();
+      onSent();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Cannot save the request.");
     } finally {
@@ -115,7 +96,7 @@ export function RequestSheet({ projectPath, initial, onClose }: RequestSheetProp
           <div className="banner success" role="status"><span>Request saved in the project. The agent takes it in its next session.</span></div>
           <code className="np-path">{sent.file}</code>
           <HowToStart projectPath={projectPath} dir={dir} />
-          <RequestList list={data?.requests ?? [sent]} />
+          <p className="muted small agent-req-lead">Its state and the agent&apos;s note show up in <SeeRequests href={requestsHref} onClose={onClose} />.</p>
           <footer className="modal-foot np-foot">
             <button type="button" className="btn" onClick={() => { setSent(null); setText(""); setRefs([]); setPieces([]); }}>Another request</button>
             <button type="button" className="btn primary" onClick={onClose}>Done</button>
@@ -153,12 +134,8 @@ export function RequestSheet({ projectPath, initial, onClose }: RequestSheetProp
           </section>
           <RefPicker projectPath={projectPath} contextDir={contextDir} value={refs} onChange={setRefs} />
           {error && <div className="warn-box" role="alert" ref={errorRef}>{error}</div>}
-          {data && data.requests.length > 0 && (
-            <details className="agent-past">
-              <summary>Earlier requests ({data.requests.length})</summary>
-              <HowToStart projectPath={projectPath} dir={dir} />
-              <RequestList list={data.requests} />
-            </details>
+          {data && data.requests.length > 0 && requestsHref && (
+            <p className="muted small agent-req-lead">Your earlier requests ({data.requests.length}), their state and the agent&apos;s notes are in <SeeRequests href={requestsHref} onClose={onClose} />.</p>
           )}
           <footer className="modal-foot np-foot">
             <button type="button" className="btn" onClick={onClose}>Cancel</button>
@@ -196,30 +173,10 @@ function HowToStart({ projectPath, dir }: { projectPath: string; dir: string }) 
   );
 }
 
-function when(iso: string | null): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-}
-
-function RequestList({ list }: { list: AgentRequestView[] }) {
-  return (
-    <ul className="agent-list">
-      {list.map((r) => (
-        <li key={r.id} className="agent-item">
-          <div className="agent-item-head">
-            <strong>{KIND_LABELS[r.kind]}</strong>
-            <span className={`review-chip agent-state agent-state--${r.state}`}>{STATE_LABELS[r.state]}</span>
-            <span className="muted small">{when(r.created)}</span>
-          </div>
-          {r.pieces.length > 0 && <span className="muted small">{r.pieces.join(", ")}</span>}
-          <p className="agent-item-text">{r.text}{r.textTruncated ? "…" : ""}</p>
-          {r.note && <p className="small agent-note"><span className="muted">{r.agent ?? "Agent"}{r.stateAt ? ` · ${when(r.stateAt)}` : ""}:</span> {r.note}</p>}
-        </li>
-      ))}
-    </ul>
-  );
+/** A link to the Requests section that closes the sheet; plain text when the sheet is already there. */
+function SeeRequests({ href, onClose }: { href: string | null; onClose: () => void }) {
+  if (!href) return <strong>Requests</strong>;
+  return <a href={href} onClick={(e) => { onLinkClick(e, href); onClose(); }}>Requests</a>;
 }
 
 /** Files of raw/ and the context folder the agent should read first (top level of each, as the server lists them). */

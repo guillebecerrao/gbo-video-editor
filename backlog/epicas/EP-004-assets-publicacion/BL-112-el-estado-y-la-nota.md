@@ -40,6 +40,7 @@ historial:
 ## Registro
 
 - 2026-12-18 — creado (prueba real de Guillermo 2026-12-18, reportada por video-method).
+- 2026-12-18 — implementado en feat/bl-112-pedidos-visibles: sección «Requests» propia (rail/barra, `g 4`) con estado, nota y enlace a lo entregado; barra de pedidos en todas las secciones (no dentro de una revisión abierta) que se vuelve aviso «Done» con la nota; chip en la tarjeta de la Home; «visto» por dispositivo en localStorage. API aditiva solo-lectura y owner/local: `ProjectSummary.requests`, `AgentRequestView.stateChangedAt`; test de 403 para el enlace de revisión. typecheck + 1565 tests + build + smoke (59) en verde; capturas desktop/iPhone en `.shots/` (sin commitear).
 
 ### Hallazgo (2026-12-18)
 Guillermo hizo un pedido «first-version» en un proyecto de prueba. El agente lo marcó `done` con una nota y entregó la v01, pero él no encontró dónde ver el estado ni la nota. Hoy aparecen en un solo lugar: proyecto → sección **Files** → barra «Agent», que tiene un resumen de una línea. La lista completa, con el chip de estado (Pending/Taken/Done/Declined) y la nota, está **dentro** del modal «Ask the agent» (RequestSheet.tsx:213-218). No aparece en la Home, en la revisión del video ni en Publish (AskAgent.tsx muestra solo los pedidos de assets).

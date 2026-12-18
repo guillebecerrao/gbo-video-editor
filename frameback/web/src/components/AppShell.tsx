@@ -9,14 +9,16 @@ import { api } from "../api/client";
 import { usePhoneLayout } from "../hooks/usePhoneLayout";
 import { navMode, type NavMode } from "../lib/layout";
 import { HOME, formatRoute, navigate, onLinkClick, parseRoute, projectCandidates, useLocation, type Route, type Section } from "../lib/routes";
-import { FolderIcon, HomeIcon, PublishNavIcon, ReviewNavIcon } from "./icons";
+import { FolderIcon, HomeIcon, PublishNavIcon, RequestsNavIcon, ReviewNavIcon } from "./icons";
 import { NavRail } from "./NavRail";
 import { SectionBar } from "./SectionBar";
 import { FilesView } from "./FilesView";
 import { PublishSection } from "./PublishPackage";
 import { AdoptDialog } from "./AdoptDialog";
 import { HomeView } from "./HomeView";
-import { AgentRequestsBar } from "./RequestSheet";
+import { useRequests } from "./RequestSheet";
+import { AgentRequestsBar, RequestsSection, useSeen, type ProjectRequests } from "./RequestsView";
+import { unseenDone } from "../lib/agentRequests";
 import { CoverList } from "./CoverReviewList";
 
 export interface NavItem {
@@ -170,23 +172,36 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
   if (projectPath && piece) lastPiece.current.set(projectPath, piece);
   const navPiece = piece ?? (projectPath ? lastPiece.current.get(projectPath) ?? null : null);
 
+  // BL-112: the agent requests of the project, polled once here for the bar, the nav dot and the Requests section
+  const [mayAsk, setMayAsk] = useState(false);
+  useEffect(() => {
+    let live = true;
+    api.me().then((me) => live && setMayAsk(me.capabilities.includes("request.create")), () => live && setMayAsk(false));
+    return () => { live = false; };
+  }, []);
+  const polled = useRequests(projectPath ?? "", mayAsk && !!projectPath);
+  const { seen, markSeen } = useSeen(projectPath);
+  const reqs: ProjectRequests = { allowed: mayAsk, data: polled.data, error: polled.error, reload: polled.reload, seen, markSeen };
+  const hasNews = useMemo(() => unseenDone(polled.data?.requests ?? [], seen).length > 0, [polled.data, seen]);
+
   const items: NavItem[] = useMemo(() => {
     const out: NavItem[] = [{ id: "home", label: "Projects", href: HOME, icon: HomeIcon, current: route.kind === "home" }];
     if (projectPath) {
       const secs: [Section, string, ComponentType][] = [["review", "Review", ReviewNavIcon], ["publish", "Publish", PublishNavIcon], ["files", "Files", FolderIcon]];
+      if (mayAsk) secs.push(["requests", "Requests", RequestsNavIcon]);
       for (const [id, label, icon] of secs) {
         // inside a review, "Review" (and the crumb) go back to the list of the section (BL-086)
         const inReview = id === "review" && route.kind === "project" && route.section === "review" && !!rid;
         out.push({
           id, label, icon,
-          href: inReview ? reviewListHref(projectPath) : formatRoute(projectPath, id, id !== "files" && navPiece ? [navPiece] : []),
+          href: inReview ? reviewListHref(projectPath) : formatRoute(projectPath, id, (id === "review" || id === "publish") && navPiece ? [navPiece] : []),
           current: route.kind === "project" && route.section === id,
-          pending: id === "review" && (summary?.openComments ?? 0) > 0,
+          pending: (id === "review" && (summary?.openComments ?? 0) > 0) || (id === "requests" && hasNews),
         });
       }
     }
     return out;
-  }, [route, projectPath, navPiece, summary?.openComments, rid]);
+  }, [route, projectPath, navPiece, summary?.openComments, rid, mayAsk, hasNews]);
 
   const pieces = useMemo(
     () => reviewablePieces(detail).map((p) => ({ id: p.id, label: p.label ?? p.id, href: formatRoute(projectPath ?? "", "review", [p.id]) })),
@@ -210,7 +225,7 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
   );
   const ctx: FrameContext = { mode, homeHref: HOME, project: summary, piece, pieces, items, reviewFile, approvedFiles, refresh: () => setTick((t) => t + 1) };
 
-  // g p → Projects, g 1/2/3 → Review / Publish / Files. Capture phase so the `1/2/3` of the layout never also fires.
+  // g p → Projects, g 1/2/3/4 → Review / Publish / Files / Requests. Capture phase so the `1/2/3` of the layout never also fires.
   const itemsRef = useRef(items);
   itemsRef.current = items;
   useEffect(() => {
@@ -223,8 +238,8 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       if (armed && Date.now() - armed < 1500) {
         armed = 0;
-        const to = key === "p" ? HOME : (["1", "2", "3"].indexOf(key) >= 0 ? itemsRef.current.find((i) => i.id === (["review", "publish", "files"] as const)[Number(key) - 1])?.href : undefined);
-        if (key === "p" || "123".includes(key)) {
+        const to = key === "p" ? HOME : (["1", "2", "3", "4"].indexOf(key) >= 0 ? itemsRef.current.find((i) => i.id === (["review", "publish", "files", "requests"] as const)[Number(key) - 1])?.href : undefined);
+        if (key === "p" || "1234".includes(key)) {
           e.preventDefault();
           e.stopPropagation();
           if (to) navigate(to);
@@ -249,7 +264,7 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
   const title =
     route.kind === "home" ? "Projects"
     : route.kind === "error" ? "Not found"
-    : `${summary?.name ?? route.project} · ${route.section === "review" ? "Review" : route.section === "publish" ? "Publish" : "Files"}`;
+    : `${summary?.name ?? route.project} · ${route.section === "review" ? "Review" : route.section === "publish" ? "Publish" : route.section === "requests" ? "Requests" : "Files"}`;
 
   let body: ReactNode;
   if (route.kind === "home") body = <HomeView initial={data} />;
@@ -262,6 +277,9 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
     );
   } else if (route.section === "review") {
     body = <ReviewSection project={route.project} piece={urlPiece} rid={rid} v={search.get("v")} list={search.get("list") === "1"} detail={detail} loadError={detailState?.error ?? null} renderReview={renderReview} />;
+  } else if (route.section === "requests") {
+    // BL-112: the requests, their state and the agent's notes, apart from the form
+    body = <RequestsSection key={route.project} projectPath={route.project} reqs={reqs} pieces={detail?.pieces} />;
   } else if (route.section === "files") {
     // BL-048: the Files section; the sub-path after /files/ is the folder (the reviewer never gets the frame)
     const project = route.project;
@@ -296,7 +314,8 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
         <div className="shell-main">
           <h1 className="sr-only" tabIndex={-1} ref={h1}>{title}</h1>
           {projectPath && detail?.project.template === "none" && <AdoptBar projectPath={projectPath} />}
-          {route.kind === "project" && route.section === "files" && <AgentRequestsBar projectPath={route.project} />}
+          {/* BL-112: on every section but Requests itself and an open review (its nav item carries the dot there) */}
+          {route.kind === "project" && route.section !== "requests" && !rid && <AgentRequestsBar projectPath={route.project} reqs={reqs} pieces={detail?.pieces} />}
           {body}
         </div>
         {showBar && <SectionBar items={items.filter((i) => i.id !== "home")} />}

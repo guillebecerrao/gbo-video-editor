@@ -7,6 +7,7 @@ import type { ProjectsResponse, ProjectSummary } from "@core/api";
 import { ApiError, api } from "../api/client";
 import { byActivity, filterProjects, isPending, projectChips, timeAgo } from "../lib/home";
 import { formatRoute, onLinkClick } from "../lib/routes";
+import { readSeen, requestsChip } from "../lib/agentRequests";
 import { NewProjectButton } from "./NewProjectSheet";
 
 const DEBOUNCE_MS = 150;
@@ -160,6 +161,9 @@ function ProjectCard({ p }: { p: ProjectSummary }) {
   const files = formatRoute(p.path, "files");
   const chips = projectChips(p);
   const pending = isPending(p);
+  // BL-112: the agent's requests at a glance; "Agent: done" until this device has seen them (local marker)
+  const agent = requestsChip(p.requests, readSeen(p.path));
+  const requests = formatRoute(p.path, "requests");
   const ago = timeAgo(p.activityAt);
   return (
     <li className={`home-card${pending ? " is-pending" : ""}`}>
@@ -180,6 +184,13 @@ function ProjectCard({ p }: { p: ProjectSummary }) {
         <a className="btn" href={review} onClick={(e) => onLinkClick(e, review)}>Review</a>
         <a className="btn" href={files} onClick={(e) => onLinkClick(e, files)}>Files</a>
       </span>
+      {agent && (
+        <span className="home-agent">
+          <a className={`home-chip home-chip--${agent.tone} home-agent-chip`} href={requests} onClick={(e) => onLinkClick(e, requests)} aria-label={`${p.name}: ${agent.text}. See the requests`}>
+            {agent.tone === "agent-done" && <span aria-hidden>✓</span>}{agent.text}
+          </a>
+        </span>
+      )}
     </li>
   );
 }

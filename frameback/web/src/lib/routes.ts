@@ -6,7 +6,7 @@
  */
 import { useSyncExternalStore } from "react";
 
-export const SECTIONS = ["review", "publish", "files"] as const;
+export const SECTIONS = ["review", "publish", "files", "requests"] as const;
 export type Section = (typeof SECTIONS)[number];
 export const isSection = (v: unknown): v is Section => typeof v === "string" && (SECTIONS as readonly string[]).includes(v);
 
