@@ -15,7 +15,7 @@ import { Sheet, type SheetTab } from "./components/Sheet";
 import { Timeline } from "./components/Timeline";
 import { TopBar, processState, useApprovedAsFinal } from "./components/TopBar";
 import { CoverBanner } from "./components/CoverBanner";
-import { pendingCover } from "./lib/videoCover";
+import { hasSomethingToProcess, pendingCover } from "./lib/videoCover";
 import { useMediaQuery } from "./hooks/useMediaQuery";
 import { useReview, type ReviewApi } from "./hooks/useReview";
 import { usePresence } from "./hooks/usePresence";
@@ -200,7 +200,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   const [waveform, setWaveform] = useState<Waveform | null>(null);
   const [showHelp, setShowHelp] = useState(false);
   const [showProcess, setShowProcess] = useState(false);
-  const proc = processState(review.state, useApprovedAsFinal(bundle), !!pendingCover(comments)); // BL-100, BL-105
+  const proc = processState(review.state, useApprovedAsFinal(bundle), !!pendingCover(comments), hasSomethingToProcess(comments)); // BL-100, BL-105
   const [sheetSnap, setSheetSnap] = useState<SheetSnap>("peek");
   const [sheetTab, setSheetTab] = useState("comments");
   const [tlHeight, setTlHeight] = useState(() => readStoredHeight() ?? autoHeight(bundle.timeline?.tracks.length ?? 0, true));

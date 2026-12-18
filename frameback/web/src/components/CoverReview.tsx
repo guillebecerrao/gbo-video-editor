@@ -14,7 +14,6 @@ import type { ReviewBundle, ReviewableVideo } from "@core/api";
 import type { Comment, CommentPatch, CommentRequest, HumanStatus, Region, Review } from "@core/schema";
 import { api } from "../api/client";
 import type { ReviewApi } from "../hooks/useReview";
-import { usePresence } from "../hooks/usePresence";
 import { useToasts } from "../hooks/useToasts";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { usePhoneLayout } from "../hooks/usePhoneLayout";
@@ -22,7 +21,7 @@ import { MOBILE_QUERY } from "../lib/layout";
 import type { Draft } from "../lib/anchor";
 import { isAdjustingRegion, regionPhase, type RegionEvent, type RegionPhase } from "../lib/regionDraft";
 import type { SheetSnap } from "../lib/sheet";
-import { navigate } from "../lib/routes";
+import { formatRoute, navigate, onLinkClick } from "../lib/routes";
 import {
   ARTIFACT_LABEL, ARTIFACT_SHORT, IMAGE_ARTIFACT_IDS, canCommentOn, formatChoices, imageAnchor, imageTarget, isImageArtifact, isLatestVersion, latestVersion,
   presetBody, type VariantsRequest, variantOf, variantsRequest, versionLabel, VARIANTS_MAX, VARIANTS_MIN, VARIANTS_DEFAULT,
@@ -30,11 +29,10 @@ import {
 import type { ImageArtifactId } from "../lib/feedPreview";
 import { Composer, type ComposerPayload } from "./Composer";
 import { CommentsPanel } from "./CommentsPanel";
-import { ProcessDialog } from "./Dialogs";
 import { Sheet, type SheetTab } from "./Sheet";
-import { TopBar } from "./TopBar";
+import { ApproveFinalButton } from "./TopBar";
 import { useFrame } from "./AppShell";
-import { BackToIcon, CommentIcon, LockIcon, SendIcon } from "./icons";
+import { BackToIcon, CommentIcon, LockIcon } from "./icons";
 import { CompareRow, FullStage, RegionBar } from "./CoverReviewParts";
 import { CoverReviewFeed } from "./CoverReviewFeed";
 import "./CoverReview.css";
@@ -44,6 +42,7 @@ interface Props {
   bundle: ReviewBundle;
   review: Review;
   comments: Comment[];
+  /** kept for the caller (App passes it to every review view); the cover view shows no live/agent status (BL-105 r2) */
   live: boolean;
   api: ReviewApi;
 }
@@ -55,9 +54,8 @@ const GENERAL_LABEL = "Whole set";
 const PREV = "\u0000previous";
 const NEXT = "\u0000next";
 
-export function CoverReview({ rid, bundle, review, comments, live, api: store }: Props) {
+export function CoverReview({ rid, bundle, review, comments, api: store }: Props) {
   const toasts = useToasts();
-  const presence = usePresence(rid, `${review.state}:${comments.length}:${comments.reduce((m, c) => (c.updatedAt > m ? c.updatedAt : m), "")}`);
   const asset = bundle.asset?.kind === "image-set" ? bundle.asset : null;
   const subject = review.subject?.kind === "image-set" ? review.subject : null;
   const artifact: ImageArtifactId = isImageArtifact(asset?.artifact) ? asset!.artifact : isImageArtifact(subject?.artifact) ? subject!.artifact : "cover-9x16";
@@ -79,7 +77,6 @@ export function CoverReview({ rid, bundle, review, comments, live, api: store }:
   const [rphase, setRphase] = useState<RegionPhase>("idle");
   const rdo = useCallback((e: RegionEvent) => setRphase((p) => regionPhase(p, e)), []);
   const [sheetSnap, setSheetSnap] = useState<SheetSnap>("peek");
-  const [showProcess, setShowProcess] = useState(false);
   const [hideResolved, setHideResolved] = useState(false);
   const counter = useRef(0);
   const body = useRef("");
@@ -168,10 +165,6 @@ export function CoverReview({ rid, bundle, review, comments, live, api: store }:
   const remove = async (id: string) => { const c = await guard(() => api.deleteComment(rid, id)); if (c) store.applyComment(c); };
   const status = async (id: string, s: HumanStatus) => { const c = await guard(() => api.setStatus(rid, id, s)); if (c) store.applyComment(c); };
   const reply = async (id: string, text: string, about?: { path: string }) => { const c = await guard(() => api.reply(rid, id, text, about)); if (c) store.applyComment(c); };
-  const submit = async () => {
-    const r = await guard(() => api.submit(rid));
-    if (r) { store.applyReview(r); cancel(); setShowProcess(false); }
-  };
   const reopen = async () => { const r = await guard(() => api.reopen(rid)); if (r) store.applyReview(r); };
 
   const focusComment = (c: Comment) => {
@@ -315,7 +308,6 @@ export function CoverReview({ rid, bundle, review, comments, live, api: store }:
           <button className={`icon-btn ls-comments${sheetSnap !== "peek" ? " on" : ""}`} onClick={() => setSheetSnap((s) => (s === "peek" ? "half" : "peek"))} aria-expanded={sheetSnap !== "peek"} aria-label="Comments">
             <CommentIcon />{comments.length > 0 && <span className="count">{comments.length}</span>}
           </button>
-          <button className="icon-btn ls-send" onClick={() => setShowProcess(true)} disabled={review.state !== "reviewing" || !latest} aria-label="Submit round"><SendIcon /></button>
         </>
       ) : undefined}
     />
@@ -363,7 +355,6 @@ export function CoverReview({ rid, bundle, review, comments, live, api: store }:
             <button className="btn primary big" onClick={() => (editable ? commentOn(fullV.id) : lockedHint())} disabled={fullV.missing} data-comment-variant={fullV.id}>
               <CommentIcon /> Comment on {L}
             </button>
-            <button className="btn big" onClick={() => setShowProcess(true)} disabled={review.state !== "reviewing" || !latest} aria-label="Submit round"><SendIcon /> Submit</button>
           </nav>
         )}
       </div>
@@ -371,7 +362,7 @@ export function CoverReview({ rid, bundle, review, comments, live, api: store }:
   } else if (phone) {
     page = (
       <>
-        <TopBar bundle={topBundle} review={review} comments={comments} live={live} compact presence={presence} onProcess={() => setShowProcess(true)} onHelp={() => {}} />
+        <CoverHeader bundle={topBundle} title={topBundle.videoName} compact />
         {banner}
         <div className="cr-mbody">
           <main className="cr-main">{toolbar}{content}</main>
@@ -382,7 +373,6 @@ export function CoverReview({ rid, bundle, review, comments, live, api: store }:
             <button className="btn primary big" onClick={startGeneral} aria-label="General comment" data-general-comment>
               <CommentIcon /> + General comment
             </button>
-            <button className="btn big" onClick={() => setShowProcess(true)} disabled={review.state !== "reviewing" || !latest} aria-label="Submit round"><SendIcon /> Submit round</button>
           </nav>
         )}
       </>
@@ -390,7 +380,7 @@ export function CoverReview({ rid, bundle, review, comments, live, api: store }:
   } else {
     page = (
       <>
-        <TopBar bundle={topBundle} review={review} comments={comments} live={live} presence={presence} onProcess={() => setShowProcess(true)} onHelp={() => toasts.info("Drag on a cover to outline a region, click for a point. Esc cancels a comment.")} />
+        <CoverHeader bundle={topBundle} title={topBundle.videoName} />
         {banner}
         <div className="cr-body">
           <main className="cr-main">{toolbar}{content}</main>
@@ -405,8 +395,29 @@ export function CoverReview({ rid, bundle, review, comments, live, api: store }:
       {page}
       {/* phone: the composer portals to its own surface (BL-030 r2); mounted here so no sheet change unmounts it */}
       {phone && editable && composer}
-      {showProcess && <ProcessDialog comments={comments} fps={NO_FPS} presence={presence} onConfirm={submit} onClose={() => setShowProcess(false)} onSeek={() => {}} />}
     </div>
+  );
+}
+
+// ------------------------------------------------------------------ header ----
+
+/**
+ * BL-105 r2: the cover-variants view has its own header, never the video review's top bar: no Process review, no review
+ * state or comment counts, no video version navigation. Only back to Publish, what is on screen, and Approve as final (★
+ * choose lives on each cover). A ★ choice is sent to the agent from the piece's VIDEO review, as its cover change
+ * (PROTOCOL §10.10); comments on the covers reach a listening agent the moment they are saved.
+ */
+function CoverHeader({ bundle, title, compact = false }: { bundle: ReviewBundle; title: string; compact?: boolean }) {
+  const frame = useFrame();
+  const project = frame?.project?.path ?? null;
+  const back = project ? formatRoute(project, "publish", frame?.piece ? [frame.piece] : []) : null;
+  return (
+    <header className={`cr-header${compact ? " compact" : ""}`} data-cover-header>
+      {back && <a className="btn small cr-back" href={back} onClick={(e) => onLinkClick(e, back)}>‹ Publish</a>}
+      <strong className="cr-header-title">{title}</strong>
+      <span className="spacer" />
+      <ApproveFinalButton bundle={bundle} />
+    </header>
   );
 }
 

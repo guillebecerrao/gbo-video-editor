@@ -4,6 +4,7 @@ import type { ReviewPresence } from "@core/api";
 import { AgentPresence } from "./AgentPresence";
 import { filterCounts, hasUnansweredQuestion, isAnsweredWaiting, isGeneral } from "../lib/comments";
 import { formatTimecode } from "../lib/time";
+import { coverChangeLine, pendingCover } from "../lib/videoCover";
 import { Modal } from "./Modal";
 import { SendIcon } from "./icons";
 
@@ -30,6 +31,8 @@ export function ProcessDialog({ comments, fps, onConfirm, onClose, onSeek, prese
   // BL-080: general comments are sent like any other; say how many so the reviewer sees they count
   const general = comments.filter(isGeneral).length;
   if (general > 0) rows.splice(1, 0, ["About the whole video", general]);
+  // BL-105 r2: the cover change is one of the comments sent; name it so the send is not a mystery
+  const cover = pendingCover(comments);
 
   const confirm = async () => {
     setBusy(true);
@@ -50,6 +53,7 @@ export function ProcessDialog({ comments, fps, onConfirm, onClose, onSeek, prese
         {presence && presence.status !== "listening" && (
           <p className="presence-box"><AgentPresence presence={presence} inline /></p>
         )}
+        {cover && <p className="info-box" data-cover-change><strong>{coverChangeLine(cover.basedOn)}</strong>. The agent re-renders the video with it.</p>}
         {comments.length === 0 && <p className="warn-box">There are no comments. The agent will have nothing to change.</p>}
         {questions.length > 0 && (
           <div className="warn-box">

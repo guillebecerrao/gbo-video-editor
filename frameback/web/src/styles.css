@@ -382,6 +382,7 @@ select { background: var(--bg); border: 1px solid var(--line-2); border-radius: 
 .summary dd { margin: 0; font-size: 20px; font-weight: 700; color: var(--text); }
 .warn-box { padding: 10px 12px; border-radius: 8px; background: rgba(255, 138, 76, 0.1); border: 1px solid rgba(255, 138, 76, 0.4); color: #ffc9a8; }
 .warn-box ul { margin-top: 6px; display: grid; gap: 3px; }
+.info-box { padding: 10px 12px; border-radius: 8px; background: rgba(90, 160, 255, 0.1); border: 1px solid rgba(90, 160, 255, 0.4); }
 .help-grid { grid-template-columns: 1fr 1fr; gap: 18px 28px; }
 .help-grid h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--text-3); margin-bottom: 8px; }
 .help-grid dl { margin: 0; display: grid; gap: 6px; }

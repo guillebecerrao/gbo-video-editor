@@ -32,3 +32,19 @@ export function noCoverForRatio(size: { width: number; height: number } | null):
 export function coverInvitation(basedOn: string | null): string {
   return basedOn ? `New cover chosen (${coverLabel(basedOn)}): regenerate the video with it.` : "No cover chosen: regenerate the video without a cover frame.";
 }
+
+/**
+ * BL-105 r2: is there anything for the agent in this review? An open or reopened comment, the cover change included (it is a
+ * general comment with `request.kind: "cover"`). Resolved, verified or deleted ones are not. This is the gate of
+ * "Process review" on the video review: with nothing to process it is off, instead of a send that tells the agent "nothing to change".
+ */
+export function hasSomethingToProcess(comments: readonly Pick<Comment, "human">[]): boolean {
+  return comments.some((c) => c.human.status === "open" || c.human.status === "reopened");
+}
+
+/** `ia_charla_reel-1-hook_cover-9x16_b_v02` → `Cover change: use cover-9x16 b`; null → `Cover change: no cover`. */
+export function coverChangeLine(basedOn: string | null): string {
+  if (!basedOn) return "Cover change: no cover";
+  const m = /_(cover-9x16|cover-4x5|thumb-16x9)(?:_([a-z]))?_v\d{2,}$/.exec(basedOn);
+  return `Cover change: use ${m ? `${m[1]}${m[2] ? ` ${m[2]}` : ""}` : basedOn}`;
+}
