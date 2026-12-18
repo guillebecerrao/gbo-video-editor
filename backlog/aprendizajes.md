@@ -45,3 +45,14 @@
 - **Retrabajos y causa:** BL-099 ×2: escapes de systemd (lo halló la verificación independiente) y **Tailscale no se detecta bajo launchd**: el CLI de la app responde «GUI failed to start» con exit 0. Los tests simulaban el sistema y no podían verlo. BL-101 ×1: un revisor podía falsificar requestId/baseVideo; lo halló la revisión con ataques, no los tests.
 - **Qué cambiaría:** todo lo que corre bajo un gestor de servicios (launchd/systemd) se prueba con un job temporal real antes de pedir permiso para instalarlo. Al retomar con Guillermo tras una pausa, partir explicando el producto y el estado (regla nueva en el perfil).
 - **Coordinación con gbo-video:** mandar el borrador del contrato antes de mergear funcionó: su revisión encontró 5 ajustes y construyeron su parte en paralelo contra el borrador.
+
+## 2026-12-18
+- **Qué entró:** BL-104/105 (carpetas, layout antiguo, cover por ratio), BL-107, BL-108, BL-101 r2, BL-109, BL-111 (tres retrabajos), BL-112, BL-114, BL-105 r2/r3. El servicio pasó de rc17 a rc22 y main quedó en GitHub.
+- **Retrabajos y su causa:**
+  - Casos de borde que solo aparecían en uso real: un baseVideo sin versión, la barra de revisión visible en la vista de covers, la banda de cover que persistía por el traspaso de comentarios.
+  - Mi criterio de verificación del servicio estaba mal: esperaba un 401 en loopback.
+- **Lo que más costó:** la subida lenta. El primer diagnóstico (cortes de conexión) era real pero no era la causa. La medición en el log («upload received … KiB/s, N interrupted») mostró que el límite es la red y que la barra de iOS mentía. Primero medir en real, después corregir.
+- **Lo que cambiaría:**
+  - Escanear datos privados al cerrar cada lote, no justo antes del push: había IPs y nombres reales en 113 commits. Quedó como regla en PERFIL.
+  - Tras actualizar el servicio, recordar siempre recargar el cliente.
+  - Mantener la CLI global en el mismo procedimiento que el servicio.
