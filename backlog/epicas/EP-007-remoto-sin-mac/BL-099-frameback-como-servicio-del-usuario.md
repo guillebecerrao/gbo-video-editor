@@ -5,7 +5,7 @@ tipo: historia
 via: apuesta
 acepta: "Guillermo"
 padre: EP-007
-estado: aprobado
+estado: en-curso
 creado: 2026-12-17
 actualizado: 2026-12-17
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -14,7 +14,7 @@ riesgo: medio         # bajo | medio | alto
 puntaje: null
 toca: ["frameback/src/cli/service.ts", "frameback/src/cli/service.test.ts", "frameback/src/cli/index.ts", "frameback/README.md", "frameback/SECURITY.md"] # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: []
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "bl099", worktree: "../gbo-video-editor-bl099", rama: "feat/bl-099-servicio"}
 lote: null
 trazabilidad: {objetivo: null, origen: "pedido de Guillermo 2026-12-17: funcionalidad pública opcional", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -23,6 +23,7 @@ release: null
 resultado: {senal: "Guillermo cierra todas las sesiones de Claude (y reinicia el Mac) y sigue entrando a Frameback desde el iPhone", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: aprobado, fecha: 2026-12-17T22:48}
+  - {estado: en-curso, fecha: 2026-12-17T23:00}
 ---
 
 ## Problema / intención

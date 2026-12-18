@@ -1,7 +1,7 @@
 ---
 id: EP-007
 titulo: "Remoto sin tocar el Mac: Frameback como servicio y despachador de sesiones de agente"
-estado: aclarando (falta P2 y validar el cómo)
+estado: aclarando (falta el spike del cómo; Guillermo no está disponible para acompañarlo hoy)
 via: apuesta
 acepta: "Guillermo"
 creado: 2026-12-17
@@ -67,7 +67,7 @@ Hoy ese riesgo ya existe con Remote Control. El objetivo es que el despachador n
 ## Respuestas de Guillermo (2026-12-17)
 
 - P1: **(a)** la sesión lanzada se sigue por Remote Control en la app de Claude.
-- P2: pendiente de reformular. Aclaración de Guillermo: una vez abierta la sesión, lo que sigue son comentarios, que ya van por su camino (`frameback watch`). El despachador solo actúa cuando **no hay** sesión viva para ese proyecto.
+- P2: **confirmar siempre** desde el teléfono, en la interfaz de Frameback (botón «Lanzar sesión» en el pedido), cada vez que el despachador vaya a abrir una sesión (solo cuando no hay una viva para ese proyecto). Antes estaba pendiente de reformular. Aclaración de Guillermo: una vez abierta la sesión, lo que sigue son comentarios, que ya van por su camino (`frameback watch`). El despachador solo actúa cuando **no hay** sesión viva para ese proyecto.
 - P3: **3** sesiones a la vez.
 - P4: **solo Claude Code + gbo-video** por ahora (no configurable).
 - Pidió definir la **frecuencia** con que el despachador revisa pedidos y **cómo se implementa**.
