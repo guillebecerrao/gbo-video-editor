@@ -5,9 +5,9 @@ tipo: fix
 via: evidencia
 acepta: null
 padre: null
-estado: en-curso
+estado: en-validacion
 creado: 2026-12-17
-actualizado: 2026-12-17
+actualizado: 2026-12-18
 valor: {estrategico: null, urgencia: null, habilita: null}
 tamano: S             # XS | S | M | L
 riesgo: bajo          # bajo | medio | alto
@@ -25,6 +25,8 @@ historial:
   - {estado: propuesto, fecha: 2026-12-17T23:47}
   - {estado: aprobado, fecha: 2026-12-17T23:50, por: "Guillermo"}
   - {estado: en-curso, fecha: 2026-12-17T23:50}
+  - {estado: en-revision, fecha: 2026-12-18T00:01}
+  - {estado: en-validacion, fecha: 2026-12-18T00:01, por: "orquestador: verificado aparte dos veces, incluida una copia del proyecto real; integrado en main ef590af (1463 tests, smoke 59)"}
 ---
 
 ## Problema / intención
