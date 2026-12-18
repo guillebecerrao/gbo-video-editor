@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Guillermo"
 padre: EP-004
-estado: propuesto
+estado: aprobado
 creado: 2026-12-17
 actualizado: 2026-12-17
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -23,12 +23,13 @@ release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: propuesto, fecha: 2026-12-17T23:28}
+  - {estado: aprobado, fecha: 2026-12-17T23:34, por: "Guillermo"}
 ---
 
 ## Problema / intención
 Guillermo (2026-12-17): los covers y thumbs aceptados (y sus versiones) quedan desordenados en la carpeta y cuesta navegarlos. Ejemplo real: `example-project/edit/thumbnail/` mezcla 19 archivos (png de distintas versiones, json y tsx de trabajo). Hoy la plantilla (EP-006) solo tiene `entregas/<pieza>/`, `entregas/anteriores/` y `final/`, y los assets caen junto al video.
 
-## Resultado esperado (propuesta, a confirmar)
+## Resultado esperado (aprobado por Guillermo 2026-12-17)
 ```
 entregas/<pieza>/
   <video>_vNN.mp4              versión vigente del video
@@ -47,15 +48,15 @@ Los archivos de trabajo (json, tsx de Remotion) se quedan en `edit/` (taller), f
 - [ ] PROTOCOL y la plantilla de proyecto definen la estructura; Frameback la reconoce en Archivos y en Publish (y sigue leyendo proyectos con la estructura anterior).
 - [ ] gbo-video (`deliver.py`) entrega y archiva los assets en esa estructura (pedido externo, como BL-064).
 - [ ] Aprobar como final un asset lo deja en `final/<pieza>/` junto al video final.
-- [ ] Proyectos existentes: el plan de adopción (BL-052/053) propone mover los assets sueltos, con dry-run.
 
 ## Fuera de alcance
 Mover archivos sin confirmación (Frameback nunca mueve por su cuenta).
 
-## Preguntas abiertas
-1. ¿Te sirve la estructura propuesta (nombres en español o inglés de las subcarpetas)?
-2. ¿Ordenamos también los proyectos antiguos con el plan de adopción, o solo los nuevos?
+## Decisiones (Guillermo, 2026-12-17)
+1. Estructura aprobada tal como está propuesta.
+2. Proyectos antiguos: no ahora; van en un ítem aparte (BL-106), que se lanza cuando haya capacidad.
 
 ## Registro
 
 - 2026-12-17 — creado (pedido de Guillermo 2026-12-17: los archivos de covers y thumbs quedan desordenados).
+- 2026-12-17 — aprobado por Guillermo.
