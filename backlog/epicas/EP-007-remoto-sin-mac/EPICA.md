@@ -72,6 +72,15 @@ Hoy ese riesgo ya existe con Remote Control. El objetivo es que el despachador n
 - P4: **solo Claude Code + gbo-video** por ahora (no configurable).
 - Pidió definir la **frecuencia** con que el despachador revisa pedidos y **cómo se implementa**.
 
+## Cómo se lanza la sesión (docs de Claude Code, consultadas 2026-12-17)
+
+- Remote Control tiene **modo servidor**: `claude remote-control` (alias `claude rc`), corrido en una carpeta, deja que la app de Claude abra sesiones en esa carpeta (`--spawn same-dir|worktree|session`, `--capacity N`, `--name`). Acepta `--permission-mode` y `--settings <archivo>`. Solo conexiones salientes, autenticado con la cuenta claude.ai.
+- Arranque desatendido **no documentado**: hay una confirmación única «Enable Remote Control?» y la de confianza en la carpeta («Trust <dir>?»); sin terminal falla con «Workspace not trusted». Las docs sugieren tmux/screen.
+- **Prompt inicial** con Remote Control: no documentado (`claude "prompt"` sí existe para sesiones interactivas; combinarlo con `--remote-control` no está documentado).
+- Permisos: `--permission-mode dontAsk` + archivo de settings con permisos explícitos (Edit/Write dentro del proyecto) → todo lo demás (push, escribir fuera) se niega sin preguntar. Hay que comprobarlo con una prueba.
+- **Primer ítem del despachador = un spike** en este Mac que responda: cómo lanzar desatendido (tmux), cómo pasar el pedido inicial, cómo resolver la confianza de cada carpeta nueva sin un toque en el Mac, y que `dontAsk` bloquee de verdad push y escrituras fuera.
+- **Atajo sin código, a probar ya:** `claude rc` en la raíz `video-creation` como servicio; desde la app se abre una sesión y se le dice en qué proyecto trabajar. Le falta el encierro por proyecto.
+
 ## Fuera de alcance
 
 Que el servidor de Frameback ejecute procesos (opción C, nunca). Acceso fuera de Tailscale o de una red privada. Publicar
