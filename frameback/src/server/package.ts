@@ -39,6 +39,8 @@ import {
   parsePost,
   parseProjectFolderName,
   pieceDirs,
+  publicationDirs,
+  ARTIFACTS,
   readReview,
   variantIdOf,
   type AssetName,
@@ -436,12 +438,15 @@ export interface ScanOptions {
 export async function scanPiece(projectReal: string, dp: DiscoveredProject, meta: { id: string; label?: string; platforms?: string[] }, opts: ScanOptions): Promise<PiecePackage & { finals: Found[] }> {
   const piece = meta.id;
   const dirs = pieceDirs(dp.layout, piece);
-  const [fin, cur] = await Promise.all([
+  const pub = publicationDirs(dp.layout, piece);
+  // BL-104: current assets live in publicacion/<artifact>/; the old layout (assets next to the video) is still read
+  const [fin, cur, ...pubs] = await Promise.all([
     filesIn(projectReal, dp, dirs.final, "final", piece),
     filesIn(projectReal, dp, dirs.deliveries, "current", piece),
+    ...ARTIFACTS.map((a) => filesIn(projectReal, dp, pub.current[a], "current", piece)),
   ]);
   const finals = fin.files;
-  const current = cur.files;
+  const current = [...cur.files, ...pubs.flatMap((x) => x.files)];
 
   const latestFinal = (artifact: string) =>
     finals.filter((f) => f.asset.artifact === artifact && !f.asset.sidecar).sort((a, b) => b.mtimeMs - a.mtimeMs)[0] ?? null;
@@ -470,9 +475,10 @@ export async function scanPiece(projectReal: string, dp: DiscoveredProject, meta
     const c = currentOf(key);
     let review: Review | null = null;
     let reviewInfo: PackageElement["review"] = null;
-    if (c.length && cur.abs) {
+    if (c.length) {
       const stem = key === "video" ? c[0].asset.stem : assetReviewStem(c[0].asset);
-      if (stem) review = await reviewAt(path.join(cur.abs, "review", stem));
+      // the review dir sits next to the files (PROTOCOL §1, §10.1): in publicacion/<artifact>/ or, old layout, beside the video
+      if (stem) review = await reviewAt(path.join(path.dirname(c[0].abs), "review", stem));
       reviewInfo = { file: c[0].rel, rid: opts.registry.byVideo(c[0].abs)?.rid ?? null, state: review?.state ?? null };
     }
     const chosen = review?.subject?.kind === "image-set" ? review.choice?.variant ?? null : null;

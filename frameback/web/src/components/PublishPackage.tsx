@@ -90,7 +90,7 @@ function PieceList({ projectPath, onBack }: { projectPath: string; onBack?: () =
       <p className="muted pp-lead">What is ready to publish, per piece. Open a piece to download its files or the whole package.</p>
       {error && <p className="pp-error" role="alert">{error}</p>}
       {!data && !error && <p className="muted">Loading…</p>}
-      {data && data.pieces.length === 0 && <p className="muted pp-empty">This project has no pieces yet. When the agent delivers a video, cover or text in entregas/&lt;piece&gt;/ it shows up here.</p>}
+      {data && data.pieces.length === 0 && <p className="muted pp-empty">This project has no pieces yet. When the agent delivers a video in entregas/&lt;piece&gt;/ or a cover, thumb or text in entregas/&lt;piece&gt;/publicacion/ it shows up here.</p>}
       <ul className="pp-pieces">
         {data?.pieces.map((p) => {
           const href = formatRoute(projectPath, "publish", [p.piece]);

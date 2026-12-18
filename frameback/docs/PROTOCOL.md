@@ -683,10 +683,13 @@ YYYY-MM-DD_<topic>_<situation>/   recording date; broad topic
   proyecto.json   brief.md   guion.md
   raw/                  originals; uploads from the phone (names kept as they come)
   contexto/             notes, links, voice notes, PDFs, agent requests (EP-005)
-  entregas/<piece>/             the current version of that piece and its assets (covers, thumbs, post text, variants,
-                                sidecars) and their review/<stem>/ dirs
-  entregas/<piece>/anteriores/  previous versions of that piece, each with its sidecars and its review/<stem>/ dir
-  final/<piece>/                approved copies of that piece, ready to download (written only by Frameback)
+  entregas/<piece>/             the current video of that piece, its sidecars and its review/<stem>/ dir
+  entregas/<piece>/publicacion/ the current publishing assets, one folder per type (BL-104):
+    cover-9x16/ cover-4x5/ thumb-16x9/ post/      the variants of the current round and their review/<stem>/ dirs
+  entregas/<piece>/anteriores/  previous versions of the video, each with its sidecars and its review/<stem>/ dir
+  entregas/<piece>/anteriores/publicacion/<artifact>/   previous rounds of each asset (the same tree), with their review/ dirs
+  final/<piece>/                the ready package: the final video and the approved cover / thumb / post, side by side.
+                                Written ONLY by Frameback ("Approve as final", §9.9); producers never write here
   edit/                 the agent's workshop: EDL, transcripts, scripts, audio, frames, checks, proxies, logs
   .frameback/           Frameback's logs and locks (never listed; producers do not write here)
 ```
@@ -696,22 +699,35 @@ its own folder, also when the project has a single piece** (`entregas/reel/`), s
 reads as `entregas/yt/`, `entregas/reel-1-hook/`, `entregas/reel-2-consejo/` and the user finds what to download at a
 glance. Resolve these folders with `pieceDirs(layout, piece)` (`src/core/project.ts`), never by hand.
 
-Only `raw/` is required when creating a project. Reviews stay next to their videos (§1): a delivery in
-`entregas/reel/` has its review in `entregas/reel/review/<stem>/`. When a producer delivers vNN+1 it moves vNN, its
-sidecars **and its `review/<stem>/` dir** to `entregas/<piece>/anteriores/` together, so the `previous` chain keeps
-working (Frameback also re-resolves a broken link by name across the piece's folders, BL-074). Other sub-folders of
+Only `raw/` is required when creating a project. Reviews stay next to their files (§1): a video in
+`entregas/reel/` has its review in `entregas/reel/review/<stem>/`; a cover in `entregas/reel/publicacion/cover-9x16/` has
+its review in `entregas/reel/publicacion/cover-9x16/review/<stem without letter>/` (§10.1). When a producer delivers
+vNN+1 it moves vNN, its sidecars **and its `review/<stem>/` dir** to `entregas/<piece>/anteriores/` together; for an asset
+it moves the round **mirroring the tree**: `publicacion/<artifact>/<files>` and its `review/` dir go to
+`anteriores/publicacion/<artifact>/` (never flat in `anteriores/`), so the `previous` chain keeps working (Frameback also
+re-resolves a broken link by name across the piece's folders, BL-074, and now also across `publicacion/<artifact>/` and
+`anteriores/publicacion/<artifact>/`). Producers walk `publicacion/`, `anteriores/` and the reviews when they pick the next
+version number, so a number is never reused. File **names do not change**, only their folders (§9.3). Other sub-folders of
 `entregas/` (`entregas/muestras/`) are not piece folders: shown as unclassified, never touched.
 
 Example — one long form, two reels:
 
 ```
 2026-11-22_ia_charla/
-  entregas/yt/ia_charla_yt_v03.mp4  ia_charla_yt_v03.srt  ia_charla_yt_thumb-16x9_v02.jpg  review/ia_charla_yt_v03/
+  entregas/yt/ia_charla_yt_v03.mp4  ia_charla_yt_v03.srt  review/ia_charla_yt_v03/
+  entregas/yt/publicacion/thumb-16x9/ia_charla_yt_thumb-16x9_v02.jpg  review/ia_charla_yt_thumb-16x9_v02/
   entregas/yt/anteriores/ia_charla_yt_v02.mp4  review/ia_charla_yt_v02/
-  entregas/reel-1-hook/ia_charla_reel-1-hook_v02.mp4  ia_charla_reel-1-hook_cover-9x16_b_v01.jpg  ia_charla_reel-1-hook_post_v01.md
+  entregas/yt/anteriores/publicacion/thumb-16x9/ia_charla_yt_thumb-16x9_v01.jpg  review/ia_charla_yt_thumb-16x9_v01/
+  entregas/reel-1-hook/ia_charla_reel-1-hook_v02.mp4
+  entregas/reel-1-hook/publicacion/cover-9x16/ia_charla_reel-1-hook_cover-9x16_b_v01.jpg
+  entregas/reel-1-hook/publicacion/post/ia_charla_reel-1-hook_post_v01.md
   entregas/reel-2-consejo/ia_charla_reel-2-consejo_v01.mp4
-  final/reel-1-hook/ia_charla_reel-1-hook_final.mp4  ia_charla_reel-1-hook_final.srt
+  final/reel-1-hook/ia_charla_reel-1-hook_final.mp4  ia_charla_reel-1-hook_final.srt  ia_charla_reel-1-hook_cover-9x16_final.jpg
 ```
+
+**Assets next to the video (before BL-104).** Projects whose covers, thumbs and post text sit directly in
+`entregas/<piece>/` (and `anteriores/<file>`) are still read exactly as before: same classes, same reviews (next to the
+files), same package. Frameback never moves them; migrating is the producer's or the user's job (BL-106).
 
 **Flat layout (before BL-090).** A project adopted with the flat folders (`entregas/<file>`,
 `entregas/anteriores/<file>`, `final/<file>`) is still read: those files classify as before (legacy of the template),
@@ -761,8 +777,11 @@ By folder and name (`classify(path, {layout})`, path relative to the project):
 |---|---|
 | a `_vNN` name of piece P directly in `entregas/P/` | `current` |
 | a `_vNN` name of piece P directly in `entregas/P/anteriores/` | `previous` |
+| BL-104: a `_vNN` asset of piece P and artifact A directly in `entregas/P/publicacion/A/` | `current` |
+| BL-104: the same in `entregas/P/anteriores/publicacion/A/` | `previous` |
 | a `_final` name of piece P directly in `final/P/` | `final` |
-| the piece folders themselves (`entregas/P`, `entregas/P/anteriores`, `final/P`) | `other` (navigation) |
+| the piece folders themselves (`entregas/P`, `entregas/P/anteriores`, `final/P`) and the publication folders (`…/publicacion`, `…/publicacion/A`, `…/anteriores/publicacion[/A]`) | `other` (navigation) |
+| BL-104: a file directly in a `publicacion/` folder, an asset of another artifact or a video in `publicacion/A/`, a `_final` name there | `unclassified` (the reason names the right folder) |
 | flat (pre BL-090): a `_vNN` name directly in `entregas/` / `entregas/anteriores/`, a `_final` directly in `final/` | `current` / `previous` / `final` |
 | anything else under `entregas/` or `final/` (bad name, a name of another piece, `_final` outside `final/`, non-piece sub-folders such as `entregas/muestras/`, deeper folders) | `unclassified` (listed under "Unclassified", never hidden, with the reason) |
 | under `edit/` | `workshop` (folded in the UI) |
@@ -840,6 +859,9 @@ too). `DELETE /api/uploads/:id` cancels an unfinished upload (removes only its p
 - A restarted server rebuilds the sessions from the `.part` files; a session idle for 24 h is discarded.
 
 ### 9.9 Approve as final (N9)
+
+`final/<piece>/` is written **only by Frameback**; a producer never creates, moves or edits files there (BL-104). A cover,
+thumb or post approved from `publicacion/<artifact>/` lands there next to the final video.
 
 Capability `final.approve` (local and owner; a reviewer link gets 403). `POST /api/project/final {path, file,
 acknowledgeOpen?, dryRun?}` → `ApproveFinalResponse {piece, artifact, final, replaced}`; with `dryRun: true` →
@@ -945,19 +967,37 @@ the viewers land with P3/P4 (UI) and the rest of the agent surface of 10.7 with 
 
 ### 10.1 Files and where their reviews live
 
-Assets follow the naming convention (§9.3) and live in the piece folder next to the video (§9.2, BL-090):
+Assets follow the naming convention (§9.3, names unchanged) and, since BL-104, live in `publicacion/`, one folder per
+type, inside the piece folder (§9.2). The video stays in the piece folder:
 
 ```
 entregas/reel-1-hook/
   ia_charla_reel-1-hook_v02.mp4                          the video (its own counter)
-  ia_charla_reel-1-hook_cover-9x16_a_v02.jpg             cover 9:16, round v02, variants a, b, c
-  ia_charla_reel-1-hook_cover-9x16_b_v02.jpg
-  ia_charla_reel-1-hook_cover-9x16_c_v02.png
-  ia_charla_reel-1-hook_post_v01.md                      post text (its own counter)
-  review/ia_charla_reel-1-hook_cover-9x16_v02/           ONE review for the artifact + version (all variants)
-  review/ia_charla_reel-1-hook_post_v01/
-  anteriores/ia_charla_reel-1-hook_cover-9x16_{a,b}_v01.jpg  + anteriores/review/ia_charla_reel-1-hook_cover-9x16_v01/
+  publicacion/
+    cover-9x16/
+      ia_charla_reel-1-hook_cover-9x16_a_v02.jpg         cover 9:16, round v02, variants a, b, c
+      ia_charla_reel-1-hook_cover-9x16_b_v02.jpg
+      ia_charla_reel-1-hook_cover-9x16_c_v02.png
+      review/ia_charla_reel-1-hook_cover-9x16_v02/       ONE review for the artifact + version (all variants)
+    post/
+      ia_charla_reel-1-hook_post_v01.md                  post text (its own counter)
+      review/ia_charla_reel-1-hook_post_v01/
+  anteriores/publicacion/cover-9x16/                     the previous round, mirroring the tree
+      ia_charla_reel-1-hook_cover-9x16_{a,b}_v01.jpg     + review/ia_charla_reel-1-hook_cover-9x16_v01/
 ```
+
+- **Folders**: `publicacion/cover-9x16/`, `publicacion/cover-4x5/`, `publicacion/thumb-16x9/`, `publicacion/post/` (the
+  folder name is the artifact). A file of another artifact, a video, or a loose file directly in `publicacion/` is
+  `unclassified` (§9.4). Resolve with `publicationDirs(layout, piece)` (`src/core/project.ts`), never by hand.
+- **Archiving**: when the producer delivers round vNN+1 it moves the vNN files **and** their `review/<stem>/` dir to
+  `anteriores/publicacion/<artifact>/` (same tree), never flat in `anteriores/`. Only the files and review dirs of
+  that artifact move; the video's archive (`anteriores/`) is separate.
+- **Producers**: write only under `publicacion/` and `anteriores/`; **never** under `final/<piece>/`, which only
+  Frameback writes (Approve as final, §9.9). To pick the next number, walk `publicacion/`, `anteriores/` and the
+  reviews: a number is never reused.
+- **Old layout** (assets directly in `entregas/<piece>/` and `anteriores/<file>`, reviews in `entregas/<piece>/review/`
+  and `anteriores/review/`) is still read in every view, chain and pointer check; both can coexist in one piece (v01
+  in the old place, v02 in `publicacion/`). Frameback never moves files.
 
 - **Artifacts**: `cover-9x16` (Reels/TikTok), `cover-4x5` (feed), `thumb-16x9` (YouTube) — images — and `post` (text).
   Each has **its own version counter** per piece (it does not follow the video). The variants of one round share the
@@ -965,12 +1005,12 @@ entregas/reel-1-hook/
   not mix a lettered and an unlettered file in one artifact + version.
 - **One review per artifact + version**: the review id (= folder) is the stem **without the variant letter**
   (`assetReviewStem`): `…_cover-9x16_b_v02.jpg` → `review/…_cover-9x16_v02/`. §1 applied to that stem, in the folder
-  of the files. When the producer delivers vNN+1 it moves the vNN files **and** their review dir to `anteriores/`, as
-  for the video.
+  of the files (`publicacion/<artifact>/review/<stem>/`). When the producer delivers vNN+1 it moves the vNN files **and**
+  their review dir to `anteriores/publicacion/<artifact>/`.
 - `previous` (§2) chains the reviews of the same artifact by its own counter (`…_cover-9x16_v01` ← `…_cover-9x16_v02`).
   `nextVideo` holds the primary file of the next version (name kept for compatibility).
 - **Final**: a variant becomes the final of its artifact with *Approve as final* (§9.9) on that file; the letter is
-  dropped (`…_cover-9x16_final.jpg`). Choosing a variant (10.5) does not approve anything. The post text is approved as
+  dropped (`…_cover-9x16_final.jpg`) and the copy goes to `final/<piece>/`, next to the final video (BL-104). Choosing a variant (10.5) does not approve anything. The post text is approved as
   one file (one file = one final).
 - Images: `jpg`, `jpeg`, `png`, `webp` only — checked by extension **and** magic bytes; `svg` never. At most 40 MB per
   image. The post text: `.md`, at most 64 KB (10.4).
@@ -1133,7 +1173,7 @@ Restricted Markdown (`parsePost`, `src/core/post.ts`):
 - Publishing package (BL-061, owner and local only, capability `publish.package`; the reviewer gets `403`):
   `GET /api/project/package?path=[&piece=]` reports per piece the status of video, subtitles, thumb 16:9, cover 9:16,
   cover 4:5 and post text (`final` = a `_final` file in `final/<piece>/`; `chosen` = the current version's review has a
-  choice; `in-review` = a current version in `entregas/<piece>/`; `missing`). `GET /media/project/package?path=&piece=`
+  choice; `in-review` = a current version in `entregas/<piece>/` or, for assets, in `entregas/<piece>/publicacion/<artifact>/`; `missing`). `GET /media/project/package?path=&piece=`
   streams a zip (store, no compression, exact `Content-Length`, zip64 when needed) holding only the regular files of
   `final/<piece>/` that classify as finals of that piece; no symlink is followed, names inside the zip are bare
   `[A-Za-z0-9._-]` file names (no folders, no `..`, no leading dot), `409 no_finals` when there is nothing final.

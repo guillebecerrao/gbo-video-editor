@@ -60,3 +60,4 @@ Mover archivos sin confirmación (Frameback nunca mueve por su cuenta).
 
 - 2026-12-17 — creado (pedido de Guillermo 2026-12-17: los archivos de covers y thumbs quedan desordenados).
 - 2026-12-17 — aprobado por Guillermo.
+- 2026-12-17 — implementado en `feat/bl-104-105-assets-carpetas-portada` (Frameback): PROTOCOL §9.2/9.4/9.9/10.1, clasificación, Archivos, Publish, finales, cadena y pedidos; contrato con gbo-video: archivo espejo en `anteriores/publicacion/<artifact>/`, reviews junto a los archivos, solo Frameback escribe `final/`.

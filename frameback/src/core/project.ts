@@ -36,6 +36,13 @@ export const DEFAULT_LAYOUT: Readonly<ProjectLayout> = Object.freeze({
   workshop: "edit",
 });
 
+/**
+ * BL-104: inside a piece folder, `publicacion/` holds one sub-folder per publishing artifact (`cover-9x16/`,
+ * `cover-4x5/`, `thumb-16x9/`, `post/`) with the current variants and their `review/` dirs. Previous rounds mirror the
+ * tree: `<previous>/publicacion/<artifact>/`. Not a layout key (not renamable): additive, manifests stay valid.
+ */
+export const PUBLICATION_DIR = "publicacion";
+
 /** Folder that holds Frameback's own state (logs, locks); never listed, never part of the layout. */
 export const FRAMEBACK_DIR = ".frameback";
 
@@ -189,6 +196,27 @@ export interface ShowcaseDir {
   dir: string;
   area: ShowcaseArea;
   piece: string | null;
+  /** BL-104: the folder of one artifact (`entregas/<piece>/publicacion/<artifact>/` or `…/anteriores/publicacion/<artifact>/`) */
+  artifact?: AssetArtifact;
+  /** BL-104: `publicacion/` itself (current or previous), which only holds the artifact folders */
+  publicationRoot?: true;
+}
+
+/**
+ * BL-104: where a piece's assets live — `publicacion/<artifact>/` (current variants) and `<previous>/publicacion/<artifact>/`
+ * (previous rounds, same tree). Resolve with this, never by hand.
+ */
+export function publicationDirs(layout: ProjectLayout, piece: string): { root: string; previousRoot: string; current: Record<AssetArtifact, string>; previous: Record<AssetArtifact, string> } {
+  const d = pieceDirs(layout, piece);
+  const root = `${d.deliveries}/${PUBLICATION_DIR}`;
+  const previousRoot = `${d.previous}/${PUBLICATION_DIR}`;
+  const current = {} as Record<AssetArtifact, string>;
+  const previous = {} as Record<AssetArtifact, string>;
+  for (const a of ARTIFACTS) {
+    current[a] = `${root}/${a}`;
+    previous[a] = `${previousRoot}/${a}`;
+  }
+  return { root, previousRoot, current, previous };
 }
 
 /**
@@ -213,9 +241,30 @@ export function locateShowcaseDir(dirRel: string, layout: ProjectLayout = DEFAUL
     if (!PIECE_RE.test(piece)) return null;
     if (rest === piece) return { dir, area, piece };
     if (area === "deliveries" && rest === `${piece}/${layout.previous}`) return { dir, area: "previous", piece };
+    if (area === "deliveries") {
+      // BL-104: publicacion/<artifact>/ and <previous>/publicacion/<artifact>/
+      const pub = publicationDirs(layout, piece);
+      if (dir === pub.root) return { dir, area, piece, publicationRoot: true };
+      if (dir === pub.previousRoot) return { dir, area: "previous", piece, publicationRoot: true };
+      for (const a of ARTIFACTS) {
+        if (dir === pub.current[a]) return { dir, area, piece, artifact: a };
+        if (dir === pub.previous[a]) return { dir, area: "previous", piece, artifact: a };
+      }
+    }
     return null;
   }
   return null;
+}
+
+/**
+ * BL-104: every folder where a piece's files (video or assets) can sit — `entregas/<piece>/`, its `anteriores/` and the
+ * publication folders (current and previous) of `artifact` (all of them when omitted). Old layout first, new after.
+ */
+export function pieceSearchDirs(layout: ProjectLayout, piece: string, artifact?: string): string[] {
+  const d = pieceDirs(layout, piece);
+  const pub = publicationDirs(layout, piece);
+  const arts = ARTIFACTS.filter((a) => !artifact || a === artifact);
+  return [d.deliveries, d.previous, ...arts.map((a) => pub.current[a]), ...arts.map((a) => pub.previous[a])];
 }
 
 /** The bit of the fs `listShowcaseDirs` needs (lstat-like entries; symlinks reported as such). */
@@ -245,6 +294,25 @@ export async function listShowcaseDirs(projectAbs: string, layout: ProjectLayout
     const d = pieceDirs(layout, p);
     out.set(d.deliveries, { dir: d.deliveries, area: "deliveries", piece: p });
     out.set(d.previous, { dir: d.previous, area: "previous", piece: p });
+    // BL-104: the publication folders that exist (`publicacion/` and `<previous>/publicacion/`, with their artifact folders)
+    const pub = publicationDirs(layout, p);
+    for (const [root, area] of [[pub.root, "deliveries"], [pub.previousRoot, "previous"]] as const) {
+      const r = await safeResolve(projectAbs, root);
+      if (!r.ok) continue;
+      let names: DirEntryLike[];
+      try {
+        names = await fs.readdir(r.abs);
+      } catch {
+        continue;
+      }
+      out.set(root, { dir: root, area, piece: p, publicationRoot: true });
+      for (const e of names) {
+        if (!e.isDirectory() || e.isSymbolicLink() || !(ARTIFACTS as readonly string[]).includes(e.name)) continue;
+        const a = e.name as AssetArtifact;
+        const dir = area === "deliveries" ? pub.current[a] : pub.previous[a];
+        out.set(dir, { dir, area, piece: p, artifact: a });
+      }
+    }
   }
   for (const p of await piecesIn(layout.final)) {
     const d = pieceDirs(layout, p).final;
@@ -544,7 +612,13 @@ export function classify(relPath: string, opts: ClassifyOptions = {}): Classific
       return { class: "unclassified", asset, reason: why };
     }
     const cls: AssetClass = loc.area === "deliveries" ? "current" : loc.area;
+    if (loc.publicationRoot)
+      return { class: "unclassified", asset, reason: `put it in ${loc.dir}/<${ARTIFACTS.join("|")}>/, one folder per asset type`, showcase: loc };
     if (!asset) return { class: "unclassified", reason: nameReason, showcase: loc };
+    if (loc.artifact && asset.artifact !== loc.artifact && !asset.final) {
+      const home = asset.artifact === "video" ? pieceDirs(layout, asset.piece)[loc.area] : publicationDirs(layout, asset.piece)[loc.area === "previous" ? "previous" : "current"][asset.artifact];
+      return { class: "unclassified", asset, reason: `${asset.artifact === "video" ? "a video" : `a '${asset.artifact}' file`} belongs in ${home}/, not ${loc.dir}/`, showcase: loc };
+    }
     if (cls === "final" && !asset.final) return { class: "unclassified", asset, reason: "only '_final' names belong in the final folder", showcase: loc };
     if (cls !== "final" && asset.final) return { class: "unclassified", asset, reason: "a '_final' name belongs in the final folder", showcase: loc };
     if (loc.piece !== null && asset.piece !== loc.piece)
@@ -581,7 +655,7 @@ export function isReviewableVideo(relPath: string, opts: ClassifyOptions = {}): 
   const layout = opts.layout ?? DEFAULT_LAYOUT;
   const dir = lex.segments.slice(0, -1).join("/");
   const loc = locateShowcaseDir(dir, layout);
-  if (!a && cls.class === "unclassified" && loc?.piece && loc.area !== "final" && legacyVersionOf(name) !== null) return true;
+  if (!a && cls.class === "unclassified" && loc?.piece && loc.area !== "final" && !loc.artifact && !loc.publicationRoot && legacyVersionOf(name) !== null) return true;
   if (opts.template !== "none") return false;
   if (dir !== "" && dir !== layout.workshop && !(loc && loc.area !== "final")) return false;
   return cls.class === "workshop" || cls.class === "other" || cls.class === "unclassified";

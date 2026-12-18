@@ -7,6 +7,10 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- Ordered asset folders (BL-104): covers, thumbs and post text live in `entregas/<piece>/publicacion/<artifact>/`, previous rounds in
+  `entregas/<piece>/anteriores/publicacion/<artifact>/`, the ready package in `final/<piece>/` (written only by Frameback).
+  Files, Publish, reviews, finals, the version chain and asset-request checks recognise it; projects with assets next to
+  the video are still read. Names do not change; Frameback never moves files.
 - `frameback service install|status|uninstall`: optional per-user service (launchd on macOS, `systemd --user` on Linux)
   that runs `frameback serve` from login and restarts it if it stops. No root, no owner link in its `0600` logs, and
   `--share tailscale` retries until Tailscale is up instead of exposing the local network. See "Run as a service".

@@ -33,7 +33,9 @@ import {
   ASSET_REQUEST_KINDS,
   CommentRequest,
   PIECE_RE,
-  pieceDirs,
+  pieceSearchDirs,
+  ARTIFACTS,
+  PUBLICATION_DIR,
   validateCommentRequest,
   checkRelPath,
   safeResolve,
@@ -212,8 +214,8 @@ const STEM_EXTS = ["jpg", "jpeg", "png", "webp", "md"] as const;
  * Returns the problem, or null.
  */
 export async function checkAssetPointers(projectReal: string, dp: DiscoveredProject, piece: string, a: CommentRequest, how: "request" | "comment"): Promise<string | null> {
-  const dirs = pieceDirs(dp.layout, piece);
-  const roots = [dirs.deliveries, dirs.previous];
+  // BL-104: the piece's folders and the publication folders of the artifact (the old layout stays valid)
+  const roots = pieceSearchDirs(dp.layout, piece, a.artifact);
   const basedOn = a.kind === "generate" ? null : a.basedOn ?? null;
   if (basedOn != null && (how === "request" || basedOn.length > 1)) {
     if (basedOn.length < 2) return "basedOn: name the full file stem, not a variant letter";
@@ -251,7 +253,11 @@ function pieceOfReviewDir(projectReal: string, dp: DiscoveredProject, reviewDir:
   const segs = path.relative(projectReal, reviewDir).split(path.sep);
   const i = segs.lastIndexOf("review");
   if (i < 1) return null;
-  const piece = segs[i - 1] === dp.layout.previous ? segs[i - 2] : segs[i - 1];
+  let at = i - 1;
+  // BL-104: …/<piece>/publicacion/<artifact>/review/<rid> and …/<piece>/anteriores/publicacion/<artifact>/review/<rid>
+  if ((ARTIFACTS as readonly string[]).includes(segs[at]) && segs[at - 1] === PUBLICATION_DIR) at -= 2;
+  if (segs[at] === dp.layout.previous) at -= 1;
+  const piece = segs[at];
   return piece && PIECE_RE.test(piece) ? piece : null;
 }
 

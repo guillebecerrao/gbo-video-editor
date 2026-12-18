@@ -176,9 +176,9 @@ left from Frameback (PROTOCOL §11). Frameback only writes the file; you are the
 Same loop, other subject. Open one file of the version and Frameback reviews all its variants together:
 
 ```bash
-frameback open entregas/reel/reel_cover-9x16_a_v02.jpg --no-open   # <piece>_<artifact>_<letter>_vNN.jpg|png|webp
-frameback open entregas/reel/reel_post_v01.md --no-open             # post text, one ## block per platform
-frameback watch entregas/reel/reel_cover-9x16_a_v02.jpg --json --actor human,system    # Monitor, as for a video
+frameback open entregas/reel/publicacion/cover-9x16/reel_cover-9x16_a_v02.jpg --no-open   # <piece>_<artifact>_<letter>_vNN.jpg|png|webp
+frameback open entregas/reel/publicacion/post/reel_post_v01.md --no-open             # post text, one ## block per platform
+frameback watch entregas/reel/publicacion/cover-9x16/reel_cover-9x16_a_v02.jpg --json --actor human,system    # Monitor, as for a video
 ```
 
 - Comments have no time: `target` is `cover-9x16/b` (+ `region` if circled) or `copy instagram "quote"`.
