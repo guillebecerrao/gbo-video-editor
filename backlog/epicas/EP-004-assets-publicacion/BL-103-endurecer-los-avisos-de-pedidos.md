@@ -44,3 +44,4 @@ El aviso solo se acepta en la revisión de video de la pieza del pedido, y repet
 ## Registro
 
 - 2026-12-17 — creado (revisión de seguridad de BL-101, 2026-12-17 (solo lo puede hacer el dueño; severidad baja)).
+- 2026-12-18 — riesgos bajos de la revisión de seguridad de BL-104/105 (capa plana): (a) aprobar como final con la ruta plana explícita aprueba esa copia aunque publicacion/ tenga el mismo nombre; (b) un _v04 plano viejo le gana a un v03 de la carpeta de la pieza como video vigente.
