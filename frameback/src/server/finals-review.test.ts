@@ -2,7 +2,7 @@
  * BL-107 — approving as final leaves the review consistent: pointer, copy, review record and event, all or nothing;
  * a project whose pointer exists but whose review was never marked reads as approved (without writing). Made-up names.
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { promises as fs } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -123,5 +123,27 @@ describe("half-done project (pointer present, review never marked: the demo case
     expect(info(V07)).toMatchObject({ state: "reviewing", approvedFinal: true });
     expect(info(V06).approvedFinal).toBe(false);
     expect(await snap()).toEqual(before);
+  });
+});
+
+describe("BL-107 rework", () => {
+  it("approving the version that already is the final is idempotent: 200, nothing written", async () => {
+    const port = await local();
+    const first = await approve(port, V07);
+    const snap = async () => [await read("proyecto.json"), await fs.readFile(path.join(v07Dir, "review.json"), "utf8"), await fs.readFile(path.join(v07Dir, "events.ndjson"), "utf8"), (await fs.readdir(P("final/reel"))).join(","), await read(".frameback/project.log.ndjson")];
+    const before = await snap();
+    const again = await approve(port, V07);
+    expect(again.status).toBe(200);
+    expect(again.json.final).toEqual(first.json.final);
+    expect(await snap()).toEqual(before);
+  });
+
+  it("readEvents skips an unknown event type (one warning) and keeps the known ones", async () => {
+    await fs.appendFile(path.join(v07Dir, "events.ndjson"), JSON.stringify({ seq: 99, at: "2026-12-18T00:00:00.000Z", type: "review.future_thing", review: "x", actor: "system" }) + "\n");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect((await S.readEvents(v07Dir)).map((e) => e.type)).toEqual(["review.opened"]);
+    await S.readEvents(v07Dir);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
   });
 });

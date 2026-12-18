@@ -31,6 +31,7 @@ import {
   type Actor,
   type AgentStatus,
   type EventType,
+  EVENT_TYPES,
   type HumanStatus,
   type ReviewState,
   type ScriptStatus,
@@ -227,6 +228,8 @@ async function lastSeqFromLog(reviewDir: string): Promise<number> {
 }
 
 /** Events with seq > sinceSeq. Only complete (newline-terminated) lines are returned. */
+const warnedUnknownEvents = new Set<string>();
+
 export async function readEvents(reviewDir: string, sinceSeq = 0): Promise<Event[]> {
   let raw: string;
   try {
@@ -241,6 +244,14 @@ export async function readEvents(reviewDir: string, sinceSeq = 0): Promise<Event
     if (!line.trim()) continue;
     try {
       const ev = JSON.parse(line) as Event;
+      // forward compatibility: an event type this version does not know (added later) is skipped, one warning per file
+      if (!(EVENT_TYPES as readonly string[]).includes(ev.type)) {
+        if (!warnedUnknownEvents.has(reviewDir)) {
+          warnedUnknownEvents.add(reviewDir);
+          console.warn(`frameback: ignoring unknown event type '${String(ev.type)}' in ${p.events(reviewDir)}`);
+        }
+        continue;
+      }
       if (ev.seq > sinceSeq) out.push(ev);
     } catch {
       /* skip corrupt line */

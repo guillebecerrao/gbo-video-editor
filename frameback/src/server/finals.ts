@@ -411,6 +411,10 @@ export interface ApproveInput {
 /** Approve `file` of the project `dp` (real dir `projectAbs`). Throws FinalError. */
 export async function approveFinal(projectAbs: string, dp: DiscoveredProject, input: ApproveInput, opts: FinalOptions = {}): Promise<ApproveFinalResponse | ApproveFinalPreview> {
   const plan0 = await makePlan(projectAbs, dp, input.file);
+  // BL-107: approving the version that already is this piece's final is idempotent: nothing is written
+  const current = (dp.manifest?.finals?.[plan0.piece] as Record<string, FinalPointer | undefined> | undefined)?.[plan0.artifact];
+  if (!input.dryRun && current && current.from === plan0.fromRel && current.file === plan0.toRel && (await lstatOrNull(path.join(plan0.projectReal, ...plan0.toRel.split("/"))))?.isFile())
+    return { piece: plan0.piece, artifact: plan0.artifact, final: current, replaced: null } satisfies ApproveFinalResponse;
   if (plan0.openComments > 0 && !input.acknowledgeOpen && !input.dryRun)
     throw new FinalError(409, "open_comments", `this version still has ${plan0.openComments} open comment${plan0.openComments === 1 ? "" : "s"}`, { open: plan0.openComments });
   if (input.dryRun) {
