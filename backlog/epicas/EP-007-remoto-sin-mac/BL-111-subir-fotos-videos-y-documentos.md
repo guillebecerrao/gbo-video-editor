@@ -17,7 +17,7 @@ depende_de: []
 asignacion: {carril: null, agente: "bl111", worktree: "../gbo-video-editor-bl111", rama: "fix/bl-111-subida-rapida"}
 lote: null
 trazabilidad: {objetivo: null, origen: "Guillermo 2026-12-18: dos pruebas en proyectos distintos; un video de 10 s y 23 MB tarda minutos", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
-retrabajos: 1
+retrabajos: 2
 prs: []
 release: null
 resultado: {senal: "Guillermo sube un video de ~25 MB desde el iPhone en segundos, no minutos", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
@@ -58,3 +58,4 @@ Un informe con la medición (dónde se va el tiempo: cliente, red, servidor o di
 - 2026-12-18 — retrabajo 3 (rama fix/bl-111-barra-honesta): la barra y la velocidad salen solo del offset confirmado por el servidor (xhr.upload queda como pista tenue "enviando"); chunks de 1 MiB; respuesta con plazo max(30 s, 3 × chunk / tasa confirmada), 90 s antes de conocer la tasa; aviso de conexión lenta (< 300 KiB/s por 10 s). WebKit iPhone por proxy de 86 KB/s y 24 ms: 4 MiB en 50 s, 4 PUT, 0 interrumpidos, la barra nunca adelantó a lo confirmado, el aviso mostró ≈82 KiB/s.
 - 2026-12-18 — Guillermo: desde el MacBook (0.2.0) la subida es muy rápida, unos 500 MB en menos de un minuto, con otros archivos subiendo a la vez. Descarta a Frameback y a la red de casa como límite. Queda el camino del iPhone (Tailscale en iOS). Próximo paso: repetir desde el teléfono con 0.2.0, tras recargar.
 - 2026-12-18 — Medición en vivo, con el iPhone y el MacBook en el mismo wifi y ambos en Chrome. El MacBook sube a 6–11 MiB/s (500 MB en 57 s). El iPhone sube a unos 220 KiB/s, con conexión Tailscale directa por la LAN y un ping al iPhone de 9 a 142 ms, muy irregular. Frameback queda descartado: el límite está en el iPhone (su wifi, ahorro de energía o Tailscale en iOS). Próximo paso de Guillermo: test de velocidad de subida en el iPhone y revisar el Modo de bajo consumo y los Datos reducidos.
+- 2026-12-18 — retrabajo 2: Retrabajo 4. Hallazgo de Guillermo: la subida desde el iPhone avanza de golpe al volver a Chrome desde otra app y al pausar y reanudar. El log muestra 11.9 MiB en 85 s (143 KiB/s), 12 pedidos y 0 interrumpidos: cada trozo se arrastra sin cortarse, y uno nuevo va rápido. Hipótesis: el pedido del trozo queda lento o atascado (conexión reutilizada que se degrada, o WebKit en iOS) y nada lo reinicia. Corregir: detectar un trozo atascado o lento y reintentarlo enseguida; reanudar al volver a la pantalla.
