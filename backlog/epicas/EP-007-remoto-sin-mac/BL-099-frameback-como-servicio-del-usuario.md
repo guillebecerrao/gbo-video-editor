@@ -5,7 +5,7 @@ tipo: historia
 via: apuesta
 acepta: "Guillermo"
 padre: EP-007
-estado: en-curso
+estado: en-validacion
 creado: 2026-12-17
 actualizado: 2026-12-17
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -27,6 +27,8 @@ historial:
   - {estado: en-revision, fecha: 2026-12-17T23:10}
   - {estado: en-validacion, fecha: 2026-12-17T23:10, por: "orquestador: verificado aparte dos veces (1427 tests, smoke 59), integrado en main a49dc9b; build ../frameback-rc15"}
   - {estado: en-curso, fecha: 2026-12-17T23:16}
+  - {estado: en-revision, fecha: 2026-12-17T23:21}
+  - {estado: en-validacion, fecha: 2026-12-17T23:21, por: "orquestador: retrabajo 2 verificado bajo launchd real; main e8c407f; servicio instalado en este Mac desde ../frameback-rc16 en 4749 (pid 58713, escucha solo 127.0.0.1 y 100.64.0.10)"}
 ---
 
 ## Problema / intención

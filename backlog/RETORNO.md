@@ -3,7 +3,7 @@
 Guillermo volvió tras casi un mes. Regla nueva en el perfil: explicarle con contexto, no en clave.
 
 ## Corriendo ahora (mueren si se cierra esta sesión)
-- Frameback en 4749 desde ../frameback-rc15 (main a49dc9b), COLGADO DE ESTA SESIÓN: el servicio falló (Tailscale no se detecta bajo launchd) y se desinstaló; BL-099 en retrabajo 2. NO borrar rc15.
+- Frameback en 4749 es ahora un SERVICIO del Mac (launchd dev.frameback.serve) desde ../frameback-rc16 (main e8c407f). Sobrevive al cierre de la sesión. NO borrar rc16: el servicio fija esa ruta. rc15 ya no se usa.
 - Carriles (sin push, commits locales):
   - BL-099 · Frameback como servicio → ../gbo-video-editor-bl099, feat/bl-099-servicio. NO instalar en este Mac sin el visto bueno de Guillermo (reemplaza al 4749).
   - BL-100 · Process review activo tras aprobar la final → ../gbo-video-editor-bl100, fix/bl-100-process-review.
