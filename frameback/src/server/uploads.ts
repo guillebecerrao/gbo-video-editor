@@ -762,7 +762,10 @@ export class UploadManager {
       // BL-111: where the time goes, readable in the service log (no name, no path: only sizes and times; ≥ 1 MiB only)
       const secs = Math.max(0.001, (this.now() - s.stats.firstPutAt) / 1000);
       const mb = (n: number) => (n / MIB).toFixed(1);
-      this.log(`frameback: upload received ${mb(s.stats.bytes)} MiB in ${secs.toFixed(1)} s (${mb(s.stats.bytes / secs)} MiB/s; ${s.stats.puts} request(s), ${s.stats.interrupted} interrupted)`);
+      const perSec = s.stats.bytes / secs;
+      // below 1 MiB/s in KiB/s: a slow phone upload (the case this line diagnoses) must not read "0.0 MiB/s"
+      const rate = perSec >= MIB ? `${mb(perSec)} MiB/s` : `${Math.round(perSec / 1024)} KiB/s`;
+      this.log(`frameback: upload received ${mb(s.stats.bytes)} MiB in ${secs.toFixed(1)} s (${rate}; ${s.stats.puts} request(s), ${s.stats.interrupted} interrupted)`);
     }
     return { offset: s.doc.size, done: true, finalName };
   }

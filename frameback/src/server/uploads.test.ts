@@ -714,6 +714,19 @@ describe("AC5 · one PUT at a time (a new one supersedes it, BL-111); idle sessi
     expect(lines[0]).not.toContain("secret");
   });
 
+  it("BL-111: a slow upload logs its rate in KiB/s, never 0.0 MiB/s", async () => {
+    const lines: string[] = [];
+    let now = 1_000_000;
+    const s = await local({ log: (l) => lines.push(l), now: () => now });
+    const a = api(s.port);
+    const id = (await a.create(file("slow-phone.mp4", MIB))).json.uploadId;
+    await a.put(id, 0, Buffer.alloc(MIB / 2));
+    now += 20_000; // 1 MiB in 20 s = 51 KiB/s
+    await a.put(id, MIB / 2, Buffer.alloc(MIB / 2));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/^frameback: upload received 1\.0 MiB in 20\.0 s \(51 KiB\/s; 2 request\(s\), 0 interrupted\)$/);
+  });
+
   it("a session idle 24 h is discarded (only its .part and .part.json)", async () => {
     let now = Date.now();
     const s = await local({ now: () => now });

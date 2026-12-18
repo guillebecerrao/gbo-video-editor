@@ -882,7 +882,7 @@ too). `DELETE /api/uploads/:id` cancels an unfinished upload (removes only its p
   for 15 s is cut the same way. So a connection that went silent mid-chunk (phone Wi-Fi or tunnel hiccup, screen lock)
   never blocks the retry. Clients should cut a `PUT` with no upload progress for ~20 s, or no answer ~30 s after its
   last byte, and resume from `GET`'s offset.
-- Each finished upload of 1 MiB or more writes one line to the server's stderr (the service log): size, time, rate,
+- Each finished upload of 1 MiB or more writes one line to the server's stderr (the service log): size, time, rate (KiB/s below 1 MiB/s),
   requests and interrupted requests; never a name or path.
 - Errors `{error, code, offset?}`: 409 `offset_mismatch` (with the real `offset`), 409 `upload_busy` (only when the
   request in flight does not let go within 10 s of being superseded), 413 `too_large` (file above `--max-upload-gb`, default 8, max 50; chunk above 8 MiB or past `size`),
