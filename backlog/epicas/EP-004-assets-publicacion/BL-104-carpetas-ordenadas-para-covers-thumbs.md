@@ -61,3 +61,4 @@ Mover archivos sin confirmación (Frameback nunca mueve por su cuenta).
 
 - 2026-12-17 — creado (pedido de Guillermo 2026-12-17: los archivos de covers y thumbs quedan desordenados).
 - 2026-12-17 — aprobado por Guillermo.
+- 2026-12-17 — contrato acordado con gbo-video (su BL-009): archivado en `anteriores/publicacion/<artefacto>/`; revisiones de assets en `publicacion/<artefacto>/review/<stem>/`; `final/` lo escribe solo Frameback; los nombres no cambian, solo las rutas. gbo-video 0.6.0 (BL-004 y BL-005) ya está en su main, 8c221c1, publicado en GitHub.

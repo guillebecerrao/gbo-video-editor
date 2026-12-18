@@ -52,3 +52,4 @@ Que Frameback renderice (lo hace gbo-video).
 
 - 2026-12-17 — creado (pedido de Guillermo 2026-12-17: no tener que mandar el cover aparte al publicar).
 - 2026-12-17 — aprobado por Guillermo con esas decisiones.
+- 2026-12-17 — contrato acordado con gbo-video (su BL-010): sidecars en tiempo del archivo, con `coverFrames` (1 por defecto, configurable); cover art opcional y activado por defecto (attached_pic; Frameback usa el primer stream de video que no sea attached_pic); `cover: <stem completo>` en el sidecar del video; el cambio de cover llega como comentario general con `request: {kind: cover, basedOn: <stem>|null}`, y existe la opción «sin cover». A avisarle a Guillermo: un frame se nota como destello, y las redes ignoran el cover art del MP4.
