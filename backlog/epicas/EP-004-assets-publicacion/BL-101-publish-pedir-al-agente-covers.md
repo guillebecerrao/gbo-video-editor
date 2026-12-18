@@ -17,7 +17,7 @@ depende_de: []
 asignacion: {carril: null, agente: "bl101", worktree: "../gbo-video-editor-bl101", rama: "feat/bl-101-pedir-assets"}
 lote: null
 trazabilidad: {objetivo: null, origen: "uso real de Guillermo 2026-12-17 (saludos demo)", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
-retrabajos: 0
+retrabajos: 1
 prs: []
 release: null
 resultado: {senal: "Guillermo pide covers, variantes o un rehacer desde Publish sin salir de Frameback ni escribirle al agente aparte", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
@@ -54,3 +54,4 @@ Que Frameback genere imágenes o texto (SPEC EP-004: lo produce el agente).
 - 2026-12-17 — aprobado por Guillermo con las tres recomendaciones.
 - 2026-12-17 — Guillermo aprueba: el pedido siempre como archivo, con aviso en vivo si hay una sesión escuchando.
 - 2026-12-17 — revisión de gbo-video (no bloquea): (1) slugs del post: quitar `youtube`; lista cerrada instagram, tiktok, youtube-title, youtube-description, linkedin; un `## youtube` se sigue mostrando como encabezado desconocido; (2) las variantes de post sin letra alcanzan por ahora (gbo-video entrega las versiones con letra más un primario); (a) §11.3: listar también los `picked` sin done/declined, que se pueden retomar; (b) aclarar `asset` = objeto §10.9 y `artifact` = tipo; (c) `generate` sin baseVideo: el agente trabaja desde el guion, raw/ y contexto/, o responde declined; (d) el agente puede responder el comentario-aviso con reply, pero eso no es la fuente de verdad; (e) `redo` con from=version exige basedOn también en el endpoint de pedidos por archivo. Se aplican como retrabajo junto con la revisión de seguridad.
+- 2026-12-17 — retrabajo 1: revisión de seguridad: (1) un revisor puede falsificar requestId/baseVideo en comentarios (app.ts:101-104); (2) reviewId no se valida contra el proyecto; (3) basedOn con stem completo no se valida contra variantes reales (assets.ts:93); más los comentarios a–e y los slugs de gbo-video
