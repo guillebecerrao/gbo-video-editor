@@ -38,6 +38,7 @@ lock with `seq = last seq + 1` (starting at 1).
   "script": { "file": "script.json", "sourceFile": "../../final_v2.script.json", "sourceMtime": "…",
               "status": "ok", "warnings": [], "scriptId": "demo-video", "version": 2 },  // optional; or null — see §8
   "state": "reviewing",                   // reviewing | submitted | processing | delivered | closed
+  "approvedFinal": { "at": "…", "file": "final/reel/…_final.mp4" },  // optional, HISTORY only: when this version was approved as final (§9.9); never says whether it is the final now
   "round": 1,                             // incremented when a submitted review is reopened
   "previous": "final_v1",         // stem of the version this one was carried from, or null
   "nextVideo": null,                      // relative path of the next version once delivered
@@ -227,6 +228,7 @@ Every line: `{ "seq": 12, "at": "ISO", "type": "<type>", "review": "<stem>", "co
 | `review.submitted` | human | **Process review** pressed | `{ counts: { total, open, … } }` |
 | `review.video_adopted` | human | `frameback open --force` accepted a video that changed after it was opened | `{ previous, current }` (fingerprints) |
 | `review.link_repaired` | system | the stored `nextVideo` no longer existed (the producer archived the version) and Frameback re-resolved it by name inside the project (§9.2) | `{ field: "nextVideo", from, to }` (paths relative to the review dir) |
+| `review.final_approved` | human | this version was approved as final (§9.9); the state does not change | `{ file, at, state }` |
 | `choice.set` | human | the reviewer chose (or cleared) the variant of an image-set review (§10.5) | `{ variant, previous }` (`variant` null = cleared) |
 | `review.state` | agent\|human | processing / delivered / closed (agent); reviewing after reopen (human, `reopened: true`, `round`) | `{ state, nextVideo?, reopened?, round? }` |
 
@@ -863,6 +865,10 @@ acknowledgeOpen?, dryRun?}` → `ApproveFinalResponse {piece, artifact, final, r
 - Then `finals.<piece>.<artifact> = {file, from, at, srt?}` is written to the manifest (other keys kept) and one line is
   appended to `.frameback/project.log.ndjson`: `{at, actor: "human", principal, action: "final", from, to, srt,
   replaced, moved}`.
+- When the version has a review (`<dir>/review/<stem>/review.json`) it is marked in the same commit: `approvedFinal {at, file}` in
+  `review.json` plus one `review.final_approved` event (BL-107). If any later step fails it is put back exactly as it was.
+  That mark is history: whether a version IS the final is derived only from the current manifest pointer
+  (`finals.<piece>.<artifact>.from`), so approving a later version un-finals this one, and a pointer whose review was never marked still counts (read-only; the API exposes `isFinal` from the pointer, `approvedFinal` from the mark).
 - Atomic: the bytes go to hidden temp files in `final/<piece>/` (fsynced; a crash leftover is swept by the next approval after 24 h) before the commit; the commit (move, link, manifest,
   log) runs under the project lock `.frameback/.lock` (the store's mkdir lock), so two approvals are serialized. Free
   space is checked first and any failure (507 `no_space` on ENOSPC) rolls everything back.

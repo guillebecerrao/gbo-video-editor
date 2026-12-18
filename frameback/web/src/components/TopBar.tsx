@@ -178,7 +178,10 @@ function useApproveFinal(bundle: ReviewBundle) {
 
 function ApproveFinalButton({ bundle }: { bundle: ReviewBundle }) {
   const a = useApproveFinal(bundle);
+  const approved = useApprovedAsFinal(bundle);
   if (!a.available) return null;
+  // BL-107: the version that already is the final is not offered again
+  if (approved) return <span className="approved-final-note" role="status">{APPROVED_AS_FINAL}</span>;
   return (
     <>
       <button className="btn ok big approve-final" onClick={a.open} disabled={!a.enabled} title={a.enabled ? "Copy this version to the project's final folder" : a.hint}>
@@ -204,6 +207,7 @@ function CompactTopBar({ bundle, review, counts, live, onHelp, presence }: {
   const touch = useMediaQuery(NO_HOVER_QUERY);
   const frame = useFrame();
   const approve = useApproveFinal(bundle);
+  const approvedAsFinal = useApprovedAsFinal(bundle);
 
   useEffect(() => {
     if (!open) return;
@@ -250,7 +254,7 @@ function CompactTopBar({ bundle, review, counts, live, onHelp, presence }: {
                 <it.icon /> {it.label}
               </a>
             ))}
-            {approve.available && (
+            {approve.available && !approvedAsFinal && (
               <button className="menu-item" role="menuitem" disabled={!approve.enabled} onClick={() => { setOpen(false); approve.open(); }} title={approve.enabled ? undefined : approve.hint}>
                 ✓ {approve.enabled ? "Approve as final" : `Approve as final · ${approve.hint}`}
               </button>
