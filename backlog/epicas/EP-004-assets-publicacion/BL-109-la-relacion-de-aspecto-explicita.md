@@ -5,16 +5,16 @@ tipo: historia
 via: evidencia
 acepta: "Guillermo"
 padre: EP-004
-estado: aprobado
+estado: en-curso
 creado: 2026-12-17
-actualizado: 2026-12-17
+actualizado: 2026-12-18
 valor: {estrategico: null, urgencia: null, habilita: null}
 tamano: M             # XS | S | M | L
 riesgo: medio         # bajo | medio | alto
 puntaje: null
 toca: ["frameback/src/core/assets.ts", "frameback/src/core/schema.ts", "frameback/docs/PROTOCOL.md"] # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: [BL-104, BL-105]
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "bl109", worktree: "../gbo-video-editor-bl109", rama: "feat/bl-109-ratio-en-nombre"}
 lote: null
 trazabilidad: {objetivo: null, origen: "Guillermo 2026-12-17, al decidir el cover 4:5", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -23,6 +23,7 @@ release: null
 resultado: {senal: "Guillermo ve en el nombre de cada video su formato y la portada que le corresponde, sin adivinar por reel o feed", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: aprobado, fecha: 2026-12-17T23:57}
+  - {estado: en-curso, fecha: 2026-12-18T00:23}
 ---
 
 ## Problema / intención
