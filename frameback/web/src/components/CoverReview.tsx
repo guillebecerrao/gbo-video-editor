@@ -35,6 +35,9 @@ import { useFrame } from "./AppShell";
 import { BackToIcon, CommentIcon, LockIcon } from "./icons";
 import { CompareRow, FullStage, RegionBar } from "./CoverReviewParts";
 import { CoverReviewFeed } from "./CoverReviewFeed";
+import { usePresence } from "../hooks/usePresence";
+import { commentNote, commentStep, liveLine, openReviewAsk, reviewAsks } from "../lib/requestLive";
+import { DuplicateNotice, LiveRequestItem } from "./LiveRequest";
 import "./CoverReview.css";
 
 interface Props {
@@ -80,6 +83,12 @@ export function CoverReview({ rid, bundle, review, comments, api: store }: Props
   const [hideResolved, setHideResolved] = useState(false);
   const counter = useRef(0);
   const body = useRef("");
+  // BL-114: the variants asks of this review, live where they were made; an open one is not asked again by default
+  const presence = usePresence(rid, comments.length);
+  const listening = presence?.status === "listening" ? true : presence?.status === "none" ? false : null;
+  const asks = useMemo(() => reviewAsks(comments).slice(0, 3), [comments]);
+  const [dupAsk, setDupAsk] = useState<{ twin: Comment; basedOn: string | null } | null>(null);
+  const sending = useRef(false);
   const armedAt = useRef(0);
 
   useEffect(() => { document.title = `${ARTIFACT_LABEL[artifact]} ${versionLabel(review.id)} · Frameback`; }, [artifact, review.id]);
@@ -121,9 +130,12 @@ export function CoverReview({ rid, bundle, review, comments, api: store }: Props
     rdo("comment");
   };
 
-  /** "Ask for variants" preset: a fresh composer with the request and a starting text */
-  const askVariants = (basedOn: string | null) => {
+  /** "Ask for variants" preset: a fresh composer with the request and a starting text (`anyway`: past an open twin) */
+  const askVariants = (basedOn: string | null, anyway = false) => {
     if (!editable) { lockedHint(); return; }
+    const twin = anyway ? null : openReviewAsk(comments);
+    if (twin) { setDupAsk({ twin, basedOn }); return; }
+    setDupAsk(null);
     setRequest(variantsRequest(VARIANTS_DEFAULT, basedOn));
     setPreset(presetBody(VARIANTS_DEFAULT, basedOn));
     setDraft(basedOn ? newVariantDraft(basedOn, null) : { id: ++counter.current, start: 0, end: null, entity: null, region: null, target: null, timeless: true, scope: "video" });
@@ -144,6 +156,11 @@ export function CoverReview({ rid, bundle, review, comments, api: store }: Props
     try { return await fn(); } catch (err) { toasts.error(err); return undefined; }
   };
   const send = async (payload: ComposerPayload) => {
+    if (!draft || sending.current) return; // BL-114: a double tap sends one comment
+    sending.current = true;
+    try { await sendOnce(payload); } finally { sending.current = false; }
+  };
+  const sendOnce = async (payload: ComposerPayload) => {
     if (!draft) return;
     const variant = draft.scope === "video" ? null : draft.target?.variant ?? null;
     const anchor = imageAnchor(artifact, variant, variant ? draft.region : null);
@@ -299,6 +316,38 @@ export function CoverReview({ rid, bundle, review, comments, api: store }: Props
         />
       );
 
+  const askTitleOf = (c: Comment) => {
+    const r = c.request;
+    if (r?.kind !== "variants") return "Request";
+    return `${r.count} more ${r.count === 1 ? "variant" : "variants"}${r.basedOn ? ` like ${r.basedOn.toUpperCase()}` : ""}`;
+  };
+  const seeAsk = (c: Comment) => { setDupAsk(null); focusComment(c); if (phone) setSheetSnap("half"); };
+  const askStrip = (dupAsk || asks.length > 0) ? (
+    <section className="cr-asks" aria-label="Your asks to the agent" data-review-asks>
+      {dupAsk ? (
+        <DuplicateNotice
+          title={askTitleOf(dupAsk.twin)} step={commentStep(dupAsk.twin.agent?.status, dupAsk.twin.human.status)}
+          line={liveLine(commentStep(dupAsk.twin.agent?.status, dupAsk.twin.human.status), listening, commentNote(dupAsk.twin))}
+          onSee={() => seeAsk(dupAsk.twin)} onAnyway={() => askVariants(dupAsk.basedOn, true)}
+        />
+      ) : (
+        <ul className="live-req-list" aria-live="polite">
+          {asks.map((c) => {
+            const step = commentStep(c.agent?.status, c.human.status);
+            return (
+              <LiveRequestItem
+                key={c.id} id={c.id} title={askTitleOf(c)} step={step}
+                line={liveLine(step, listening, step === "done" || step === "declined" ? commentNote(c) : null)}
+                highlight={focusId === c.id}
+                meta={c.agent?.status === "needs_info" ? "The agent asked something: see the comment." : null}
+              />
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  ) : null;
+
   const toolbar = (
     <CoverToolbar
       bundle={bundle} artifact={artifact} mode={mode} onMode={setMode} compact={phone}
@@ -341,6 +390,7 @@ export function CoverReview({ rid, bundle, review, comments, api: store }: Props
             </button>
           )}
         </header>
+        {dupAsk && askStrip}
         <div className="cr-full-body">
           <FullStage
             v={fullV} artifact={artifact} comments={comments} focusId={focusId} hideResolved={hideResolved}
@@ -365,7 +415,7 @@ export function CoverReview({ rid, bundle, review, comments, api: store }: Props
         <CoverHeader bundle={topBundle} title={topBundle.videoName} compact />
         {banner}
         <div className="cr-mbody">
-          <main className="cr-main">{toolbar}{content}</main>
+          <main className="cr-main">{toolbar}{askStrip}{content}</main>
           <Sheet label="Review panels" tabs={sheetTabs} snap={sheetSnap} onSnap={setSheetSnap} side={landscape} />
         </div>
         {!landscape && (
@@ -383,7 +433,7 @@ export function CoverReview({ rid, bundle, review, comments, api: store }: Props
         <CoverHeader bundle={topBundle} title={topBundle.videoName} />
         {banner}
         <div className="cr-body">
-          <main className="cr-main">{toolbar}{content}</main>
+          <main className="cr-main">{toolbar}{askStrip}{content}</main>
           {commentsPanel}
         </div>
       </>

@@ -44,6 +44,8 @@ export interface FrameContext {
   /** BL-100: files registered as approved finals (`finals[...].from`), to tell a review of an approved version */
   approvedFiles?: string[];
   refresh?: () => void;
+  /** BL-114: the project's requests (the one shared poll), for the places a request is made; null outside a project */
+  requests?: ProjectRequests | null;
 }
 const Ctx = createContext<FrameContext | null>(null);
 /** null outside the frame (reviewer, bare `frameback open`): the TopBar then renders exactly as before. */
@@ -181,7 +183,7 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
   }, []);
   const polled = useRequests(projectPath ?? "", mayAsk && !!projectPath);
   const { seen, markSeen } = useSeen(projectPath);
-  const reqs: ProjectRequests = { allowed: mayAsk, data: polled.data, error: polled.error, reload: polled.reload, seen, markSeen };
+  const reqs: ProjectRequests = { allowed: mayAsk, data: polled.data, error: polled.error, reload: polled.reload, seen, markSeen, watch: polled.watch };
   const hasNews = useMemo(() => unseenDone(polled.data?.requests ?? [], seen).length > 0, [polled.data, seen]);
 
   const items: NavItem[] = useMemo(() => {
@@ -223,7 +225,7 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
     () => (detail?.pieces ?? []).flatMap((p) => p.artifacts.map((a) => a.final?.from).filter((f): f is string => !!f)), // BL-107: only the current pointer decides
     [detail],
   );
-  const ctx: FrameContext = { mode, homeHref: HOME, project: summary, piece, pieces, items, reviewFile, approvedFiles, refresh: () => setTick((t) => t + 1) };
+  const ctx: FrameContext = { mode, homeHref: HOME, project: summary, piece, pieces, items, reviewFile, approvedFiles, refresh: () => setTick((t) => t + 1), requests: projectPath ? { ...reqs, pieces: detail?.pieces } : null };
 
   // g p → Projects, g 1/2/3/4 → Review / Publish / Files / Requests. Capture phase so the `1/2/3` of the layout never also fires.
   const itemsRef = useRef(items);

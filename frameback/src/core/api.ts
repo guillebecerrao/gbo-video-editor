@@ -909,6 +909,11 @@ export interface CreateAgentRequest {
   /** pieces it is about (`reel`, `yt`, `reel-2-backstage`): what to make */
   pieces?: string[];
   /**
+   * BL-114: made by the client per send (8–64 of [A-Za-z0-9_-]); the same key again within 10 minutes, from the same
+   * device, for the same project, answers the request already made (200) instead of writing a second one.
+   */
+  idempotencyKey?: string;
+  /**
    * BL-101 (PROTOCOL §11.1): the structured ask for `kind` `generate` | `redo` (required) or `variants` (optional): the
    * same object as `Comment.request` (§10.5), its `kind` equal to the request's and `artifact` always given. Other
    * kinds must not carry it. Frameback only records it; the agent produces the asset.
@@ -950,4 +955,9 @@ export interface AgentRequestsResponse {
   dir: string;
   requests: AgentRequestView[];
   truncated: boolean;
+  /**
+   * BL-114: an agent session is listening to a review of this project right now (a live `watch` / MCP heartbeat,
+   * PROTOCOL §7). Absent from older servers. A pending request then reaches it; otherwise the next session takes it.
+   */
+  listening?: boolean;
 }

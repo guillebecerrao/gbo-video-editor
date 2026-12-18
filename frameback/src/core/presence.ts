@@ -75,6 +75,11 @@ async function readListeners(reviewDir: string, now: number): Promise<AgentListe
   return out;
 }
 
+/** BL-114: true when a live listener (a `watch` or the MCP long-poll with a fresh heartbeat) reads this review now. */
+export async function hasLiveListener(reviewDir: string, now: number = Date.now()): Promise<boolean> {
+  return (await readListeners(reviewDir, now)).some((l) => l.alive === true);
+}
+
 export interface PresenceOptions {
   now?: number;
   unreadGraceMs?: number;

@@ -1,7 +1,8 @@
 /**
  * Requests to the agent by file (EP-005 R5, SPEC §6, PROTOCOL §11 "Agent requests") — option A only.
  *
- *   POST /api/project/requests {path, kind, text, refs?, pieces?} -> 201 AgentRequestView   (request.create)
+ *   POST /api/project/requests {path, kind, text, refs?, pieces?, asset?, idempotencyKey?} -> 201 AgentRequestView (request.create)
+ *                                                                                  (200 + the same view: a replayed key)
  *   GET  /api/project/requests?path=                              -> AgentRequestsResponse  (projects.read)
  *
  * Frameback WRITES ONE FILE and reads what the agent writes back. It never starts, runs or signals anything: the human
@@ -20,6 +21,10 @@
  *   (`.`) segment. Checked with `checkRelPath` + `safeResolve`; never absolute in the file or in answers.
  * - The requests folder and its parents must be plain directories inside the project (no symlink), created if missing.
  * - ≤ 30 requests per hour per paired device (per principal for the owner key and the local client): 429.
+ * - BL-114 idempotency: an optional client-made `idempotencyKey` (8–64 of [A-Za-z0-9_-]). The same key from the same
+ *   device / principal for the same project within IDEMPOTENCY_WINDOW_MS answers the request already made (200, same
+ *   view, header `Idempotent-Replay: true`), also while the first one is still being written: a double tap is one
+ *   request. Kept in memory only (a restart forgets it); bounded; never counted against the rate limit.
  * - State: `<id>.status.json` written by the agent, read here (≤ 16 KB, regular file, no symlink); the server never
  *   writes it. Missing = `pending`; unreadable or not matching = `invalid`.
  */
@@ -47,6 +52,7 @@ import {
   type AgentRequestsSummary,
   type DiscoveredProject,
 } from "../core/index.js";
+import { hasLiveListener } from "../core/presence.js";
 import { can, type CapabilityAction, type Principal } from "./capabilities.js";
 import { principalOf, resolveProject, sendError, type ProjectIndex } from "./projects.js";
 import { piecesOf, scanPiece } from "./package.js";
@@ -62,6 +68,12 @@ export const MAX_REQUEST_PIECES = 20;
 export const MAX_STATUS_BYTES = 16 * 1024;
 export const MAX_REQUEST_FILE_BYTES = 64 * 1024;
 export const REQUEST_RATE = { max: 30, windowMs: 60 * 60_000 };
+/** BL-114: how long an idempotency key answers with the request it made, and how many are kept. */
+export const IDEMPOTENCY_WINDOW_MS = 10 * 60_000;
+export const IDEMPOTENCY_MAX = 500;
+export const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9_-]{8,64}$/;
+/** BL-114: reviews of a project looked at to tell whether an agent session listens. */
+const MAX_LISTENING_REVIEWS = 50;
 /** Requests listed per answer (newest first). */
 export const MAX_LISTED = 100;
 const LISTED_TEXT = 2000;
@@ -477,6 +489,8 @@ const Body = z
       .optional(),
     /** BL-101: generate | redo (required) and variants (optional): what to produce; checked below */
     asset: z.unknown().optional(),
+    /** BL-114: a double tap is one request (see the header of this module) */
+    idempotencyKey: z.string().regex(IDEMPOTENCY_KEY_RE, "must be 8-64 of A-Z a-z 0-9 _ -").optional(),
   })
   .strict();
 
@@ -506,6 +520,13 @@ export function mountRequestRoutes(app: Express, opts: RequestRoutesOptions): vo
     return null;
   };
 
+  /** BL-114: key → the request it made (or the one being made: `view` resolves to null if that attempt failed) */
+  const idem = new Map<string, { at: number; view: Promise<AgentRequestView | null> }>();
+  const idemSweep = (t: number) => {
+    for (const [k, v] of idem) if (t - v.at > IDEMPOTENCY_WINDOW_MS) idem.delete(k);
+    while (idem.size > IDEMPOTENCY_MAX) idem.delete(idem.keys().next().value!);
+  };
+
   const guard =
     (action: CapabilityAction): RequestHandler =>
     (req, res, next) => {
@@ -527,6 +548,20 @@ export function mountRequestRoutes(app: Express, opts: RequestRoutesOptions): vo
 
   const dirOf = requestsDirOf;
 
+  /** BL-114: an agent session listens to a review of this project right now (PROTOCOL §7 presence). */
+  const listeningIn = async (projectReal: string): Promise<boolean> => {
+    if (!opts.registry) return false;
+    const t = Date.now(); // file mtimes are on the real clock, not the test clock
+    let seen = 0;
+    for (const e of opts.registry.list()) {
+      const dir = await fsp.realpath(e.reviewDir).catch(() => null);
+      if (!dir || !dir.startsWith(projectReal + path.sep)) continue;
+      if (await hasLiveListener(dir, t).catch(() => false)) return true;
+      if (++seen >= MAX_LISTENING_REVIEWS) break;
+    }
+    return false;
+  };
+
   app.post(
     "/api/project/requests",
     guard("request.create"),
@@ -534,6 +569,40 @@ export function mountRequestRoutes(app: Express, opts: RequestRoutesOptions): vo
     async_(async (req, res) => {
       const b = Body.safeParse(req.body);
       if (!b.success) return sendError(res, 400, "invalid_request", firstIssue(b.error));
+      // BL-114: a replayed key answers the request it made (waiting for it when it is still being written)
+      let made: { key: string; view: Promise<AgentRequestView | null>; settle: (v: AgentRequestView | null) => void } | null = null;
+      if (b.data.idempotencyKey) {
+        const t = now().getTime();
+        idemSweep(t);
+        const key = `${rateKey(req, res)}|${b.data.path}|${b.data.idempotencyKey}`;
+        const hit = idem.get(key);
+        if (hit) {
+          const prior = await hit.view;
+          if (prior) {
+            res.setHeader("Idempotent-Replay", "true");
+            return res.status(200).json(prior);
+          }
+        }
+        let settle: (v: AgentRequestView | null) => void = () => {};
+        const view = new Promise<AgentRequestView | null>((r) => { settle = r; });
+        made = { key, view, settle };
+        idem.set(key, { at: t, view });
+      }
+      try {
+        return await createRequest(req, res, b.data, made);
+      } finally {
+        // any answer that is not a new request frees the key: the next try writes one
+        if (made) {
+          const m = made;
+          m.settle(null);
+          void m.view.then((v) => { if (!v && idem.get(m.key)?.view === m.view) idem.delete(m.key); });
+        }
+      }
+    }),
+  );
+
+  async function createRequest(req: Request, res: Response, data: z.infer<typeof Body>, made: { settle: (v: AgentRequestView | null) => void } | null): Promise<unknown> {
+      const b = { data };
       const text = checkRequestText(b.data.text);
       if (!text.ok) return sendError(res, 400, text.reason.includes("KB") ? "too_large" : "invalid_request", text.reason);
       // BL-101: the structured ask. Only for generate | redo | variants; its kind is the request's; the artifact is named
@@ -622,9 +691,9 @@ export function mountRequestRoutes(app: Express, opts: RequestRoutesOptions): vo
         note: null,
         agent: null,
       };
-      res.status(201).json(view);
-    }),
-  );
+      made?.settle(view);
+      return res.status(201).json(view);
+  }
 
   app.get(
     "/api/project/requests",
@@ -635,7 +704,7 @@ export function mountRequestRoutes(app: Express, opts: RequestRoutesOptions): vo
       const projectReal = await fsp.realpath(found.abs);
       const rel = dirOf(found.dp);
       const lex = checkRelPath(rel);
-      const out: AgentRequestsResponse = { path: found.dp.path, dir: lex.ok ? lex.rel : rel, requests: [], truncated: false };
+      const out: AgentRequestsResponse = { path: found.dp.path, dir: lex.ok ? lex.rel : rel, requests: [], truncated: false, listening: await listeningIn(projectReal) };
       if (!lex.ok) return res.json(out);
       let dir: string | null;
       try {

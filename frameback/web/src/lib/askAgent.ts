@@ -114,3 +114,21 @@ export function askLabel(r: CommentRequest): string {
   if (r.kind === "generate") return `generate${art}`;
   return `redo${art} ${r.from === "scratch" ? "from scratch" : `on top of ${r.basedOn ?? "?"}`}`;
 }
+
+/** BL-114: a request's title where it was made, in words ("Generate cover 9:16", "3 variants of thumb 16:9"). */
+export function askTitle(r: CommentRequest | null | undefined): string {
+  if (!r) return "Request";
+  const art = r.artifact ? artifactName(r.artifact) : "the asset";
+  if (r.kind === "generate") return `Generate ${art}`;
+  if (r.kind === "variants") return `${r.count} ${r.count === 1 ? "variant" : "variants"} of ${art}${r.basedOn ? ` (on ${r.basedOn.match(/_([a-z])_v\d+$/)?.[1]?.toUpperCase() ?? r.basedOn})` : ""}`;
+  if (r.kind === "redo") return `Redo ${art}${r.from === "scratch" ? " from scratch" : ""}`;
+  return `Cover ${art}`;
+}
+
+/** BL-114: what the card lists: its request files, plus the ones just sent that the shared poll has not brought yet. */
+export function withJustSent(files: AgentRequestView[], sent: AgentRequestView[], piece: string, artifact: AskArtifact, max = 5): AgentRequestView[] {
+  const listed = fileAsks(files, piece, artifact, max);
+  const ids = new Set(files.map((r) => r.id));
+  const extra = sent.filter((r) => !ids.has(r.id) && r.asset?.artifact === artifact && r.pieces.includes(piece));
+  return [...extra, ...listed].slice(0, max);
+}
