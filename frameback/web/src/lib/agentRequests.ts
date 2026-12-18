@@ -123,6 +123,9 @@ export function requestsChip(s: AgentRequestsSummary | undefined, seen: string |
   return null;
 }
 
+/** File mtimes may trail the Done sidecar a little (copy, sync): accepted up to this much after it. */
+export const DELIVERY_SLACK_MS = 2 * 60_000;
+
 export interface Delivery {
   /** "v01 · reel", "Cover 9:16 v03 · reel" */
   label: string;
@@ -134,14 +137,21 @@ const ARTIFACT_LABEL: Record<string, string> = { "cover-9x16": "Cover 9:16", "co
 
 /**
  * BL-112: what a `done` request delivered, inferred from the project (never from the note): for an asset request, the
- * newest file of that artifact of its piece written after the request; otherwise the newest video version of its pieces
- * written after the request. null when it cannot be told (no pieces, no time, nothing newer).
+ * newest file of that artifact of its piece written in the request's window; otherwise the newest video version of its
+ * pieces written in that window. The window runs from the request's creation to when it became Done (`changedAt`, plus
+ * DELIVERY_SLACK_MS). null when it cannot be told (no pieces, no times, nothing in the window).
  */
 export function deliveryOf(r: AgentRequestView, pieces: PieceSummary[] | undefined, routes: { review: (piece: string, version: number | null) => string; publish: (piece: string) => string }): Delivery | null {
   if (r.state !== "done" || !pieces || r.pieces.length === 0) return null;
   const since = r.created ? Date.parse(r.created) : NaN;
-  if (!Number.isFinite(since)) return null;
-  const after = (f: FileEntry) => f.type === "file" && !!f.mtime && Date.parse(f.mtime) >= since && !!f.asset && !f.asset.sidecar && !f.asset.final;
+  const at = changedAt(r);
+  const until = at ? Date.parse(at) + DELIVERY_SLACK_MS : NaN;
+  if (!Number.isFinite(since) || !Number.isFinite(until)) return null;
+  // written after the request and no later than it became Done (later versions answer other requests)
+  const after = (f: FileEntry) => {
+    const t = f.mtime ? Date.parse(f.mtime) : NaN;
+    return f.type === "file" && t >= since && t <= until && !!f.asset && !f.asset.sidecar && !f.asset.final;
+  };
   const newest = (a: FileEntry, b: FileEntry) => (b.asset!.version ?? 0) - (a.asset!.version ?? 0) || Date.parse(b.mtime!) - Date.parse(a.mtime!);
   const artifact = r.asset?.artifact;
   if (artifact) {

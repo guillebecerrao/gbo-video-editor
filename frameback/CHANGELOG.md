@@ -9,7 +9,7 @@ versioning follows [SemVer](https://semver.org/).
 
 - Agent requests are easy to find (BL-112): a **Requests** section in every project (rail, bottom bar, `g 4`) lists
   each request with its state (Pending / Taken / Done / Declined), the agent's note and a link to what was delivered
-  (the newest video version of its pieces written after the request, or the asset it asked for). A strip on every
+  (the newest video version of its pieces written between the request and its Done, or the asset it asked for). A strip on every
   section shows what is open and turns into a **Done** notice with the note when a request finishes; the Home card shows
   "Agent: done" or the open requests. "Seen" is a per-device marker in the browser's storage. Additive, read-only
   fields for the owner: `ProjectSummary.requests` and `AgentRequestView.stateChangedAt` (PROTOCOL §11.2).

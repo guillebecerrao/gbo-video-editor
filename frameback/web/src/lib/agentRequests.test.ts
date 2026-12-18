@@ -84,7 +84,7 @@ describe("BL-112 · state at a glance", () => {
       { artifact: "video", final: null, current: [file("entregas/reel/x_reel_v02.mp4", 2, "2026-12-18T11:00:00Z")], previous: [file("entregas/reel/x_reel_v01.mp4", 1, "2026-12-17T09:00:00Z")] },
       { artifact: "cover-9x16", final: null, current: [file("entregas/reel/x_reel_cover-9x16_v03.jpg", 3, "2026-12-18T11:10:00Z", { artifact: "cover-9x16", mediaKind: "image", ext: "jpg" })], previous: [] },
     ] }];
-    const done = req({ state: "done", kind: "first-version", pieces: ["reel"], created: "2026-12-18T10:00:00Z" });
+    const done = req({ state: "done", kind: "first-version", pieces: ["reel"], created: "2026-12-18T10:00:00Z", stateChangedAt: "2026-12-18T11:20:00Z" });
     expect(deliveryOf(done, pieces, routes)).toEqual({ label: "v02 · reel", href: "/review/reel?v=2" });
     // the only video is older than the request: no link
     expect(deliveryOf({ ...done, created: "2026-12-18T11:30:00Z" }, pieces, routes)).toBeNull();
@@ -95,7 +95,23 @@ describe("BL-112 · state at a glance", () => {
     expect(deliveryOf({ ...done, pieces: [] }, pieces, routes)).toBeNull();
     expect(deliveryOf({ ...done, state: "picked" }, pieces, routes)).toBeNull();
     expect(deliveryOf({ ...done, created: null }, pieces, routes)).toBeNull();
+    expect(deliveryOf({ ...done, stateChangedAt: null, stateAt: null }, pieces, routes)).toBeNull();
     expect(deliveryOf({ ...done, pieces: ["yt"] }, pieces, routes)).toBeNull();
     expect(deliveryOf(done, undefined, routes)).toBeNull();
+  });
+
+  it("delivery: only versions written between the request and its Done (+2 min); later versions answer other requests", () => {
+    const v = (n: number, mtime: string) => file(`entregas/reel/x_reel_v0${n}.mp4`, n, mtime);
+    const pieces: PieceSummary[] = [{ id: "reel", format: "reel", declared: true, artifacts: [
+      { artifact: "video", final: null, current: [v(3, "2026-12-18T15:00:00Z")], previous: [v(1, "2026-12-18T10:30:00Z"), v(2, "2026-12-18T13:00:00Z")] },
+    ] }];
+    // request t0, v01 t1, done t2, then v02 and v03
+    const done = req({ state: "done", kind: "first-version", pieces: ["reel"], created: "2026-12-18T10:00:00Z", stateChangedAt: "2026-12-18T10:35:00Z" });
+    expect(deliveryOf(done, pieces, routes)).toEqual({ label: "v01 · reel", href: "/review/reel?v=1" });
+    // the file written just after the sidecar (within 2 min) still counts; beyond that it does not
+    expect(deliveryOf({ ...done, stateChangedAt: "2026-12-18T10:28:30Z" }, pieces, routes)?.label).toBe("v01 · reel");
+    expect(deliveryOf({ ...done, stateChangedAt: "2026-12-18T10:27:00Z" }, pieces, routes)).toBeNull();
+    // without the sidecar's mtime, the agent's `at` bounds the window
+    expect(deliveryOf({ ...done, stateChangedAt: null, stateAt: "2026-12-18T10:35:00Z" }, pieces, routes)?.label).toBe("v01 · reel");
   });
 });
