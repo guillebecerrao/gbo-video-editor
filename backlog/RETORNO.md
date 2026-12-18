@@ -13,7 +13,7 @@ Regla del perfil: a Guillermo se le explica con contexto, no en clave.
 - BL-099 Frameback como servicio · BL-100 Process review tras aprobar la final · BL-101 pedir assets desde Publish (con el retrabajo de baseVideo con versión) · BL-107 aprobar como final (la final sale del puntero) · BL-108 carpetas fantasma de watch · BL-104/105 carpetas de assets, layout plano antiguo leído, cover como primer frame (lado Frameback; la regla por relación de aspecto incluye el 4:5).
 
 ## Contrato con gbo-video (video-method)
-- BL-104/105 ya está en main (cf7bc6c) y se le avisó a video-method. Ellos mergean su PR #11 (release/0.7.0) con la elección de cover por relación de aspecto con 4:5 cuando Guillermo lo confirme.
+- gbo-video 0.7.0 ya está en su main y en GitHub (PR #11, ead10d1): `publicacion/` y cover como primer frame con elección por relación de aspecto (9:16, 16:9 y 4:5). Es la skill viva. Suman «una base por pieza» a su BL-011 (deliver.py avisa si un asset tiene otra base).
 - BL-109: el ratio va en el nombre del video (reglas acordadas en el ítem; en gbo-video es su BL-011). Aprobado, sin arrancar.
 
 ## Próximo (cuando haya capacidad)
