@@ -472,6 +472,10 @@ export interface ProjectReviewInfo {
   state: Review["state"];
   /** live comments, and those still open (human status open|reopened) */
   counts: { total: number; open: number };
+  /** BL-107: this version IS the piece's current final (only the manifest pointer's `from` decides) */
+  isFinal?: boolean;
+  /** BL-107: history: it was approved as final at some point (review.json); may no longer be the final */
+  approvedFinal?: boolean;
 }
 
 export interface ProjectDetail {
@@ -508,7 +512,7 @@ export interface ReviewableVideo {
   /** registered review id (open with `?r=`), null when it has to be opened first */
   rid: string | null;
   /** the existing review, null for a video without one */
-  review: { state: Review["state"]; round: number; counts: { total: number; open: number } } | null;
+  review: { state: Review["state"]; round: number; counts: { total: number; open: number }; approvedFinal?: boolean; isFinal?: boolean } | null;
   /** the review exists but its video is gone */
   missing: boolean;
   /** it can be opened from the UI (rid set, or open-review accepts the file) */

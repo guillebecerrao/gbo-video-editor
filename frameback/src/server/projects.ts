@@ -269,6 +269,7 @@ interface ReviewFacts {
   open: number;
   state: ReviewInfoState;
   round: number;
+  approvedFinal: boolean;
   /** base name of the video the review points at (`review.json` → video.file) */
   videoName: string;
 }
@@ -291,7 +292,7 @@ class ReviewFactsCache {
     let facts: ReviewFacts | null = null;
     try {
       const [review, comments] = await Promise.all([readReview(reviewDir), listComments(reviewDir)]);
-      facts = { state: review.state, round: review.round, videoName: path.posix.basename(review.video.file.split("\\").join("/")), total: comments.length, open: comments.filter((c) => c.human.status === "open" || c.human.status === "reopened").length };
+      facts = { state: review.state, round: review.round, approvedFinal: !!review.approvedFinal, videoName: path.posix.basename(review.video.file.split("\\").join("/")), total: comments.length, open: comments.filter((c) => c.human.status === "open" || c.human.status === "reopened").length };
     } catch {
       facts = null;
     }
@@ -501,7 +502,7 @@ async function listReviewables(
       // BL-090: a free (legacy) name in a piece folder belongs to that folder's piece
       piece: asset?.piece ?? locateShowcaseDir(dir, dp.layout)?.piece ?? null,
       rid,
-      review: info ? { state: info.state, round: info.round, counts: { total: info.total, open: info.open } } : null,
+      review: info ? { state: info.state, round: info.round, counts: { total: info.total, open: info.open }, approvedFinal: info.approvedFinal } : null,
       missing: r.missing,
       openable: !r.missing && (rid !== null || isReviewableVideo(rel, opts) || isReviewableAsset(rel, opts)),
       activityAt: iso(sortMs || null),
@@ -593,9 +594,12 @@ async function detail(
   });
 
   const reviewables = await listReviewables(projectAbs, dp, scan, registry, facts);
+  // BL-107: "is the final" comes ONLY from the current pointer's `from` (the review mark is history); read-only
+  const approvedFroms = new Set(pieces.flatMap((p) => p.artifacts.map((a) => a.final?.from).filter((f): f is string => !!f)));
+  for (const r of reviewables) if (r.review) r.review.isFinal = approvedFroms.has(r.file);
   const reviews: ProjectReviewInfo[] = reviewables
     .filter((r) => r.review && !r.missing)
-    .map((r) => ({ file: r.file, rid: r.rid, state: r.review!.state, counts: r.review!.counts }));
+    .map((r) => ({ file: r.file, rid: r.rid, state: r.review!.state, counts: r.review!.counts, approvedFinal: !!r.review!.approvedFinal, isFinal: !!r.review!.isFinal }));
 
   return { project, layout: dp.layout ?? DEFAULT_LAYOUT, manifest: dp.manifest, pieces, unclassified, reviews, reviewables };
 }

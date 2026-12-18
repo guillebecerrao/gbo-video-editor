@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Guillermo"
 padre: EP-004
-estado: aprobado
+estado: en-curso
 creado: 2026-12-17
 actualizado: 2026-12-17
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -14,7 +14,7 @@ riesgo: null          # bajo | medio | alto
 puntaje: null
 toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: []
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "bl104", worktree: "../gbo-video-editor-bl104", rama: "feat/bl-104-105-assets-carpetas-portada"}
 lote: null
 trazabilidad: {objetivo: null, origen: "pedido de Guillermo 2026-12-17: los archivos de covers y thumbs quedan desordenados", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -24,6 +24,7 @@ resultado: {senal: null, revisar: null, observado: null, experimento: null}   # 
 historial:
   - {estado: propuesto, fecha: 2026-12-17T23:28}
   - {estado: aprobado, fecha: 2026-12-17T23:34, por: "Guillermo"}
+  - {estado: en-curso, fecha: 2026-12-17T23:34}
 ---
 
 ## Problema / intención
@@ -61,3 +62,4 @@ Mover archivos sin confirmación (Frameback nunca mueve por su cuenta).
 - 2026-12-17 — creado (pedido de Guillermo 2026-12-17: los archivos de covers y thumbs quedan desordenados).
 - 2026-12-17 — aprobado por Guillermo.
 - 2026-12-17 — implementado en `feat/bl-104-105-assets-carpetas-portada` (Frameback): PROTOCOL §9.2/9.4/9.9/10.1, clasificación, Archivos, Publish, finales, cadena y pedidos; contrato con gbo-video: archivo espejo en `anteriores/publicacion/<artifact>/`, reviews junto a los archivos, solo Frameback escribe `final/`.
+- 2026-12-17 — contrato acordado con gbo-video (su BL-009): archivado en `anteriores/publicacion/<artefacto>/`; revisiones de assets en `publicacion/<artefacto>/review/<stem>/`; `final/` lo escribe solo Frameback; los nombres no cambian, solo las rutas. gbo-video 0.6.0 (BL-004 y BL-005) ya está en su main, 8c221c1, publicado en GitHub.

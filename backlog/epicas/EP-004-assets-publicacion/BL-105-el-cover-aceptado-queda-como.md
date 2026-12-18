@@ -5,25 +5,26 @@ tipo: historia
 via: evidencia
 acepta: "Guillermo"
 padre: EP-004
-estado: aprobado
+estado: en-curso
 creado: 2026-12-17
-actualizado: 2026-12-17
+actualizado: 2026-12-18
 valor: {estrategico: null, urgencia: null, habilita: null}
 tamano: null          # XS | S | M | L
 riesgo: null          # bajo | medio | alto
 puntaje: null
 toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: []
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "bl104", worktree: "../gbo-video-editor-bl104", rama: "feat/bl-104-105-assets-carpetas-portada"}
 lote: null
 trazabilidad: {objetivo: null, origen: "pedido de Guillermo 2026-12-17: no tener que mandar el cover aparte al publicar", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
-retrabajos: 0
+retrabajos: 1
 prs: []
 release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: propuesto, fecha: 2026-12-17T23:28}
   - {estado: aprobado, fecha: 2026-12-17T23:34, por: "Guillermo"}
+  - {estado: en-curso, fecha: 2026-12-17T23:34}
 ---
 
 ## Problema / intención
@@ -52,3 +53,8 @@ Que Frameback renderice (lo hace gbo-video).
 - 2026-12-17 — creado (pedido de Guillermo 2026-12-17: no tener que mandar el cover aparte al publicar).
 - 2026-12-17 — aprobado por Guillermo con esas decisiones.
 - 2026-12-17 — implementado (lado Frameback) en `feat/bl-104-105-assets-carpetas-portada`: PROTOCOL §6, §7, §10.5, §10.10; comentario general `request.kind: "cover"` en la review del video vigente (también «sin cover»); Process review reactivado en una versión aprobada; invitación en Publish y en la review; el probe ignora `attached_pic`; remap con `coverFrames`. Pendiente: render en gbo-video.
+- 2026-12-17 — contrato acordado con gbo-video (su BL-010): sidecars en tiempo del archivo, con `coverFrames` (1 por defecto, configurable); cover art opcional y activado por defecto (attached_pic; Frameback usa el primer stream de video que no sea attached_pic); `cover: <stem completo>` en el sidecar del video; el cambio de cover llega como comentario general con `request: {kind: cover, basedOn: <stem>|null}`, y existe la opción «sin cover». A avisarle a Guillermo: un frame se nota como destello, y las redes ignoran el cover art del MP4.
+- 2026-12-17 — primera entrega (98bff99, 83b44eb). Ajustes del orquestador, en línea con lo que decidió Guillermo: (1) el cover que lleva cada video se elige por su relación de aspecto (9:16 → cover-9x16, 16:9 → thumb-16x9, 4:5 → cover-4x5), no por el nombre de la pieza; (2) un cambio de cover mientras la revisión se está procesando queda pendiente y entra solo como comentario en la ronda siguiente, en vez de rechazarse (409).
+- 2026-12-17 — Guillermo confirma: el cover 4:5 va como primer frame en videos 4:5. Regla: la portada se elige por la relación de aspecto del video (9:16 → cover-9x16, 16:9 → thumb-16x9, 4:5 → cover-4x5). Pide además que la relación de aspecto sea explícita en los nombres, porque reel/feed son funcionales y no un formato (→ BL-109).
+- 2026-12-17 — revisión de gbo-video del borrador (para el retrabajo, junto con la revisión de seguridad): (1) en §10.10, en kind cover, falta cover-4x5 en basedOn; (2) también falta en «Approve as final»; (3) aclarar que request.artifact sale de la relación de aspecto del video vigente y que, si el cambio en cola se descarta por cambio de ratio, el descarte se ve en la UI; (5) una línea en §7: con cortes que traen tiempo de fuente, el corrimiento por coverFrames ya está absorbido, para no aplicarlo dos veces.
+- 2026-12-18 — retrabajo 1: revisión de seguridad: D1 se registra un cambio de cover aunque el video ya lleve ese cover (y se repite con la reaprobación no-op de BL-107); D2 .frameback como symlink da 500; D3 un pendiente corrupto o >64 KB se pierde sin aviso; D4 piece sin validar al inicio; más dos menciones que omiten el 4:5 (PROTOCOL:1318, schema.ts:406) y los puntos 1, 2, 3 y 5 de gbo-video

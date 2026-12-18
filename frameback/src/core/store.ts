@@ -31,6 +31,7 @@ import {
   type Actor,
   type AgentStatus,
   type EventType,
+  EVENT_TYPES,
   type HumanStatus,
   type ReviewState,
   type ScriptStatus,
@@ -227,6 +228,8 @@ async function lastSeqFromLog(reviewDir: string): Promise<number> {
 }
 
 /** Events with seq > sinceSeq. Only complete (newline-terminated) lines are returned. */
+const warnedUnknownEvents = new Set<string>();
+
 export async function readEvents(reviewDir: string, sinceSeq = 0): Promise<Event[]> {
   let raw: string;
   try {
@@ -241,6 +244,14 @@ export async function readEvents(reviewDir: string, sinceSeq = 0): Promise<Event
     if (!line.trim()) continue;
     try {
       const ev = JSON.parse(line) as Event;
+      // forward compatibility: an event type this version does not know (added later) is skipped, one warning per file
+      if (!(EVENT_TYPES as readonly string[]).includes(ev.type)) {
+        if (!warnedUnknownEvents.has(reviewDir)) {
+          warnedUnknownEvents.add(reviewDir);
+          console.warn(`frameback: ignoring unknown event type '${String(ev.type)}' in ${p.events(reviewDir)}`);
+        }
+        continue;
+      }
       if (ev.seq > sinceSeq) out.push(ev);
     } catch {
       /* skip corrupt line */
@@ -579,6 +590,39 @@ export async function setReviewState(
       type: "review.state", review: r.id, actor: opts.actor ?? "agent", data: { state, nextVideo: next.nextVideo ?? null },
     });
     return next;
+  });
+}
+
+/**
+ * BL-107: record on the review that its version was approved as final (`approvedFinal` in review.json + a
+ * `review.final_approved` event), under the review lock. Returns `undo`, which puts the three files back exactly as
+ * they were (approving as final calls it when a later step fails: no half state). The review state is not changed.
+ */
+export async function markApprovedFinal(reviewDir: string, final: { at: string; file: string; principal?: string }): Promise<{ review: Review; undo: () => Promise<void> }> {
+  return withLock(reviewDir, async () => {
+    const reviewFile = p.review(reviewDir);
+    const seqFile = path.join(reviewDir, SEQ_FILE);
+    const before = await fs.readFile(reviewFile, "utf8");
+    const seqBefore = await fs.readFile(seqFile, "utf8").catch(() => null);
+    const eventsSize = await fs.stat(p.events(reviewDir)).then((s) => s.size).catch(() => null);
+    const r = Review.parse(JSON.parse(before));
+    const next: Review = { ...r, approvedFinal: { at: final.at, file: final.file }, updatedAt: now() };
+    await atomicWriteJson(reviewFile, next);
+    try {
+      await appendEventLocked(reviewDir, { type: "review.final_approved", review: r.id, actor: "human", data: { file: final.file, at: final.at, state: r.state } });
+    } catch (e) {
+      await atomicWrite(reviewFile, before).catch(() => undefined);
+      throw e;
+    }
+    const undo = () =>
+      withLock(reviewDir, async () => {
+        await atomicWrite(reviewFile, before);
+        if (eventsSize === null) await fs.rm(p.events(reviewDir), { force: true });
+        else await fs.truncate(p.events(reviewDir), eventsSize);
+        if (seqBefore === null) await fs.rm(seqFile, { force: true });
+        else await atomicWrite(seqFile, seqBefore);
+      });
+    return { review: next, undo };
   });
 }
 

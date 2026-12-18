@@ -1479,6 +1479,7 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .final-dialog .ok-box { padding: 10px 12px; border-radius: 8px; background: rgba(76, 195, 138, 0.1); border: 1px solid rgba(76, 195, 138, 0.45); color: var(--ok); }
 .topbar .btn.big { white-space: nowrap; }
 .btn.approve-final { flex: none; }
+.approved-final-note { flex: none; font-size: 13px; opacity: 0.75; padding: 0 8px; }
 .files-btn--final { border-color: rgba(76, 195, 138, 0.6); color: var(--ok); }
 .files-btn--final:disabled { opacity: 0.55; color: var(--text-3); border-color: var(--line-2); }
 .files-hint--muted { color: var(--text-3); }
