@@ -1,0 +1,50 @@
+---
+id: BL-099
+titulo: "Frameback como servicio del usuario (frameback service install/uninstall/status), opcional"
+tipo: historia
+via: apuesta
+acepta: "Guillermo"
+padre: EP-007
+estado: aprobado
+creado: 2026-12-17
+actualizado: 2026-12-17
+valor: {estrategico: null, urgencia: null, habilita: null}
+tamano: S             # XS | S | M | L
+riesgo: medio         # bajo | medio | alto
+puntaje: null
+toca: ["frameback/src/cli/service.ts", "frameback/src/cli/service.test.ts", "frameback/src/cli/index.ts", "frameback/README.md", "frameback/SECURITY.md"] # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+depende_de: []
+asignacion: {carril: null, agente: null, worktree: null, rama: null}
+lote: null
+trazabilidad: {objetivo: null, origen: "pedido de Guillermo 2026-12-17: funcionalidad pública opcional", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
+retrabajos: 0
+prs: []
+release: null
+resultado: {senal: "Guillermo cierra todas las sesiones de Claude (y reinicia el Mac) y sigue entrando a Frameback desde el iPhone", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+historial:
+  - {estado: aprobado, fecha: 2026-12-17T22:48}
+---
+
+## Problema / intención
+Hoy Frameback corre colgado de una terminal o de una sesión de Claude: si se cierra, el teléfono pierde el acceso. Para trabajar remoto tiene que quedar corriendo solo. Funcionalidad pública y opcional (EP-007 parte 1), no una configuración de este Mac.
+
+## Resultado esperado
+Un comando deja Frameback como servicio del usuario, que arranca al iniciar sesión y se reinicia si se cae; otro lo quita sin dejar rastro.
+
+## Criterios de aceptación
+
+- [ ] `frameback service install --root <dir> [--share tailscale|lan] [--port n]` registra un servicio de usuario (launchd `~/Library/LaunchAgents` en macOS; `systemd --user` en Linux; otros SO → mensaje claro, sin instalar nada) con rutas absolutas al binario de node y de frameback, y lo arranca.
+- [ ] `frameback service status` dice si está instalado y corriendo, con puerto, raíz y dónde están los logs. `frameback service uninstall` lo detiene y borra el archivo del servicio; no toca dispositivos emparejados ni datos.
+- [ ] Nada se instala sin el comando explícito; `install` repetido actualiza en vez de duplicar; sin root/sudo.
+- [ ] El servicio no imprime el link de dueño en un log legible por otros (logs `0600`); se entra con dispositivos emparejados.
+- [ ] Si `--share tailscale` y Tailscale no está activo al arrancar, el servicio reintenta en vez de quedar caído o abrirse a la LAN.
+- [ ] README (inglés) con sección «Run as a service» y SECURITY.md actualizado; tests unitarios del archivo de servicio generado; prueba real en este Mac: cerrar sesiones de Claude y entrar desde el iPhone.
+
+## Fuera de alcance
+El despachador de sesiones (resto de EP-007). Windows.
+
+## Preguntas abiertas
+
+## Registro
+
+- 2026-12-17 — creado (pedido de Guillermo 2026-12-17: funcionalidad pública opcional).
