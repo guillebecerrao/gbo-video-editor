@@ -40,6 +40,7 @@ historial:
 ## Registro
 
 - 2026-12-18 — creado (Guillermo vía sesión gbo-video, 2026-12-18: primer caso real multicámara).
+- 2026-12-18 — construido en feat/bl118-multicam: contrato PROTOCOL §6.1 (`multicam` opcional, `at` sobre el reloj de los cortes o `segments`, audio con `peaks` en tiempo de archivo, inline o `peaks.file`, `kind: screen` con `owner`), rutas de solo lectura (carriles, onda por hablante, medios con Range, tiras de miniaturas ffmpeg en caché) y carriles en el timeline (escritorio y teléfono). Validado contra el sidecar real en solo lectura; tests unitarios, de integración y WebKit (escritorio e iPhone 13) en verde.
 
 ## Contexto
 Primer caso real: una conversación de 100 min entre dos personas, con varias grabaciones por persona (reconexiones) y una pantalla compartida. Hoy el timeline muestra un solo carril «Audio» con la mezcla del entregable, sin el video ni el audio de cada persona. Guillermo lo quiere resuelto como funcionalidad (feature y código), no como parche del agente.

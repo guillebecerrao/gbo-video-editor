@@ -6,6 +6,8 @@ export * from "./remap.js";
 export * from "./script.js";
 export * from "./script-source.js";
 export * from "./probe.js";
+export * from "./multicam-schema.js";
+export * from "./multicam.js";
 export * from "./export.js";
 export { VERSION } from "./version.js";
 export * from "./script-read.js";

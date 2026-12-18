@@ -97,6 +97,7 @@ import { applyQueuedCover, mountCoverRoutes, recordCoverChange } from "./cover.j
 import { mountUploadRoutes, type UploadOptions } from "./uploads.js";
 import { mountContextRoutes } from "./context.js";
 import { streamEvents } from "./sse.js";
+import { mountMulticamRoutes, withoutPeakData } from "./multicam.js";
 import { AssetHttpError, assertFitsSubject, assetVersions, buildAssetView, isAssetReview, mountAssetRoutes } from "./assets.js";
 
 /**
@@ -129,6 +130,8 @@ async function assertRequestPointers(index: ProjectIndex | null, reviewDir: stri
 
 export interface AppOptions {
   registry: Registry;
+  /** BL-118: where multicam / filmstrip thumbnail strips are cached (default `<FRAMEBACK_HOME>/cache/thumbs`) */
+  thumbCacheDir?: string;
   /** directory with the built web UI (index.html + assets); undefined => a "build the UI" notice page */
   webDir?: string;
   /** dev mode: the Vite dev server proxies to us, so accept its localhost origin */
@@ -417,7 +420,7 @@ export function createApp(opts: AppOptions): express.Express {
     const scope = scopeOf(res);
     const [review, timeline, script, comments, seq] = await Promise.all([
       readReview(entry.reviewDir),
-      readTimeline(entry.reviewDir),
+      readTimeline(entry.reviewDir).then(withoutPeakData),
       readScript(entry.reviewDir),
       listComments(entry.reviewDir),
       lastSeq(entry.reviewDir),
@@ -467,7 +470,7 @@ export function createApp(opts: AppOptions): express.Express {
   }));
 
   app.get("/api/reviews/:rid/timeline", route(async (req, res) => {
-    res.json(await readTimeline(entryOf(req).reviewDir));
+    res.json(withoutPeakData(await readTimeline(entryOf(req).reviewDir)));
   }));
 
   app.post("/api/reviews/:rid/submit", route(async (req, res) => {
@@ -674,6 +677,7 @@ export function createApp(opts: AppOptions): express.Express {
     },
   });
   mountCoverRoutes(app, { index, registry });
+  mountMulticamRoutes(app, { entryOf, cacheDir: opts.thumbCacheDir ?? path.join(framebackHome(), "cache", "thumbs") });
   mountPackageRoutes(app, { index, registry });
   mountPackageRoutes(app, { index, registry });
   mountAdoptRoutes(app, { index, registry });

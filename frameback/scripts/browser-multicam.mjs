@@ -1,0 +1,261 @@
+#!/usr/bin/env node
+/**
+ * Browser check for the multicam lanes (BL-118), in WebKit with a desktop and an iPhone 13 viewport, at real scale:
+ * a synthetic 104-minute, two-speaker conversation made with ffmpeg test sources (one speaker in three takes, one of them
+ * a short take no cut uses; the other in two takes with a ~175 s gap; a screen share lane; 104 cuts; peaks at 20/s).
+ * Not part of `npm test`: it needs Playwright and ffmpeg. Install Playwright in a throwaway folder:
+ *
+ *   npm run build
+ *   (mkdir -p /tmp/fb-pw && cd /tmp/fb-pw && npm init -y >/dev/null && npm i playwright && npx playwright install webkit)
+ *   PLAYWRIGHT_DIR=/tmp/fb-pw node scripts/browser-multicam.mjs
+ *
+ * Checks: lanes appear only with multicam data (the plain review keeps its single Audio lane); thumbnails load and gaps
+ * show; waveforms are drawn; lanes fold and stay folded after a reload; long labels truncate on the phone; the bundle
+ * stays small (no peaks arrays); frame rate while scrolling (desktop) and playing (phone). Exits 0 on PASS, 1 on FAIL.
+ */
+import { spawn, execFile } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile, copyFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+
+const run = promisify(execFile);
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const cli = path.join(root, "dist/cli/index.js");
+const pwDir = process.env.PLAYWRIGHT_DIR;
+if (!pwDir) {
+  console.error("Set PLAYWRIGHT_DIR to a folder where `playwright` is installed (see the header of this script).");
+  process.exit(1);
+}
+const { webkit, devices } = createRequire(path.join(path.resolve(pwDir), "package.json"))("playwright");
+const ffmpeg = process.env.FFMPEG || "ffmpeg";
+
+const freePort = () => new Promise((resolve, reject) => {
+  const s = net.createServer();
+  s.once("error", reject);
+  s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => resolve(port)); });
+});
+
+let failed = 0;
+function check(name, ok, detail = "") {
+  console.log(`${ok ? "  ok  " : " FAIL "} ${name}${detail ? ` -- ${detail}` : ""}`);
+  if (!ok) failed++;
+}
+
+/** A tiny test-pattern video with a tone (2 fps, a keyframe every 10 s): cheap to make even at 100 minutes. */
+const makeVideo = (file, seconds, freq) => run(ffmpeg, [
+  "-v", "error", "-y", "-f", "lavfi", "-i", `testsrc2=size=320x180:rate=2:duration=${seconds}`,
+  "-f", "lavfi", "-i", `sine=frequency=${freq}:sample_rate=8000:duration=${seconds}`,
+  "-pix_fmt", "yuv420p", "-c:v", "libx264", "-preset", "ultrafast", "-g", "20", "-c:a", "aac", "-b:a", "32k", "-shortest", file,
+], { maxBuffer: 1 << 20 });
+
+const DUR = 6240; // 104 min on the recording clock
+const tmp = await mkdtemp(path.join(os.tmpdir(), "frameback-multicam-"));
+const proj = path.join(tmp, "project");
+await mkdir(path.join(proj, "raw"), { recursive: true });
+console.log("making the synthetic project (ffmpeg)…");
+const t0 = Date.now();
+await Promise.all([
+  makeVideo(path.join(proj, "talk_v1.mp4"), 6000, 330),
+  makeVideo(path.join(proj, "raw", "host_take-1.mp4"), 4400, 440),
+  makeVideo(path.join(proj, "raw", "host_take-2.mp4"), 65, 440),
+  makeVideo(path.join(proj, "raw", "host_take-3.mp4"), 1700, 440),
+  makeVideo(path.join(proj, "raw", "guest_take-1.mp4"), 2940, 660),
+  makeVideo(path.join(proj, "raw", "guest_take-2.mp4"), 3100, 660),
+  makeVideo(path.join(proj, "raw", "screen.mp4"), 410, 220),
+]);
+console.log(`  made in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+
+// 104 cuts of ~57.7 s each on the recording clock (a 2.3 s jump between cuts)
+const cuts = Array.from({ length: 104 }, (_, i) => {
+  const len = 6000 / 104;
+  const at = i * (DUR / 104);
+  const src = at >= 4380 ? at + 130 : at; // the cuts skip clock 4380–4510, where the short host take sits
+  return { id: `range:${i}`, type: "range", start: +(i * len).toFixed(3), end: +((i + 1) * len).toFixed(3), source: { name: "session", start: +src.toFixed(3), end: +(src + len).toFixed(3) } };
+});
+const peaks = (seed) => Array.from({ length: DUR * 20 }, (_, i) => +(Math.abs(Math.sin(i / (7 + seed))) * (Math.floor(i / 200) % 3 ? 0.9 : 0.15)).toFixed(3));
+const sidecar = {
+  schemaVersion: 1, duration: 6000,
+  tracks: [
+    { id: "cuts", label: "Cuts", kind: "segments", items: cuts },
+    { id: "speaker-host", label: "Host", kind: "segments", items: [{ id: "h:0", type: "speaker", start: 0, end: 30, meta: { speaker: "host" } }] },
+    { id: "speaker-guest", label: "Guest", kind: "segments", items: [{ id: "g:0", type: "speaker", start: 30, end: 60, meta: { speaker: "guest" } }] },
+  ],
+  multicam: {
+    clock: "session",
+    speakers: [
+      { id: "host", label: "A Rather Long Full Name For The Host Of This Conversation, Second Surname", color: "blue", track: "speaker-host",
+        video: [{ file: "raw/host_take-1.mp4", at: 0, duration: 4400 }, { file: "raw/host_take-2.mp4", at: 4401, duration: 65 }, { file: "raw/host_take-3.mp4", at: 4540, duration: 1700 }],
+        audio: { at: 0, peaks: { rate: 20, data: peaks(1) } } },
+      { id: "guest", label: "Guest Speaker", color: "orange", track: "speaker-guest",
+        video: [{ file: "raw/guest_take-1.mp4", at: 0, duration: 2940 }, { file: "raw/guest_take-2.mp4", at: 3115, duration: 3100 }],
+        audio: { at: 0, peaks: { rate: 20, data: peaks(2) } } },
+      { id: "screen", label: "Screen share", kind: "screen", owner: "guest", video: [{ file: "raw/screen.mp4", at: 5008, duration: 410 }] },
+    ],
+  },
+};
+const sidecarJson = JSON.stringify(sidecar);
+await writeFile(path.join(proj, "talk_v1.timeline.json"), sidecarJson);
+console.log(`  sidecar ${(sidecarJson.length / 1e6).toFixed(2)} MB`);
+await copyFile(path.join(proj, "talk_v1.mp4"), path.join(proj, "plain_v1.mp4"));
+await writeFile(path.join(proj, "plain_v1.timeline.json"), JSON.stringify({ ...sidecar, multicam: undefined }));
+
+const port = Number(process.env.FRAMEBACK_BROWSER_PORT) || (await freePort());
+const base = `http://127.0.0.1:${port}`;
+const server = spawn(process.execPath, [cli, "serve", "--root", tmp, "--port", String(port), "--no-open"], {
+  stdio: process.env.FRAMEBACK_DEBUG ? "inherit" : "ignore", env: { ...process.env, FRAMEBACK_HOME: path.join(tmp, "home") },
+});
+const browser = await webkit.launch();
+
+/** Average frames per second over `ms` while `drive` runs (requestAnimationFrame count). */
+const SCROLL = `
+      const sc = document.querySelector(".tl-scroll");
+      const t0 = performance.now();
+      await new Promise((resolve) => {
+        const step = () => { sc.scrollLeft += 40; if (performance.now() - t0 < ms) requestAnimationFrame(step); else resolve(); };
+        requestAnimationFrame(step);
+      });`;
+const fps = (page, ms, drive) => page.evaluate(async ({ ms, drive }) => {
+  let frames = 0;
+  let worst = 0;
+  let last = performance.now();
+  let on = true;
+  const tick = (t) => { frames++; worst = Math.max(worst, t - last); last = t; if (on) requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+  const start = performance.now();
+  const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
+  await new AsyncFunction("ms", drive)(ms);
+  on = false;
+  return { fps: frames / ((performance.now() - start) / 1000), worst };
+}, { ms, drive });
+
+try {
+  for (let i = 0; ; i++) {
+    try { if ((await fetch(`${base}/api/health`)).ok) break; } catch { /* not yet */ }
+    if (i > 100) throw new Error("server did not start");
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  for (const v of ["talk_v1.mp4", "plain_v1.mp4"]) {
+    const res = await fetch(`${base}/api/reviews`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ video: path.join(proj, v) }) });
+    if (!res.ok) throw new Error(`register ${v}: ${res.status}`);
+  }
+  const bundleBytes = (await (await fetch(`${base}/api/reviews/talk_v1`)).text()).length;
+  check(`bundle without peaks arrays (${(bundleBytes / 1024).toFixed(0)} KB)`, bundleBytes < 200_000);
+  let t = performance.now();
+  const view = await (await fetch(`${base}/api/reviews/talk_v1/multicam`)).json();
+  console.log(`  /multicam ${Math.round(performance.now() - t)} ms (first), lanes ${view.speakers.length}`);
+  check("the unused short take maps to nothing", view.speakers[0].sources[1].segments.length === 0);
+  t = performance.now();
+  const wave = await (await fetch(`${base}/api/reviews/talk_v1/multicam/host/waveform?buckets=2048`)).text();
+  console.log(`  waveform 2048 buckets: ${Math.round(performance.now() - t)} ms, ${(wave.length / 1024).toFixed(0)} KB`);
+  t = performance.now();
+  const strip = await fetch(`${base}/media/talk_v1/thumbs/host.0/300/0`);
+  const cold = performance.now() - t;
+  t = performance.now();
+  await fetch(`${base}/media/talk_v1/thumbs/host.0/300/0`);
+  console.log(`  thumbnail strip: ${Math.round(cold)} ms cold, ${Math.round(performance.now() - t)} ms cached, ${(Number(strip.headers.get("content-length") ?? 0) / 1024).toFixed(0)} KB`);
+  check("a thumbnail strip is served", strip.ok && strip.headers.get("content-type") === "image/jpeg");
+
+  // ------------------------------------------------------------------ desktop --
+  {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
+    let thumbs = 0, thumbFails = 0;
+    page.on("response", (r) => { if (r.url().includes("/thumbs/")) { if (r.ok()) thumbs++; else thumbFails++; } });
+    await page.goto(`${base}/?r=plain_v1`);
+    await page.locator(".timeline").waitFor({ timeout: 15000 });
+    await page.waitForTimeout(1500);
+    check("desktop: no multicam data → no lanes", (await page.locator("[data-multicam]").count()) === 0);
+    // the deliverable's waveform is decoded by the server (100 minutes take a few seconds)
+    const audioLane = await page.locator(".lane-wave").waitFor({ timeout: 30000 }).then(() => true, () => false);
+    check("desktop: no multicam data → the single Audio lane is still there", audioLane && (await page.locator(".lane-wave").count()) === 1);
+    await page.locator('input[aria-label="Timeline zoom"]').fill("0.5");
+    await page.waitForTimeout(1000);
+    const baseline = await fps(page, 2500, SCROLL);
+    console.log(`  desktop scroll without multicam (baseline): ${baseline.fps.toFixed(0)} fps, worst frame ${baseline.worst.toFixed(0)} ms`);
+
+    await page.goto(`${base}/?r=talk_v1`);
+    await page.locator(".mc-desktop").waitFor({ timeout: 15000 });
+    await page.waitForTimeout(2500);
+    const lanes = await page.locator(".mc-lane").evaluateAll((els) => els.map((e) => e.getAttribute("data-lane")));
+    check("desktop: filmstrip + one lane per speaker + screen", JSON.stringify(lanes) === JSON.stringify(["__film", "host", "guest", "screen"]), JSON.stringify(lanes));
+    check(`desktop: thumbnails loaded (${thumbs} strips)`, thumbs > 0 && thumbFails === 0, `${thumbFails} failed`);
+    const hostCover = await page.locator('[data-lane="host"] .mc-cover').count();
+    check(`desktop: host lane shows its covered stretches with gaps (${hostCover} blocks)`, hostCover >= 2);
+    const inked = await page.locator('[data-lane="guest"] canvas.mc-wave').evaluate((c) => {
+      const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+      let n = 0;
+      for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++;
+      return n;
+    }).catch(() => 0);
+    check(`desktop: guest waveform drawn (${inked} px)`, inked > 100);
+
+    // fold a lane, reload: stays folded
+    const before = await page.locator('[data-lane="guest"]').evaluate((e) => e.getBoundingClientRect().height);
+    await page.locator('[data-lane="guest"] .mc-fold').click();
+    const after = await page.locator('[data-lane="guest"]').evaluate((e) => e.getBoundingClientRect().height);
+    check(`desktop: a lane folds (${before}px → ${after}px)`, after < before);
+    await page.reload();
+    await page.locator(".mc-desktop").waitFor({ timeout: 15000 });
+    check("desktop: folded after reload", (await page.locator('[data-lane="guest"].folded').count()) === 1);
+    await page.locator('[data-lane="guest"] .mc-fold').click();
+
+    // zoom in and scroll: frame rate
+    await page.locator('input[aria-label="Timeline zoom"]').fill("0.5");
+    await page.waitForTimeout(1500);
+    const scroll = await fps(page, 2500, SCROLL);
+    console.log(`  desktop scroll: ${scroll.fps.toFixed(0)} fps, worst frame ${scroll.worst.toFixed(0)} ms`);
+    check("desktop: scrolling with the lanes stays as smooth as without them (>= 80 % of the baseline or >= 30 fps)", scroll.fps >= 30 || scroll.fps >= 0.8 * baseline.fps, `${scroll.fps.toFixed(0)} vs ${baseline.fps.toFixed(0)} fps`);
+    await page.screenshot({ path: path.join(os.tmpdir(), "frameback-multicam-desktop.png") });
+    await context.close();
+  }
+
+  // -------------------------------------------------------------------- phone --
+  {
+    const context = await browser.newContext({ ...devices["iPhone 13"] });
+    const page = await context.newPage();
+    let thumbs = 0;
+    page.on("response", (r) => { if (r.url().includes("/thumbs/") && r.ok()) thumbs++; });
+    await page.goto(`${base}/?r=talk_v1`);
+    await page.locator(".mt").waitFor({ timeout: 15000 });
+    if (!(await page.locator(".mt-toggle.open").count())) await page.locator(".mt-toggle").click();
+    await page.locator(".mc-phone").waitFor({ timeout: 15000 });
+    await page.waitForTimeout(2500);
+    const lanes = await page.locator(".mc-plane").count();
+    check("phone: one lane per speaker + screen", lanes === 3, String(lanes));
+    check(`phone: thumbnails loaded (${thumbs} strips)`, thumbs > 0);
+    const label = await page.locator('[data-lane="host"] .mc-name').evaluate((e) => ({ sw: e.scrollWidth, cw: e.clientWidth, right: e.getBoundingClientRect().right, vw: window.innerWidth, ell: getComputedStyle(e).textOverflow }));
+    check("phone: a long label truncates with an ellipsis inside the screen", label.sw > label.cw && label.ell === "ellipsis" && label.right <= label.vw, JSON.stringify(label));
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    check("phone: no horizontal overflow", overflow <= 0, String(overflow));
+    // tap a lane: seeks (the lanes follow the playhead)
+    const box = await page.locator('[data-lane="guest"] .mc-pbody').boundingBox();
+    const tBefore = await page.evaluate(() => document.querySelector("video").currentTime);
+    await page.touchscreen.tap(box.x + box.width * 0.85, box.y + box.height / 2);
+    await page.waitForTimeout(500);
+    const tAfter = await page.evaluate(() => document.querySelector("video").currentTime);
+    check(`phone: tapping a lane seeks (${tBefore.toFixed(1)} → ${tAfter.toFixed(1)} s)`, tAfter > tBefore);
+    const play = await fps(page, 3000, `
+      const v = document.querySelector("video");
+      v.muted = true;
+      await v.play().catch(() => {});
+      await new Promise((r) => setTimeout(r, ms));
+      v.pause();`);
+    console.log(`  phone playing: ${play.fps.toFixed(0)} fps, worst frame ${play.worst.toFixed(0)} ms`);
+    check("phone: lanes follow the playhead smoothly while playing (>= 30 fps)", play.fps >= 30, `${play.fps.toFixed(0)} fps`);
+    await page.screenshot({ path: path.join(os.tmpdir(), "frameback-multicam-phone.png") });
+    await context.close();
+  }
+} catch (e) {
+  failed++;
+  console.error(e);
+} finally {
+  await browser.close();
+  server.kill();
+  await rm(tmp, { recursive: true, force: true });
+}
+console.log(failed ? `FAIL (${failed})` : "PASS");
+process.exit(failed ? 1 : 0);

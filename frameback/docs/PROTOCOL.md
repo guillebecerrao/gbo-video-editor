@@ -319,10 +319,10 @@ where they were not recorded, and their own waveform) under a filmstrip of the d
         "audio": { "file": "edit/audio/host_master.wav", "at": 0 } },
       { "id": "guest", "label": "Guest", "color": "orange", "track": "speaker-guest",
         "video": [ { "file": "raw/guest_take-1.mp4", "at": -2.4 } ],
-        "audio": { "peaks": { "rate": 20, "data": [0.02, 0.4, 0.8 /* … */] }, "at": 0 } },
-      { "id": "screen", "label": "Screen", "kind": "screen",
-        "video": [ { "file": "raw/screen-share.mp4",
-                     "segments": [ { "outStart": 812.0, "outEnd": 903.5, "srcStart": 31.0 } ] } ] }
+        "audio": { "file": "edit/audio/guest_master.wav", "at": 0,
+                   "peaks": { "rate": 20, "data": [0.02, 0.4, 0.8 /* … per second of FILE time */] } } },
+      { "id": "screen", "label": "Screen share", "kind": "screen", "owner": "guest",
+        "video": [ { "file": "raw/screen-share.mp4", "at": 795.0 } ] }
     ]
   }
 }
@@ -330,16 +330,21 @@ where they were not recorded, and their own waveform) under a filmstrip of the d
 
 **Speaker.** `id` (slug `[a-z0-9][a-z0-9_-]*`, ≤ 40, unique), `label` (≤ 80), optional `color` (a colour key: `blue`,
 `orange`, `green`, `purple`, `pink`, `teal`, `yellow`, `red`; any other slug gets a stable colour from the id), optional
-`track` (the id of this person's `speaker-<id>` track, so the lane and the speaker spans share the colour), optional
-`kind` (`person` by default, or `screen`: a lane with video only), `video` (0–32 media refs) and `audio` (one media ref,
-optional). At most 8 speakers.
+`track` (the id of this person's speaker track; absent = `speaker-<id>` when such a track exists, so the lane and the
+speaker spans share the colour; producers reuse the slug of their existing `speaker-<id>` tracks as `id`), optional
+`kind` (`person` by default, or `screen`: a lane of its own with video only, no waveform unless it has `audio`), optional `owner` (`screen` lanes: the id of
+the speaker who shared it; informative only, lanes are never grouped by it), `video` (0–32 media refs) and `audio` (one
+media ref, optional). At most 8 speakers. `label` is a full name; the UI truncates it where space is short.
 
 **Media ref** — where a file sits in the time of the deliverable. Exactly one of:
 - `at` (seconds, may be negative): the file's time 0 sits at `at` on the **recording clock**, the clock of the cuts'
   `source` times. Frameback maps it through the cuts (§7 "Carry-over remap" uses the same primary cuts): a cut whose
   source is `clock` and whose source range overlaps `[at, at + duration)` shows this file there. Everything else is a gap
   (another file of the same person, a reconnect, or a cut from another clock). This is the one to use when the producer
-  already writes `cuts` with `source` on one session clock: nothing else needs to be computed.
+  already writes `cuts` with `source` on one session clock: nothing else needs to be computed. A take may cover only part
+  of the clock (it starts late or ends early); the stretch between two takes of a person is an empty gap in their video
+  lane, never an error, while their audio keeps coming from their own `audio` ref. A take that no cut uses is harmless:
+  it maps to nothing and is listed with no segments.
 - `segments`: an explicit list of `{ "outStart", "outEnd", "srcStart" }` (deliverable seconds → file seconds,
   `outEnd > outStart`, ≤ 5000 per ref): output time `t` in `[outStart, outEnd)` shows file time `srcStart + (t − outStart)`.
   For media that is not on the cuts' clock, or a per-person stem already rendered in deliverable time
@@ -352,13 +357,20 @@ file is refused or missing is shown as a gap and reported in `warnings`; it neve
 `duration` (file seconds) saves a probe; without it Frameback asks ffprobe, and without ffprobe the file runs until the
 next ref of the same speaker starts.
 
+Without cuts carrying `source`, `at` is taken on the deliverable's own clock (an uncut recording).
 `clock` names the recording clock (a cuts `source.name`). It may be left out when every cut with `source` uses the same
 name. A ref may carry its own `clock` when one person's files live on another clock.
 
 **Audio.** `audio` is a media ref with a `file` (Frameback computes the waveform the same way as the deliverable's
-Audio lane, ffmpeg needed) and/or `peaks`: a precomputed waveform of that file, `rate` peaks per second of **file time**
-(1–100, 20 is plenty), `data` 0..1 (≤ 600 000 values), starting at file time 0. `peaks` wins when both are given (no
-decoding). Without `audio`, the waveform comes from the person's `video` files (their audio track).
+Audio lane, ffmpeg needed) and/or `peaks`: a precomputed waveform of that file. `rate` is peaks per second of **FILE
+time** (not deliverable time): `data[i]` is the peak (0..1; larger values are clamped) of file seconds
+`[i / rate, (i + 1) / rate)`, starting at file time 0, and is placed in the deliverable through the same `at` /
+`segments` as the file. `rate` 1–100 (20 is plenty; 104 min at 20/s is ~125 000 values), at most 600 000 values. Instead
+of inline `data`, `peaks.file` may name a JSON file (relative to the project, same rules as `file`, ≤ 16 MB) holding the
+array, or `{ "data": [...] }`; exactly one of `data` / `file`. Either way the browser never receives the arrays: the
+timeline and the review bundle carry `peaks: { rate }` only, and the waveform route sends them reduced to the zoom. When `peaks` is given Frameback never decodes the file;
+`file` may still be present so the isolated audio can be played (`/media/:rid/multicam/:speaker/audio`). Without `audio`,
+the waveform comes from the person's `video` files (their audio track).
 
 **Compatibility.** A sidecar without `multicam` (or with one Frameback cannot use) shows the timeline as before; an
 invalid `multicam` is dropped with a warning in `review.timeline.warnings`, the rest of the sidecar still loads. Readers

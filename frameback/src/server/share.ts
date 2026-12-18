@@ -473,6 +473,11 @@ const ALLOWED: [methods: string[], path: RegExp][] = [
   [["GET"], new RegExp(`^/api/reviews/${RID}/?$`)],
   [["GET"], new RegExp(`^/api/reviews/${RID}/(video-status|timeline|waveform|events|comments|script-versions|presence)/?$`)],
   [["GET"], new RegExp(`^/api/reviews/${RID}/script-versions/[^/]+/?$`)],
+  // BL-118: multicam lanes of a review in the scope: the resolved lanes, a speaker's waveform, its files (addressed by
+  // speaker id + position, never a path) and thumbnail strips (the deliverable or a speaker's file)
+  [["GET"], new RegExp(`^/api/reviews/${RID}/multicam(/[a-z0-9][a-z0-9_-]{0,39}/waveform)?/?$`)],
+  [["GET"], new RegExp(`^/media/${RID}/multicam/[a-z0-9][a-z0-9_-]{0,39}/(\\d{1,2}|audio)$`)],
+  [["GET"], new RegExp(`^/media/${RID}/thumbs/(video|[a-z0-9][a-z0-9_-]{0,39}\\.\\d{1,2})/\\d{1,3}/\\d{1,6}$`)],
   [["GET", "PATCH", "DELETE"], new RegExp(`^/api/reviews/${RID}/comments/${CID}/?$`)],
   [["POST"], new RegExp(`^/api/reviews/${RID}/comments/?$`)],
   [["POST"], new RegExp(`^/api/reviews/${RID}/comments/${CID}/(status|thread|accept-proposal)/?$`)],

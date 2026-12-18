@@ -4,7 +4,7 @@ import type {
   AdoptApplyRequest, AdoptApplyResponse, AdoptPlan, AdoptUndoRequest, ContextNoteRequest, ContextNoteResponse,
   AgentRequestView, AgentRequestsResponse, CreateAgentRequest,
   CreateFolderRequest, CreateFolderResponse, CreateProjectRequest, CreateProjectResponse, FoldersResponse, WhoAmI,
-  Comment, CommentPatch, CreateCommentRequest, HumanStatus, OpenReviewRequest, OpenReviewResponse, PackageResponse, ProjectDetail, ProjectsResponse, Review, ReviewBundle, ReviewPresence, ReviewSummary, ScriptVersionDoc, ScriptVersionList, VideoInfo, VideoStatus, Waveform,
+  Comment, CommentPatch, CreateCommentRequest, HumanStatus, OpenReviewRequest, OpenReviewResponse, PackageResponse, ProjectDetail, ProjectsResponse, Review, ReviewBundle, ReviewPresence, ReviewSummary, ScriptVersionDoc, ScriptVersionList, VideoInfo, VideoStatus, Waveform, MulticamView,
 } from "@core/api";
 
 import { filesListUrl } from "../lib/files";
@@ -118,6 +118,22 @@ export const api = {
   presence: (rid: string) => request<ReviewPresence>("GET", `${r(rid)}/presence`),
   reopen: (rid: string) => request<Review>("POST", `${r(rid)}/reopen`),
   videoInfo: (rid: string, info: Partial<Omit<VideoInfo, "file">>) => request<Review>("POST", `${r(rid)}/video-info`, info),
+  /** BL-118: the multicam lanes of a review; null when it has none (or they cannot be read). */
+  async multicam(rid: string): Promise<MulticamView | null> {
+    try {
+      return await request<MulticamView>("GET", `${r(rid)}/multicam`);
+    } catch {
+      return null;
+    }
+  },
+  /** BL-118: a speaker's waveform in deliverable time; null when there is none. */
+  async multicamWaveform(rid: string, speaker: string, buckets: number): Promise<Waveform | null> {
+    try {
+      return await request<Waveform>("GET", `${r(rid)}/multicam/${encodeURIComponent(speaker)}/waveform?buckets=${buckets}`);
+    } catch {
+      return null;
+    }
+  },
   /** The waveform is optional (needs ffmpeg on the server): any failure means "no waveform". */
   async waveform(rid: string, buckets: number): Promise<Waveform | null> {
     try {

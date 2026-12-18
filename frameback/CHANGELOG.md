@@ -13,6 +13,14 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- Multicam timeline (BL-118): when the timeline sidecar carries the optional `multicam` block (PROTOCOL §6.1), the
+  timeline shows a filmstrip of the deliverable and one lane per speaker, each with that person's video thumbnails at
+  deliverable time (reconnect gaps stay visible as gaps), their own waveform and a screen-share lane; lanes fold and stay
+  folded. The phone shows the speaker lanes under its strip, following the playhead. Thumbnails are JPEG strips made
+  with ffmpeg and cached on disk; waveforms come from precomputed peaks (never sent whole to the browser) or are decoded
+  from each person's audio. New read-only routes, open to reviewers: `/api/reviews/:rid/multicam`,
+  `…/multicam/:speaker/waveform`, `/media/:rid/multicam/:speaker/:source|audio` and `/media/:rid/thumbs/…`. Without
+  `multicam` the timeline is unchanged. `scripts/browser-multicam.mjs` checks it in WebKit at 104-minute scale.
 - "Ask the agent": when files to read first are picked, "Everything is in the attached context" saves the request
   without text (it gets a short default text pointing to those files). When "Save request" is disabled, the sheet says
   why.

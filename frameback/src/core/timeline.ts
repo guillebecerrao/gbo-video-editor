@@ -9,6 +9,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { SCHEMA_VERSION, Timeline, type TimelineItem, type TimelineTrack } from "./schema.js";
+import { Multicam } from "./multicam-schema.js";
 import { StoreError, exists, type FrozenTimeline } from "./store.js";
 
 export interface ResolveTimelineOptions {
@@ -74,7 +75,7 @@ export async function resolveTimeline(videoPath: string, opts: ResolveTimelineOp
 }
 
 async function fromSidecar(file: string, opts: ResolveTimelineOptions, warnings: string[]): Promise<FrozenTimeline> {
-  const timeline = parseJson(Timeline, await fs.readFile(file, "utf8"), file);
+  const timeline = parseJson(Timeline, dropInvalidMulticam(await fs.readFile(file, "utf8"), warnings), file);
   warnDurationDrift(timeline.duration, opts.videoDuration, warnings);
   return {
     timeline: { ...timeline, origin: "sidecar" },
@@ -102,6 +103,27 @@ async function fromEdl(file: string, video: string, opts: ResolveTimelineOptions
     approximate: true,
     warnings,
   };
+}
+
+/**
+ * BL-118: an invalid `multicam` block (PROTOCOL §6.1) never invalidates the sidecar: it is dropped with a warning and the
+ * rest loads as before. Returns the text to parse (unchanged when there is nothing to drop or it is not JSON).
+ */
+function dropInvalidMulticam(text: string, warnings: string[]): string {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return text;
+  }
+  if (!raw || typeof raw !== "object" || !("multicam" in raw)) return text;
+  const rec = raw as Record<string, unknown>;
+  const res = Multicam.safeParse(rec.multicam);
+  if (res.success) return text;
+  const issue = res.error.issues[0];
+  warnings.push(`ignored invalid multicam: ${issue.path.join(".") || "(root)"}: ${issue.message}`);
+  delete rec.multicam;
+  return JSON.stringify(rec);
 }
 
 function warnDurationDrift(timelineDuration: number | null | undefined, videoDuration: number | null | undefined, warnings: string[]) {

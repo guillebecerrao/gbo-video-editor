@@ -126,6 +126,20 @@ export async function computeWaveform(videoPath: string, buckets: number): Promi
   };
 }
 
+/** Peak windows per second of file time returned by `peakWindows` (10 ms windows). */
+export const PEAK_WINDOW_RATE = WAVEFORM_RATE / WINDOW_SAMPLES;
+
+/**
+ * BL-118: the raw 10 ms peak windows of a file's audio (int16 magnitudes, `PEAK_WINDOW_RATE` per second of file time),
+ * the same decoding as `computeWaveform`, for callers that place them in time themselves. Null without ffmpeg/audio.
+ */
+export async function peakWindows(file: string): Promise<number[] | null> {
+  const ffmpeg = await findBinary("ffmpeg");
+  if (!ffmpeg) return null;
+  const fine = await decodePeaks(ffmpeg, file);
+  return fine && fine.length ? fine : null;
+}
+
 /** Streams ffmpeg's PCM output and keeps only the absolute peak of each 10 ms window. */
 function decodePeaks(ffmpeg: string, videoPath: string): Promise<number[] | null> {
   return new Promise((resolve) => {

@@ -3,6 +3,7 @@
  * Must stay in sync with docs/PROTOCOL.md. Shared by server, CLI, MCP and (types only) the web UI.
  */
 import { z } from "zod";
+import { Multicam } from "./multicam-schema.js";
 
 export const SCHEMA_VERSION = 1 as const;
 
@@ -664,6 +665,8 @@ export const Timeline = z.object({
   /** BL-105: how many frames at the start of the FILE are the cover (all times of the sidecars include them); absent = 0 */
   coverFrames: z.number().int().min(0).max(600).optional(),
   tracks: z.array(TimelineTrack),
+  /** BL-118: one lane per speaker (PROTOCOL §6.1); an invalid block is dropped with a warning when the sidecar is read */
+  multicam: Multicam.optional(),
 });
 
 // --------------------------------------------------------------- script ----

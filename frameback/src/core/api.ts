@@ -264,6 +264,41 @@ export interface Waveform {
   peaks: number[];
 }
 
+/** BL-118: the resolved multicam lanes of a review (GET /api/reviews/:rid/multicam, PROTOCOL §6.1). */
+export interface MulticamView {
+  /** deliverable duration (seconds) the segments refer to */
+  duration: number;
+  speakers: MulticamLaneView[];
+  /** thumbnail strips: `GET /media/:rid/thumbs/:who/:step/:n` = `perSheet` tiles of `tileW`×`tileH`, file time n·perSheet·step… */
+  thumbs: { available: boolean; tileW: number; tileH: number; perSheet: number; steps: number[] };
+  warnings: string[];
+}
+
+export interface MulticamLaneView {
+  id: string;
+  label: string;
+  kind: "person" | "screen";
+  /** a known colour key, or null (the UI derives one from the id) */
+  color: string | null;
+  /** the speaker track of this person, when the timeline has it */
+  track: string | null;
+  owner: string | null;
+  sources: {
+    /** position in the speaker's `video` list (the media / thumbs address) */
+    index: number;
+    /** file name only (never a path) */
+    name: string;
+    /** false when the file is refused or missing: drawn as a gap */
+    ok: boolean;
+    duration: number | null;
+    segments: { outStart: number; outEnd: number; srcStart: number }[];
+  }[];
+  /** `GET /api/reviews/:rid/multicam/:speaker/waveform` can answer (peaks given, or a file to decode and ffmpeg) */
+  waveform: boolean;
+  /** the speaker's own audio file can be played (`/media/:rid/multicam/:speaker/audio`) */
+  audio: boolean;
+}
+
 export interface RegisterReviewRequest {
   /** absolute path of the video to review */
   video: string;
