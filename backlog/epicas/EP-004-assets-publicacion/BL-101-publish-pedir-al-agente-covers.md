@@ -27,6 +27,8 @@ historial:
   - {estado: en-curso, fecha: 2026-12-17T23:02}
   - {estado: en-revision, fecha: 2026-12-17T23:25}
   - {estado: en-validacion, fecha: 2026-12-17T23:25, por: "orquestador: dos revisiones de seguridad con ataques; integrado en main 69283e8 (1454 tests, smoke 59)"}
+  - {estado: en-revision, fecha: 2026-12-18T00:12}
+  - {estado: en-validacion, fecha: 2026-12-18T00:12, por: "orquestador: retrabajo 2 (baseVideo con versión del final) verificado aparte e integrado en main 8fd7548 (1472 tests, smoke 59)"}
 ---
 
 ## Problema / intención
