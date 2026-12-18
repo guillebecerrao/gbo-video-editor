@@ -5,7 +5,7 @@ tipo: fix
 via: evidencia
 acepta: "Guillermo"
 padre: EP-007
-estado: aprobado
+estado: en-curso
 creado: 2026-12-18
 actualizado: 2026-12-18
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -14,7 +14,7 @@ riesgo: medio         # bajo | medio | alto
 puntaje: null
 toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: []
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "bl111", worktree: "../gbo-video-editor-bl111", rama: "fix/bl-111-subida-rapida"}
 lote: null
 trazabilidad: {objetivo: null, origen: "Guillermo 2026-12-18: dos pruebas en proyectos distintos; un video de 10 s y 23 MB tarda minutos", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -23,12 +23,13 @@ release: null
 resultado: {senal: "Guillermo sube un video de ~25 MB desde el iPhone en segundos, no minutos", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: aprobado, fecha: 2026-12-18T00:31}
+  - {estado: en-curso, fecha: 2026-12-18T00:31}
 ---
 
 ## Problema / intención
 Guillermo (2026-12-18): con buen wifi, al subir desde el teléfono a un proyecto nuevo (dos pruebas en proyectos distintos), un video de 10 s y 23 MB tarda minutos y avanza a KB/s. Pide investigar y refinar una forma de que la carga sea más rápida.
 
-Primer diagnóstico (orquestador, 2026-12-18): la conexión del iPhone al Mac por Tailscale es **directa** por la red local (192.168.0.10, 24 ms), no por un relay DERP. Así que la red no explica los KB/s, y lo más probable es la implementación de la subida. Hipótesis a medir: trozos (chunks) muy chicos con una ida y vuelta por trozo; un fsync o una escritura sincrónica por trozo; lectura del archivo en el navegador (base64 o FileReader en vez de un stream o Blob.slice); validación o hash por trozo; límites de Safari en iOS; el servicio launchd con prioridad baja (Nice o ProcessType Background en el plist) que lo frena.
+Primer diagnóstico (orquestador, 2026-12-18): la conexión del iPhone al Mac por Tailscale es **directa** por la red local (192.168.0.10, 24 ms), no por un relay DERP. Así que la red no explica los KB/s, y lo más probable es la implementación de la subida. Hipótesis a medir: trozos (chunks) muy chicos con una ida y vuelta por trozo; un fsync o una escritura sincrónica por trozo; lectura del archivo en el navegador (base64 o FileReader en vez de un stream o Blob.slice); validación o hash por trozo; límites de Safari en iOS; ~~el servicio launchd con prioridad baja~~ descartado: el plist tiene ProcessType Interactive.
 
 ## Resultado esperado
 Un informe con la medición (dónde se va el tiempo: cliente, red, servidor o disco) y la corrección, más una medición antes y después con un archivo de 25 MB desde el iPhone y desde otro computador.
