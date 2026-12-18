@@ -54,6 +54,9 @@
 }
 .cr-star:hover:not(:disabled) { border-color: #ffd166; color: #ffd166; }
 .cr-star.on, .btn.cr-star.on { background: #ffd166; border-color: #ffd166; color: #1b1500; }
+/* BL-105 r2: the chosen star stays readable under the pointer (the hover colour used to paint the label in the fill colour:
+   an empty yellow pill after the click, and on touch where hover sticks) */
+.cr-star.on:hover:not(:disabled), .btn.cr-star.on:hover:not(:disabled) { background: #ffc94a; border-color: #ffc94a; color: #1b1500; }
 .cr-count { color: var(--text-3); font-size: 12px; }
 .cr-empty { padding: 32px 16px; text-align: center; }
 
