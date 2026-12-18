@@ -17,7 +17,7 @@ depende_de: []
 asignacion: {carril: null, agente: "bl111", worktree: "../gbo-video-editor-bl111", rama: "fix/bl-111-subida-rapida"}
 lote: null
 trazabilidad: {objetivo: null, origen: "Guillermo 2026-12-18: dos pruebas en proyectos distintos; un video de 10 s y 23 MB tarda minutos", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
-retrabajos: 0
+retrabajos: 1
 prs: []
 release: null
 resultado: {senal: "Guillermo sube un video de ~25 MB desde el iPhone en segundos, no minutos", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
@@ -51,3 +51,4 @@ Un informe con la medición (dónde se va el tiempo: cliente, red, servidor o di
 
 - 2026-12-18 — creado (Guillermo 2026-12-18: dos pruebas en proyectos distintos; un video de 10 s y 23 MB tarda minutos).
 - 2026-12-18 — worker (rama fix/bl-111-subida-rapida): medido en loopback, el código no es el cuello en el camino feliz (25 MB en 0,1-0,5 s; 2,3 s con 24 ms y 100 Mbit emulados). Causa encontrada: una conexión que queda muda a mitad de trozo bloquea la sesión 317,7 s (409 upload_busy hasta el timeout de 5 min de Node) y el navegador nunca corta el PUT (más de 6 min colgado). Corrección: un PUT/DELETE nuevo reemplaza al colgado, el servidor corta un cuerpo mudo a los 15 s, el cliente corta sin progreso a los 20 s (o sin respuesta 30 s tras el último byte) y el backoff vuelve a 1 s si hubo avance; con un enlace congelado termina en 21-31 s. Log de una línea por subida (MiB, s, MiB/s, interrumpidos) para medir en el iPhone real.
+- 2026-12-18 — retrabajo 1: uso real con rc20: 10.9 MiB en 133 s (84 KiB/s), 3 requests, 0 cortes. El servidor está limpio: responde en 3–13 ms tras el último byte. La barra miente porque iOS cuenta el buffer TCP de 4 MiB como enviado. Riesgo: el watchdog de 30 s corta chunks sanos por debajo de ~140 KiB/s. Arreglo: barra según el offset confirmado por el servidor, chunks de 1 MiB y RESPONSE_MS escalado con la tasa. La causa de los 84 KiB/s está en la red: Tailscale directo por LAN, el Mac en wifi 6 a -41 dBm. Falta comparar con el MacBook o con iperf3
