@@ -44,3 +44,4 @@ Con la versión aprobada como final, «Process review» queda desactivado con un
 ## Registro
 
 - 2026-12-17 — creado (uso real de Guillermo 2026-12-17 (saludos demo)).
+- 2026-12-17 — implementado en rama fix/bl-100-process-review: Process review (barra de escritorio, ActionBar y botón horizontal del teléfono) se desactiva con «Approved as final» si la versión es el final registrado (`finals[..].from`); sin reversión de aprobación en el producto: vuelve a la normalidad si otra versión pasa a ser el final.

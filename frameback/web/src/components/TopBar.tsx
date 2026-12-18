@@ -33,9 +33,25 @@ const STATE_LABEL: Record<Review["state"], string> = {
   closed: "Closed",
 };
 
+export const APPROVED_AS_FINAL = "Approved as final";
+
+/** BL-100: Process review is only for a review still being worked on; an approved final has nothing left to send. */
+export function processState(state: Review["state"], approvedAsFinal: boolean): { enabled: boolean; title: string } {
+  if (approvedAsFinal) return { enabled: false, title: APPROVED_AS_FINAL };
+  if (state === "reviewing") return { enabled: true, title: "Send everything to the agent" };
+  return { enabled: false, title: "This review was already sent" };
+}
+
+/** Is the version on screen already registered as an approved final of its piece? (false outside the project frame) */
+export function useApprovedAsFinal(bundle: ReviewBundle): boolean {
+  const frame = useFrame();
+  const { file } = approvalFileOf(frame?.reviewFile ?? null, bundle);
+  return !!file && !!frame?.approvedFiles?.includes(file);
+}
+
 export function TopBar({ bundle, review, comments, live, onProcess, onHelp, compact, presence = null }: TopBarProps) {
   const counts = filterCounts(comments);
-  const canProcess = review.state === "reviewing";
+  const proc = processState(review.state, useApprovedAsFinal(bundle));
   if (compact) return <CompactTopBar bundle={bundle} review={review} counts={counts} live={live} onHelp={onHelp} presence={presence} />;
   return (
     <header className="topbar">
@@ -61,7 +77,7 @@ export function TopBar({ bundle, review, comments, live, onProcess, onHelp, comp
       </span>
       <button className="icon-btn" onClick={onHelp} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><HelpIcon /></button>
       <ApproveFinalButton bundle={bundle} />
-      <button className="btn primary big" onClick={onProcess} disabled={!canProcess} title={canProcess ? "Send everything to the agent" : "This review was already sent"}>
+      <button className="btn primary big" onClick={onProcess} disabled={!proc.enabled} title={proc.title}>
         <SendIcon /> Process review
       </button>
     </header>

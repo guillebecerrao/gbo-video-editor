@@ -13,7 +13,7 @@ import { MobileTimeline } from "./components/MobileTimeline";
 import { Player } from "./components/Player";
 import { Sheet, type SheetTab } from "./components/Sheet";
 import { Timeline } from "./components/Timeline";
-import { TopBar } from "./components/TopBar";
+import { TopBar, processState, useApprovedAsFinal } from "./components/TopBar";
 import { useMediaQuery } from "./hooks/useMediaQuery";
 import { useReview, type ReviewApi } from "./hooks/useReview";
 import { usePresence } from "./hooks/usePresence";
@@ -198,6 +198,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   const [waveform, setWaveform] = useState<Waveform | null>(null);
   const [showHelp, setShowHelp] = useState(false);
   const [showProcess, setShowProcess] = useState(false);
+  const proc = processState(review.state, useApprovedAsFinal(bundle)); // BL-100
   const [sheetSnap, setSheetSnap] = useState<SheetSnap>("peek");
   const [sheetTab, setSheetTab] = useState("comments");
   const [tlHeight, setTlHeight] = useState(() => readStoredHeight() ?? autoHeight(bundle.timeline?.tracks.length ?? 0, true));
@@ -583,7 +584,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
         <CommentIcon />{comments.length > 0 && <span className="count">{comments.length}</span>}
       </button>
       <button className="icon-btn ls-add" onClick={() => (editable ? startComposing() : lockedHint())} aria-label="Comment here" title="Comment at the playhead">+</button>
-      <button className="icon-btn ls-send" onClick={() => setShowProcess(true)} disabled={review.state !== "reviewing"} aria-label="Submit round"><SendIcon /></button>
+      <button className="icon-btn ls-send" onClick={() => setShowProcess(true)} disabled={!proc.enabled} title={proc.enabled ? undefined : proc.title} aria-label="Submit round"><SendIcon /></button>
     </>
   );
   const player = (
@@ -644,7 +645,8 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
           {!landscape && <ActionBar
             onComment={() => (editable ? startComposing() : lockedHint())}
             onSubmit={() => setShowProcess(true)}
-            canSubmit={review.state === "reviewing"}
+            canSubmit={proc.enabled}
+            disabledTitle={proc.title}
           />}
         </>
       ) : (

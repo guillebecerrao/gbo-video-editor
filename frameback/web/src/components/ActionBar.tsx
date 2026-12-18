@@ -4,16 +4,18 @@ interface ActionBarProps {
   onComment: () => void;
   onSubmit: () => void;
   canSubmit: boolean;
+  /** why it is disabled, when it is not simply "already sent" (BL-100: Approved as final) */
+  disabledTitle?: string;
 }
 
 /** Fixed bottom bar of the mobile layout: the two things a reviewer does most. Honors the safe-area insets in CSS. */
-export function ActionBar({ onComment, onSubmit, canSubmit }: ActionBarProps) {
+export function ActionBar({ onComment, onSubmit, canSubmit, disabledTitle }: ActionBarProps) {
   return (
     <nav className="action-bar" aria-label="Review actions">
       <button className="btn primary big" onClick={onComment} aria-label="Comment here" title="Comment at the playhead">
         <CommentIcon /> + Comment here
       </button>
-      <button className="btn big" onClick={onSubmit} disabled={!canSubmit} aria-label="Submit round" title={canSubmit ? "Send everything to the agent" : "This review was already sent"}>
+      <button className="btn big" onClick={onSubmit} disabled={!canSubmit} aria-label="Submit round" title={canSubmit ? "Send everything to the agent" : disabledTitle ?? "This review was already sent"}>
         <SendIcon /> Submit round
       </button>
     </nav>

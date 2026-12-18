@@ -39,6 +39,8 @@ export interface FrameContext {
   items: NavItem[];
   /** BL-051: the project file of the review on screen (for "Approve as final"), and a reload of the project facts */
   reviewFile?: string | null;
+  /** BL-100: files registered as approved finals (`finals[...].from`), to tell a review of an approved version */
+  approvedFiles?: string[];
   refresh?: () => void;
 }
 const Ctx = createContext<FrameContext | null>(null);
@@ -202,7 +204,11 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
     refetchedFor.current = rid;
     setTick((t) => t + 1);
   }, [detail, rid, reviewFile]);
-  const ctx: FrameContext = { mode, homeHref: HOME, project: summary, piece, pieces, items, reviewFile, refresh: () => setTick((t) => t + 1) };
+  const approvedFiles = useMemo(
+    () => (detail?.pieces ?? []).flatMap((p) => p.artifacts.map((a) => a.final?.from).filter((f): f is string => !!f)),
+    [detail],
+  );
+  const ctx: FrameContext = { mode, homeHref: HOME, project: summary, piece, pieces, items, reviewFile, approvedFiles, refresh: () => setTick((t) => t + 1) };
 
   // g p → Projects, g 1/2/3 → Review / Publish / Files. Capture phase so the `1/2/3` of the layout never also fires.
   const itemsRef = useRef(items);
