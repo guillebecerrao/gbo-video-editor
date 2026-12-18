@@ -4,7 +4,7 @@ Regla del perfil: a Guillermo se le explica con contexto, no en clave.
 
 ## Corriendo ahora
 - Frameback en el puerto 4749 es un SERVICIO del Mac (launchd dev.frameback.serve) desde ../frameback-rc19 (main 06e5254, con BL-109). Sobrevive al cierre de la sesión. Se comprobó así: plist apuntando a rc18; desde el tailnet → 401; desde 127.0.0.1 → 200 (owner local, esperado); 2 dispositivos vinculados.
-  - NO borrar rc19 (lo usa el servicio) ni rc18 (cf7bc6c, para volver atrás). rc14, rc15 y rc16 ya no se usan y se pueden borrar tras revisar `ps`.
+  - NO borrar rc19 (lo usa el servicio) ni rc18 (cf7bc6c, para volver atrás). rc14–rc17 ya se borraron (2026-12-18).
   - Para volver atrás: `node ../frameback-rc18/frameback/dist/cli/index.js service install --root …/video-creation --share tailscale --port 4749`. Puede fallar una vez con EIO de launchd; se reintenta (BL-110).
 - Carril vivo: BL-111 (subida lenta) en ../gbo-video-editor-bl111, rama fix/bl-111-subida-rapida. El worktree ../gbo-video-editor-bl109 ya está integrado.
 - main es local y va por delante de origin: no se hizo push. Push solo con orden de Guillermo, tras la revisión de seguridad del lote.
