@@ -10,7 +10,7 @@ Guillermo se desconectó el 22 en la noche y pidió avanzar lo más posible. Sin
 
 ## Estado operativo
 - Tailscale en el Mac dice **Logged out** → no hay acceso remoto. 4749 corre SOLO LOCAL (`serve --root video-creation`) desde ../frameback-rc14. Al volver Tailscale: reiniciar 4749 con `--share tailscale` (los dispositivos emparejados entran sin link). 4747 y 4748 apagados.
-- Build estable para sesiones pares: ../frameback-estable (198071b). No borrar sin avisar.
+- Build estable para sesiones pares: ../frameback-estable (198071b local; en el historial publicado: 183e120, ver BL-088). No borrar sin avisar.
 - Ministra migrada (por pieza). Su sesión espera el go de Guillermo para reels nuevos.
 
 ## Esperando a Guillermo
