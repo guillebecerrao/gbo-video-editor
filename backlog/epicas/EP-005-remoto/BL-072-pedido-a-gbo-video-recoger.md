@@ -42,3 +42,4 @@ Necesidad en el repo gbo-video-method (no se implementa aquí; regla de PERFIL 2
 ## Registro
 
 - 2026-11-22 — creado (SPEC EP-005, decisiones de Guillermo 2026-11-22).
+- 2026-12-17 — consultado a la sesión video-method: en gbo-video-method es su BL-005 «Recoger pedidos por archivo desde contexto/pedidos/», estado `pospuesto`, sin código en main (b326a01) ni en release/0.5.0. Mientras tanto, la sesión lee los pedidos si se le pide a mano, pero nadie escribe `.status.json`. Priorizarlo lo decide Guillermo en esa sesión.

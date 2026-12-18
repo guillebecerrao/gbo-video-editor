@@ -42,3 +42,4 @@ historial:
 ## Registro
 
 - 2026-11-23 — creado (Guillermo 2026-11-23: el iPhone vio 'expirado' en el 4749 tras reautenticar Tailscale).
+- 2026-12-17 — causa probable: el emparejamiento vence a los 7 días por defecto (`devices pair --days`). El iPhone se emparejó el 22-nov; `devices list` ya no lo mostraba. Se volvió a emparejar (iPhone y MacBook Pro personal, 7 días). Pendiente: decidir con Guillermo un plazo más largo, o un aviso claro de «emparejamiento vencido» en vez de «acceso expirado».
