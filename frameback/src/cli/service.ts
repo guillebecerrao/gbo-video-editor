@@ -123,6 +123,7 @@ function servicePath(spec: ServiceSpec): string {
 const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 export function buildPlist(spec: ServiceSpec): string {
+  for (const v of [spec.node, spec.entry, spec.root, spec.logFile, ...spec.pathDirs]) assertNoControl("a service file value", v);
   const argv = [spec.node, spec.entry, ...serveArgs(spec)];
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -160,13 +161,29 @@ ${argv.map((a) => `    <string>${xml(a)}</string>`).join("\n")}
 
 // ---------------------------------------------------------------- systemd ----
 
-/** One systemd ExecStart word: quoted, with `\`, `"`, `%` and `$` escaped. */
-export function systemdQuote(word: string): string {
-  return `"${word.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/%/g, "%%").replace(/\$/g, "$$$$")}"`;
+/** One systemd word: quoted, with `\`, `"` and `%` (specifier) escaped, and `$` too for ExecStart (`dollar`, its variable syntax). */
+export function systemdQuote(word: string, dollar = true): string {
+  assertNoControl("a service file value", word);
+  const q = word.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/%/g, "%%");
+  return `"${dollar ? q.replace(/\$/g, "$$$$") : q}"`;
+}
+
+/** A value that goes unquoted on a unit line (StandardOutput=append:path): no quotes or backslashes, `%` escaped. */
+function systemdPath(p: string): string {
+  assertNoControl("a service file path", p);
+  if (/["\\]/.test(p)) throw new Error(`a service file path cannot contain quotes or backslashes (got '${p}')`);
+  return p.replace(/%/g, "%%");
+}
+
+/** Service files are line based: a line break or control character in any value could add a directive. */
+function assertNoControl(label: string, v: string): void {
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(v)) throw new Error(`${label} contains control characters`);
 }
 
 export function buildSystemdUnit(spec: ServiceSpec): string {
-  const exec = [spec.node, spec.entry, ...serveArgs(spec)].map(systemdQuote).join(" ");
+  for (const v of [spec.node, spec.entry, spec.root, spec.logFile, ...spec.pathDirs]) assertNoControl("a service file value", v);
+  const exec = [spec.node, spec.entry, ...serveArgs(spec)].map((w) => systemdQuote(w)).join(" ");
   return `[Unit]
 Description=Frameback (review server for agentic video editing)
 After=network-online.target
@@ -178,12 +195,12 @@ StartLimitIntervalSec=0
 Type=simple
 ExecStart=${exec}
 Environment=FRAMEBACK_SERVICE=1
-Environment="PATH=${servicePath(spec).replace(/%/g, "%%")}"
+Environment=${systemdQuote(`PATH=${servicePath(spec)}`, false)}
 Restart=on-failure
 RestartSec=${RESTART_DELAY_SECONDS}
 UMask=0077
-StandardOutput=append:${spec.logFile}
-StandardError=append:${spec.logFile}
+StandardOutput=append:${systemdPath(spec.logFile)}
+StandardError=append:${systemdPath(spec.logFile)}
 
 [Install]
 WantedBy=default.target
@@ -252,9 +269,11 @@ export async function installService(opts: InstallOptions, env: ServiceEnv): Pro
   const share = validateShare(opts.share);
   const root = await resolveRoot(opts.root, {}); // must be given explicitly: the service has no shell environment
   assertSafePath("the projects root", root);
+  assertSafePath("the home directory", env.home);
   assertSafePath("the node path", env.node);
   assertSafePath("the frameback path", env.entry);
   const { file, logFile } = servicePaths(env.platform, env.home);
+  assertSafePath("the log path", logFile);
   const spec: ServiceSpec = { node: env.node, entry: env.entry, root, port, share, logFile, pathDirs: [path.dirname(env.node)] };
   const existed = await fs.stat(file).then(() => true, () => false);
 

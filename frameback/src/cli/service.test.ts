@@ -80,6 +80,53 @@ describe("systemd unit", () => {
   });
 });
 
+/** Reads a rendered unit back the way systemd words it: one directive per line, quoted values unescaped. */
+function directives(unit: string, key: string): string[] {
+  return unit.split("\n").filter((l) => l.startsWith(`${key}=`)).map((l) => l.slice(key.length + 1));
+}
+function unquote(v: string): string {
+  const m = /^"((?:[^"\\]|\\.)*)"$/.exec(v);
+  if (!m) throw new Error(`not one quoted word: ${v}`);
+  return m[1].replace(/\\(.)/g, "$1").replace(/%%/g, "%");
+}
+
+describe("systemd unit injection", () => {
+  const hostile = ['/o"pt/a\\nb/bin/node', '/x" "LD_PRELOAD=/evil/bin/node', "/p%h/bin/node"];
+  for (const node of hostile) {
+    it(`keeps ${JSON.stringify(node)} inside its own value`, () => {
+      const unit = buildSystemdUnit({ ...spec, node, pathDirs: [path.dirname(node)] });
+      const env = directives(unit, "Environment");
+      expect(env).toHaveLength(2); // FRAMEBACK_SERVICE and PATH, never an injected third
+      expect(env[0]).toBe("FRAMEBACK_SERVICE=1");
+      expect(unquote(env[1])).toBe(`PATH=${[...new Set([path.dirname(node), "/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"])].join(":")}`);
+      expect(directives(unit, "ExecStart")).toHaveLength(1);
+      expect(unit.split("\n").every((l) => l === "" || /^(\[.*\]|#.*|[A-Za-z]+=.*)$/.test(l))).toBe(true);
+      expect(parseServiceFile("linux", unit).root).toBe(spec.root);
+    });
+  }
+  it("rejects line breaks and control characters anywhere in a value", () => {
+    for (const bad of ["/a\nExecStartPre=/evil", "/a\rb", "/a\u0000b"]) {
+      expect(() => buildSystemdUnit({ ...spec, node: bad })).toThrow(/control characters/);
+      expect(() => buildSystemdUnit({ ...spec, pathDirs: [bad] })).toThrow(/control characters/);
+      expect(() => buildSystemdUnit({ ...spec, logFile: bad })).toThrow(/control characters/);
+      expect(() => buildPlist({ ...spec, root: bad })).toThrow(/control characters/);
+    }
+  });
+  it("escapes % in the log path and refuses quotes or backslashes in it", () => {
+    const unit = buildSystemdUnit({ ...spec, logFile: "/home/100%/.local/state/frameback/service.log" });
+    expect(directives(unit, "StandardOutput")).toEqual(["append:/home/100%%/.local/state/frameback/service.log"]);
+    expect(directives(unit, "StandardError")).toEqual(directives(unit, "StandardOutput"));
+    expect(() => buildSystemdUnit({ ...spec, logFile: '/h/"x"/s.log' })).toThrow(/quotes or backslashes/);
+    expect(() => buildSystemdUnit({ ...spec, logFile: "/h/a\\b/s.log" })).toThrow(/quotes or backslashes/);
+  });
+  it("install refuses a home with a line break and writes nothing", async () => {
+    const { env, calls } = fake("linux");
+    const root = mkdtempSync(path.join(tmp, "root-"));
+    await expect(installService({ root }, { ...env, home: "/home/a\nb" })).rejects.toThrow(/control characters/);
+    expect(calls).toEqual([]);
+  });
+});
+
 describe("argument validation", () => {
   it("accepts ports 1-65535 only", () => {
     expect(validatePort(4747)).toBe(4747);
