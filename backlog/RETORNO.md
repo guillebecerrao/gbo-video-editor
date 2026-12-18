@@ -7,11 +7,12 @@ Regla del perfil: a Guillermo se le explica con contexto, no en clave.
 2. Nada más: no hay aprobaciones pendientes para editar. El servicio, la herramienta `frameback` de las sesiones y gbo-video están en la misma versión.
 
 ## Estado
-- **Servicio:** Frameback en el puerto 4749 es un servicio del Mac (launchd dev.frameback.serve) desde ../frameback-rc22 (main 9066351). Comprobado: desde el tailnet → 401, desde 127.0.0.1 → 200 (owner local, esperado), 2 dispositivos vinculados, sin errores.
-  - Para volver atrás: `node ../frameback-rc21/frameback/dist/cli/index.js service install --root …/video-creation --share tailscale --port 4749`. Puede fallar una vez con EIO de launchd; se reintenta (BL-110).
-  - No borrar rc22 (en uso), rc21 (rollback) ni frameback-estable (sesiones pares).
-- **CLI global:** `/opt/homebrew/bin/frameback` reinstalada como copia del build rc22 (antes era una copia del 19 de noviembre). `watch --json` y `list --json` emiten los comentarios de pedido (generate/redo/cover, con requestId), como necesita gbo-video. Al actualizar el servicio, reinstalarla también (procedimiento en PERFIL → Entornos). Informa 0.1.1 por una versión fija en el código (BL-115).
-- **GitHub:** main subido (origin/main = 9066351), fast-forward y sin force. Antes del push se limpió la historia no subida de datos privados: la IP del tailnet, la IP de casa y nombres reales de proyectos y personas, reemplazados por ejemplos neutros. Re-escaneo con 0 hits.
+- **Servicio:** Frameback en el puerto 4749 es un servicio del Mac (launchd dev.frameback.serve) desde ../frameback-rc23 (v0.2.0, la misma que está publicada en npm). Comprobado: desde el tailnet → 401, desde 127.0.0.1 → 200 (owner local, esperado), 2 dispositivos vinculados, sin errores.
+  - Para volver atrás: `node ../frameback-rc22/frameback/dist/cli/index.js service install --root …/video-creation --share tailscale --port 4749`. Puede fallar una vez con EIO de launchd; se reintenta (BL-110).
+  - No borrar rc23 (en uso), rc22 (rollback) ni frameback-estable (sesiones pares).
+- **CLI global:** `/opt/homebrew/bin/frameback` = frameback@0.2.0 instalada desde npm (antes era una copia del 19 de noviembre). `watch --json` y `list --json` emiten los comentarios de pedido (generate/redo/cover, con requestId), como necesita gbo-video. Al actualizar el servicio, reinstalarla también (procedimiento en PERFIL → Entornos). Informa 0.2.0, igual que el servicio y npm.
+- **npm:** frameback 0.2.0 publicado (latest) el 2026-12-18, con la sesión de Guillermo.
+- **GitHub:** main subido, con el tag v0.2.0 (origin/main = 9066351), fast-forward y sin force. Antes del push se limpió la historia no subida de datos privados: la IP del tailnet, la IP de casa y nombres reales de proyectos y personas, reemplazados por ejemplos neutros. Re-escaneo con 0 hits.
   - Queda la rama local `backup/pre-privacy-2026-12-18` con los datos originales: **nunca subirla**. rc21 también apunta a un commit anterior a la limpieza (solo local).
 - **gbo-video (video-method):** 0.8.0 más BL-012 (`watch` queda corriendo tras entregar) y BL-013 (`pedidos.py watch` cada 5 s), todo en su GitHub. Nombra los videos `…_<pieza>_<ratio>_vNN`. Nada pendiente que dependa de Frameback.
 - Sin carriles vivos ni worktrees de carriles.
@@ -30,4 +31,4 @@ Frameback está limpio: responde en milisegundos. El camino iPhone → Mac (Tail
 5. Spike del despachador (EP-007).
 
 ## Próximo (cuando haya capacidad)
-BL-103 (endurecer avisos de assets) · BL-110 (EIO al reinstalar el servicio) · BL-113 (CLI del PATH vs servicio) · BL-115 (versión fija de la CLI) · BL-102 (texto del log del servicio) · BL-106 (reordenar proyectos antiguos).
+BL-103 (endurecer avisos de assets) · BL-110 (EIO al reinstalar el servicio) · BL-113 (CLI del PATH vs servicio) · BL-102 (texto del log del servicio) · BL-106 (reordenar proyectos antiguos).
