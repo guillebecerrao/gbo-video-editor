@@ -12,6 +12,8 @@ import {
   p,
   readEvents,
   readReview,
+  locateMovedReview,
+  videoPathOf,
   resolveReviewDir,
   reviewExists,
   type Actor,
@@ -21,6 +23,8 @@ import {
 import { formatEventText } from "./format.js";
 
 const POLL_MS = 250;
+/** BL-108: how long a vanished review may stay unfound (deliver.py moves the video and its review in two steps) before `watch` gives up. */
+export const MISSING_GRACE_MS = 15_000;
 
 /** One-line stderr notice for a person running `watch` in a terminal; null when stdout is piped or `--json` is used. */
 export function humanViewNotice(stdoutIsTTY: boolean, json: boolean): string | null {
@@ -52,6 +56,8 @@ export interface WatchOptions {
   cursor?: string;
   /** how often the cursor file is rewritten as a presence heartbeat (BL-077; default HEARTBEAT_MS) */
   heartbeatMs?: number;
+  /** BL-108: how long to look for an archived review after it vanished from its path before ending (default MISSING_GRACE_MS) */
+  missingGraceMs?: number;
   format: "json" | "text";
   /**
    * Stop right after printing the first NEW event of this type. Replayed history does not count (after a reopen an
@@ -92,7 +98,7 @@ const sleep = (ms: number, signal?: AbortSignal) =>
 /** Resolves with the event that satisfied `exitOn`, or null when aborted. */
 export async function watchReview(opts: WatchOptions): Promise<Event | null> {
   const { signal } = opts;
-  const dir = await resolveReviewDir(opts.target);
+  let dir = await resolveReviewDir(opts.target);
 
   let announced = false;
   let existedAtStart = true;
@@ -126,14 +132,18 @@ export async function watchReview(opts: WatchOptions): Promise<Event | null> {
   let saved = -1;
   let savedAt = 0;
   let warned = false;
-  const writeCursor = (stoppedAt?: string) =>
-    writeCursorFile(dir, cursorName, {
+  // BL-108: never (re)create a review folder: if the review is gone from `dir` (archived by deliver.py), writing the
+  // cursor would resurrect `<review>/.cursors/` as a ghost folder at the old path.
+  const writeCursor = async (stoppedAt?: string) => {
+    if (!(await reviewExists(dir))) return;
+    await writeCursorFile(dir, cursorName, {
       seq: cursor, kind: "watch", heartbeatAt: new Date().toISOString(), ttlMs: Math.max(WATCH_TTL_MS, heartbeatMs * 4), startedAt,
       ...(stoppedAt ? { stoppedAt } : {}),
     }).catch((e) => {
       if (!warned) opts.log(`could not save cursor: ${(e as Error).message}`);
       warned = true;
     });
+  };
   const persist = async () => {
     if (cursor === saved && Date.now() - savedAt < heartbeatMs) return;
     saved = cursor;
@@ -141,6 +151,7 @@ export async function watchReview(opts: WatchOptions): Promise<Event | null> {
     await writeCursor();
   };
   await persist();
+  let videoPath = await videoPathOf(dir).catch(() => null);
   try {
     return await follow();
   } finally {
@@ -159,7 +170,31 @@ export async function watchReview(opts: WatchOptions): Promise<Event | null> {
     let signature = "";
     let lastSize = 0;
     let lastIno: number | null = null;
+    let missingSince = 0;
     while (!signal?.aborted) {
+      if (!(await reviewExists(dir))) {
+        // BL-108: the review vanished from this path. Follow it to where it was archived (anteriores/…), with the
+        // same cursor, or end with a clear message; never recreate anything at the old path.
+        const moved = videoPath ? await locateMovedReview(videoPath, dir).catch(() => null) : null;
+        if (moved) {
+          opts.log(`review moved (archived) to ${moved.reviewDir}; following it there from cursor #${cursor}`);
+          dir = moved.reviewDir;
+          videoPath = moved.video;
+          signature = "";
+          lastSize = 0;
+          lastIno = null;
+          missingSince = 0;
+          saved = -1; // refresh the presence heartbeat at the new location
+          continue;
+        }
+        missingSince ||= Date.now();
+        if (Date.now() - missingSince >= (opts.missingGraceMs ?? MISSING_GRACE_MS)) {
+          throw new Error(`review at ${dir} no longer exists and was not found archived; stopping (restart watch on the new version)`);
+        }
+        await sleep(POLL_MS, signal);
+        continue;
+      }
+      missingSince = 0;
       const st = await fs.stat(p.events(dir)).catch(() => null);
       if (st && ((lastSize > 0 && st.size < lastSize) || (lastIno !== null && st.ino !== lastIno))) {
         opts.log("event log restarted (review recreated); following it from the beginning");
