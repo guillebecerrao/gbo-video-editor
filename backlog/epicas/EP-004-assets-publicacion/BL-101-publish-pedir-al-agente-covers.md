@@ -5,16 +5,16 @@ tipo: historia
 via: evidencia
 acepta: "Guillermo"
 padre: EP-004
-estado: propuesto
+estado: en-curso
 creado: 2026-12-17
 actualizado: 2026-12-17
 valor: {estrategico: null, urgencia: null, habilita: null}
 tamano: M             # XS | S | M | L
 riesgo: medio         # bajo | medio | alto
 puntaje: null
-toca: ["frameback/web/src/components/CoverReview.tsx", "frameback/web/src/components/CoverReviewList.tsx", "frameback/web/src/components/PublishPackage.tsx", "frameback/web/src/components/RequestSheet.tsx", "frameback/src/server/requests.ts", "frameback/docs/PROTOCOL.md"] # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+toca: ["frameback/web/src/components/CoverReview.tsx", "frameback/web/src/components/CoverReviewList.tsx", "frameback/web/src/components/PublishPackage.tsx", "frameback/web/src/components/RequestSheet.tsx", "frameback/src/server/requests.ts", "frameback/docs/PROTOCOL.md", "frameback/src/core/schema.ts", "frameback/src/core/assets.ts"] # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: []
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "bl101", worktree: "../gbo-video-editor-bl101", rama: "feat/bl-101-pedir-assets"}
 lote: null
 trazabilidad: {objetivo: null, origen: "uso real de Guillermo 2026-12-17 (saludos demo)", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -23,6 +23,8 @@ release: null
 resultado: {senal: "Guillermo pide covers, variantes o un rehacer desde Publish sin salir de Frameback ni escribirle al agente aparte", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: propuesto, fecha: 2026-12-17T22:57}
+  - {estado: aprobado, fecha: 2026-12-17T23:02, por: "Guillermo"}
+  - {estado: en-curso, fecha: 2026-12-17T23:02}
 ---
 
 ## Problema / intención
@@ -41,11 +43,12 @@ En Publish, por pieza y por artefacto (cover 9:16, cover 4:5, thumb 16:9, texto 
 ## Fuera de alcance
 Que Frameback genere imágenes o texto (SPEC EP-004: lo produce el agente).
 
-## Preguntas abiertas
-1. ¿Por dónde viaja el pedido? (a) archivo de pedido del proyecto (`contexto/pedidos/`, ya existe, kinds nuevos); (b) comentario-pedido en la revisión del video, que la sesión viva ya escucha. Recomendación: (b) si hay sesión escuchando, (a) si no (y luego el despachador de EP-007).
-2. Base de los covers antes del final: ¿se generan desde la última versión del video aunque no esté aprobada? Recomendación: sí, avisando de qué versión salen.
-3. Dependencia externa: que gbo-video sepa generar covers/thumbs/post a pedido (BL-064, `externo`).
+## Decisiones (Guillermo, 2026-12-17: aprobó las tres recomendaciones)
+1. ¿Por dónde viaja el pedido? (a) archivo de pedido del proyecto (`contexto/pedidos/`, ya existe, kinds nuevos); (b) comentario-pedido en la revisión del video, que la sesión viva ya escucha. **Decidido:** (b) si hay una sesión escuchando, (a) si no (y luego el despachador de EP-007).
+2. Base de los covers antes del final: ¿se generan desde la última versión del video aunque no esté aprobada? **Decidido:** sí, desde la última versión, mostrando de cuál salen.
+3. Dependencia externa: que gbo-video sepa generar covers/thumbs/post a pedido (BL-064, `externo`). **Decidido:** preguntar a la sesión video-method en qué estado está.
 
 ## Registro
 
 - 2026-12-17 — creado (uso real de Guillermo 2026-12-17 (saludos demo)).
+- 2026-12-17 — aprobado por Guillermo con las tres recomendaciones.

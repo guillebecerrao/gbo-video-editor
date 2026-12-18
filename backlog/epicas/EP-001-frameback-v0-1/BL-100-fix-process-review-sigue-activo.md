@@ -5,7 +5,7 @@ tipo: fix
 via: evidencia
 acepta: "Guillermo"
 padre: EP-001
-estado: aprobado
+estado: en-curso
 creado: 2026-12-17
 actualizado: 2026-12-17
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -14,7 +14,7 @@ riesgo: bajo          # bajo | medio | alto
 puntaje: null
 toca: ["frameback/web/src/components/TopBar.tsx", "frameback/web/src/components/TopBar.test.tsx"] # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: []
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "bl100", worktree: "../gbo-video-editor-bl100", rama: "fix/bl-100-process-review"}
 lote: null
 trazabilidad: {objetivo: null, origen: "uso real de Guillermo 2026-12-17 (saludos demo)", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -23,6 +23,7 @@ release: null
 resultado: {senal: "ninguna: higiene", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: aprobado, fecha: 2026-12-17T22:57}
+  - {estado: en-curso, fecha: 2026-12-17T23:02}
 ---
 
 ## Problema / intención
