@@ -5,7 +5,7 @@ tipo: fix
 via: evidencia
 acepta: null
 padre: null
-estado: en-curso
+estado: en-validacion
 creado: 2026-12-17
 actualizado: 2026-12-17
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,8 @@ historial:
   - {estado: propuesto, fecha: 2026-12-17T23:47}
   - {estado: aprobado, fecha: 2026-12-17T23:50, por: "Guillermo"}
   - {estado: en-curso, fecha: 2026-12-17T23:50}
+  - {estado: en-revision, fecha: 2026-12-17T23:56}
+  - {estado: en-validacion, fecha: 2026-12-17T23:56, por: "orquestador: verificado aparte (1456 tests, smoke 59, 5/5 sin flakiness), integrado en main 20203dd"}
 ---
 
 ## Problema / intención
