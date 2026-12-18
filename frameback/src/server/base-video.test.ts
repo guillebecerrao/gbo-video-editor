@@ -51,4 +51,17 @@ describe("BL-101 rework 2 · baseVideo always carries its version", () => {
   it("a delivered (non-final) video keeps its own stem", async () => {
     expect(await resolveBaseVideo(dir, man(undefined), "reel", `entregas/${S}_v03.mp4`)).toBe(`${S}_v03`);
   });
+
+  it("a pointer of another piece or a ghost file is ignored (falls back to this piece's highest version)", async () => {
+    for (const f of [`entregas/${S}_v02.mp4`, FINAL]) await touch(f);
+    for (const from of ["entregas/reel-2-backstage/reel-2-backstage_v09.mp4", "entregas/ghost_v99.mp4"]) {
+      const m = man({ reel: { video: { file: FINAL, from } } });
+      expect(await resolveBaseVideo(dir, m, "reel", FINAL)).toBe(`${S}_v02`);
+    }
+    expect(await resolveBaseVideo(dir, man({ reel: { video: { from: "entregas/ghost_v99.mp4" } } }), "reel", FINAL.replace(S, "empty"))).toBeNull();
+  });
+
+  it("`reel_final_v05` is not a delivered version", async () => {
+    expect(await resolveBaseVideo(dir, man(undefined), "reel", "final/reel/reel_final_v05.mp4")).toBeNull();
+  });
 });

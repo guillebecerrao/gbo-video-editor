@@ -15,15 +15,19 @@ const stemOf = (rel: string): string => path.posix.basename(rel).replace(/\.[A-Z
 export async function resolveBaseVideo(projectReal: string, manifest: ProjectManifest | null | undefined, piece: string, file: string | null): Promise<string | null> {
   if (!file) return null;
   const stem = stemOf(file);
-  if (VERSIONED.test(stem) && !stem.endsWith("_final")) return stem;
-  // 1. the final's pointer: `finals.<piece>.video.from` names the delivered version that was approved
+  // a delivered version: `<base>_vNN` where <base> is not itself a final name (`reel_final_v05` is not a version of anything)
+  const own = VERSIONED.exec(stem);
+  if (own && !stem.slice(0, own.index).endsWith("_final")) return stem;
+  const base = stem.replace(/_final$/, "");
+  // 1. the final's pointer: `finals.<piece>.video.from` names the delivered version that was approved; it must be
+  //    exactly `<base>_vNN` of THIS piece (a tampered pointer to another piece or a ghost file is ignored)
   const ptr = (manifest?.finals?.[piece] as Record<string, { from?: unknown } | undefined> | undefined)?.video;
   if (typeof ptr?.from === "string") {
     const s = stemOf(ptr.from);
-    if (VERSIONED.test(s)) return s;
+    const m = VERSIONED.exec(s);
+    if (m && s.slice(0, m.index) === base) return s;
   }
   // 2. missing or broken pointer: highest `<base>_vNN` video in the piece folder, the flat deliveries and their previous
-  const base = stem.replace(/_final$/, "");
   const layout = resolveLayout(manifest);
   const d = pieceDirs(layout, piece);
   const dirs = [d.deliveries, d.previous, layout.deliveries, `${layout.deliveries}/${layout.previous}`];
