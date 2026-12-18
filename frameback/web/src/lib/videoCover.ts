@@ -28,6 +28,12 @@ export function noCoverForRatio(size: { width: number; height: number } | null):
     : "No cover suggested: the size of this video is unknown (is ffprobe installed?).";
 }
 
+/**
+ * BL-105 r3: the banner of the video review. A cover change carried from the previous version may already be in this one,
+ * so it points at the comment instead of asking for a regeneration (short: it must fit an iPhone).
+ */
+export const COVER_IN_COMMENTS = "A cover change is in the comments. If this version already has it, mark that comment Verified.";
+
 /** The sentence of the invitation: never starts anything, it leads to Process review. */
 export function coverInvitation(basedOn: string | null): string {
   return basedOn ? `New cover chosen (${coverLabel(basedOn)}): regenerate the video with it.` : "No cover chosen: regenerate the video without a cover frame.";

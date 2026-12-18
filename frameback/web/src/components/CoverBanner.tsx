@@ -6,7 +6,7 @@
 import { useEffect, useState } from "react";
 import type { Comment, Review } from "@core/schema";
 import { api } from "../api/client";
-import { coverInvitation, coverLabel, pendingCover, queuedInvitation } from "../lib/videoCover";
+import { COVER_IN_COMMENTS, coverLabel, pendingCover, queuedInvitation } from "../lib/videoCover";
 import { useFrame } from "./AppShell";
 
 /** A cover change queued while this review is sent / processing (it goes into the next round). */
@@ -41,7 +41,7 @@ export function CoverBanner({ carries, reviewState, comments, canProcess, onProc
     <div className={`banner ${pending ? "info" : "success"}`} role="status" data-cover-banner={pending ? "pending" : "carries"}>
       {pending ? (
         <>
-          <span><strong>{coverInvitation(pending.basedOn)}</strong>{carries ? <> This version carries {coverLabel(carries)}.</> : null}</span>
+          <span><strong>{COVER_IN_COMMENTS}</strong>{carries ? <> This version carries {coverLabel(carries)}.</> : null}</span>
           <button type="button" className="btn small" onClick={onProcess} disabled={!canProcess} title={canProcess ? "Send everything to the agent" : "This review was already sent"}>Process review</button>
         </>
       ) : (
