@@ -5,7 +5,7 @@ tipo: fix
 via: evidencia
 acepta: "Guillermo"
 padre: EP-004
-estado: en-curso
+estado: en-validacion
 creado: 2026-12-18
 actualizado: 2026-12-18
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,8 @@ historial:
   - {estado: propuesto, fecha: 2026-12-18T00:45}
   - {estado: aprobado, fecha: 2026-12-18T00:48, por: "Guillermo 2026-12-18"}
   - {estado: en-curso, fecha: 2026-12-18T00:48}
+  - {estado: en-revision, fecha: 2026-12-18T01:07}
+  - {estado: en-validacion, fecha: 2026-12-18T01:07, por: "orquestador: verificado aparte (seguridad, copia del proyecto de prueba), integrado en main ebd2580 (1566 tests en la segunda corrida; un timeout intermitente en hardening.test.ts en la primera)"}
 ---
 
 ## Problema / intención
