@@ -784,6 +784,8 @@ Normative regular expression (`ASSET_NAME_RE`; `P` = `[a-z0-9]+(?:-[a-z0-9]+)*`)
   `ia_street-interviews_reel_final.mp4`.
 - Project folders: `YYYY-MM-DD_<topic>_<situation>` (`PROJECT_FOLDER_RE`).
 
+**One base per piece.** Every file of a piece starts with the same `<topic>_<situation>` as the piece's video (the project folder's when a video of the piece uses it, else the base of its highest-version video). A file of piece `reel` with another base (`otherproj_x_reel_cover-9x16_z_v03.png`) is not that piece's: Publish and the package do not list it as a variant, the project view shows it as unclassified with the reason, it is refused as a cover `basedOn` and cannot be approved as final (`400 foreign_base`).
+
 `parseAssetName(name)` returns the parts or a readable reason (`uppercase letters are not allowed`, `'reel-2' needs a
 slug after the number`, `version 'v7' needs two digits (e.g. v07)`, …). `frameback check-name <file>...` reports the same `code` and `reason` per name without touching the files (exit 0 all
 valid, 1 some invalid, 2 usage error; `--json` prints `[{name, ok, parsed?, code?, reason?}]`). Codes: `empty`,
@@ -1357,9 +1359,9 @@ final* on a `cover-9x16` / `cover-4x5` / `thumb-16x9`) or choosing "No cover" re
   `dropped` reason and Publish / the video review say *"The queued cover change was dropped (…); choose the cover again."*
   (`PackageElement.cover.queuedProblem`); a new choice replaces it. The same field reports an unreadable queue file (corrupt, over
   64 KB, not a regular file): *"a pending cover change could not be read; choose the cover again"*, and the server logs it once.
-- **No-op rule.** If the video **already carries** what is asked (its sidecar `cover` equals `basedOn`; `null` = no cover), nothing is recorded:
+- **No-op rule.** While no round is in flight (`reviewing`, or `delivered` with nothing newer), if the video **already carries** what is asked (its sidecar `cover` equals `basedOn`; `null` = no cover), nothing is recorded:
   `result: "unchanged"`, no comment (an open comment that asked for something else is withdrawn, a queued change is cleared), and the
-  idempotent re-approval of an already-final file (§9.9) never runs the cover hook.
+  idempotent re-approval of an already-final file (§9.9) never runs the cover hook. While the review is **sent or being processed** the rule does not apply: the agent may be rendering another cover, so going back to the carried one is queued for the next round (a version that carries it clears it).
 - At most **one open cover comment per video review**: choosing another cover updates it in place (`revision` + 1, `comment.updated`);
   the same cover again changes nothing. Once resolved, a new choice makes a new comment. Carry-over (§7) carries it like any open comment.
 - Only an **owner or local client** records it: `POST /api/project/cover {path, piece, basedOn}` (`basedOn: null` = none; capability

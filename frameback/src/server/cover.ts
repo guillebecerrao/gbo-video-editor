@@ -131,8 +131,10 @@ export async function recordCoverChange(ctx: CoverContext, piece: string, basedO
 
   // D1: the video already carries what is asked (null = no cover): nothing to regenerate. An open comment that asked for
   // something else is withdrawn (the owner went back to what the video has); a queued change is cleared.
+  // Only when no round is in flight: while the review is sent / processing the agent may be rendering ANOTHER cover, so going
+  // back to the carried one must still be queued for the next round (the next version's own check clears it if it carries it).
   const carried = await readCarriedCover(video.abs);
-  if ((carried?.cover ?? null) === basedOn) {
+  if (review.state !== "submitted" && review.state !== "processing" && (carried?.cover ?? null) === basedOn) {
     const stale = openCoverComment(await listComments(entry.reviewDir), artifact);
     if (stale && review.state === "reviewing") await setHumanStatus(entry.reviewDir, stale.id, "deleted");
     await setPendingCover(ctx.projectReal, piece, null).catch(() => undefined);

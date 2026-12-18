@@ -58,6 +58,7 @@ import {
   type Review,
 } from "../core/index.js";
 import { can } from "./capabilities.js";
+import { baseOf, pieceBaseOf } from "./piece-base.js";
 import { coverArtifactForSize, openCoverComment, readCarriedCover, readPendingState } from "./cover-state.js";
 import { contentDisposition, openedInside } from "./files.js";
 import { principalOf, resolveProject, sendError, type ProjectIndex } from "./projects.js";
@@ -471,8 +472,11 @@ export async function scanPiece(projectReal: string, dp: DiscoveredProject, meta
     }
     return [...seen.values()];
   };
-  const finals = newestWins([fin.files, finFlat.files]);
-  const current = newestWins([pubs.flatMap((x) => x.files), cur.files, curFlat.files]);
+  // a file whose `<topic>_<situation>` is not the piece's (a foreign prefix) is not this piece's, whatever its piece part says
+  const base = await pieceBaseOf(projectReal, dp, piece);
+  const ours = (f: Found) => !base || baseOf(f.asset) === base;
+  const finals = newestWins([fin.files, finFlat.files]).filter(ours);
+  const current = newestWins([pubs.flatMap((x) => x.files), cur.files, curFlat.files]).filter(ours);
 
   const latestFinal = (artifact: string) =>
     finals.filter((f) => f.asset.artifact === artifact && !f.asset.sidecar).sort((a, b) => b.mtimeMs - a.mtimeMs)[0] ?? null;

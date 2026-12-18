@@ -60,6 +60,7 @@ import {
   type DiscoveredProject,
   type FinalPointer,
 } from "../core/index.js";
+import { baseOf, pieceBaseOf } from "./piece-base.js";
 import { can, type Principal } from "./capabilities.js";
 import { resolveProject, type ProjectIndex } from "./projects.js";
 
@@ -189,6 +190,9 @@ async function makePlan(projectAbs: string, dp: DiscoveredProject, file: string)
   const asset = cls.asset;
   if ((cls.class !== "current" && cls.class !== "previous") || !asset || asset.final || asset.version == null || asset.sidecar)
     throw new FinalError(400, "not_versioned", "only a current or previous versioned file (`…_vNN`) can be approved as final");
+  const base = await pieceBaseOf(projectReal, dp, asset.piece);
+  if (base && baseOf(asset) !== base)
+    throw new FinalError(400, "foreign_base", `this file does not belong to piece ${asset.piece}: its base is '${baseOf(asset)}', the piece's is '${base}'`);
   const r = await safeResolve(projectReal, lex.rel);
   if (!r.ok) throw new FinalError(r.status, r.code === "outside_root" ? "outside_root" : r.status === 404 ? "not_found" : "invalid_path", r.reason);
   // the lexical path itself (not its realpath) must be a regular file: no symlink to some other file of the project

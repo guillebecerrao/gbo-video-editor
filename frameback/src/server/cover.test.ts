@@ -453,3 +453,47 @@ describe("D2 / D3 / D4 · the queue file and the piece name", () => {
     }
   });
 });
+
+describe("D5 · going back to the carried cover mid-round is not lost", () => {
+  it("v02 carries b; the owner picks a, sends the review, picks b again: queued for the next round (not unchanged)", async () => {
+    await fs.writeFile(P(`${D}/ia_charla_${PIECE}_v02.timeline.json`), JSON.stringify({ schemaVersion: 1, tracks: [], cover: STEM_B, coverFrames: 1 }));
+    const rid = await videoRid();
+    expect((await owner("/api/project/cover", "POST", coverPost(STEM_A))).json.result).toBe("created");
+    expect((await owner(`/api/reviews/${rid}/submit`, "POST")).status).toBe(200);
+    const back = await owner("/api/project/cover", "POST", coverPost(STEM_B));
+    expect(back.json.result).toBe("queued");
+    expect((await readPendingCovers(proj))[PIECE]).toMatchObject({ basedOn: STEM_B });
+    // the round in flight still carries a (the agent renders it)
+    expect((await commentsOf(rid)).find((c) => c.request?.kind === "cover")!.request).toMatchObject({ basedOn: STEM_A });
+    // v03 comes out with a: the queued "back to b" is posted on its review
+    const V03 = `${D}/ia_charla_${PIECE}_v03.mp4`;
+    makeVideo(P(V03), 180, 320);
+    await fs.writeFile(P(V03.replace(".mp4", ".timeline.json")), JSON.stringify({ schemaVersion: 1, tracks: [], cover: STEM_A, coverFrames: 1 }));
+    const open = await owner("/api/project/open-review", "POST", { path: PROJECT, file: V03 });
+    const cover = (await commentsOf(open.json.rid)).filter((c) => c.request?.kind === "cover" && c.human.status === "open" && (c.request as { basedOn: string }).basedOn === STEM_B);
+    expect(cover).toHaveLength(1);
+    expect(await readPendingCovers(proj)).toEqual({});
+  });
+});
+
+describe("a foreign prefix is not this piece's file", () => {
+  const FOREIGN = `otherproj_x_${PIECE}_cover-9x16_z_v02`;
+  beforeEach(async () => {
+    await fs.copyFile(P(`${D}/ia_charla_${PIECE}_cover-9x16_a_v02.jpg`), P(`${D}/${FOREIGN}.jpg`));
+  });
+  it("is not listed as a variant, not accepted as basedOn, not approvable as final", async () => {
+    const cover = (await pkg()).elements.find((e: { key: string }) => e.key === "cover-9x16");
+    expect(cover.variants).toEqual(["a", "b", "c"]);
+    const r = await owner("/api/project/cover", "POST", coverPost(FOREIGN));
+    expect(r.status).toBe(400);
+    const fin = await owner("/api/project/final", "POST", { path: PROJECT, file: `${D}/${FOREIGN}.jpg`, acknowledgeOpen: true });
+    expect(fin.status).toBe(400);
+    expect(fin.json.code).toBe("foreign_base");
+    await expect(fs.stat(P(`final/${PIECE}/otherproj_x_${PIECE}_cover-9x16_final.jpg`))).rejects.toThrow();
+    // the project view shows it as unclassified with the reason
+    const d = (await owner(`/api/project?path=${PROJECT}`)).json;
+    expect(d.unclassified.find((e: { name: string }) => e.name === `${FOREIGN}.jpg`).reason).toContain("is not this piece's");
+    const art = d.pieces.find((p: { id: string }) => p.id === PIECE).artifacts.find((a: { artifact: string }) => a.artifact === "cover-9x16");
+    expect(art.current.map((f: { name: string }) => f.name)).not.toContain(`${FOREIGN}.jpg`);
+  });
+});

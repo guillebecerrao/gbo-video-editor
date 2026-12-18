@@ -49,6 +49,7 @@ import {
 import { can, type CapabilityAction, type Principal } from "./capabilities.js";
 import { principalOf, resolveProject, sendError, type ProjectIndex } from "./projects.js";
 import { piecesOf, scanPiece } from "./package.js";
+import { pieceBaseOf } from "./piece-base.js";
 import type { Registry } from "./registry.js";
 
 /** The folder inside the project's context folder. */
@@ -221,7 +222,9 @@ export async function checkAssetPointers(projectReal: string, dp: DiscoveredProj
   if (basedOn != null && (how === "request" || basedOn.length > 1)) {
     if (basedOn.length < 2) return "basedOn: name the full file stem, not a variant letter";
     const art = a.artifact ?? "";
-    if (!basedOn.includes(`_${piece}_`) || !basedOn.includes(`_${art}_`)) return `basedOn: "${basedOn.slice(0, 80)}" is not a ${art} file of ${piece}`;
+    // the stem starts with the piece's own `<topic>_<situation>` (a foreign prefix is not this piece's file)
+    const base = await pieceBaseOf(projectReal, dp, piece);
+    if ((base && !basedOn.startsWith(`${base}_${piece}_`)) || !basedOn.includes(`_${piece}_`) || !basedOn.includes(`_${art}_`)) return `basedOn: "${basedOn.slice(0, 80)}" is not a ${art} file of ${piece}`;
     let found = false;
     for (const d of roots) {
       if (!(await isPlainDir(projectReal, d))) continue;
