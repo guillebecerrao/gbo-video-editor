@@ -5,9 +5,9 @@ tipo: historia
 via: evidencia
 acepta: "Guillermo"
 padre: EP-004
-estado: en-curso
+estado: en-validacion
 creado: 2026-12-17
-actualizado: 2026-12-17
+actualizado: 2026-12-18
 valor: {estrategico: null, urgencia: null, habilita: null}
 tamano: null          # XS | S | M | L
 riesgo: null          # bajo | medio | alto
@@ -25,6 +25,8 @@ historial:
   - {estado: propuesto, fecha: 2026-12-17T23:28}
   - {estado: aprobado, fecha: 2026-12-17T23:34, por: "Guillermo"}
   - {estado: en-curso, fecha: 2026-12-17T23:34}
+  - {estado: en-revision, fecha: 2026-12-18T00:19}
+  - {estado: en-validacion, fecha: 2026-12-18T00:19, por: "orquestador: verificado aparte con revisión de seguridad y copia de los proyectos reales; integrado en main cf7bc6c (1538 tests, smoke 59)"}
 ---
 
 ## Problema / intención
