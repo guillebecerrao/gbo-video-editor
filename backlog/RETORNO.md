@@ -26,3 +26,4 @@ Regla del perfil: a Guillermo se le explica con contexto, no en clave.
 4. Pasada de validación (en Validar), en lenguaje simple.
 5. Push a GitHub cuando lo ordene.
 - 2026-12-18 — Guillermo aprueba actualizar el servicio a un build con BL-109 (rc19) cuando la revisión salga en verde, sin volver a preguntar (solo esta actualización).
+- 2026-12-18 — Guillermo aprueba actualizar el servicio a un build nuevo (rc20) con BL-112, BL-105 retrabajo 2 y BL-111, cuando esté verificado e integrado, sin volver a preguntar (solo esta actualización). Después, pedirle una subida de prueba desde el iPhone y leer la línea «upload received» del log.
