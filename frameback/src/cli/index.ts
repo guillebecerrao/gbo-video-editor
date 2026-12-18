@@ -43,6 +43,7 @@ import { formatCommentRow } from "./format.js";
 import { adoptCommand, type AdoptCliOptions } from "./adopt.js";
 import { openCommand } from "./open.js";
 import { serveCommand } from "./serve.js";
+import { installService, printStatus, systemEnv, uninstallService, validatePort } from "./service.js";
 import { formatDevices, pairCommand } from "./devices.js";
 import { DEFAULT_DEVICE_TTL_DAYS, DeviceStore, MAX_DEVICE_TTL_DAYS, parseDeviceTtlDays } from "../server/devices.js";
 import { checkScriptFile, printFrozenScript } from "./script.js";
@@ -108,6 +109,19 @@ function daysArg(value: string): number {
 function networkArg(value: string): "lan" | "tailscale" {
   if (value !== "lan" && value !== "tailscale") throw new InvalidArgumentError("use `tailscale` or `lan`");
   return value;
+}
+
+function serviceShareArg(value: string): "tailscale" | "lan" {
+  if (value !== "tailscale" && value !== "lan") throw new InvalidArgumentError("use `tailscale` or `lan`");
+  return value;
+}
+
+function servicePortArg(value: string): number {
+  try {
+    return validatePort(Number(value));
+  } catch (e) {
+    throw new InvalidArgumentError((e as Error).message);
+  }
 }
 
 function intArg(name: string) {
@@ -204,6 +218,26 @@ program
       return serveCommand({ ...o, share: o.share === true ? "lan" : o.share });
     }),
   );
+
+const service = program.command("service").description("run Frameback as a service of your user (starts at login, restarts if it stops); optional, nothing is installed unless you run `install`");
+
+service
+  .command("install")
+  .description("register `frameback serve` as a per-user service (macOS launchd, Linux systemd --user) and start it; running it again updates it")
+  .requiredOption("--root <dir>", "folder that holds the projects")
+  .option("--share <network>", "reach it from your other devices: `tailscale` (retries until Tailscale is up) or `lan` (all private networks)", serviceShareArg)
+  .option("--port <n>", `preferred port (default ${DEFAULT_PORT}); the next 10 are tried if it is taken`, servicePortArg)
+  .action(action(async (o: { root: string; share?: "tailscale" | "lan"; port?: number }) => installService(o, await systemEnv())));
+
+service
+  .command("status")
+  .description("is the service installed and running, on which port and root, and where its logs are")
+  .action(action(async () => printStatus(await systemEnv())));
+
+service
+  .command("uninstall")
+  .description("stop the service and remove its file; paired devices, projects and logs are not touched")
+  .action(action(async () => uninstallService(await systemEnv())));
 
 const devices = program.command("devices").description("your paired devices (phone, other computers): they open Frameback as you without a new link, also after restarts");
 

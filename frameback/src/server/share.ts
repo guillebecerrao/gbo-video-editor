@@ -363,8 +363,8 @@ export function planNetwork(mode: ShareMode, hostname: string, lan: string[], ts
   };
 }
 
-export async function detectNetwork(mode: ShareMode): Promise<ShareNetwork> {
-  const ts = await detectTailscale();
+export async function detectNetwork(mode: ShareMode, detect: () => Promise<TailscaleInfo | null> = detectTailscale): Promise<ShareNetwork> {
+  const ts = await detect();
   if (mode === "tailscale" && !ts) throw new NoTailscaleError();
   return planNetwork(mode, os.hostname(), lanAddresses(), ts);
 }
