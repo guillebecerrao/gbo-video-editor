@@ -745,10 +745,16 @@ Example — one long form, two reels:
 `entregas/<piece>/` (and `anteriores/<file>`) are still read exactly as before: same classes, same reviews (next to the
 files), same package. Frameback never moves them; migrating is the producer's or the user's job (BL-106).
 
-**Flat layout (before BL-090).** A project adopted with the flat folders (`entregas/<file>`,
-`entregas/anteriores/<file>`, `final/<file>`) is still read: those files classify as before (legacy of the template),
-approving one copies it into `final/<piece>/`, and `frameback adopt` reports `already_adopted` with a `flat_layout`
-warning. Nothing migrates it automatically; move each piece's files into its folder by hand.
+**Flat layout (before BL-090) — a third accepted layout, read but never written.** A project adopted with the flat folders
+(`entregas/<file>`, `entregas/anteriores/<file>`, `final/<file>`; reviews in `entregas/review/<stem>/` and
+`entregas/anteriores/review/<stem>/`) is still read **in every view**: the **piece is inferred from the file name**
+(`parseAssetName`; the manifest may declare it or not), videos, covers, thumbs and post text there are `current` / `previous` /
+`final` as before, their reviews, ★ choices, the cover change of §10.10 and the asset-request pointer checks of §10.9
+(`basedOn` / `reviewId`) work on them, and approving one copies it into `final/<piece>/` (`frameback adopt` reports
+`already_adopted` with a `flat_layout` warning). **Precedence**: when the same file name appears in two layouts, the newest wins
+(`entregas/<piece>/publicacion/<artifact>/` over `entregas/<piece>/` over the flat folders) and the Publish package carries a
+`warnings` entry. Frameback never moves, renames or rewrites these files; nothing migrates them automatically (move each
+piece's files into its folders by hand, or see BL-106). Producers must not write new files in the flat folders.
 
 ### 9.3 File names
 

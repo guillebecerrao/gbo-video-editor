@@ -113,7 +113,7 @@ describe("classify and locate (BL-104)", () => {
     const pub = publicationDirs(L, PIECE);
     expect(pub.current["thumb-16x9"]).toBe(`${D}/publicacion/thumb-16x9`);
     expect(pub.previous.post).toBe(`${D}/anteriores/publicacion/post`);
-    expect(pieceSearchDirs(L, PIECE, "post")).toEqual([D, `${D}/anteriores`, `${D}/publicacion/post`, `${D}/anteriores/publicacion/post`]);
+    expect(pieceSearchDirs(L, PIECE, "post")).toEqual([D, `${D}/anteriores`, `${D}/publicacion/post`, `${D}/anteriores/publicacion/post`, "entregas", "entregas/anteriores"]);
   });
 });
 

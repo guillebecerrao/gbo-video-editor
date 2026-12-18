@@ -169,6 +169,7 @@ function PackageView({ projectPath, piece }: { projectPath: string; piece: strin
       {pkg && data && (
         <>
           <PackageStrip projectPath={projectPath} pkg={pkg} layout={data.layout} />
+          {pkg.warnings?.map((w) => <p key={w} className="pp-error" role="status">{w}</p>)}
           <ZipBar projectPath={projectPath} pkg={pkg} env={env} />
           <Cards projectPath={projectPath} pkg={pkg} data={data} env={env} onApprove={(file) => setApproving(file)} onChanged={reload} />
           {approving && (

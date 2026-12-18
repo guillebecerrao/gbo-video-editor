@@ -34,6 +34,7 @@ import {
   CommentRequest,
   PIECE_RE,
   pieceSearchDirs,
+  parseAssetName,
   ARTIFACTS,
   PUBLICATION_DIR,
   validateCommentRequest,
@@ -253,6 +254,12 @@ export function pieceOfReviewDir(projectReal: string, dp: DiscoveredProject, rev
   const segs = path.relative(projectReal, reviewDir).split(path.sep);
   const i = segs.lastIndexOf("review");
   if (i < 1) return null;
+  // the flat layout (before BL-090): `entregas/review/<rid>` and `entregas/anteriores/review/<rid>`: the piece is in the name
+  const above = segs.slice(0, i).join("/");
+  if (above === dp.layout.deliveries || above === `${dp.layout.deliveries}/${dp.layout.previous}`) {
+    const parsed = segs[i + 1] ? parseAssetName(`${segs[i + 1]}.x`) : null;
+    return parsed?.ok ? parsed.asset.piece : null;
+  }
   let at = i - 1;
   // BL-104: …/<piece>/publicacion/<artifact>/review/<rid> and …/<piece>/anteriores/publicacion/<artifact>/review/<rid>
   if ((ARTIFACTS as readonly string[]).includes(segs[at]) && segs[at - 1] === PUBLICATION_DIR) at -= 2;

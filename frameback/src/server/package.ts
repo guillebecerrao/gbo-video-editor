@@ -35,6 +35,8 @@ import {
   assetReviewStem,
   classify,
   listShowcaseDirs,
+  flatDirs,
+  parseAssetName,
   mediaKindOf,
   parsePost,
   parseProjectFolderName,
@@ -427,6 +429,13 @@ export async function piecesOf(projectReal: string, dp: DiscoveredProject): Prom
   const out = new Map<string, { id: string; label?: string; platforms?: string[] }>();
   for (const p of dp.manifest?.pieces ?? []) out.set(p.id, { id: p.id, ...(p.label ? { label: p.label } : {}), ...(p.platforms ? { platforms: p.platforms } : {}) });
   const found = (await listShowcaseDirs(projectReal, dp.layout)).map((d) => d.piece).filter((p): p is string => !!p);
+  // the flat folders (before BL-090): the piece is in the file names
+  for (const dir of [flatDirs(dp.layout).deliveries, flatDirs(dp.layout).final]) {
+    for (const name of await fsp.readdir(path.join(projectReal, ...dir.split("/"))).catch(() => [] as string[])) {
+      const parsed = parseAssetName(name);
+      if (parsed.ok) found.push(parsed.asset.piece);
+    }
+  }
   for (const id of [...new Set(found)].sort()) if (!out.has(id)) out.set(id, { id });
   return [...out.values()];
 }
@@ -442,14 +451,28 @@ export async function scanPiece(projectReal: string, dp: DiscoveredProject, meta
   const piece = meta.id;
   const dirs = pieceDirs(dp.layout, piece);
   const pub = publicationDirs(dp.layout, piece);
-  // BL-104: current assets live in publicacion/<artifact>/; the old layout (assets next to the video) is still read
-  const [fin, cur, ...pubs] = await Promise.all([
+  const flat = flatDirs(dp.layout);
+  // BL-104: current assets live in publicacion/<artifact>/; the piece folder (assets next to the video) and the flat
+  // `entregas/` of before BL-090 (the piece is in the name) are still read. Newest layout first: it wins on the same name.
+  const [fin, finFlat, cur, curFlat, ...pubs] = await Promise.all([
     filesIn(projectReal, dp, dirs.final, "final", piece),
+    filesIn(projectReal, dp, flat.final, "final", piece),
     filesIn(projectReal, dp, dirs.deliveries, "current", piece),
+    filesIn(projectReal, dp, flat.deliveries, "current", piece),
     ...ARTIFACTS.map((a) => filesIn(projectReal, dp, pub.current[a], "current", piece)),
   ]);
-  const finals = fin.files;
-  const current = [...cur.files, ...pubs.flatMap((x) => x.files)];
+  const warnings: string[] = [];
+  const newestWins = (lists: Found[][]): Found[] => {
+    const seen = new Map<string, Found>();
+    for (const f of lists.flat()) {
+      const prior = seen.get(f.name);
+      if (!prior) seen.set(f.name, f);
+      else warnings.push(`${f.name} is in ${path.posix.dirname(prior.rel)}/ and in ${path.posix.dirname(f.rel)}/: the first one is used (newest layout)`);
+    }
+    return [...seen.values()];
+  };
+  const finals = newestWins([fin.files, finFlat.files]);
+  const current = newestWins([pubs.flatMap((x) => x.files), cur.files, curFlat.files]);
 
   const latestFinal = (artifact: string) =>
     finals.filter((f) => f.asset.artifact === artifact && !f.asset.sidecar).sort((a, b) => b.mtimeMs - a.mtimeMs)[0] ?? null;
@@ -545,6 +568,7 @@ export async function scanPiece(projectReal: string, dp: DiscoveredProject, meta
   const prefix = named ? `${named.topic}_${named.situation}_` : folder.ok ? `${folder.topic}_${folder.situation}_` : "";
   return {
     piece,
+    ...(warnings.length ? { warnings: [...new Set(warnings)] } : {}),
     ...(meta.label ? { label: meta.label } : {}),
     ...(meta.platforms ? { platforms: meta.platforms } : {}),
     elements,

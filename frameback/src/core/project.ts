@@ -264,7 +264,20 @@ export function pieceSearchDirs(layout: ProjectLayout, piece: string, artifact?:
   const d = pieceDirs(layout, piece);
   const pub = publicationDirs(layout, piece);
   const arts = ARTIFACTS.filter((a) => !artifact || a === artifact);
-  return [d.deliveries, d.previous, ...arts.map((a) => pub.current[a]), ...arts.map((a) => pub.previous[a])];
+  // the flat folders (before BL-090) are the third accepted layout: files there are matched by name (the piece is in it)
+  const flat = flatDirs(layout);
+  return [d.deliveries, d.previous, ...arts.map((a) => pub.current[a]), ...arts.map((a) => pub.previous[a]), flat.deliveries, flat.previous];
+}
+
+/**
+ * Rank of the layout a project file sits in (newest wins when the same name is in two): publicacion/ (3), the piece
+ * folder (2), the flat folders before BL-090 (1). Pure, lexical.
+ */
+export function layoutRank(relPath: string, layout: ProjectLayout = DEFAULT_LAYOUT): number {
+  const dir = relPath.includes("/") ? relPath.slice(0, relPath.lastIndexOf("/")) : "";
+  const loc = locateShowcaseDir(dir, layout);
+  if (!loc || loc.piece === null) return 1;
+  return loc.artifact || loc.publicationRoot ? 3 : 2;
 }
 
 /** The bit of the fs `listShowcaseDirs` needs (lstat-like entries; symlinks reported as such). */

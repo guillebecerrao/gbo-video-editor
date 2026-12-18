@@ -688,6 +688,8 @@ export interface PiecePackage {
   label?: string;
   platforms?: string[];
   elements: PackageElement[];
+  /** the same file in two layouts (the newest layout is used), notes for the owner; absent = none */
+  warnings?: string[];
   zip: {
     /** download name: `<topic>_<situation>_<piece>_package.zip` */
     name: string;

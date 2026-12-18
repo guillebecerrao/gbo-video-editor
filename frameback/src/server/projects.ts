@@ -20,6 +20,7 @@ import {
   assetReviewStem,
   legacyVersionOf,
   listShowcaseDirs,
+  layoutRank,
   locateShowcaseDir,
   mediaKindOf,
   nodeDiscoverFs,
@@ -540,7 +541,12 @@ async function detail(
 
   const unclassified: FileEntry[] = [];
   const finalsByKey = new Map<string, { entry: ScanFile }>();
+  // the same file name in two layouts (publicacion/, piece folder, flat folders): the newest layout is the one listed
+  const bestRank = new Map<string, number>();
+  const keyOf = (f: ScanFile) => `${f.cls.class}|${f.cls.asset?.name}`;
+  for (const f of scan.files) if (f.cls.asset && f.type === "file") bestRank.set(keyOf(f), Math.max(bestRank.get(keyOf(f)) ?? 0, layoutRank(f.rel, dp.layout)));
   for (const f of scan.files) {
+    if (f.cls.asset && f.type === "file" && layoutRank(f.rel, dp.layout) < (bestRank.get(keyOf(f)) ?? 0)) continue;
     const cls: AssetClass = f.cls.class;
     const asset = f.cls.asset;
     if (cls === "unclassified") {

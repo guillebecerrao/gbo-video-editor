@@ -15,6 +15,7 @@ import {
   COVER_ARTIFACTS,
   PIECE_RE,
   classify,
+  flatDirs,
   createComment,
   listComments,
   parseAssetName,
@@ -42,25 +43,28 @@ export class CoverError extends Error {
 
 /** The piece's current video: the highest `_vNN` video directly in `entregas/<piece>/`. */
 export async function currentVideoOf(projectReal: string, dp: DiscoveredProject, piece: string): Promise<{ rel: string; abs: string } | null> {
-  const dirRel = pieceDirs(dp.layout, piece).deliveries;
-  const abs = path.join(projectReal, ...dirRel.split("/"));
-  let names: string[];
-  try {
-    const st = await fsp.lstat(abs);
-    if (!st.isDirectory() || st.isSymbolicLink()) return null;
-    names = await fsp.readdir(abs);
-  } catch {
-    return null;
-  }
-  let best: { rel: string; abs: string; v: number } | null = null;
-  for (const name of names) {
-    const rel = `${dirRel}/${name}`;
-    const cls = classify(rel, { layout: dp.layout, template: dp.template });
-    const a = cls.asset;
-    if (cls.class !== "current" || !a || a.artifact !== "video" || a.sidecar || a.final || a.version == null || a.mediaKind !== "video") continue;
-    const st = await fsp.lstat(path.join(abs, name)).catch(() => null);
-    if (!st?.isFile() || st.isSymbolicLink()) continue;
-    if (!best || a.version > best.v) best = { rel, abs: path.join(abs, name), v: a.version };
+  let best: { rel: string; abs: string; v: number; rank: number } | null = null;
+  // the piece folder, then the flat `entregas/` (before BL-090: the piece is in the file name). Highest version wins; the
+  // same file in both: the piece folder (newest layout)
+  for (const [dirRel, rank] of [[pieceDirs(dp.layout, piece).deliveries, 2], [flatDirs(dp.layout).deliveries, 1]] as const) {
+    const abs = path.join(projectReal, ...dirRel.split("/"));
+    let names: string[];
+    try {
+      const st = await fsp.lstat(abs);
+      if (!st.isDirectory() || st.isSymbolicLink()) continue;
+      names = await fsp.readdir(abs);
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      const rel = `${dirRel}/${name}`;
+      const cls = classify(rel, { layout: dp.layout, template: dp.template });
+      const a = cls.asset;
+      if (cls.class !== "current" || !a || a.piece !== piece || a.artifact !== "video" || a.sidecar || a.final || a.version == null || a.mediaKind !== "video") continue;
+      const st = await fsp.lstat(path.join(abs, name)).catch(() => null);
+      if (!st?.isFile() || st.isSymbolicLink()) continue;
+      if (!best || a.version > best.v || (a.version === best.v && rank > best.rank)) best = { rel, abs: path.join(abs, name), v: a.version, rank };
+    }
   }
   return best ? { rel: best.rel, abs: best.abs } : null;
 }
