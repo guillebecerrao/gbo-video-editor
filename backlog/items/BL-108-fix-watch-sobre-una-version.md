@@ -5,33 +5,38 @@ tipo: fix
 via: evidencia
 acepta: null
 padre: null
-estado: propuesto
+estado: en-curso
 creado: 2026-12-17
 actualizado: 2026-12-17
 valor: {estrategico: null, urgencia: null, habilita: null}
-tamano: null          # XS | S | M | L
-riesgo: null          # bajo | medio | alto
+tamano: S             # XS | S | M | L
+riesgo: bajo          # bajo | medio | alto
 puntaje: null
-toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+toca: ["frameback/src/cli/watch.ts", "frameback/src/core/store.ts"] # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: []
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "bl108", worktree: "../gbo-video-editor-bl108", rama: "fix/bl-108-watch-archivada"}
 lote: null
 trazabilidad: {objetivo: null, origen: "sesión «Video con gbo-video en Frameback» (reel saludo demo), 2026-12-17, rc14 puerto 4749", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
 prs: []
 release: null
-resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+resultado: {senal: "ninguna: higiene", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: propuesto, fecha: 2026-12-17T23:47}
+  - {estado: aprobado, fecha: 2026-12-17T23:50, por: "Guillermo"}
+  - {estado: en-curso, fecha: 2026-12-17T23:50}
 ---
 
 ## Problema / intención
 
 ## Resultado esperado
+Un `frameback watch` que sigue corriendo cuando gbo-video archiva su versión no re-crea carpetas en la ruta vieja.
 
 ## Criterios de aceptación
 
-- [ ]
+- [ ] `watch` nunca crea la carpeta de revisión (ni `.cursors/`) si la revisión ya no existe en esa ruta.
+- [ ] Si la revisión fue archivada (`entregas/anteriores/review/<stem>/` o la ruta nueva de BL-104), `watch` la sigue allí o termina con un mensaje claro; el cursor no se pierde.
+- [ ] Test con la secuencia de `deliver.py`: watch activo → mover la revisión a anteriores → no aparece `entregas/review/<stem>/`.
 
 ## Fuera de alcance
 

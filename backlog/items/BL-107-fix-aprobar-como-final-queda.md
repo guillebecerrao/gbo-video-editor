@@ -5,33 +5,39 @@ tipo: fix
 via: evidencia
 acepta: null
 padre: null
-estado: propuesto
+estado: en-curso
 creado: 2026-12-17
 actualizado: 2026-12-17
 valor: {estrategico: null, urgencia: null, habilita: null}
-tamano: null          # XS | S | M | L
-riesgo: null          # bajo | medio | alto
+tamano: S             # XS | S | M | L
+riesgo: bajo          # bajo | medio | alto
 puntaje: null
-toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+toca: ["frameback/src/server/finals.ts", "frameback/src/server/app.ts", "frameback/web/src/components/TopBar.tsx"] # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: []
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "bl107", worktree: "../gbo-video-editor-bl107", rama: "fix/bl-107-aprobar-final"}
 lote: null
 trazabilidad: {objetivo: null, origen: "sesión «Video con gbo-video en Frameback» (reel saludo demo), 2026-12-17, rc14 puerto 4749", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
 prs: []
 release: null
-resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+resultado: {senal: "ninguna: higiene", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: propuesto, fecha: 2026-12-17T23:47}
+  - {estado: aprobado, fecha: 2026-12-17T23:50, por: "Guillermo"}
+  - {estado: en-curso, fecha: 2026-12-17T23:50}
 ---
 
 ## Problema / intención
 
 ## Resultado esperado
+Aprobar como final deja todo consistente: el puntero en `proyecto.json`, la copia en `final/<pieza>/`, la revisión marcada y el evento registrado. La UI no vuelve a ofrecer aprobar una versión que ya es la final.
 
 ## Criterios de aceptación
 
-- [ ]
+- [ ] Aprobar como final registra la aprobación en la revisión (`review.json`) y agrega un evento en `events.ndjson`, de forma atómica con el puntero y la copia; si un paso falla, no queda a medias.
+- [ ] Reparación: si `proyecto.json` ya tiene el puntero (caso real del saludo demo) pero la revisión no, Frameback lo reconoce como aprobado al leer (sin escribir en ese proyecto hasta que Guillermo actúe).
+- [ ] La UI no ofrece «Approve as final» para la versión que ya es la final (coherente con BL-100) y sí para otra versión.
+- [ ] Tests del flujo completo y del caso a medias.
 
 ## Fuera de alcance
 
