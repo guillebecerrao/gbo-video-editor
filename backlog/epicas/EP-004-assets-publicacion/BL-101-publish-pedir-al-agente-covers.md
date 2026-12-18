@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Guillermo"
 padre: EP-004
-estado: en-curso
+estado: en-validacion
 creado: 2026-12-17
 actualizado: 2026-12-17
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,8 @@ historial:
   - {estado: propuesto, fecha: 2026-12-17T22:57}
   - {estado: aprobado, fecha: 2026-12-17T23:02, por: "Guillermo"}
   - {estado: en-curso, fecha: 2026-12-17T23:02}
+  - {estado: en-revision, fecha: 2026-12-17T23:25}
+  - {estado: en-validacion, fecha: 2026-12-17T23:25, por: "orquestador: dos revisiones de seguridad con ataques; integrado en main 69283e8 (1454 tests, smoke 59)"}
 ---
 
 ## Problema / intención
