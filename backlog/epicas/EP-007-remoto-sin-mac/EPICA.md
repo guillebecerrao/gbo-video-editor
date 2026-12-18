@@ -1,7 +1,7 @@
 ---
 id: EP-007
 titulo: "Remoto sin tocar el Mac: Frameback como servicio y despachador de sesiones de agente"
-estado: aclarando (faltan 4 respuestas de Guillermo)
+estado: aclarando (falta P2 y validar el cómo)
 via: apuesta
 acepta: "Guillermo"
 creado: 2026-12-17
@@ -63,6 +63,14 @@ Hoy ese riesgo ya existe con Remote Control. El objetivo es que el despachador n
 3. ¿Sesiones a la vez? Recomendación: 2 (tu caso de tres videos en paralelo pediría 3).
 4. ¿Solo Claude Code y gbo-video, o un comando de agente configurable para otros usuarios? Recomendación: configurable, con
    Claude Code como ejemplo documentado.
+
+## Respuestas de Guillermo (2026-12-17)
+
+- P1: **(a)** la sesión lanzada se sigue por Remote Control en la app de Claude.
+- P2: pendiente de reformular. Aclaración de Guillermo: una vez abierta la sesión, lo que sigue son comentarios, que ya van por su camino (`frameback watch`). El despachador solo actúa cuando **no hay** sesión viva para ese proyecto.
+- P3: **3** sesiones a la vez.
+- P4: **solo Claude Code + gbo-video** por ahora (no configurable).
+- Pidió definir la **frecuencia** con que el despachador revisa pedidos y **cómo se implementa**.
 
 ## Fuera de alcance
 
