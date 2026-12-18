@@ -26,6 +26,8 @@ historial:
   - {estado: en-curso, fecha: 2026-12-18T00:31}
   - {estado: en-revision, fecha: 2026-12-18T01:21}
   - {estado: en-validacion, fecha: 2026-12-18T01:21, por: "orquestador: verificado aparte con revisión de seguridad, integrado en main 9873609; servicio en rc20. Falta una subida real desde el iPhone para confirmar la causa (línea «upload received» del log)"}
+  - {estado: en-revision, fecha: 2026-12-18T01:46}
+  - {estado: en-validacion, fecha: 2026-12-18T01:47, por: "orquestador: retrabajo 3 (barra según lo confirmado, watchdog escalado) verificado aparte, integrado en main d868f19; servicio en rc21. La lentitud de 84 KiB/s está en la red iPhone→Mac: falta comparar con el MacBook"}
 ---
 
 ## Problema / intención
