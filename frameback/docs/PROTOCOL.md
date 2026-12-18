@@ -1481,6 +1481,12 @@ A 30 s reel from the street interview: hook in the first 2 s, captions, end with
   inside the project, be reached without any symlink and have no hidden segment (`checkRelPath` + `safeResolve`); the
   requests folder and its parents must be plain directories (no symlink; created if missing); ≤ 30 requests per hour
   per paired device (429 `rate_limited` + `Retry-After`). Answers and files never carry absolute paths.
+- **Idempotency (BL-114).** The body may carry `idempotencyKey` (8–64 of `A-Z a-z 0-9 _ -`, made by the client per
+  send). The same key from the same paired device (or principal) for the same project within 10 minutes answers the
+  request it already made — `200`, the same view, header `Idempotent-Replay: true` — instead of writing a second file,
+  also when both arrive at once; a refused attempt frees the key. Kept in the server's memory only. Optional: without it
+  every call writes a request. Sending the same ask *again on purpose* is always allowed: the UI shows an open request of
+  the same kind for the same piece (and asset) first and offers "See that request" or "Send another anyway".
 
 ### 11.2 State — `<id>.status.json` (written by the agent)
 
@@ -1496,7 +1502,9 @@ A 30 s reel from the street interview: hook in the first 2 s, captions, end with
   Done / Declined. It never writes or deletes it. (BL-112) Each listed request also carries `stateChangedAt`, the
   sidecar's mtime, and the project summary carries `requests: {open, done, lastDoneAt}`; both are read-only and, like
   every project route, owner / local only (a review link gets 403). Whether the user has seen a `done` is kept per
-  device in the browser, never in the project.
+  device in the browser, never in the project. (BL-114) The list also carries `listening`: `true` when an agent session
+  listens right now to a review of the project (a live `watch` / MCP heartbeat, §7 presence), so a pending request
+  shows "the session will take it now" or "no agent session is listening; the next session will take it". Read only.
 
 ### 11.3 Picking up requests (agents)
 

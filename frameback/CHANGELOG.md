@@ -7,6 +7,14 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- A request's state shows where it was made (BL-114): Publish's "Ask the agent", the covers review's "Ask for variants"
+  and the project's request sheet follow each request live — Sent → Received ("the Mac session took it and is working
+  on it") → Done (the agent's note and a link to what was delivered) or Declined (the note). Sent says whether an agent
+  session is listening now or the next session will take it (`AgentRequestsResponse.listening`, additive). The shared
+  poll goes from 20 s to 5 s while a request shown there is open. Before sending, an open request of the same kind for
+  the same piece (and asset) is shown with its state, with "See that request" (default) or "Send another anyway". The
+  send button is disabled while sending, and a double tap is one request: an optional `idempotencyKey` on
+  `POST /api/project/requests` answers a replay with the request already made (PROTOCOL §11.1).
 - Agent requests are easy to find (BL-112): a **Requests** section in every project (rail, bottom bar, `g 4`) lists
   each request with its state (Pending / Taken / Done / Declined), the agent's note and a link to what was delivered
   (the newest video version of its pieces written between the request and its Done, or the asset it asked for). A strip on every

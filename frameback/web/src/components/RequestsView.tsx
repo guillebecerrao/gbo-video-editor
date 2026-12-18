@@ -25,6 +25,10 @@ export interface ProjectRequests {
   /** the device's marker for this project (re-read after `markSeen`) */
   seen: string | null;
   markSeen: (iso: string | null) => void;
+  /** BL-114: a place shows these requests (the shared poll goes to 5 s while one is open); absent outside the frame */
+  watch?: (token: string, ids: string[]) => void;
+  /** BL-114: the project's pieces, for the link to what a done request delivered */
+  pieces?: PieceSummary[];
 }
 
 /** The marker of `project` in state, so the bar, the nav dot and the section agree after a "seen". */
@@ -41,7 +45,7 @@ export function useSeen(project: string | null): { seen: string | null; markSeen
   };
 }
 
-const routesOf = (project: string) => ({
+export const routesOf = (project: string) => ({
   review: (piece: string, v: number | null) => `${formatRoute(project, "review", [piece])}${v != null ? `?v=${v}` : ""}`,
   publish: (piece: string) => formatRoute(project, "publish", [piece]),
 });
@@ -63,7 +67,7 @@ export function AgentRequestsBar({ projectPath, reqs, pieces }: { projectPath: s
   const news = useMemo(() => unseenDone(list, reqs.seen), [list, reqs.seen]);
   if (!reqs.allowed) return null;
   const href = formatRoute(projectPath, "requests");
-  const sheet = asking && <RequestSheet projectPath={projectPath} data={reqs.data} onClose={() => setAsking(false)} onSent={() => void reqs.reload()} requestsHref={href} />;
+  const sheet = asking && <RequestSheet projectPath={projectPath} data={reqs.data} onClose={() => setAsking(false)} onSent={() => void reqs.reload()} requestsHref={href} watch={reqs.watch} pieces={pieces} />;
 
   if (news.length > 0) {
     const r = news[0];
@@ -150,7 +154,7 @@ export function RequestsSection({ projectPath, reqs, pieces }: { projectPath: st
         </section>
       )}
       {reqs.data?.truncated && <p className="muted small">Showing the newest 100 requests.</p>}
-      {asking && <RequestSheet projectPath={projectPath} data={reqs.data} onClose={() => setAsking(false)} onSent={() => void reqs.reload()} requestsHref={null} />}
+      {asking && <RequestSheet projectPath={projectPath} data={reqs.data} onClose={() => setAsking(false)} onSent={() => void reqs.reload()} requestsHref={null} watch={reqs.watch} pieces={pieces} />}
     </div>
   );
 }
@@ -163,7 +167,7 @@ function RequestList({ list, news, delivery }: { list: AgentRequestView[]; news:
         const at = changedAt(r);
         const isNew = news.has(r.id);
         return (
-          <li key={r.id} className={`agent-item agent-item--${r.state}${isNew ? " is-new" : ""}`}>
+          <li key={r.id} id={`req-${r.id}`} className={`agent-item agent-item--${r.state}${isNew ? " is-new" : ""}`}>
             <div className="agent-item-head">
               <strong>{titleOf(r)}</strong>
               <span className={`review-chip agent-state agent-state--${r.state}`}>{STATE_LABELS[r.state]}</span>

@@ -36,6 +36,7 @@ import { copyText } from "./PostReview";
 import { isImageArtifact } from "../lib/coverReview";
 import { coversHref } from "./CoverReviewList";
 import { AskAgent, useAsks, type Asks } from "./AskAgent";
+import { useFrame } from "./AppShell";
 import { isAskArtifact } from "../lib/askAgent";
 import { coverInvitation, coverLabel, noCoverForRatio, queuedInvitation } from "../lib/videoCover";
 import "./PublishPackage.css";
@@ -188,7 +189,12 @@ function PackageView({ projectPath, piece }: { projectPath: string; piece: strin
 
 /** The element cards of one piece; owns the requests of the project (BL-101) so each card shows its own. */
 function Cards({ projectPath, pkg, data, env, onApprove, onChanged }: { projectPath: string; pkg: PiecePackage; data: PackageResponse; env: { coarse: boolean; canShareFiles: boolean }; onApprove: (file: string) => void; onChanged: () => void }) {
-  const asks = useAsks(projectPath);
+  // BL-114: the frame's one shared poll (fast while a request shown here is open); an own poll only outside the frame
+  const shared = useFrame()?.requests ?? null;
+  const own = useAsks(projectPath, !shared);
+  const asks: Asks = shared
+    ? { files: shared.data?.requests ?? [], allowed: shared.allowed, reload: shared.reload, listening: shared.data?.listening ?? null, watch: shared.watch, pieces: shared.pieces }
+    : own;
   return (
     <div className="pp-cards">
       {pkg.elements.map((e) => (

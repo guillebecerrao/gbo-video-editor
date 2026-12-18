@@ -9,37 +9,47 @@
  * Frameback never generates or runs anything; the text is untrusted data for the agent. Owner / local only
  * (`request.create`).
  */
-import { useCallback, useEffect, useState } from "react";
-import type { AgentRequestView, PackageElement, PiecePackage } from "@core/api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { AgentRequestView, PackageElement, PieceSummary, PiecePackage } from "@core/api";
 import { api } from "../api/client";
 import { VARIANTS_MAX, VARIANTS_MIN } from "../lib/coverReview";
 import {
-  ASK_KINDS, ASK_KIND_LABEL, askLabel, ASK_STATE_LABEL, artifactName, askBase, baseVideoFile, baseVideoLabel, buildRequest, describeRequest, fileAsks, initialForm, shouldNotify,
+  ASK_KINDS, ASK_KIND_LABEL, artifactName, askBase, askTitle, baseVideoFile, baseVideoLabel, buildRequest, describeRequest, initialForm, shouldNotify, withJustSent,
   type AskArtifact, type AskForm, type AskKind,
 } from "../lib/askAgent";
+import { deliveryOf } from "../lib/agentRequests";
+import { isOpenState, liveLine, openDuplicate, sendGuard, stepOf } from "../lib/requestLive";
+import { useWatchRequests } from "./RequestSheet";
+import { routesOf } from "./RequestsView";
+import { DuplicateNotice, LiveRequestList } from "./LiveRequest";
 
 const POLL_MS = 20_000;
 
-/** The request files of the project (re-read every 20 s while visible) and whether this access may ask. */
-export function useAsks(projectPath: string) {
+/**
+ * The request files of the project and whether this access may ask. Inside the project frame Publish uses the frame's
+ * shared poll (BL-112/114: `enabled` false here); this own 20 s poll is only the fallback outside it.
+ */
+export function useAsks(projectPath: string, enabled = true) {
   const [files, setFiles] = useState<AgentRequestView[]>([]);
+  const [listening, setListening] = useState<boolean | null>(null);
   const [allowed, setAllowed] = useState(false);
   useEffect(() => {
+    if (!enabled) return;
     let live = true;
     api.me().then((me) => live && setAllowed(me.capabilities.includes("request.create")), () => live && setAllowed(false));
     return () => { live = false; };
-  }, []);
+  }, [enabled]);
   const reload = useCallback(async () => {
     const f = await api.agentRequests(projectPath).catch(() => null);
-    if (f) setFiles(f.requests);
+    if (f) { setFiles(f.requests); setListening(f.listening ?? null); }
   }, [projectPath]);
   useEffect(() => {
-    if (!allowed) return;
+    if (!allowed || !enabled) return;
     void reload();
     const t = setInterval(() => { if (document.visibilityState === "visible") void reload(); }, POLL_MS);
     return () => clearInterval(t);
-  }, [reload, allowed]);
-  return { files, allowed, reload };
+  }, [reload, allowed, enabled]);
+  return { files, allowed, reload, listening, watch: undefined as ((token: string, ids: string[]) => void) | undefined, pieces: undefined as PieceSummary[] | undefined };
 }
 
 export type Asks = ReturnType<typeof useAsks>;
@@ -51,61 +61,93 @@ export function AskAgent({ projectPath, pkg, el, asks }: { projectPath: string; 
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [sent, setSent] = useState<string | null>(null);
+  // BL-114: what was sent from this card (shown at once, before the shared poll brings it), the open twin, the highlight
+  const [justSent, setJustSent] = useState<AgentRequestView[]>([]);
+  const [notified, setNotified] = useState<Set<string>>(() => new Set());
+  const [dup, setDup] = useState<AgentRequestView | null>(null);
+  const [highlight, setHighlight] = useState<string | null>(null);
+  const guard = useRef(sendGuard());
+  const rootRef = useRef<HTMLDivElement>(null);
   const video = pkg.elements.find((e) => e.key === "video");
   const baseLabel = baseVideoLabel(video);
-  const list = fileAsks(asks.files, pkg.piece, artifact);
+  const list = withJustSent(asks.files, justSent, pkg.piece, artifact);
+  useWatchRequests(asks.watch, list.filter((r) => isOpenState(r.state)).map((r) => r.id));
   const reviewRid = el.review?.rid ?? null;
   const stems = askBase(el).stems;
-  const set = (patch: Partial<AskForm>) => setForm((f) => ({ ...f, ...patch }));
+  const set = (patch: Partial<AskForm>) => { setDup(null); setForm((f) => ({ ...f, ...patch })); };
+  useEffect(() => {
+    if (!highlight) return;
+    rootRef.current?.querySelector(`[data-live-req="${CSS.escape(highlight)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    const t = setTimeout(() => setHighlight(null), 4000);
+    return () => clearTimeout(t);
+  }, [highlight]);
   if (!asks.allowed) return null;
 
   const toggle = () => {
-    if (!open) { setForm(initialForm(el)); setText(""); setError(null); setSent(null); }
+    if (!open) { setForm(initialForm(el)); setText(""); setError(null); setDup(null); guard.current.reset(); }
     setOpen(!open);
   };
-  const send = async () => {
-    setBusy(true);
+  /** `anyway`: the user saw the open twin and still wants another one */
+  const send = async (anyway = false) => {
+    if (guard.current.busy) return;
     setError(null);
+    let request;
     try {
-      const request = buildRequest(form);
-      const described = describeRequest(request, baseLabel);
-      const body = text.trim() ? `${described}\n\n${text.trim()}` : described;
-      // 1) the file: always, the source of truth (the server sets requestId and freezes baseVideo)
-      const file = baseVideoFile(video);
-      const view = await api.createAgentRequest({ path: projectPath, kind: request.kind, text: body, refs: file ? [file] : [], pieces: [pkg.piece], asset: request });
-      // 2) a live notice, only when somebody is listening; it carries the same requestId and baseVideo
-      let live = false;
-      const vr = video?.review ?? null;
-      if (vr?.rid && vr.state === "reviewing" && view.asset) {
-        const presence = await api.presence(vr.rid).catch(() => null);
-        if (shouldNotify(vr, presence)) {
-          try {
-            await api.createComment(vr.rid, { comment: { anchor: { scope: "video" }, category: "other", priority: "should", body, request: view.asset } });
-            live = true;
-          } catch { /* the file is there: the notice is a courtesy */ }
+      request = buildRequest(form);
+    } catch (e) {
+      setError((e as Error).message);
+      return;
+    }
+    if (!anyway) {
+      const twin = openDuplicate(list, { kind: request.kind, pieces: [pkg.piece], artifact });
+      if (twin) { setDup(twin); return; }
+    }
+    setBusy(true);
+    try {
+      await guard.current.run(async (idempotencyKey) => {
+        const described = describeRequest(request, baseLabel);
+        const body = text.trim() ? `${described}\n\n${text.trim()}` : described;
+        // 1) the file: always, the source of truth (the server sets requestId and freezes baseVideo)
+        const file = baseVideoFile(video);
+        const view = await api.createAgentRequest({ path: projectPath, kind: request.kind, text: body, refs: file ? [file] : [], pieces: [pkg.piece], asset: request, idempotencyKey });
+        // 2) a live notice, only when somebody is listening; it carries the same requestId and baseVideo
+        const vr = video?.review ?? null;
+        if (vr?.rid && vr.state === "reviewing" && view.asset) {
+          const presence = await api.presence(vr.rid).catch(() => null);
+          if (shouldNotify(vr, presence)) {
+            try {
+              await api.createComment(vr.rid, { comment: { anchor: { scope: "video" }, category: "other", priority: "should", body, request: view.asset } });
+              setNotified((n) => new Set(n).add(view.id));
+            } catch { /* the file is there: the notice is a courtesy */ }
+          }
         }
-      }
-      setSent(live ? "Sent: the agent that is listening was told, and it is saved as a request." : "Saved as a request: the agent picks it up in its next session.");
-      setText("");
-      setOpen(false);
-      await asks.reload();
+        setJustSent((l) => [view, ...l.filter((x) => x.id !== view.id)]);
+        setText("");
+        setDup(null);
+        setOpen(false);
+        void asks.reload();
+      });
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setBusy(false);
     }
   };
+  const seeTwin = () => {
+    if (!dup) return;
+    setHighlight(dup.id);
+    setDup(null);
+    setOpen(false);
+  };
   const kinds = ASK_KINDS;
   const noBase = stems.length === 0;
   const choose = artifact === "post" ? stems.length > 0 : stems.length > 1;
 
   return (
-    <div className="pp-ask" data-ask={artifact}>
+    <div className="pp-ask" data-ask={artifact} ref={rootRef}>
       <button type="button" className="btn pp-ask-btn" onClick={toggle} aria-expanded={open}>Ask the agent</button>
-      {sent && !open && <p className="pp-ask-sent small" role="status">{sent}</p>}
       {open && (
-        <form className="pp-ask-form" aria-label={`Ask the agent for ${artifactName(artifact)}`} onSubmit={(e) => { e.preventDefault(); void send(); }}>
+        <form className="pp-ask-form" aria-label={`Ask the agent for ${artifactName(artifact)}`} onSubmit={(e) => { e.preventDefault(); void send(); }} data-ask-form>
           <div className="pp-ask-kinds" role="radiogroup" aria-label="What to ask">
             {kinds.map((k: AskKind) => (
               <label key={k} className={`pp-ask-kind${form.kind === k ? " on" : ""}`}>
@@ -149,24 +191,28 @@ export function AskAgent({ projectPath, pkg, el, asks }: { projectPath: string; 
             {baseLabel ? `Starts from ${baseLabel}.` : "No video yet: the agent starts from the project’s material."}
           </p>
           {error && <p className="pp-error" role="alert">{error}</p>}
-          <div className="pp-ask-actions">
-            <button type="submit" className="btn primary" disabled={busy || (form.kind === "redo" && form.from === "version" && !form.basedOn)}>{busy ? "Sending…" : "Send request"}</button>
-            <button type="button" className="btn" onClick={toggle}>Cancel</button>
-          </div>
+          {dup ? (
+            <DuplicateNotice
+              title={askTitle(dup.asset)} step={stepOf(dup.state)} line={liveLine(stepOf(dup.state), asks.listening, dup.note)}
+              onSee={seeTwin} onAnyway={() => void send(true)} busy={busy}
+            />
+          ) : (
+            <div className="pp-ask-actions">
+              <button type="submit" className="btn primary" disabled={busy || (form.kind === "redo" && form.from === "version" && !form.basedOn)} aria-busy={busy} data-send-request>{busy ? "Sending…" : "Send request"}</button>
+              <button type="button" className="btn" onClick={toggle}>Cancel</button>
+            </div>
+          )}
         </form>
       )}
-      {list.length > 0 && (
-        <ul className="pp-ask-list" aria-label="Requests to the agent" data-ask-list>
-          {list.map((a) => (
-            <li key={a.id} className={`pp-ask-item pp-ask-item--${a.state}`}>
-              <span className={`review-chip pp-ask-state pp-ask-state--${a.state}`}>{ASK_STATE_LABEL[a.state]}</span>
-              <span className="pp-ask-what mono">{a.asset ? askLabel(a.asset) : ""}</span>
-              {a.asset?.baseVideo && <span className="muted small">from {a.asset.baseVideo}</span>}
-              {a.note && <span className="muted small pp-ask-note">{a.note}</span>}
-            </li>
-          ))}
-        </ul>
-      )}
+      <LiveRequestList
+        list={list}
+        listening={asks.listening}
+        label={`Requests for ${artifactName(artifact)}`}
+        title={(r) => askTitle(r.asset)}
+        meta={(r) => [r.created ? `Asked ${new Date(r.created).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : null, r.asset?.baseVideo ? `from ${r.asset.baseVideo}` : null, notified.has(r.id) && r.state === "pending" ? "the listening session was told" : null].filter(Boolean).join(" · ") || null}
+        delivery={(r) => deliveryOf(r, asks.pieces, routesOf(projectPath))}
+        highlightId={highlight}
+      />
     </div>
   );
 }

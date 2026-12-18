@@ -538,3 +538,90 @@ describe("BL-112 · request state at a glance (read-only, owner / local only)", 
     }
   });
 });
+
+// ------------------------------------------------------------------ BL-114 ----
+
+describe("BL-114 · a double tap is one request; whether a session listens", () => {
+  const TS_NAME = "review-mac.example.ts.net";
+  const NET: ShareNetwork = { links: [{ host: TS_NAME, kind: "tailscale" }], accepted: [TS_NAME], listen: [] };
+  async function withRegistry(): Promise<{ port: number; registry: Registry }> {
+    const registry = new Registry();
+    const app = createApp({ registry, root });
+    const server = http.createServer(app);
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    closers.push(() => new Promise<void>((r) => { server.close(() => r()); server.closeAllConnections(); }));
+    return { port: (server.address() as AddressInfo).port, registry };
+  }
+
+  it("the same idempotency key answers the request it made (200, same id); a new key writes a new one", async () => {
+    const c = client(await local());
+    const first = await c.create(ask({ idempotencyKey: "tap-key-0001" }));
+    expect(first.status).toBe(201);
+    const again = await c.create(ask({ idempotencyKey: "tap-key-0001" }));
+    expect(again.status).toBe(200);
+    expect(again.headers["idempotent-replay"]).toBe("true");
+    expect(again.json.id).toBe(first.json.id);
+    expect((await listPedidos()).filter((n) => n.endsWith(".md"))).toHaveLength(1);
+    expect((await c.create(ask({ idempotencyKey: "tap-key-0002" }))).status).toBe(201);
+    expect((await listPedidos()).filter((n) => n.endsWith(".md"))).toHaveLength(2);
+  });
+
+  it("two taps at the same time write one file", async () => {
+    const c = client(await local());
+    const [a, b] = await Promise.all([c.create(ask({ idempotencyKey: "tap-key-same" })), c.create(ask({ idempotencyKey: "tap-key-same" }))]);
+    expect([a.status, b.status].sort()).toEqual([200, 201]);
+    expect(a.json.id).toBe(b.json.id);
+    expect((await listPedidos()).filter((n) => n.endsWith(".md"))).toHaveLength(1);
+  });
+
+  it("a refused attempt frees the key; a malformed key is 400; a replay is not counted against the rate limit", async () => {
+    const c = client(await local());
+    expect((await c.create(ask({ idempotencyKey: "tap-key-0003", text: "  " }))).status).toBe(400);
+    expect((await c.create(ask({ idempotencyKey: "tap-key-0003" }))).status).toBe(201);
+    for (const bad of ["short", "has space key", "../../etc/passwd", "x".repeat(65)]) {
+      expect((await c.create(ask({ idempotencyKey: bad }))).status, bad).toBe(400);
+    }
+    for (let i = 0; i < REQUEST_RATE.max + 3; i++) expect((await c.create(ask({ idempotencyKey: "tap-key-0003" }))).status).toBe(200);
+    expect((await listPedidos()).filter((n) => n.endsWith(".md"))).toHaveLength(1);
+  });
+
+  it("keys are per device: the same key from another paired phone is another request", async () => {
+    const home = path.join(tmp, "home-idem");
+    await fs.mkdir(home, { recursive: true });
+    const s = await startServer({ port: 0, serveWeb: false, share: "tailscale", shareNetwork: NET, root, devicesHome: home });
+    closers.push(() => s.close());
+    const store = new DeviceStore(home);
+    const token = async (name: string) => {
+      const { code } = await store.createPairing({ name });
+      const r = await store.redeem(code, "test");
+      if (!r.ok) throw new Error("pairing failed");
+      return r.token;
+    };
+    const a = client(s.port, { Host: TS_NAME, Cookie: `${DEVICE_COOKIE}=${await token("a")}` });
+    const b = client(s.port, { Host: TS_NAME, Cookie: `${DEVICE_COOKIE}=${await token("b")}` });
+    const ra = await a.create(ask({ idempotencyKey: "shared-key-01" }));
+    const rb = await b.create(ask({ idempotencyKey: "shared-key-01" }));
+    expect([ra.status, rb.status]).toEqual([201, 201]);
+    expect(ra.json.id).not.toBe(rb.json.id);
+  });
+
+  it("listening: false without a live listener; true with a fresh watch heartbeat in a review of the project", async () => {
+    const { port, registry } = await withRegistry();
+    const c = client(port);
+    expect((await c.list()).json.listening).toBe(false);
+    const reviewDir = path.join(proj, "entregas", "reel", "review", "demo_v01");
+    await fs.mkdir(path.join(reviewDir, ".cursors"), { recursive: true });
+    registry.list = () => [{ rid: "r-1", videoPath: path.join(proj, "entregas", "reel", "demo_v01.mp4"), reviewDir }];
+    // a stopped watcher does not count
+    await fs.writeFile(path.join(reviewDir, ".cursors", "agent.json"), JSON.stringify({ seq: 0, kind: "watch", heartbeatAt: new Date().toISOString(), stoppedAt: new Date().toISOString() }));
+    expect((await c.list()).json.listening).toBe(false);
+    await fs.writeFile(path.join(reviewDir, ".cursors", "agent.json"), JSON.stringify({ seq: 0, kind: "watch", heartbeatAt: new Date().toISOString() }));
+    expect((await c.list()).json.listening).toBe(true);
+    // a review outside this project never makes it listening
+    const outside = path.join(tmp, "fuera", "review");
+    await fs.mkdir(path.join(outside, ".cursors"), { recursive: true });
+    await fs.writeFile(path.join(outside, ".cursors", "agent.json"), JSON.stringify({ seq: 0, kind: "watch", heartbeatAt: new Date().toISOString() }));
+    registry.list = () => [{ rid: "r-2", videoPath: path.join(tmp, "fuera", "x.mp4"), reviewDir: outside }];
+    expect((await c.list()).json.listening).toBe(false);
+  });
+});

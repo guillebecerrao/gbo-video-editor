@@ -42,6 +42,7 @@ historial:
 ## Registro
 
 - 2026-12-18 — creado (Guillermo 2026-12-18, tras un pedido de cover duplicado).
+- 2026-12-18 — implementado en feat/bl-114-pedido-en-contexto: estado en vivo donde se pide (Publish, revisión de covers, hoja del proyecto), aviso de pedido abierto igual antes de enviar, envío idempotente; typecheck, tests, build y smoke en verde; Playwright desktop + iPhone en verde.
 
 ### Pedido de Guillermo (2026-12-18)
 No quiere ir a la pestaña Requests para saber si su pedido llegó. Si en Publish usa «Ask the agent» para pedir un cover, quiere ver **ahí mismo** que la sesión del Mac ya lo recibió y está trabajando en él. Además: si pide algo que ya tiene un pedido igual con un estado más avanzado (tomado o en curso), lo quiere saber antes de enviarlo otra vez, para no duplicarlo (caso real: dos «generate cover-9x16» a las 01:06 y 01:29).

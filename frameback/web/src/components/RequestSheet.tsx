@@ -7,20 +7,24 @@
  * BL-112: the list of requests, their state and the agent's notes live in their own section (RequestsView.tsx); this
  * sheet is only the form. Owner / local only (`request.create`).
  */
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { AgentRequestKind, AgentRequestView, AgentRequestsResponse, FileEntry } from "@core/api";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import type { AgentRequestKind, AgentRequestView, AgentRequestsResponse, FileEntry, PieceSummary } from "@core/api";
 import { api } from "../api/client";
 import { BASE_PIECES } from "../lib/projectName";
-import { KIND_LABELS, MAX_REFS, MAX_TEXT_BYTES, sessionPrompt, textBytes } from "../lib/agentRequests";
-import { onLinkClick } from "../lib/routes";
+import { KIND_LABELS, MAX_REFS, MAX_TEXT_BYTES, deliveryOf, sessionPrompt, textBytes } from "../lib/agentRequests";
+import { isOpenState, liveLine, openDuplicate, pollMs, sendGuard, stepOf } from "../lib/requestLive";
+import { DuplicateNotice, LiveRequestList } from "./LiveRequest";
+import { formatRoute, onLinkClick } from "../lib/routes";
 import { Modal } from "./Modal";
 
-const POLL_MS = 20_000;
-
-/** The project's requests, re-read every 20 s while the page is visible (one poll per project frame, BL-112). */
+/**
+ * The project's requests, re-read while the page is visible (one poll per project frame, BL-112): every 20 s, or every
+ * 5 s while a request shown where it was made is still open (BL-114, `watch`).
+ */
 export function useRequests(projectPath: string, enabled: boolean) {
   const [data, setData] = useState<AgentRequestsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [watched, setWatched] = useState<Record<string, string[]>>({});
   const reload = useCallback(() => {
     if (!enabled) return Promise.resolve();
     return api.agentRequests(projectPath).then(
@@ -31,12 +35,36 @@ export function useRequests(projectPath: string, enabled: boolean) {
   useEffect(() => {
     setData(null); // another project: never show the previous one's requests
     setError(null);
-    if (!enabled) return;
-    void reload();
-    const t = setInterval(() => { if (document.visibilityState === "visible") void reload(); }, POLL_MS);
-    return () => clearInterval(t);
+    if (enabled) void reload();
   }, [reload, enabled]);
-  return { data, error, reload };
+  const ms = pollMs(data?.requests, Object.values(watched).flat(), { listening: data?.listening ?? null });
+  useEffect(() => {
+    if (!enabled) return;
+    const t = setInterval(() => { if (document.visibilityState === "visible") void reload(); }, ms);
+    return () => clearInterval(t);
+  }, [reload, enabled, ms]);
+  /** BL-114: `token` (one per place) shows these requests; [] = it shows none any more */
+  const watch = useCallback((token: string, ids: string[]) => {
+    setWatched((w) => {
+      if ((w[token] ?? []).join("|") === ids.join("|")) return w;
+      const next = { ...w };
+      if (ids.length) next[token] = ids;
+      else delete next[token];
+      return next;
+    });
+  }, []);
+  return { data, error, reload, watch };
+}
+
+/** BL-114: tell the shared poll which requests this place shows (it polls faster while one of them is open). */
+export function useWatchRequests(watch: ((token: string, ids: string[]) => void) | undefined, ids: string[]) {
+  const token = useId();
+  const key = ids.join("|");
+  useEffect(() => {
+    if (!watch) return;
+    watch(token, key ? key.split("|") : []);
+    return () => watch(token, []);
+  }, [watch, token, key]);
 }
 
 interface RequestSheetProps {
@@ -47,9 +75,12 @@ interface RequestSheetProps {
   onSent: () => void;
   /** the Requests section; null when the sheet is opened from there */
   requestsHref: string | null;
+  /** BL-114: the shared poll's watch (5 s while the request shown here is open) and the pieces for its delivery */
+  watch?: (token: string, ids: string[]) => void;
+  pieces?: PieceSummary[];
 }
 
-export function RequestSheet({ projectPath, data, onClose, onSent, requestsHref }: RequestSheetProps) {
+export function RequestSheet({ projectPath, data, onClose, onSent, requestsHref, watch, pieces: projectPieceList }: RequestSheetProps) {
   const dir = data?.dir ?? "contexto/pedidos";
   const contextDir = dir.replace(/\/[^/]+$/, "") || "contexto";
   const [kind, setKind] = useState<AgentRequestKind>("first-version");
@@ -59,7 +90,14 @@ export function RequestSheet({ projectPath, data, onClose, onSent, requestsHref 
   const [refs, setRefs] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [sent, setSent] = useState<AgentRequestView | null>(null);
+  // BL-114: the request followed here (the one just sent, or the open twin the user chose to see) and the twin found
+  const [sent, setSent] = useState<{ view: AgentRequestView; mine: boolean } | null>(null);
+  const [dup, setDup] = useState<AgentRequestView | null>(null);
+  const guard = useRef(sendGuard());
+  // the followed request as the shared poll sees it now (the answer of the POST until the poll brings it)
+  const followed = sent ? data?.requests.find((r) => r.id === sent.view.id) ?? sent.view : null;
+  useWatchRequests(watch, followed && isOpenState(followed.state) ? [followed.id] : []);
+  const listening = data?.listening ?? null;
   const errorRef = useRef<HTMLDivElement>(null);
   const sentRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (error) errorRef.current?.scrollIntoView({ block: "center" }); }, [error]);
@@ -73,37 +111,48 @@ export function RequestSheet({ projectPath, data, onClose, onSent, requestsHref 
 
   const bytes = textBytes(text);
   const ready = bytes > 0 && bytes <= MAX_TEXT_BYTES && !busy;
+  const reset = () => { setSent(null); setDup(null); setText(""); setRefs([]); setPieces([]); guard.current.reset(); };
   const allPieces = [...new Set([...BASE_PIECES, ...projectPieces, ...pieces])];
 
-  const send = async () => {
-    setBusy(true);
+  /** `anyway`: the user saw the open twin and still wants another one */
+  const send = async (anyway = false) => {
+    if (guard.current.busy) return;
     setError(null);
+    if (!anyway) {
+      const twin = openDuplicate(data?.requests ?? [], { kind, pieces, text });
+      if (twin) { setDup(twin); return; }
+    }
+    setBusy(true);
     try {
-      const r = await api.createAgentRequest({ path: projectPath, kind, text, ...(refs.length ? { refs } : {}), ...(pieces.length ? { pieces } : {}) });
-      setSent(r);
-      onSent();
+      const r = await guard.current.run((idempotencyKey) => api.createAgentRequest({ path: projectPath, kind, text, ...(refs.length ? { refs } : {}), ...(pieces.length ? { pieces } : {}), idempotencyKey }));
+      if (r) { setDup(null); setSent({ view: r, mine: true }); onSent(); }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Cannot save the request.");
     } finally {
       setBusy(false);
     }
   };
+  const routes = { review: (piece: string, v: number | null) => `${formatRoute(projectPath, "review", [piece])}${v != null ? `?v=${v}` : ""}`, publish: (piece: string) => formatRoute(projectPath, "publish", [piece]) };
+  const titleOf = (r: AgentRequestView) => `${KIND_LABELS[r.kind]}${r.pieces.length ? ` · ${r.pieces.join(", ")}` : ""}`;
 
   return (
     <Modal title="Ask the agent" onClose={onClose} wide>
-      {sent ? (
+      {sent && followed ? (
         <div className="modal-body agent-req" ref={sentRef}>
-          <div className="banner success" role="status"><span>Request saved in the project. The agent takes it in its next session.</span></div>
-          <code className="np-path">{sent.file}</code>
-          <HowToStart projectPath={projectPath} dir={dir} />
-          <p className="muted small agent-req-lead">Its state and the agent&apos;s note show up in <SeeRequests href={requestsHref} onClose={onClose} />.</p>
+          <p className="agent-req-lead">{sent.mine ? "Request saved in the project." : "This request is still open; it was not sent again."}</p>
+          <LiveRequestList
+            list={[followed]} listening={listening} label="The request" title={titleOf}
+            delivery={(r) => deliveryOf(r, projectPieceList, routes)}
+          />
+          {followed.state === "pending" && listening !== true && <HowToStart projectPath={projectPath} dir={dir} />}
+          <p className="muted small agent-req-lead">This updates by itself. All your requests are in <SeeRequests href={requestsHref} onClose={onClose} />.</p>
           <footer className="modal-foot np-foot">
-            <button type="button" className="btn" onClick={() => { setSent(null); setText(""); setRefs([]); setPieces([]); }}>Another request</button>
+            <button type="button" className="btn" onClick={reset}>Another request</button>
             <button type="button" className="btn primary" onClick={onClose}>Done</button>
           </footer>
         </div>
       ) : (
-        <form className="modal-body agent-req" onSubmit={(e) => { e.preventDefault(); if (ready) void send(); }}>
+        <form className="modal-body agent-req" onSubmit={(e) => { e.preventDefault(); if (ready) void send(); }} data-request-form>
           <p className="muted small agent-req-lead">
             Frameback saves your request as a file in <code>{dir}/</code>. It does not start the agent: you open the session yourself and it picks the request up.
           </p>
@@ -111,7 +160,7 @@ export function RequestSheet({ projectPath, data, onClose, onSent, requestsHref 
             <h3>What do you need?</h3>
             <div className="np-pieces" role="radiogroup" aria-label="Kind of request">
               {(Object.keys(KIND_LABELS) as AgentRequestKind[]).map((k) => (
-                <button key={k} type="button" role="radio" className="np-chip agent-kind" aria-checked={kind === k} aria-pressed={kind === k} onClick={() => setKind(k)}>{KIND_LABELS[k]}</button>
+                <button key={k} type="button" role="radio" className="np-chip agent-kind" aria-checked={kind === k} aria-pressed={kind === k} onClick={() => { setKind(k); setDup(null); }}>{KIND_LABELS[k]}</button>
               ))}
             </div>
           </section>
@@ -119,7 +168,7 @@ export function RequestSheet({ projectPath, data, onClose, onSent, requestsHref 
             <h3>For which pieces <small className="muted">optional</small></h3>
             <div className="np-pieces" role="group" aria-label="Pieces">
               {allPieces.map((id) => (
-                <button key={id} type="button" className="np-chip" aria-pressed={pieces.includes(id)} onClick={() => setPieces((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))}>{id}</button>
+                <button key={id} type="button" className="np-chip" aria-pressed={pieces.includes(id)} onClick={() => { setDup(null); setPieces((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id])); }}>{id}</button>
               ))}
             </div>
           </section>
@@ -137,10 +186,17 @@ export function RequestSheet({ projectPath, data, onClose, onSent, requestsHref 
           {data && data.requests.length > 0 && requestsHref && (
             <p className="muted small agent-req-lead">Your earlier requests ({data.requests.length}), their state and the agent&apos;s notes are in <SeeRequests href={requestsHref} onClose={onClose} />.</p>
           )}
-          <footer className="modal-foot np-foot">
-            <button type="button" className="btn" onClick={onClose}>Cancel</button>
-            <button type="submit" className="btn primary" disabled={!ready}>{busy ? "Saving…" : "Save request"}</button>
-          </footer>
+          {dup ? (
+            <DuplicateNotice
+              title={titleOf(dup)} step={stepOf(dup.state)} line={liveLine(stepOf(dup.state), listening, dup.note)}
+              onSee={() => { setSent({ view: dup, mine: false }); setDup(null); }} onAnyway={() => void send(true)} busy={busy}
+            />
+          ) : (
+            <footer className="modal-foot np-foot">
+              <button type="button" className="btn" onClick={onClose}>Cancel</button>
+              <button type="submit" className="btn primary" disabled={!ready} aria-busy={busy} data-save-request>{busy ? "Saving…" : "Save request"}</button>
+            </footer>
+          )}
         </form>
       )}
     </Modal>
