@@ -5,7 +5,7 @@ tipo: historia
 via: apuesta
 acepta: "Guillermo"
 padre: EP-007
-estado: en-validacion
+estado: en-curso
 creado: 2026-12-17
 actualizado: 2026-12-17
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -17,7 +17,7 @@ depende_de: []
 asignacion: {carril: null, agente: "bl099", worktree: "../gbo-video-editor-bl099", rama: "feat/bl-099-servicio"}
 lote: null
 trazabilidad: {objetivo: null, origen: "pedido de Guillermo 2026-12-17: funcionalidad pública opcional", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
-retrabajos: 1
+retrabajos: 2
 prs: []
 release: null
 resultado: {senal: "Guillermo cierra todas las sesiones de Claude (y reinicia el Mac) y sigue entrando a Frameback desde el iPhone", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
@@ -26,6 +26,7 @@ historial:
   - {estado: en-curso, fecha: 2026-12-17T23:00}
   - {estado: en-revision, fecha: 2026-12-17T23:10}
   - {estado: en-validacion, fecha: 2026-12-17T23:10, por: "orquestador: verificado aparte dos veces (1427 tests, smoke 59), integrado en main a49dc9b; build ../frameback-rc15"}
+  - {estado: en-curso, fecha: 2026-12-17T23:16}
 ---
 
 ## Problema / intención
@@ -53,3 +54,4 @@ El despachador de sesiones (resto de EP-007). Windows.
 - 2026-12-17 — creado (pedido de Guillermo 2026-12-17: funcionalidad pública opcional).
 - 2026-12-17 — retrabajo 1: verificación independiente: escapes incompletos en la unidad systemd (Environment PATH sin escapar comillas ni barras; StandardOutput=append con ruta de log sin validar ni escapar %); falta test de salida no-cero sin Tailscale
 - 2026-12-17 — construido en rama feat/bl-099-servicio: `frameback service install|status|uninstall` (launchd/systemd --user), 21 tests, README/SECURITY/CHANGELOG. Falta la prueba real en el Mac con Guillermo.
+- 2026-12-17 — retrabajo 2: falló en este Mac: bajo launchd el CLI de Tailscale de la app (/Applications/Tailscale.app/Contents/MacOS/Tailscale) responde 'The Tailscale GUI failed to start (CLIError 3)' con exit 0 y sin JSON, y 'tailscale' no está en el PATH; serve sale con NoTailscaleError en bucle. Se desinstaló y 4749 volvió a correr desde ../frameback-rc15 colgado de la sesión.
