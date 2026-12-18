@@ -9,29 +9,34 @@ estado: aprobado
 creado: 2026-12-17
 actualizado: 2026-12-17
 valor: {estrategico: null, urgencia: null, habilita: null}
-tamano: null          # XS | S | M | L
-riesgo: null          # bajo | medio | alto
+tamano: M             # XS | S | M | L
+riesgo: medio         # bajo | medio | alto
 puntaje: null
-toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
-depende_de: []
+toca: ["frameback/src/core/assets.ts", "frameback/src/core/schema.ts", "frameback/docs/PROTOCOL.md"] # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+depende_de: [BL-104, BL-105]
 asignacion: {carril: null, agente: null, worktree: null, rama: null}
 lote: null
 trazabilidad: {objetivo: null, origen: "Guillermo 2026-12-17, al decidir el cover 4:5", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
 prs: []
 release: null
-resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+resultado: {senal: "Guillermo ve en el nombre de cada video su formato y la portada que le corresponde, sin adivinar por reel o feed", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: aprobado, fecha: 2026-12-17T23:57}
 ---
 
 ## Problema / intención
+Guillermo (2026-12-17): «reel» y «feed» se asocian a un formato (reel = 9:16, feed = 4:5), pero son piezas funcionales. El formato tiene que ser explícito para usar el cover que corresponde. Hoy el nombre del video es `<topico>_<situacion>_<pieza>_vNN.mp4`, sin formato; los covers sí lo llevan (`cover-9x16`, `cover-4x5`, `thumb-16x9`).
 
-## Resultado esperado
+## Resultado esperado (propuesta, a cerrar con gbo-video)
+El nombre del video lleva su relación de aspecto: `<topico>_<situacion>_<pieza>_<ratio>_vNN.mp4`, con ratio en {9x16, 4x5, 16x9, 1x1}; por ejemplo `demo_greetings_reel_9x16_v03.mp4` y `demo_greetings_feed_4x5_v01.mp4`. La portada se elige por esa relación (9x16 → cover-9x16, 4x5 → cover-4x5, 16x9 → thumb-16x9).
 
 ## Criterios de aceptación
 
-- [ ]
+- [ ] PROTOCOL (nombres) y `parseAssetName` aceptan el segmento de ratio; los nombres sin ratio (proyectos existentes) siguen siendo válidos y en ese caso se usa la relación medida en el archivo.
+- [ ] Si el nombre declara un ratio y el archivo mide otro, Frameback lo avisa en la revisión.
+- [ ] La elección de portada (BL-105) usa el ratio del nombre cuando existe.
+- [ ] gbo-video nombra los videos con el ratio (pedido externo, a coordinar con video-method).
 
 ## Fuera de alcance
 
