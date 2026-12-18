@@ -342,7 +342,10 @@ export const CarriedFrom = z.object({
 /** Bounds of `Comment.request` (EP-004, PROTOCOL §10.5). */
 export const REQUEST_LIMITS = { variantsMin: 1, variantsMax: 6 } as const;
 /** `variants` (BL-057), `generate` and `redo` (BL-101: ask for an asset from Publish, PROTOCOL §10.9). */
-export const REQUEST_KINDS = ["variants", "generate", "redo"] as const;
+export const REQUEST_KINDS = ["variants", "generate", "redo", "cover"] as const;
+/** The artifacts a video can carry as its cover (BL-105): the vertical cover and the horizontal thumb; never cover-4x5. */
+export const COVER_ARTIFACTS = ["cover-9x16", "thumb-16x9"] as const;
+export const CoverArtifact = z.enum(COVER_ARTIFACTS);
 /** What a request can be about (BL-101): the three image artifacts and the post text. */
 export const REQUEST_ARTIFACTS = ["cover-9x16", "cover-4x5", "thumb-16x9", "post"] as const;
 export const RequestArtifact = z.enum(REQUEST_ARTIFACTS);
@@ -395,6 +398,17 @@ export const CommentRequest = z.discriminatedUnion("kind", [
     artifact: RequestArtifact.optional(),
     from: z.enum(REDO_FROM),
     basedOn: BasedOn.nullable().optional(),
+    ...RequestCommon,
+  }),
+  /**
+   * BL-105: "this video should carry this cover" (PROTOCOL §10.10). A general comment on the piece's CURRENT VIDEO review.
+   * `basedOn` is the full stem of the chosen/approved cover file (`…_cover-9x16_b_v03`), or null = "no cover". `artifact`
+   * (cover-9x16 | thumb-16x9) is filled in by Frameback. Frameback never renders: gbo-video does, when the round is processed.
+   */
+  z.object({
+    kind: z.literal("cover"),
+    artifact: CoverArtifact.optional(),
+    basedOn: z.string().regex(REQUEST_ID_RE).min(2).nullable(),
     ...RequestCommon,
   }),
 ]);
@@ -641,6 +655,10 @@ export const Timeline = z.object({
   duration: Seconds.nullable().optional(),
   /** where this timeline came from: "sidecar" | "edl" | other adapter name */
   origin: z.string().optional(),
+  /** BL-105: the full stem of the cover this video carries as first frame + cover art (`…_cover-9x16_b_v03`); absent/null = none */
+  cover: z.string().regex(REQUEST_ID_RE).nullable().optional(),
+  /** BL-105: how many frames at the start of the FILE are the cover (all times of the sidecars include them); absent = 0 */
+  coverFrames: z.number().int().min(0).max(600).optional(),
   tracks: z.array(TimelineTrack),
 });
 

@@ -240,7 +240,7 @@ export async function checkAssetPointers(projectReal: string, dp: DiscoveredProj
 }
 
 /** The project a review folder lives in (found by path), or null (a review opened on its own, outside any project). */
-async function projectOfReview(index: ProjectIndex | null, reviewDir: string): Promise<{ dp: DiscoveredProject; projectReal: string } | null> {
+export async function projectOfReview(index: ProjectIndex | null, reviewDir: string): Promise<{ dp: DiscoveredProject; projectReal: string } | null> {
   if (!index) return null;
   const real = await fsp.realpath(reviewDir).catch(() => reviewDir);
   const root = await fsp.realpath(index.root).catch(() => index.root);
@@ -249,7 +249,7 @@ async function projectOfReview(index: ProjectIndex | null, reviewDir: string): P
 }
 
 /** The piece a review folder belongs to: `<deliveries>/<piece>/review/<rid>` or `<deliveries>/<piece>/<previous>/review/<rid>`. */
-function pieceOfReviewDir(projectReal: string, dp: DiscoveredProject, reviewDir: string): string | null {
+export function pieceOfReviewDir(projectReal: string, dp: DiscoveredProject, reviewDir: string): string | null {
   const segs = path.relative(projectReal, reviewDir).split(path.sep);
   const i = segs.lastIndexOf("review");
   if (i < 1) return null;

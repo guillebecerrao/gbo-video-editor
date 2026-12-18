@@ -82,6 +82,15 @@ export function validateCommentRequest(review: Pick<Review, "subject">, request:
   const subject = review.subject;
   const artifact = request.artifact ?? null;
   const basedOn = request.kind === "generate" ? null : request.basedOn ?? null;
+  // BL-105: a cover change belongs to the piece's VIDEO review only (a general comment there)
+  if (request.kind === "cover") {
+    if (subject && subject.kind !== "video") return bad("a cover request goes in the video's review, not in an asset review");
+    if (artifact == null && basedOn == null) return bad("a cover request names the artifact (cover-9x16 or thumb-16x9) or the stem of the cover");
+    if (artifact != null && artifact !== "cover-9x16" && artifact !== "thumb-16x9") return bad("only cover-9x16 or thumb-16x9 can be a video's cover");
+    if (basedOn != null && artifact != null && !basedOn.includes(`_${artifact}_`)) return bad(`basedOn: "${basedOn}" is not a ${artifact} file`);
+    if (basedOn != null && !/_(cover-9x16|thumb-16x9)_(?:[a-z]_)?v[0-9]{2,}$/.test(basedOn)) return bad("basedOn: the full stem of a cover-9x16 or thumb-16x9 file (…_cover-9x16_b_v03)");
+    return null;
+  }
   if (request.kind === "redo") {
     if (request.from === "scratch" && basedOn != null) return bad("a redo from scratch carries no basedOn");
     if (request.from === "version" && basedOn == null) return bad("a redo on top of a version needs a basedOn (the stem of the file)");

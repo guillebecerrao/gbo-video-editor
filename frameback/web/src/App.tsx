@@ -14,6 +14,8 @@ import { Player } from "./components/Player";
 import { Sheet, type SheetTab } from "./components/Sheet";
 import { Timeline } from "./components/Timeline";
 import { TopBar, processState, useApprovedAsFinal } from "./components/TopBar";
+import { CoverBanner } from "./components/CoverBanner";
+import { pendingCover } from "./lib/videoCover";
 import { useMediaQuery } from "./hooks/useMediaQuery";
 import { useReview, type ReviewApi } from "./hooks/useReview";
 import { usePresence } from "./hooks/usePresence";
@@ -198,7 +200,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   const [waveform, setWaveform] = useState<Waveform | null>(null);
   const [showHelp, setShowHelp] = useState(false);
   const [showProcess, setShowProcess] = useState(false);
-  const proc = processState(review.state, useApprovedAsFinal(bundle)); // BL-100
+  const proc = processState(review.state, useApprovedAsFinal(bundle), !!pendingCover(comments)); // BL-100, BL-105
   const [sheetSnap, setSheetSnap] = useState<SheetSnap>("peek");
   const [sheetTab, setSheetTab] = useState("comments");
   const [tlHeight, setTlHeight] = useState(() => readStoredHeight() ?? autoHeight(bundle.timeline?.tracks.length ?? 0, true));
@@ -611,6 +613,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   return (
     <div className={`app${mobile ? " is-mobile" : ""}${landscape ? " is-landscape" : ""}${landscape && sheetSnap !== "peek" ? " panel-open" : ""}${keyboardOpen ? " kb-open" : ""}${mobile && !landscape && sheetSnap === "full" ? " sheet-full" : ""}`} style={landscape ? ({ "--ls-panel-w": `${Math.round(Math.min(vpW * LS_PANEL_RATIO, LS_PANEL_MAX))}px`, "--ls-tl-max": `${Math.floor(vpH * LS_TIMELINE_MAX_RATIO)}px` } as React.CSSProperties) : undefined}>
       <TopBar bundle={bundle} review={review} comments={comments} live={live} compact={mobile} presence={presence} onProcess={() => setShowProcess(true)} onHelp={() => setShowHelp(true)} />
+      <CoverBanner carries={bundle.timeline?.cover ?? null} comments={comments} canProcess={proc.enabled} onProcess={() => setShowProcess(true)} />
       {bundle.videoStatus?.changed && (
         <div className="banner warn" role="alert">
           <span>

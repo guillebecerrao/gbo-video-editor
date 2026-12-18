@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReviewBundle, ReviewPresence } from "@core/api";
 import type { Comment, Review } from "@core/schema";
 import { filterCounts } from "../lib/comments";
+import { pendingCover } from "../lib/videoCover";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { NO_HOVER_QUERY } from "../lib/layout";
 import { navigate, onLinkClick } from "../lib/routes";
@@ -36,7 +37,9 @@ const STATE_LABEL: Record<Review["state"], string> = {
 export const APPROVED_AS_FINAL = "Approved as final";
 
 /** BL-100: Process review is only for a review still being worked on; an approved final has nothing left to send. */
-export function processState(state: Review["state"], approvedAsFinal: boolean): { enabled: boolean; title: string } {
+export function processState(state: Review["state"], approvedAsFinal: boolean, coverPending = false): { enabled: boolean; title: string } {
+  // BL-105: a cover change is a pending change like a comment: it re-enables the send even when the version is an approved final
+  if (approvedAsFinal && coverPending && state === "reviewing") return { enabled: true, title: "Send the cover change to the agent" };
   if (approvedAsFinal) return { enabled: false, title: APPROVED_AS_FINAL };
   if (state === "reviewing") return { enabled: true, title: "Send everything to the agent" };
   return { enabled: false, title: "This review was already sent" };
@@ -51,7 +54,7 @@ export function useApprovedAsFinal(bundle: ReviewBundle): boolean {
 
 export function TopBar({ bundle, review, comments, live, onProcess, onHelp, compact, presence = null }: TopBarProps) {
   const counts = filterCounts(comments);
-  const proc = processState(review.state, useApprovedAsFinal(bundle));
+  const proc = processState(review.state, useApprovedAsFinal(bundle), !!pendingCover(comments));
   if (compact) return <CompactTopBar bundle={bundle} review={review} counts={counts} live={live} onHelp={onHelp} presence={presence} />;
   return (
     <header className="topbar">

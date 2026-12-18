@@ -37,6 +37,7 @@ import { isImageArtifact } from "../lib/coverReview";
 import { coversHref } from "./CoverReviewList";
 import { AskAgent, useAsks, type Asks } from "./AskAgent";
 import { isAskArtifact } from "../lib/askAgent";
+import { coverInvitation, coverLabel } from "../lib/videoCover";
 import "./PublishPackage.css";
 
 const makeFile = (name: string, type: string) => new File([], name, { type });
@@ -169,7 +170,7 @@ function PackageView({ projectPath, piece }: { projectPath: string; piece: strin
         <>
           <PackageStrip projectPath={projectPath} pkg={pkg} layout={data.layout} />
           <ZipBar projectPath={projectPath} pkg={pkg} env={env} />
-          <Cards projectPath={projectPath} pkg={pkg} data={data} env={env} onApprove={(file) => setApproving(file)} />
+          <Cards projectPath={projectPath} pkg={pkg} data={data} env={env} onApprove={(file) => setApproving(file)} onChanged={reload} />
           {approving && (
             <ApproveFinalDialog
               projectPath={projectPath}
@@ -185,12 +186,12 @@ function PackageView({ projectPath, piece }: { projectPath: string; piece: strin
 }
 
 /** The element cards of one piece; owns the requests of the project (BL-101) so each card shows its own. */
-function Cards({ projectPath, pkg, data, env, onApprove }: { projectPath: string; pkg: PiecePackage; data: PackageResponse; env: { coarse: boolean; canShareFiles: boolean }; onApprove: (file: string) => void }) {
+function Cards({ projectPath, pkg, data, env, onApprove, onChanged }: { projectPath: string; pkg: PiecePackage; data: PackageResponse; env: { coarse: boolean; canShareFiles: boolean }; onApprove: (file: string) => void; onChanged: () => void }) {
   const asks = useAsks(projectPath);
   return (
     <div className="pp-cards">
       {pkg.elements.map((e) => (
-        <ElementCard key={e.key} projectPath={projectPath} pkg={pkg} layout={data.layout} el={e} env={env} template={data.template} asks={asks} onApprove={onApprove} />
+        <ElementCard key={e.key} projectPath={projectPath} pkg={pkg} layout={data.layout} el={e} env={env} template={data.template} asks={asks} onApprove={onApprove} onChanged={onChanged} />
       ))}
     </div>
   );
@@ -222,7 +223,56 @@ function ZipBar({ projectPath, pkg, env }: { projectPath: string; pkg: PiecePack
   );
 }
 
-function ElementCard({ projectPath, pkg, layout, el, env, template, asks, onApprove }: {
+/**
+ * BL-105: which cover the current video carries, and the invitation when another one was accepted. It leads to the video's
+ * review (where Process review lives); asking never regenerates anything by itself.
+ */
+function VideoCover({ projectPath, pkg, cover, review, onChanged }: { projectPath: string; pkg: PiecePackage; cover: NonNullable<PackageElement["cover"]>; review: PackageElement["review"] | null; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const differs = cover.wanted !== null && cover.wanted !== cover.carries;
+  const ask = async (basedOn: string | null) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.setVideoCover({ path: projectPath, piece: pkg.piece, basedOn });
+      onChanged();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const goReview = async () => {
+    if (!review) return;
+    const rid = review.rid ?? (await api.openReview({ path: projectPath, file: review.file })).rid;
+    navigate(`${formatRoute(projectPath, "review")}?r=${encodeURIComponent(rid)}`);
+  };
+  return (
+    <div className="pp-cover" data-video-cover>
+      <p className="small">Cover this video carries: <strong>{coverLabel(cover.carries)}</strong>{cover.carries ? ` · ${cover.coverFrames} frame${cover.coverFrames === 1 ? "" : "s"}` : ""}</p>
+      {cover.pending ? (
+        <div className="pp-cover-invite" role="status">
+          <strong>{coverInvitation(cover.pending.basedOn)}</strong>
+          <button type="button" className="btn small" onClick={goReview} disabled={!review}>Go to Process review</button>
+        </div>
+      ) : (
+        differs && (
+          <div className="pp-cover-invite" role="status">
+            <strong>{coverInvitation(cover.wanted)}</strong>
+            <button type="button" className="btn small" onClick={() => ask(cover.wanted)} disabled={busy}>Add to the video's review</button>
+          </div>
+        )
+      )}
+      {(cover.carries || (cover.pending && cover.pending.basedOn)) && cover.pending?.basedOn !== null && (
+        <button type="button" className="btn small" onClick={() => ask(null)} disabled={busy} title="Ask for the video without a cover frame">No cover</button>
+      )}
+      {error && <p className="pp-error" role="alert">{error}</p>}
+    </div>
+  );
+}
+
+function ElementCard({ projectPath, pkg, layout, el, env, template, asks, onApprove, onChanged }: {
   projectPath: string;
   pkg: PiecePackage;
   layout: PackageResponse["layout"];
@@ -231,6 +281,7 @@ function ElementCard({ projectPath, pkg, layout, el, env, template, asks, onAppr
   template: "v1" | "none";
   asks: Asks;
   onApprove: (file: string) => void;
+  onChanged: () => void;
 }) {
   const entry = asFileEntry(el);
   const download = el.file ? fileUrl(projectPath, el.file.path, { download: true }) : null;
@@ -285,6 +336,7 @@ function ElementCard({ projectPath, pkg, layout, el, env, template, asks, onAppr
           </button>
         )}
       </div>
+      {el.key === "video" && el.cover && <VideoCover projectPath={projectPath} pkg={pkg} cover={el.cover} review={el.review ?? null} onChanged={onChanged} />}
       {isAskArtifact(el.key) && <AskAgent projectPath={projectPath} pkg={pkg} el={el} asks={asks} />}
     </section>
   );

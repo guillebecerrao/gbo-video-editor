@@ -643,6 +643,14 @@ export interface PackageElement {
   variants?: string[];
   /** the chosen variant of the current version's review */
   chosen?: string | null;
+  /** BL-105: cover / thumb: the full stem of the chosen variant (`…_cover-9x16_b_v03`), the one the video should carry */
+  chosenStem?: string | null;
+  /**
+   * BL-105: video only. The cover this piece's current video carries (`carries`: stem declared in its timeline sidecar,
+   * `coverFrames` frames at the start), the cover the human wants on it (`wanted`: the chosen one of the current round)
+   * and the pending change (an open cover comment on the video's review: `{basedOn}`, null basedOn = "no cover").
+   */
+  cover?: { artifact: "cover-9x16" | "thumb-16x9"; carries: string | null; coverFrames: number; wanted: string | null; pending: { basedOn: string | null; commentId: string } | null };
   /** versioned file "Approve as final" (POST /api/project/final) would take: the chosen variant, a lone variant, the current post/video */
   approve?: string | null;
   /** the viewer of this element: the current version's file (open-review accepts it) and its registered review, if any */

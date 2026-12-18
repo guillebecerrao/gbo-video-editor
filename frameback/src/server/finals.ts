@@ -557,6 +557,8 @@ async function findFresh(projectAbs: string, dp: DiscoveredProject, file: string
 
 export interface FinalRoutesOptions extends FinalOptions {
   index: ProjectIndex | null;
+  /** BL-105: called after a real (not dry-run) approval; failures are ignored (the approval is already done) */
+  afterApprove?: (info: { abs: string; dp: DiscoveredProject; piece: string; artifact: string; from: string }) => Promise<void>;
 }
 
 const Body = z.object({
@@ -586,6 +588,9 @@ export function mountFinalRoutes(app: Express, opts: FinalRoutesOptions): void {
       const found = await resolveProject(opts.index, res, body.data.path);
       if (!found) return;
       const out = await approveFinal(found.abs, found.dp, { file: body.data.file, acknowledgeOpen: body.data.acknowledgeOpen, dryRun: body.data.dryRun, principal }, opts);
+      if (opts.afterApprove && !("dryRun" in out) && (out.artifact === "cover-9x16" || out.artifact === "thumb-16x9")) {
+        await opts.afterApprove({ abs: found.abs, dp: found.dp, piece: out.piece, artifact: out.artifact, from: out.final.from }).catch(() => undefined);
+      }
       res.json(out);
     })().catch((e) => {
       if (res.headersSent) return;

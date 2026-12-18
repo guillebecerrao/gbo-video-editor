@@ -106,3 +106,8 @@
   .pp-ask-kind { min-height: 44px; }
   .pp-ask-step button { min-width: 44px; min-height: 44px; }
 }
+
+/* BL-105: the cover a video carries and the invitation to regenerate it */
+.pp-cover { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.pp-cover-invite { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; background: rgba(242, 184, 75, 0.09); color: #f6d58f; font-size: 13px; }
+.pp-cover-invite strong { flex: 1 1 14rem; font-weight: 600; }

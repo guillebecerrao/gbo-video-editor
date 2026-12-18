@@ -284,6 +284,12 @@ Lets any editing tool show its structure in Frameback. Times are output-time sec
 }
 ```
 
+**Cover (BL-105, optional, additive).** When the producer renders the video with its cover, the sidecar says so with two
+top-level fields (§10.10): `"cover": "<full asset stem>"` (the cover or thumb carried, e.g.
+`ia_charla_reel-1-hook_cover-9x16_b_v03`; `null` or absent = none) and `"coverFrames": <n>` (frames at the START of the
+file that are the cover; absent = 0, or 1 when `cover` is set; a render parameter, 1 by default). Every time in the
+sidecar, in the captions `.srt` and in `.script.json` is a **file time, cover frames included**. Frameback only reads them.
+
 If no sidecar exists, Frameback looks for `edl.json` next to the video and converts it (the `video-use` `edl.json` shape:
 `sources`, `ranges[{source,start,end,beat?,punch?}]`, `broll[{source,src_start,duration,start_in_output}]`, word
 transcripts in `transcripts/<source>.json` with `words[{type:"word",text,start,end}]`). Range output times are the
@@ -376,6 +382,11 @@ or the anchor has no time (including general comments, `scope: "video"`, §3.1: 
 then holds the nearest surviving neighbour position and `anchor.entity` is dropped). `carriedFrom.time` keeps the original
 anchor time. `anchor.frame` is recomputed from the review's fps when known, else dropped; `region` is untouched; `entity` is
 re-pointed to the new item at the mapped time (same track and type), or dropped. Remap never changes agent fields.
+**Cover frames (BL-105).** Sidecar times are file times with the cover frames included, so comments stay anchored in file time
+as always. When the remap goes through source time the cut items already sit after the cover and nothing extra is applied.
+When it is `identity` (no cuts with source info) and the two timelines declare a different `coverFrames` (none → 1, 1 → none, 1 → 3),
+the anchor `time` is shifted by `(new.coverFrames − old.coverFrames) / fps` (fps of the new video; no shift without it; never
+below 0) so the comment keeps pointing at the same content.
 
 ## 8. Script sidecar — `<video stem>.script.json` (optional)
 
@@ -1143,7 +1154,7 @@ Restricted Markdown (`parsePost`, `src/core/post.ts`):
 
 - `kind`: `variants` (BL-057); `count`: integer 1–6; `basedOn`: optional variant letter of this review. In an image-set
   review, and `basedOn` must exist there (`validateCommentRequest`; `400 invalid_request`). BL-101 adds the kinds
-  `generate` and `redo`, the optional fields `artifact`, `reviewId`, `requestId`, `baseVideo`, and lets `basedOn` also be
+  `generate` and `redo` (and BL-105 the kind `cover`, §10.10, a video-review comment), the optional fields `artifact`, `reviewId`, `requestId`, `baseVideo`, and lets `basedOn` also be
   a full file stem: all of it in §10.9. A `variants` without `artifact` is still refused outside an image-set review.
 - Sent with `POST …/comments` and editable with `PATCH` (a content edit: bumps `revision`; `null` removes it). The agent
   receives it like any other field: `request` in the `comment.created` / `comment.updated` / `comment.carried` event
@@ -1277,6 +1288,56 @@ the request contract (`variants` / `redo` with `artifact: "post"`) is implemente
 was. Readers that predate BL-101 reject a `Comment` whose `request.kind` is `generate` or `redo` (unknown kind, as in
 §10.8): `list` skips that comment file and `watch --json` still streams the event. That is harmless because the request
 file (§11.1) carries the same information. Consumers must ignore fields they do not know.
+
+### 10.10 The cover of the video — first frame and cover art (BL-105)
+
+The accepted cover is part of the video that gets published. **gbo-video renders it; Frameback never renders and never
+generates anything by itself.** Additive: `schemaVersion` stays `1`.
+
+**Which asset goes into which video** (producer contract). The chosen or approved `cover-9x16` goes into the **vertical**
+video (`reel`, `feed`); the `thumb-16x9` goes into the **horizontal** video (`yt`). `cover-4x5` **never** (it is a grid crop, not
+a frame of the video). `coverArtifactOf(piece)` (`src/server/cover-state.ts`) is the rule.
+
+**What the render does.** In the same final render: (1) `coverFrames` frame(s) of the cover at the start of the file (1 by
+default; the thumb scaled to the video size); (2) the cover embedded as MP4 cover art, an extra video stream with
+`disposition: attached_pic` (optional, on by default on the producer side). All sidecars are in file time (§6).
+**Readers must use the first video stream that is not `attached_pic`** (Frameback's probe does: `pickVideoStream`).
+
+**How the video declares its cover.** In its timeline sidecar (§6): `cover: "<full asset stem>"` and `coverFrames: <n>`. The
+stem includes version and letter and stays valid after the file is copied to `final/<piece>/`. Frameback shows it in Publish
+(the video card) and on the video's review (a banner), and never writes it.
+
+**How a cover change reaches the agent.** Accepting a cover (★ choose a variant by the owner or local client, or *Approve as
+final* on a `cover-9x16` / `thumb-16x9`) or choosing "No cover" records **one general comment** (§3.1) on the piece's
+**current video review** (the highest `_vNN` video in `entregas/<piece>/`; its review is opened if it has none):
+
+```jsonc
+{ "anchor": { "scope": "video" }, "category": "other", "priority": "must",
+  "body": "Use ia_charla_reel-1-hook_cover-9x16_b_v03 as this video's cover: one frame at the start of the video and the cover art of the MP4.",
+  "request": { "kind": "cover", "artifact": "cover-9x16", "basedOn": "ia_charla_reel-1-hook_cover-9x16_b_v03" } }
+// "no cover" is a valid option:  "request": { "kind": "cover", "artifact": "cover-9x16", "basedOn": null }
+```
+
+- `kind: "cover"`: `basedOn` = the **full stem** of a `cover-9x16` / `thumb-16x9` file of that piece (it must exist in
+  `publicacion/<artifact>/` or `anteriores/publicacion/<artifact>/`, or the old layout: `400 invalid_cover`), or `null` = remove the cover.
+  `artifact` is filled in by Frameback (`validateCommentRequest`: only in a video review, never `cover-4x5`).
+- It appears like any comment: `comment.created` / `comment.updated` events (`data.request`), `watch` (text `request(cover use <stem>)`,
+  `request(cover none)`), `list --json`, `show --json`, the export and MCP (`requestText`). **It is what makes Process review available**,
+  also on a version approved as final (BL-100): the human still presses *Process review*; **Frameback never starts a render**.
+- At most **one open cover comment per video review**: choosing another cover updates it in place (`revision` + 1, `comment.updated`);
+  the same cover again changes nothing. Once resolved, a new choice makes a new comment. Carry-over (§7) carries it like any open comment.
+- Only an **owner or local client** records it: `POST /api/project/cover {path, piece, basedOn}` (`basedOn: null` = none; capability
+  `request.create`) → `{result: "created" | "updated" | "unchanged", commentId, rid}`; errors `{error, code}`: `400 invalid_cover`,
+  `409 no_video` (no current video yet), `409 review_in_progress` (the review was sent / is being processed: it is **not** reopened under the
+  agent; a *delivered* review with nothing newer is reopened, like "add more feedback"), `409 template_required`. A `--share` reviewer link
+  gets `403` there, `403` when creating a comment with `request.kind: "cover"`, and `403` when editing, resolving or deleting one; a
+  reviewer's own choice of a variant (§10.5) is a signal only and never records the cover.
+- **Agent.** On a `request.kind: "cover"` comment: re-render the video with that cover (or without it), write `cover` / `coverFrames` in the new
+  sidecar, deliver vNN+1 as usual and answer the comment. The new version follows the normal review and approval flow.
+
+**Compatibility.** `request.kind: "cover"` is a new kind: readers that predate BL-105 reject that one comment (as §10.9 describes for
+`generate` / `redo`): `list` skips it and `watch --json` still streams the event. `cover` / `coverFrames` in the sidecar are new optional
+fields: older readers drop them.
 
 ## 11. Agent requests — `<context>/pedidos/` (EP-005 R5, optional)
 

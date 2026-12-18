@@ -25,7 +25,8 @@ function commentSummary(d: Data, reviewDir: string): string {
   if (d.region) parts.push(`region(${d.region.shape})`);
   if (d.entity) parts.push(`entity(${d.entity.track}/${d.entity.id})`);
   // EP-004: `request(variants x3 from b)`
-  if (d.request?.kind) parts.push(`request(${d.request.kind} x${d.request.count}${d.request.basedOn ? ` from ${d.request.basedOn}` : ""})`);
+  if (d.request?.kind === "cover") parts.push(`request(cover ${d.request.basedOn ? `use ${d.request.basedOn}` : "none"})`); // BL-105
+  else if (d.request?.kind) parts.push(`request(${d.request.kind} x${d.request.count}${d.request.basedOn ? ` from ${d.request.basedOn}` : ""})`);
   if (d.body) parts.push(quote(d.body));
   if (d.snapshot) parts.push(`snapshot=${fromReview(reviewDir, d.snapshot)}`);
   return parts.join(" ");

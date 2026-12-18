@@ -42,6 +42,7 @@ import {
   publicationDirs,
   ARTIFACTS,
   readReview,
+  listComments,
   variantIdOf,
   type AssetName,
   type DiscoveredProject,
@@ -54,6 +55,7 @@ import {
   type Review,
 } from "../core/index.js";
 import { can } from "./capabilities.js";
+import { coverArtifactOf, openCoverComment, readCarriedCover } from "./cover-state.js";
 import { contentDisposition, openedInside } from "./files.js";
 import { principalOf, resolveProject, sendError, type ProjectIndex } from "./projects.js";
 import type { Registry } from "./registry.js";
@@ -495,12 +497,28 @@ export async function scanPiece(projectReal: string, dp: DiscoveredProject, meta
     if (key !== "video" && key !== "post") {
       el.variants = c.map((x) => variantIdOf(x.asset) ?? "a");
       el.chosen = chosen;
+      el.chosenStem = chosenFile ? chosenFile.asset.stem : null;
     }
     if (key === "post" && opts.blocks) {
       const src = f ?? c[0];
       if (src) Object.assign(el, await readBlocks(src));
     }
     elements.push(el);
+  }
+
+  // BL-105: which cover the current video carries, which one is wanted and whether a change is pending
+  const video = elements.find((e) => e.key === "video");
+  const curVideo = currentOf("video")[0];
+  if (video && curVideo) {
+    const artifact = coverArtifactOf(piece);
+    const carried = await readCarriedCover(curVideo.abs);
+    let pending: NonNullable<PackageElement["cover"]>["pending"] = null;
+    const vrev = await reviewAt(path.join(path.dirname(curVideo.abs), "review", curVideo.asset.stem));
+    if (vrev) {
+      const open = openCoverComment(await listComments(path.join(path.dirname(curVideo.abs), "review", curVideo.asset.stem)).catch(() => []), artifact);
+      if (open) pending = { basedOn: (open.request as { basedOn: string | null }).basedOn, commentId: open.id };
+    }
+    video.cover = { artifact, carries: carried?.cover ?? null, coverFrames: carried?.coverFrames ?? 0, wanted: elements.find((e) => e.key === artifact)?.chosenStem ?? null, pending };
   }
 
   const entries: PackageZipEntry[] = [];

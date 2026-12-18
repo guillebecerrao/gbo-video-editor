@@ -91,3 +91,24 @@ describe("animation targets carry by target (BL-079)", () => {
     expect(gone.anchor.target?.missing).toBe(true);
   });
 });
+
+// BL-105: sidecar times are file times with the cover frames included; carrying across a different coverFrames must not shift comments
+describe("coverFrames (BL-105)", () => {
+  const anchor = { time: { start: 10, end: 12 } };
+  const bare = { schemaVersion: 1 as const, tracks: [] };
+  it("none -> 1 cover frame at 25 fps: an identity carry moves later by one frame; 1 -> none moves back", () => {
+    const withCover = { ...bare, coverFrames: 1 };
+    expect(remapAnchor(bare, withCover, anchor, 25).anchor.time).toEqual({ start: 10.04, end: 12.04 });
+    expect(remapAnchor(withCover, bare, anchor, 25).anchor.time).toEqual({ start: 9.96, end: 11.96 });
+    expect(remapAnchor(withCover, { ...bare, coverFrames: 3 }, anchor, 25).anchor.time).toEqual({ start: 10.08, end: 12.08 });
+  });
+  it("same coverFrames, no fps, or a source remap: untouched", () => {
+    expect(remapAnchor({ ...bare, coverFrames: 1 }, { ...bare, coverFrames: 1 }, anchor, 25).anchor.time).toEqual({ start: 10, end: 12 });
+    expect(remapAnchor(bare, { ...bare, coverFrames: 1 }, anchor, null).anchor.time).toEqual({ start: 10, end: 12 });
+    // cuts are in file time already (the cover frame sits before the first cut): the source map is exact, no extra shift
+    const a = tl([["cam", 0, 10]]);
+    const b = { ...tl([["cam", 0, 10]]), coverFrames: 1 };
+    b.tracks[0].items.forEach((i) => ((i.start += 0.04), (i.end = (i.end ?? 0) + 0.04)));
+    expect(remapAnchor(a, b, { time: { start: 5 } }, 25).anchor.time).toEqual({ start: 5.04 });
+  });
+});

@@ -51,3 +51,4 @@ Que Frameback renderice (lo hace gbo-video).
 
 - 2026-12-17 — creado (pedido de Guillermo 2026-12-17: no tener que mandar el cover aparte al publicar).
 - 2026-12-17 — aprobado por Guillermo con esas decisiones.
+- 2026-12-17 — implementado (lado Frameback) en `feat/bl-104-105-assets-carpetas-portada`: PROTOCOL §6, §7, §10.5, §10.10; comentario general `request.kind: "cover"` en la review del video vigente (también «sin cover»); Process review reactivado en una versión aprobada; invitación en Publish y en la review; el probe ignora `attached_pic`; remap con `coverFrames`. Pendiente: render en gbo-video.
