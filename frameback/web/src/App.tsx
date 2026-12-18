@@ -613,7 +613,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   return (
     <div className={`app${mobile ? " is-mobile" : ""}${landscape ? " is-landscape" : ""}${landscape && sheetSnap !== "peek" ? " panel-open" : ""}${keyboardOpen ? " kb-open" : ""}${mobile && !landscape && sheetSnap === "full" ? " sheet-full" : ""}`} style={landscape ? ({ "--ls-panel-w": `${Math.round(Math.min(vpW * LS_PANEL_RATIO, LS_PANEL_MAX))}px`, "--ls-tl-max": `${Math.floor(vpH * LS_TIMELINE_MAX_RATIO)}px` } as React.CSSProperties) : undefined}>
       <TopBar bundle={bundle} review={review} comments={comments} live={live} compact={mobile} presence={presence} onProcess={() => setShowProcess(true)} onHelp={() => setShowHelp(true)} />
-      <CoverBanner carries={bundle.timeline?.cover ?? null} comments={comments} canProcess={proc.enabled} onProcess={() => setShowProcess(true)} />
+      <CoverBanner carries={bundle.timeline?.cover ?? null} reviewState={review.state} comments={comments} canProcess={proc.enabled} onProcess={() => setShowProcess(true)} />
       {bundle.videoStatus?.changed && (
         <div className="banner warn" role="alert">
           <span>

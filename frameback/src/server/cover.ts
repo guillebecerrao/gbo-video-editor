@@ -12,6 +12,7 @@ import path from "node:path";
 import express, { type Express, type Request, type Response } from "express";
 import { z } from "zod";
 import {
+  COVER_ARTIFACTS,
   classify,
   createComment,
   listComments,
@@ -25,8 +26,8 @@ import {
   type DiscoveredProject,
 } from "../core/index.js";
 import { can } from "./capabilities.js";
-import { coverArtifactOf, openCoverComment, type CoverArtifactName } from "./cover-state.js";
-export { coverArtifactOf, openCoverComment, readCarriedCover } from "./cover-state.js";
+import { coverArtifactForSize, openCoverComment, readCarriedCover, readPendingCovers, setPendingCover } from "./cover-state.js";
+export { coverArtifactForSize, openCoverComment, readCarriedCover } from "./cover-state.js";
 import { checkAssetPointers } from "./requests.js";
 import { principalOf, resolveProject, sendError, type ProjectIndex } from "./projects.js";
 import type { Registry } from "./registry.js";
@@ -63,9 +64,10 @@ export async function currentVideoOf(projectReal: string, dp: DiscoveredProject,
 }
 
 export interface CoverChange {
-  result: "created" | "updated" | "unchanged";
-  commentId: string;
-  /** registered id of the video review the comment lives in */
+  /** `queued`: the video review is sent / being processed; the change waits for the next round (PROTOCOL §10.10) */
+  result: "created" | "updated" | "unchanged" | "queued";
+  commentId: string | null;
+  /** registered id of the video review the comment lives in (or would) */
   rid: string;
 }
 
@@ -82,39 +84,47 @@ const bodyOf = (basedOn: string | null) =>
 
 /**
  * Records "this video should carry <basedOn>" (or none) as an open general comment on the piece's current video review.
- * `basedOn` is the full stem of a cover-9x16 / thumb-16x9 file of the piece (it must exist). Throws `CoverError`.
+ * `basedOn` is the full stem of a cover file of the piece (it must exist) and of the artifact that fits the video's
+ * aspect ratio (`coverArtifactForSize`). Throws `CoverError`.
  * - no review of that video yet: it is opened (registered) first, like open-review;
- * - the review was delivered (nothing newer): reopened, like "add more feedback"; sent or being processed: 409
- *   `review_in_progress` (the agent is working on that round: it cannot take a new comment, try again after it delivers);
+ * - the review was delivered (nothing newer): reopened, like "add more feedback";
+ * - the review is sent or being processed: the change is QUEUED for the piece (`.frameback/cover-pending.json`), replacing an
+ *   earlier queued one, and `applyQueuedCover` posts the single comment when a review can take it. Nothing is lost;
  * - an open cover comment of the same artifact: updated in place when `basedOn` differs, untouched when equal.
  * It never starts anything: the human still presses Process review.
  */
 export async function recordCoverChange(ctx: CoverContext, piece: string, basedOn: string | null): Promise<CoverChange> {
-  const artifact = coverArtifactOf(piece);
+  const video = await currentVideoOf(ctx.projectReal, ctx.dp, piece);
+  if (!video) throw new CoverError(409, "no_video", `${piece} has no current video yet: the cover is applied when the agent renders one`);
+  const { entry } = await ctx.registry.register(video.abs);
+  let review = await readReview(entry.reviewDir);
+  const artifact = coverArtifactForSize(review.video.width, review.video.height);
+  if (!artifact)
+    throw new CoverError(409, "no_cover_for_ratio", `no cover suggested: this video is ${review.video.width ?? "?"}x${review.video.height ?? "?"}, not 9:16, 16:9 or 4:5`);
   if (basedOn !== null) {
     const parsed = parseAssetName(`${basedOn}.jpg`);
-    if (!parsed.ok || parsed.asset.piece !== piece || parsed.asset.artifact !== artifact || parsed.asset.version == null || parsed.asset.final)
-      throw new CoverError(400, "invalid_cover", `basedOn: the full stem of a ${artifact} file of ${piece} (…_${artifact}_b_v03)`);
+    if (!parsed.ok || parsed.asset.piece !== piece || parsed.asset.version == null || parsed.asset.final || !(COVER_ARTIFACTS as readonly string[]).includes(parsed.asset.artifact))
+      throw new CoverError(400, "invalid_cover", `basedOn: the full stem of a cover file of ${piece} (…_${artifact}_b_v03)`);
+    if (parsed.asset.artifact !== artifact)
+      throw new CoverError(400, "invalid_cover", `this video is ${review.video.width}x${review.video.height}: its cover is a ${artifact}, not a ${parsed.asset.artifact}`);
   }
   const request = { kind: "cover", artifact, basedOn } as CommentRequest;
   const why = await checkAssetPointers(ctx.projectReal, ctx.dp, piece, request, "request");
   if (why) throw new CoverError(400, "invalid_cover", why);
 
-  const video = await currentVideoOf(ctx.projectReal, ctx.dp, piece);
-  if (!video) throw new CoverError(409, "no_video", `${piece} has no current video yet: the cover is applied when the agent renders one`);
-  const { entry } = await ctx.registry.register(video.abs);
-  let review = await readReview(entry.reviewDir);
+  if (review.state === "submitted" || review.state === "processing") {
+    await setPendingCover(ctx.projectReal, piece, { basedOn, artifact, at: new Date().toISOString() });
+    return { result: "queued", commentId: null, rid: entry.rid };
+  }
   if (review.state !== "reviewing") {
-    if (review.state === "delivered" || review.state === "closed") {
-      try {
-        review = await reopenReview(entry.reviewDir);
-      } catch {
-        throw new CoverError(409, "review_closed", "this version has a newer one: change the cover on the newest version's review");
-      }
-    } else {
-      throw new CoverError(409, "review_in_progress", "the agent is working on this version's round: the cover change can be added when it delivers");
+    try {
+      review = await reopenReview(entry.reviewDir);
+    } catch {
+      throw new CoverError(409, "review_closed", "this version has a newer one: change the cover on the newest version's review");
     }
   }
+  // a decision made now is the latest one: whatever was queued before is obsolete
+  await setPendingCover(ctx.projectReal, piece, null).catch(() => undefined);
   const open = openCoverComment(await listComments(entry.reviewDir), artifact);
   if (open && (open.request as { basedOn: string | null }).basedOn === basedOn) return { result: "unchanged", commentId: open.id, rid: entry.rid };
   if (open) {
@@ -130,6 +140,43 @@ export async function recordCoverChange(ctx: CoverContext, piece: string, basedO
     request,
   });
   return { result: "created", commentId: c.id, rid: entry.rid };
+}
+
+const applying = new Set<string>();
+
+/**
+ * Posts the queued cover change of a piece as its ONE comment when the current video's review can take it (state
+ * `reviewing`): called when a video review opens and when one returns to `reviewing`. A version that already carries that
+ * cover (its sidecar) just clears the queue. Adds a comment only: it never generates or sends anything. Never throws.
+ */
+export async function applyQueuedCover(ctx: CoverContext, piece: string): Promise<CoverChange | null> {
+  const key = `${ctx.projectReal}\0${piece}`;
+  if (applying.has(key)) return null; // recordCoverChange registers the review, which calls us again
+  applying.add(key);
+  try {
+    const pend = (await readPendingCovers(ctx.projectReal))[piece];
+    if (!pend) return null;
+    const video = await currentVideoOf(ctx.projectReal, ctx.dp, piece);
+    if (!video) return null;
+    const carried = await readCarriedCover(video.abs);
+    if ((carried?.cover ?? null) === pend.basedOn) {
+      await setPendingCover(ctx.projectReal, piece, null);
+      return null;
+    }
+    const { entry } = await ctx.registry.register(video.abs);
+    if ((await readReview(entry.reviewDir)).state !== "reviewing") return null;
+    try {
+      return await recordCoverChange(ctx, piece, pend.basedOn);
+    } catch (e) {
+      // a change that can no longer be applied (file gone, other ratio) is dropped; a transient problem keeps it queued
+      if (e instanceof CoverError && (e.code === "invalid_cover" || e.code === "no_cover_for_ratio")) await setPendingCover(ctx.projectReal, piece, null);
+      return null;
+    }
+  } catch {
+    return null;
+  } finally {
+    applying.delete(key);
+  }
 }
 
 export interface CoverRoutesOptions {

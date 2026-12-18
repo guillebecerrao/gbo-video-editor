@@ -11,7 +11,7 @@ versioning follows [SemVer](https://semver.org/).
   `request: {kind: "cover", basedOn}` on the piece's current video review ("no cover" too), which enables Process review (also on an
   approved final) and shows the invitation "New cover chosen: regenerate the video with it". Frameback never renders; gbo-video does. Publish and the
   review show the cover a version carries (`cover` / `coverFrames` in its timeline sidecar); the probe skips MP4 cover art (`attached_pic`);
-  carrying comments accounts for a different number of cover frames.
+  carrying comments accounts for a different number of cover frames. The cover follows the video's aspect ratio (9:16, 16:9, 4:5; other ratios: none suggested), and a change made while the review is sent or processing is queued and posted when the next review opens.
 - Ordered asset folders (BL-104): covers, thumbs and post text live in `entregas/<piece>/publicacion/<artifact>/`, previous rounds in
   `entregas/<piece>/anteriores/publicacion/<artifact>/`, the ready package in `final/<piece>/` (written only by Frameback).
   Files, Publish, reviews, finals, the version chain and asset-request checks recognise it; projects with assets next to

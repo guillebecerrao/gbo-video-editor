@@ -91,7 +91,7 @@ import { mountPackageRoutes } from "./package.js";
 import { mountFolderRoutes } from "./folders.js";
 import { mountProjectRoutes, type ProjectIndex } from "./projects.js";
 import { mountRequestRoutes, pieceOfReviewDir, projectOfReview, verifyRequestComment } from "./requests.js";
-import { coverArtifactOf, mountCoverRoutes, recordCoverChange } from "./cover.js";
+import { applyQueuedCover, mountCoverRoutes, recordCoverChange } from "./cover.js";
 import { mountUploadRoutes, type UploadOptions } from "./uploads.js";
 import { mountContextRoutes } from "./context.js";
 import { streamEvents } from "./sse.js";
@@ -346,6 +346,19 @@ export function createApp(opts: AppOptions): express.Express {
     return id;
   };
 
+  const applyQueuedFor = async (entry: RegistryEntry): Promise<void> => {
+    try {
+      const review = await readReview(entry.reviewDir);
+      if (review.subject && review.subject.kind !== "video") return;
+      const where = await projectOfReview(index, entry.reviewDir);
+      const piece = where ? pieceOfReviewDir(where.projectReal, where.dp, entry.reviewDir) : null;
+      if (!where || !piece) return;
+      await applyQueuedCover({ registry, projectReal: where.projectReal, dp: where.dp }, piece);
+    } catch {
+      /* best effort */
+    }
+  };
+
   const summary = async (e: RegistryEntry): Promise<ReviewSummary> => {
     const [review, counts] = await Promise.all([readReview(e.reviewDir), countComments(e.reviewDir)]);
     return {
@@ -458,7 +471,10 @@ export function createApp(opts: AppOptions): express.Express {
   }));
 
   app.post("/api/reviews/:rid/reopen", route(async (req, res) => {
-    res.json(await reopenReview(entryOf(req).reviewDir));
+    const entry = entryOf(req);
+    const reopened = await reopenReview(entry.reviewDir);
+    await applyQueuedFor(entry); // BL-105: a cover change queued while the review was sent
+    res.json(reopened);
   }));
 
   app.post("/api/reviews/:rid/video-info", json, route(async (req, res) => {
@@ -591,7 +607,7 @@ export function createApp(opts: AppOptions): express.Express {
       const where = await projectOfReview(index, entry.reviewDir);
       const piece = where ? pieceOfReviewDir(where.projectReal, where.dp, entry.reviewDir) : null;
       const variant = subject.variants.find((v) => v.id === review.choice!.variant);
-      if (!where || !piece || !variant || coverArtifactOf(piece) !== subject.artifact) return;
+      if (!where || !piece || !variant) return; // a cover of another ratio is refused by recordCoverChange
       const stem = path.posix.basename(variant.file.split("\\").join("/")).replace(/\.[a-z0-9]+$/, "");
       await recordCoverChange({ registry, projectReal: where.projectReal, dp: where.dp }, piece, stem);
     },
@@ -638,6 +654,9 @@ export function createApp(opts: AppOptions): express.Express {
   // ---------------------------------------------------------------- projects --
 
   const { index } = mountProjectRoutes(app, { registry, root: opts.root, summary });
+  // BL-105: a cover change queued while the video review was sent / processing becomes its ONE comment as soon as the piece's
+  // current video review opens or is back to `reviewing`. It only adds a comment: it never generates or sends anything.
+  registry.afterRegister = (entry) => applyQueuedFor(entry);
   mountUploadRoutes(app, { ...opts.uploads, index });
   mountContextRoutes(app, { index });
   mountFileRoutes(app, { index, registry });
@@ -646,7 +665,6 @@ export function createApp(opts: AppOptions): express.Express {
     index,
     // BL-105: approving a cover / thumb as final is a pending change of the piece's video too (best effort)
     afterApprove: async ({ abs, dp, piece, artifact, from }) => {
-      if (coverArtifactOf(piece) !== artifact) return;
       const stem = path.posix.basename(from).replace(/\.[a-z0-9]+$/, "");
       await recordCoverChange({ registry, projectReal: await fs.realpath(abs), dp }, piece, stem);
     },

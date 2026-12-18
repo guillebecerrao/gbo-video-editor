@@ -343,8 +343,8 @@ export const CarriedFrom = z.object({
 export const REQUEST_LIMITS = { variantsMin: 1, variantsMax: 6 } as const;
 /** `variants` (BL-057), `generate` and `redo` (BL-101: ask for an asset from Publish, PROTOCOL §10.9). */
 export const REQUEST_KINDS = ["variants", "generate", "redo", "cover"] as const;
-/** The artifacts a video can carry as its cover (BL-105): the vertical cover and the horizontal thumb; never cover-4x5. */
-export const COVER_ARTIFACTS = ["cover-9x16", "thumb-16x9"] as const;
+/** The artifacts a video can carry as its cover (BL-105), chosen by the video's aspect ratio: 9:16, 16:9 or 4:5. */
+export const COVER_ARTIFACTS = ["cover-9x16", "thumb-16x9", "cover-4x5"] as const;
 export const CoverArtifact = z.enum(COVER_ARTIFACTS);
 /** What a request can be about (BL-101): the three image artifacts and the post text. */
 export const REQUEST_ARTIFACTS = ["cover-9x16", "cover-4x5", "thumb-16x9", "post"] as const;

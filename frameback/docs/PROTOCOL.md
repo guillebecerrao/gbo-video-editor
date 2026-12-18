@@ -702,7 +702,7 @@ YYYY-MM-DD_<topic>_<situation>/   recording date; broad topic
   final/<piece>/                the ready package: the final video and the approved cover / thumb / post, side by side.
                                 Written ONLY by Frameback ("Approve as final", §9.9); producers never write here
   edit/                 the agent's workshop: EDL, transcripts, scripts, audio, frames, checks, proxies, logs
-  .frameback/           Frameback's logs and locks (never listed; producers do not write here)
+  .frameback/           Frameback's logs, locks and queued state such as cover-pending.json (never listed; producers do not write here)
 ```
 
 `<piece>` is the piece part of the name (§9.3): `reel`, `yt`, `feed` or `<format>-<N>-<slug>`. **Every piece always has
@@ -1294,13 +1294,20 @@ file (§11.1) carries the same information. Consumers must ignore fields they do
 The accepted cover is part of the video that gets published. **gbo-video renders it; Frameback never renders and never
 generates anything by itself.** Additive: `schemaVersion` stays `1`.
 
-**Which asset goes into which video** (producer contract). The chosen or approved `cover-9x16` goes into the **vertical**
-video (`reel`, `feed`); the `thumb-16x9` goes into the **horizontal** video (`yt`). `cover-4x5` **never** (it is a grid crop, not
-a frame of the video). `coverArtifactOf(piece)` (`src/server/cover-state.ts`) is the rule.
+**Which asset goes into which video** (producer contract). It depends on the video's **displayed aspect ratio** (the first
+non-`attached_pic` video stream, rotation applied; 2 % tolerance), never on the piece id: **9:16 → `cover-9x16`**,
+**16:9 → `thumb-16x9`**, **4:5 → `cover-4x5`** (a feed video in 4:5 takes the 4:5 cover as its first frame). A video of any other
+ratio gets **no cover suggested** (the UI says so; `409 no_cover_for_ratio`). `cover-4x5` therefore goes into a video only when that
+video is 4:5; a cover of another ratio than the video's is refused (`400 invalid_cover`). `coverArtifactForSize` (`src/server/cover-state.ts`).
+
+**Who decides.** A producer **never picks a cover by itself**: not from `final/`, not from a review's `choice`. A cover enters a render
+only through a `request: {kind: "cover", basedOn}` comment (below), or when the owner asks in the agent's chat. So Frameback posts that
+comment both for a ★ choice and for *Approve as final* on a cover / thumb (also from the queue below).
 
 **What the render does.** In the same final render: (1) `coverFrames` frame(s) of the cover at the start of the file (1 by
 default; the thumb scaled to the video size); (2) the cover embedded as MP4 cover art, an extra video stream with
-`disposition: attached_pic` (optional, on by default on the producer side). All sidecars are in file time (§6).
+`disposition: attached_pic` (optional, on by default on the producer side). All sidecars are in file time (§6). `coverFrames: 0` with a `cover` means the cover is **only** embedded as cover art, with no frame
+at the start: valid; Frameback shows the cover as carried and applies no time shift.
 **Readers must use the first video stream that is not `attached_pic`** (Frameback's probe does: `pickVideoStream`).
 
 **How the video declares its cover.** In its timeline sidecar (§6): `cover: "<full asset stem>"` and `coverFrames: <n>`. The
@@ -1309,7 +1316,7 @@ stem includes version and letter and stays valid after the file is copied to `fi
 
 **How a cover change reaches the agent.** Accepting a cover (★ choose a variant by the owner or local client, or *Approve as
 final* on a `cover-9x16` / `thumb-16x9`) or choosing "No cover" records **one general comment** (§3.1) on the piece's
-**current video review** (the highest `_vNN` video in `entregas/<piece>/`; its review is opened if it has none):
+**current video review** (the highest `_vNN` video in `entregas/<piece>/`; its review is opened if it has none; `request.artifact` is the one that fits its ratio):
 
 ```jsonc
 { "anchor": { "scope": "video" }, "category": "other", "priority": "must",
@@ -1320,16 +1327,24 @@ final* on a `cover-9x16` / `thumb-16x9`) or choosing "No cover" records **one ge
 
 - `kind: "cover"`: `basedOn` = the **full stem** of a `cover-9x16` / `thumb-16x9` file of that piece (it must exist in
   `publicacion/<artifact>/` or `anteriores/publicacion/<artifact>/`, or the old layout: `400 invalid_cover`), or `null` = remove the cover.
-  `artifact` is filled in by Frameback (`validateCommentRequest`: only in a video review, never `cover-4x5`).
+  `artifact` (`cover-9x16` | `thumb-16x9` | `cover-4x5`) is filled in by Frameback (`validateCommentRequest`: only in a video review).
 - It appears like any comment: `comment.created` / `comment.updated` events (`data.request`), `watch` (text `request(cover use <stem>)`,
   `request(cover none)`), `list --json`, `show --json`, the export and MCP (`requestText`). **It is what makes Process review available**,
   also on a version approved as final (BL-100): the human still presses *Process review*; **Frameback never starts a render**.
+- **Queue.** If the video review is **sent or being processed** (`submitted` / `processing`) the change is not lost and the flow is not
+  broken (comments may be in process in parallel): it is queued for the piece in `.frameback/cover-pending.json`
+  (`{"<piece>": {"basedOn": <stem>|null, "artifact": …, "at": <iso>}}`, written only by Frameback, one entry per piece: a later choice, or
+  "No cover", replaces it). The route answers `result: "queued"`; Publish and the video review say *"New cover chosen: it will go into the
+  next round"* (`PackageElement.cover.queued`). When the piece's **current video review opens** (the next version) or **returns to
+  `reviewing`** (reopen), Frameback posts the single cover comment there automatically and clears the queue; a version whose sidecar
+  already carries that cover (or none, for `null`) only clears it; a change that no longer fits (file gone, other ratio) is dropped.
+  This only adds a comment: it never generates or sends anything.
 - At most **one open cover comment per video review**: choosing another cover updates it in place (`revision` + 1, `comment.updated`);
   the same cover again changes nothing. Once resolved, a new choice makes a new comment. Carry-over (§7) carries it like any open comment.
 - Only an **owner or local client** records it: `POST /api/project/cover {path, piece, basedOn}` (`basedOn: null` = none; capability
   `request.create`) → `{result: "created" | "updated" | "unchanged", commentId, rid}`; errors `{error, code}`: `400 invalid_cover`,
-  `409 no_video` (no current video yet), `409 review_in_progress` (the review was sent / is being processed: it is **not** reopened under the
-  agent; a *delivered* review with nothing newer is reopened, like "add more feedback"), `409 template_required`. A `--share` reviewer link
+  `409 no_video` (no current video yet), `409 no_cover_for_ratio`, `409 review_closed` (a newer version exists), `409 template_required`; a
+  *delivered* review with nothing newer is reopened, like "add more feedback" (a sent / processing one is queued, above). A `--share` reviewer link
   gets `403` there, `403` when creating a comment with `request.kind: "cover"`, and `403` when editing, resolving or deleting one; a
   reviewer's own choice of a variant (§10.5) is a signal only and never records the cover.
 - **Agent.** On a `request.kind: "cover"` comment: re-render the video with that cover (or without it), write `cover` / `coverFrames` in the new

@@ -650,7 +650,17 @@ export interface PackageElement {
    * `coverFrames` frames at the start), the cover the human wants on it (`wanted`: the chosen one of the current round)
    * and the pending change (an open cover comment on the video's review: `{basedOn}`, null basedOn = "no cover").
    */
-  cover?: { artifact: "cover-9x16" | "thumb-16x9"; carries: string | null; coverFrames: number; wanted: string | null; pending: { basedOn: string | null; commentId: string } | null };
+  cover?: {
+    /** the cover that fits this video's displayed aspect ratio (9:16 / 16:9 / 4:5); null = no cover suggested for its ratio */
+    artifact: "cover-9x16" | "thumb-16x9" | "cover-4x5" | null;
+    size: { width: number; height: number } | null;
+    carries: string | null;
+    coverFrames: number;
+    wanted: string | null;
+    pending: { basedOn: string | null; commentId: string } | null;
+    /** a change made while the review was sent / processing: it goes into the next round (`.frameback/cover-pending.json`) */
+    queued: { basedOn: string | null } | null;
+  };
   /** versioned file "Approve as final" (POST /api/project/final) would take: the chosen variant, a lone variant, the current post/video */
   approve?: string | null;
   /** the viewer of this element: the current version's file (open-review accepts it) and its registered review, if any */

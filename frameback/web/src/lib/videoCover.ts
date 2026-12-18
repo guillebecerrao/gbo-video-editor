@@ -16,6 +16,18 @@ export function coverLabel(stem: string | null | undefined): string {
   return `${kind}${m[2] ? ` · ${m[2].toUpperCase()}` : ""} · ${m[3]}`;
 }
 
+/** A change made while the review was sent / processing: it waits for the next round (PROTOCOL §10.10). */
+export function queuedInvitation(basedOn: string | null): string {
+  return basedOn ? `New cover chosen (${coverLabel(basedOn)}): it will go into the next round.` : "No cover chosen: it will go into the next round.";
+}
+
+/** Why no cover is suggested for a video whose ratio is not 9:16, 16:9 or 4:5. */
+export function noCoverForRatio(size: { width: number; height: number } | null): string {
+  return size
+    ? `No cover suggested: this video is ${size.width}×${size.height}, not 9:16, 16:9 or 4:5.`
+    : "No cover suggested: the size of this video is unknown (is ffprobe installed?).";
+}
+
 /** The sentence of the invitation: never starts anything, it leads to Process review. */
 export function coverInvitation(basedOn: string | null): string {
   return basedOn ? `New cover chosen (${coverLabel(basedOn)}): regenerate the video with it.` : "No cover chosen: regenerate the video without a cover frame.";

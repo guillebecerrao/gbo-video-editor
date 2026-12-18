@@ -43,6 +43,7 @@ import {
   ARTIFACTS,
   readReview,
   listComments,
+  probeVideo,
   variantIdOf,
   type AssetName,
   type DiscoveredProject,
@@ -55,7 +56,7 @@ import {
   type Review,
 } from "../core/index.js";
 import { can } from "./capabilities.js";
-import { coverArtifactOf, openCoverComment, readCarriedCover } from "./cover-state.js";
+import { coverArtifactForSize, openCoverComment, readCarriedCover, readPendingCovers } from "./cover-state.js";
 import { contentDisposition, openedInside } from "./files.js";
 import { principalOf, resolveProject, sendError, type ProjectIndex } from "./projects.js";
 import type { Registry } from "./registry.js";
@@ -510,15 +511,27 @@ export async function scanPiece(projectReal: string, dp: DiscoveredProject, meta
   const video = elements.find((e) => e.key === "video");
   const curVideo = currentOf("video")[0];
   if (video && curVideo) {
-    const artifact = coverArtifactOf(piece);
     const carried = await readCarriedCover(curVideo.abs);
     let pending: NonNullable<PackageElement["cover"]>["pending"] = null;
-    const vrev = await reviewAt(path.join(path.dirname(curVideo.abs), "review", curVideo.asset.stem));
-    if (vrev) {
-      const open = openCoverComment(await listComments(path.join(path.dirname(curVideo.abs), "review", curVideo.asset.stem)).catch(() => []), artifact);
+    const vdir = path.join(path.dirname(curVideo.abs), "review", curVideo.asset.stem);
+    const vrev = await reviewAt(vdir);
+    // the cover that fits is decided by the video's aspect ratio (its review's probe, else ffprobe)
+    const size = vrev?.video.width && vrev.video.height ? { width: vrev.video.width, height: vrev.video.height } : await probeVideo(curVideo.abs).then((i) => (i?.width && i.height ? { width: i.width, height: i.height } : null));
+    const artifact = coverArtifactForSize(size?.width, size?.height);
+    if (vrev && artifact) {
+      const open = openCoverComment(await listComments(vdir).catch(() => []), artifact);
       if (open) pending = { basedOn: (open.request as { basedOn: string | null }).basedOn, commentId: open.id };
     }
-    video.cover = { artifact, carries: carried?.cover ?? null, coverFrames: carried?.coverFrames ?? 0, wanted: elements.find((e) => e.key === artifact)?.chosenStem ?? null, pending };
+    const queued = (await readPendingCovers(projectReal))[piece] ?? null;
+    video.cover = {
+      artifact,
+      size,
+      carries: carried?.cover ?? null,
+      coverFrames: carried?.coverFrames ?? 0,
+      wanted: artifact ? elements.find((e) => e.key === artifact)?.chosenStem ?? null : null,
+      pending,
+      queued: queued && queued.artifact === artifact ? { basedOn: queued.basedOn } : null,
+    };
   }
 
   const entries: PackageZipEntry[] = [];

@@ -8,10 +8,18 @@ import { promises as fs } from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
 import { startServer, type RunningServer } from "./index.js";
 import { ownerCookieName, type ShareNetwork } from "./share.js";
 import { ASSET_PROJECT } from "../core/__fixtures__/assets/index.js";
-import { Comment, formatRequest, validateCommentRequest } from "../core/index.js";
+import { Comment, findBinary, formatRequest, isQuarterTurn, validateCommentRequest } from "../core/index.js";
+import { coverArtifactForSize, readPendingCovers } from "./cover-state.js";
+
+const ffmpeg = await findBinary("ffmpeg");
+/** a real video of the given size (the cover to use depends on its aspect ratio) */
+function makeVideo(file: string, w: number, h: number): void {
+  execFileSync(ffmpeg!, ["-v", "error", "-y", "-f", "lavfi", "-i", `testsrc2=size=${w}x${h}:rate=25:duration=1`, "-pix_fmt", "yuv420p", "-c:v", "libx264", file]);
+}
 
 const PROJECT = "2026-11-22_ia_charla";
 const PIECE = "reel-1-hook";
@@ -83,6 +91,7 @@ beforeEach(async () => {
   root = path.join(tmp, `root-${Math.random().toString(36).slice(2)}`);
   proj = path.join(root, PROJECT);
   await fs.cp(ASSET_PROJECT, proj, { recursive: true });
+  if (ffmpeg) makeVideo(P(VIDEO), 180, 320); // 9:16
   s = await startServer({ port: 0, serveWeb: false, share: "tailscale", shareNetwork: NET, root });
 });
 
@@ -94,7 +103,8 @@ describe("contract (core)", () => {
     expect(ok({ kind: "cover", artifact: "thumb-16x9", basedOn: null })).toBeNull();
     expect(ok({ kind: "cover", basedOn: STEM_B })).toBeNull();
     expect(ok({ kind: "cover", basedOn: null })?.code).toBe("invalid_request");
-    expect(ok({ kind: "cover", artifact: "cover-4x5", basedOn: null })?.code).toBe("invalid_request");
+    expect(ok({ kind: "cover", artifact: "cover-4x5", basedOn: null })).toBeNull(); // a 4:5 video takes the 4:5 cover
+    expect(ok({ kind: "cover", artifact: "post", basedOn: null })?.code).toBe("invalid_request");
     expect(ok({ kind: "cover", artifact: "cover-9x16", basedOn: "b" })?.code).toBe("invalid_request");
     expect(validateCommentRequest({ subject: { kind: "post" } } as never, { kind: "cover", artifact: "cover-9x16", basedOn: STEM_B })?.code).toBe("invalid_request");
     expect(formatRequest({ kind: "cover", artifact: "cover-9x16", basedOn: STEM_B })).toContain(`use ${STEM_B}`);
@@ -155,13 +165,139 @@ describe("POST /api/project/cover (owner, local)", () => {
     expect((await owner("/api/project/cover", "POST", coverPost(STEM_B, "yt"))).status).toBeGreaterThanOrEqual(400);
   });
 
-  it("a review sent to the agent is not touched (409 review_in_progress); a delivered one is reopened like 'more feedback'", async () => {
+  it("a review that was delivered (nothing newer) is reopened, like 'more feedback'", async () => {
+    const rid = await videoRid();
+    await owner(`/api/reviews/${rid}/submit`, "POST");
+    // the agent delivers without a newer version
+    await fs.writeFile(path.join(P(`${D}/review/ia_charla_${PIECE}_v02`), "x"), "").catch(() => undefined);
+    const dir = P(`${D}/review/ia_charla_${PIECE}_v02`);
+    const r = JSON.parse(await fs.readFile(path.join(dir, "review.json"), "utf8"));
+    await fs.writeFile(path.join(dir, "review.json"), JSON.stringify({ ...r, state: "delivered" }));
+    const res = await owner("/api/project/cover", "POST", coverPost(STEM_B));
+    expect(res.status, res.body).toBe(200);
+    expect(res.json.result).toBe("created");
+  });
+});
+
+// the artifact depends on the video's aspect ratio, never on the piece id
+describe("cover per aspect ratio", () => {
+  it("coverArtifactForSize: 9:16, 16:9 and 4:5 (2 % tolerance); anything else or unknown: none", () => {
+    expect(coverArtifactForSize(1080, 1920)).toBe("cover-9x16");
+    expect(coverArtifactForSize(1920, 1080)).toBe("thumb-16x9");
+    expect(coverArtifactForSize(1080, 1350)).toBe("cover-4x5");
+    expect(coverArtifactForSize(1078, 1920)).toBe("cover-9x16");
+    for (const [w, h] of [[1000, 1000], [1080, 1080], [4, 3], [1080, 1440], [0, 10]] as const) expect(coverArtifactForSize(w, h), `${w}x${h}`).toBeNull();
+    expect(coverArtifactForSize(null, 100)).toBeNull();
+    expect(coverArtifactForSize(undefined, undefined)).toBeNull();
+  });
+  it("a rotated stream (side data or the old tag) swaps width and height", () => {
+    expect(isQuarterTurn({ side_data_list: [{ rotation: -90 }] })).toBe(true);
+    expect(isQuarterTurn({ side_data_list: [{ rotation: 90 }] })).toBe(true);
+    expect(isQuarterTurn({ tags: { rotate: "270" } })).toBe(true);
+    expect(isQuarterTurn({ tags: { rotate: "180" } })).toBe(false);
+    expect(isQuarterTurn({})).toBe(false);
+  });
+
+  const THUMB = `ia_charla_${PIECE}_thumb-16x9_a_v01`;
+  const C45 = `ia_charla_${PIECE}_cover-4x5_v01`;
+  beforeEach(async () => {
+    await fs.copyFile(P(`${D}/ia_charla_${PIECE}_cover-9x16_a_v02.jpg`), P(`${D}/${THUMB}.jpg`));
+  });
+  it.each([
+    ["16:9", 320, 180, THUMB, "thumb-16x9"],
+    ["4:5", 400, 500, C45, "cover-4x5"],
+    ["9:16", 180, 320, STEM_B, "cover-9x16"],
+  ])("a %s video takes the %s cover, whatever the piece is called", async (_n, w, h, stem, artifact) => {
+    makeVideo(P(VIDEO), w as number, h as number);
+    const r = await owner("/api/project/cover", "POST", coverPost(stem as string));
+    expect(r.status, r.body).toBe(200);
+    const rid = r.json.rid;
+    expect((await commentsOf(rid)).find((c) => c.request?.kind === "cover")!.request).toMatchObject({ artifact, basedOn: stem });
+    expect((await pkg()).elements.find((e: { key: string }) => e.key === "video").cover).toMatchObject({ artifact, pending: { basedOn: stem } });
+  });
+  it("the other ratios' covers are refused (a 4:5 file on a 9:16 video; a 9:16 one on a 16:9 video)", async () => {
+    expect((await owner("/api/project/cover", "POST", coverPost(C45))).status).toBe(400);
+  });
+  it("a 9:16 cover on a 16:9 video is refused", async () => {
+    makeVideo(P(VIDEO), 320, 180);
+    const r = await owner("/api/project/cover", "POST", coverPost(STEM_B));
+    expect(r.status).toBe(400);
+    expect(r.json.code).toBe("invalid_cover");
+  });
+  it("any other ratio: no cover suggested (409 no_cover_for_ratio), and the package says so", async () => {
+    makeVideo(P(VIDEO), 300, 300);
+    const r = await owner("/api/project/cover", "POST", coverPost(STEM_B));
+    expect(r.status).toBe(409);
+    expect(r.json.code).toBe("no_cover_for_ratio");
+    expect((await owner("/api/project/cover", "POST", coverPost(null))).json.code).toBe("no_cover_for_ratio");
+    expect((await pkg()).elements.find((e: { key: string }) => e.key === "video").cover).toMatchObject({ artifact: null, size: { width: 300, height: 300 } });
+  });
+});
+
+// a change made while the review is sent / processing is queued and posted when a review can take it
+describe("queued cover change", () => {
+  const V03 = `${D}/ia_charla_${PIECE}_v03.mp4`;
+  it("sent -> queued (nothing lost, last one wins) -> v03 opens -> ONE comment with the last choice", async () => {
     const rid = await videoRid();
     expect((await owner(`/api/reviews/${rid}/submit`, "POST")).status).toBe(200);
-    const busy = await owner("/api/project/cover", "POST", coverPost(STEM_B));
-    expect(busy.status).toBe(409);
-    expect(busy.json.code).toBe("review_in_progress");
+    const q1 = await owner("/api/project/cover", "POST", coverPost(STEM_A));
+    expect(q1.status, q1.body).toBe(200);
+    expect(q1.json).toMatchObject({ result: "queued", commentId: null });
+    expect((await owner("/api/project/cover", "POST", coverPost(STEM_B))).json.result).toBe("queued");
     expect((await commentsOf(rid)).filter((c) => c.request?.kind === "cover")).toHaveLength(0);
+    expect(Object.keys(await readPendingCovers(proj))).toEqual([PIECE]);
+    expect((await readPendingCovers(proj))[PIECE]).toMatchObject({ basedOn: STEM_B, artifact: "cover-9x16" });
+    expect((await pkg()).elements.find((e: { key: string }) => e.key === "video").cover.queued).toEqual({ basedOn: STEM_B });
+    // the agent delivers v03; its review opens
+    makeVideo(P(V03), 180, 320);
+    const open = await owner("/api/project/open-review", "POST", { path: PROJECT, file: V03 });
+    expect(open.status, open.body).toBe(200);
+    const cover = (await commentsOf(open.json.rid)).filter((c) => c.request?.kind === "cover");
+    expect(cover).toHaveLength(1);
+    expect(cover[0].request).toMatchObject({ basedOn: STEM_B });
+    expect(cover[0].anchor).toEqual({ scope: "video" });
+    expect(await readPendingCovers(proj)).toEqual({});
+    // still nothing generated or sent
+    expect((await owner(`/api/reviews/${open.json.rid}`)).json.review.state).toBe("reviewing");
+    // opening it again adds nothing
+    await owner("/api/project/open-review", "POST", { path: PROJECT, file: V03 });
+    expect((await commentsOf(open.json.rid)).filter((c) => c.request?.kind === "cover")).toHaveLength(1);
+  });
+  it("'No cover' queues the same way", async () => {
+    const rid = await videoRid();
+    await owner(`/api/reviews/${rid}/submit`, "POST");
+    expect((await owner("/api/project/cover", "POST", coverPost(null))).json.result).toBe("queued");
+    makeVideo(P(V03), 180, 320);
+    await fs.writeFile(P(V03.replace(".mp4", ".timeline.json")), JSON.stringify({ schemaVersion: 1, tracks: [], cover: STEM_A, coverFrames: 1 })); // v03 still carries a cover
+    const open = await owner("/api/project/open-review", "POST", { path: PROJECT, file: V03 });
+    expect((await commentsOf(open.json.rid)).find((c) => c.request?.kind === "cover")!.request).toMatchObject({ basedOn: null });
+  });
+  it("the current review returning to reviewing (reopen) also posts it", async () => {
+    const rid = await videoRid();
+    await owner(`/api/reviews/${rid}/submit`, "POST");
+    await owner("/api/project/cover", "POST", coverPost(STEM_B));
+    expect((await owner(`/api/reviews/${rid}/reopen`, "POST")).status).toBe(200);
+    expect((await commentsOf(rid)).filter((c) => c.request?.kind === "cover")).toHaveLength(1);
+    expect(await readPendingCovers(proj)).toEqual({});
+  });
+  it("a version that already carries the queued cover just clears the queue (no comment)", async () => {
+    const rid = await videoRid();
+    await owner(`/api/reviews/${rid}/submit`, "POST");
+    await owner("/api/project/cover", "POST", coverPost(STEM_B));
+    makeVideo(P(V03), 180, 320);
+    await fs.writeFile(P(V03.replace(".mp4", ".timeline.json")), JSON.stringify({ schemaVersion: 1, tracks: [], cover: STEM_B, coverFrames: 0 }));
+    const open = await owner("/api/project/open-review", "POST", { path: PROJECT, file: V03 });
+    expect((await commentsOf(open.json.rid)).filter((c) => c.request?.kind === "cover")).toHaveLength(0);
+    expect(await readPendingCovers(proj)).toEqual({});
+    // coverFrames 0 = only embedded as cover art: still shown as carried
+    expect((await pkg()).elements.find((e: { key: string }) => e.key === "video").cover).toMatchObject({ carries: STEM_B, coverFrames: 0 });
+  });
+  it("a reviewer link cannot queue a change", async () => {
+    const rid = await videoRid();
+    await owner(`/api/reviews/${rid}/submit`, "POST");
+    const rv = await reviewerFor(rid);
+    expect((await rv("/api/project/cover", "POST", coverPost(STEM_B))).status).toBe(403);
+    expect(await readPendingCovers(proj)).toEqual({});
   });
 });
 

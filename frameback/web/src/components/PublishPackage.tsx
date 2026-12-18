@@ -37,7 +37,7 @@ import { isImageArtifact } from "../lib/coverReview";
 import { coversHref } from "./CoverReviewList";
 import { AskAgent, useAsks, type Asks } from "./AskAgent";
 import { isAskArtifact } from "../lib/askAgent";
-import { coverInvitation, coverLabel } from "../lib/videoCover";
+import { coverInvitation, coverLabel, noCoverForRatio, queuedInvitation } from "../lib/videoCover";
 import "./PublishPackage.css";
 
 const makeFile = (name: string, type: string) => new File([], name, { type });
@@ -231,6 +231,7 @@ function VideoCover({ projectPath, pkg, cover, review, onChanged }: { projectPat
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const differs = cover.wanted !== null && cover.wanted !== cover.carries;
+  if (!cover.artifact) return <div className="pp-cover" data-video-cover><p className="small muted" role="status">{noCoverForRatio(cover.size)}</p></div>;
   const ask = async (basedOn: string | null) => {
     setBusy(true);
     setError(null);
@@ -251,7 +252,9 @@ function VideoCover({ projectPath, pkg, cover, review, onChanged }: { projectPat
   return (
     <div className="pp-cover" data-video-cover>
       <p className="small">Cover this video carries: <strong>{coverLabel(cover.carries)}</strong>{cover.carries ? ` · ${cover.coverFrames} frame${cover.coverFrames === 1 ? "" : "s"}` : ""}</p>
-      {cover.pending ? (
+      {cover.queued ? (
+        <div className="pp-cover-invite" role="status"><strong>{queuedInvitation(cover.queued.basedOn)}</strong></div>
+      ) : cover.pending ? (
         <div className="pp-cover-invite" role="status">
           <strong>{coverInvitation(cover.pending.basedOn)}</strong>
           <button type="button" className="btn small" onClick={goReview} disabled={!review}>Go to Process review</button>
