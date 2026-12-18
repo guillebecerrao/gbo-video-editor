@@ -6,7 +6,7 @@ Regla del perfil: a Guillermo se le explica con contexto, no en clave.
 - Frameback en el puerto 4749 es un SERVICIO del Mac (launchd dev.frameback.serve) desde ../frameback-rc18 (main cf7bc6c). Sobrevive al cierre de la sesión. Se comprobó así: plist apuntando a rc18; desde el tailnet → 401; desde 127.0.0.1 → 200 (owner local, esperado); 2 dispositivos vinculados.
   - NO borrar rc18 (lo usa el servicio) ni rc17 (893a7f6, para volver atrás). rc14, rc15 y rc16 ya no se usan y se pueden borrar tras revisar `ps`.
   - Para volver atrás: `node ../frameback-rc17/frameback/dist/cli/index.js service install --root …/video-creation --share tailscale --port 4749`. Puede fallar una vez con EIO de launchd; se reintenta (BL-110).
-- No hay agentes ni carriles vivos. El worktree ../gbo-video-editor-bl104 ya está integrado y se puede eliminar.
+- No hay agentes ni carriles vivos ni worktrees de carriles (bl104 ya se eliminó).
 - main es local y va por delante de origin: no se hizo push. Push solo con orden de Guillermo, tras la revisión de seguridad del lote.
 
 ## Integrado en main el 17-18 de diciembre (todo en Validar, esperando a Guillermo)
