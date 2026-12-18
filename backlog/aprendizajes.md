@@ -38,3 +38,10 @@
 - Reinicié el 4749 sin comprobar antes que Tailscale estuviera activo; `--share tailscale` se negó y el acceso remoto quedó caído (Tailscale ya estaba Logged out en el Mac). Regla: antes de detener un servidor compartido, verificar `Tailscale status`; si no está activo, no reiniciar.
 - Borré builds (rc4/rc8) que usaban procesos de sesiones pares. Regla en el perfil: revisar `ps` antes de borrar un build; pares usan `../frameback-estable`.
 - Los agentes dejaban servidores de prueba vivos al terminar; se agregó "hygiene: stop every server you start" a los encargos.
+
+## 2026-12-17
+
+- **Entró:** BL-100 (Process review tras aprobar la final), BL-099 (Frameback como servicio) y BL-101 (pedir assets desde Publish), los tres verificados aparte e integrados en main; servicio instalado en este Mac (rc16). BL-067 validado en uso real desde el iPhone. Épica EP-007 abierta (despachador).
+- **Retrabajos y causa:** BL-099 ×2: escapes de systemd (lo halló la verificación independiente) y **Tailscale no se detecta bajo launchd**: el CLI de la app responde «GUI failed to start» con exit 0. Los tests simulaban el sistema y no podían verlo. BL-101 ×1: un revisor podía falsificar requestId/baseVideo; lo halló la revisión con ataques, no los tests.
+- **Qué cambiaría:** todo lo que corre bajo un gestor de servicios (launchd/systemd) se prueba con un job temporal real antes de pedir permiso para instalarlo. Al retomar con Guillermo tras una pausa, partir explicando el producto y el estado (regla nueva en el perfil).
+- **Coordinación con gbo-video:** mandar el borrador del contrato antes de mergear funcionó: su revisión encontró 5 ajustes y construyeron su parte en paralelo contra el borrador.
