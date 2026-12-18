@@ -65,3 +65,7 @@ versionados (`p60/`), y skills y agentes (`.claude/`) conducen cada sub-proceso.
 **construcción directa** (el producto está en su Etapa 0, sin árbol de oportunidades todavía): el backlog con criterios
 de aceptación verificables fue la spec, y `orquestar-pb` llevó la entrega. La guía del método está en
 [`p60/_framework/docs/P60-Framework-Guide.md`](p60/_framework/docs/P60-Framework-Guide.md).
+
+## Licencia
+
+[MIT](LICENSE). Frameback (`frameback/`) también es MIT, con su propio [LICENSE](frameback/LICENSE).
