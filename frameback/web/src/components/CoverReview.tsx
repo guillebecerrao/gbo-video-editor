@@ -25,7 +25,7 @@ import type { SheetSnap } from "../lib/sheet";
 import { navigate } from "../lib/routes";
 import {
   ARTIFACT_LABEL, ARTIFACT_SHORT, IMAGE_ARTIFACT_IDS, canCommentOn, formatChoices, imageAnchor, imageTarget, isImageArtifact, isLatestVersion, latestVersion,
-  presetBody, variantOf, variantsRequest, versionLabel, VARIANTS_MAX, VARIANTS_MIN, VARIANTS_DEFAULT,
+  presetBody, type VariantsRequest, variantOf, variantsRequest, versionLabel, VARIANTS_MAX, VARIANTS_MIN, VARIANTS_DEFAULT,
 } from "../lib/coverReview";
 import type { ImageArtifactId } from "../lib/feedPreview";
 import { Composer, type ComposerPayload } from "./Composer";
@@ -72,7 +72,7 @@ export function CoverReview({ rid, bundle, review, comments, live, api: store }:
 
   const [mode, setMode] = useState<Mode>("compare");
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [request, setRequest] = useState<CommentRequest | null>(null);
+  const [request, setRequest] = useState<VariantsRequest | null>(null);
   const [preset, setPreset] = useState("");
   const [focusId, setFocusId] = useState<string | null>(null);
   const [full, setFull] = useState<string | null>(null);

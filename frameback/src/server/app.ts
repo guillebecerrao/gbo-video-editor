@@ -41,6 +41,7 @@ import {
   submitReview,
   updateCommentHuman,
   updateVideoInfo,
+  type CommentRequest,
   type CreateCommentRequest,
   type Health,
   type ReviewBundle,
@@ -92,6 +93,16 @@ import { mountUploadRoutes, type UploadOptions } from "./uploads.js";
 import { mountContextRoutes } from "./context.js";
 import { streamEvents } from "./sse.js";
 import { AssetHttpError, assertFitsSubject, assetVersions, buildAssetView, isAssetReview, mountAssetRoutes } from "./assets.js";
+
+/**
+ * BL-101: asking the agent for assets (generate, redo, any request that names an artifact or a review) is an owner /
+ * local action; a `--share` reviewer keeps only what they had: "more variants" inside the image-set they were given.
+ */
+function assertRequestAllowed(res: Response, request: CommentRequest | null | undefined): void {
+  if (!request || res.locals.principal !== "reviewer") return;
+  if (request.kind === "variants" && !request.artifact && !request.reviewId) return;
+  throw new HttpError(403, "asking the agent for assets is not available for this access", "forbidden");
+}
 
 export interface AppOptions {
   registry: Registry;
@@ -479,6 +490,7 @@ export function createApp(opts: AppOptions): express.Express {
     const comment = NewComment.parse(body?.comment);
     const snapshot = decodeSnapshot(body?.snapshotDataUrl);
     const review = await readReview(entry.reviewDir);
+    assertRequestAllowed(res, comment.request);
     // EP-004: image/copy targets only in their asset review, the variant / block must exist; `request` image-set only
     await assertFitsSubject(entry.reviewDir, review, comment.anchor, comment.request ?? null);
     assertAnchorFits(comment.anchor, review.video.duration);
@@ -491,6 +503,7 @@ export function createApp(opts: AppOptions): express.Express {
     const id = commentId(req);
     const patch = CommentPatch.parse(req.body);
     const review = await readReview(entry.reviewDir);
+    assertRequestAllowed(res, patch.request);
     if (patch.anchor) assertAnchorFits(patch.anchor, review.video.duration);
     // same rule as POST: a new or changed target must exist in the frozen script (an unchanged one, e.g. a carried
     // target flagged `missing`, is kept as is)
@@ -592,7 +605,7 @@ export function createApp(opts: AppOptions): express.Express {
   mountPackageRoutes(app, { index, registry });
   mountAdoptRoutes(app, { index, registry });
   mountFolderRoutes(app, { index });
-  mountRequestRoutes(app, { index });
+  mountRequestRoutes(app, { index, registry });
 
   // --------------------------------------------------------------- static UI --
 

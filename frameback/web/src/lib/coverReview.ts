@@ -60,7 +60,8 @@ export function imageAnchor(artifact: ImageArtifactId, variant: string | null, r
 export const clampCount = (n: number): number => Math.min(VARIANTS_MAX, Math.max(VARIANTS_MIN, Math.round(Number.isFinite(n) ? n : VARIANTS_DEFAULT)));
 
 /** "Ask for variants": `{kind:"variants", count, basedOn?}` (count clamped 1–6; no basedOn = the agent decides). */
-export function variantsRequest(count: number, basedOn: string | null = null): CommentRequest {
+export type VariantsRequest = Extract<CommentRequest, { kind: "variants" }>;
+export function variantsRequest(count: number, basedOn: string | null = null): VariantsRequest {
   return { kind: "variants", count: clampCount(count), ...(basedOn ? { basedOn } : {}) };
 }
 

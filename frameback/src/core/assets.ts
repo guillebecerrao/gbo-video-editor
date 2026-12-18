@@ -67,14 +67,43 @@ export function validateAssetAnchor(review: Pick<Review, "subject">, anchor: Anc
   return why ? problem("invalid_target", why) : null;
 }
 
-/** A request (`Comment.request`) fits only an image-set review; `basedOn` must be one of its variants. */
+/**
+ * Does a request (`Comment.request`) fit the review it is sent in? (PROTOCOL §10.5, §10.8)
+ * - the shape: `redo` `from: "scratch"` carries no `basedOn`; `from: "version"` needs one;
+ * - image-set review: `variants` (as before) and `redo`; `artifact`, when given, is this review's; `basedOn` is one of
+ *   its variant letters, or a full stem of this artifact; `generate` is refused (it exists: redo or variants);
+ * - post review: `redo`, and `variants` that names `post` (BL-057 `variants` without artifact stay refused); `generate` refused;
+ * - video review (or none): `variants` / `generate` / `redo` for the piece's assets, with `artifact` given (the piece
+ *   is the review's own). BL-057 `variants` without `artifact` stay refused here.
+ */
 export function validateCommentRequest(review: Pick<Review, "subject">, request: CommentRequest | null | undefined): AssetProblem | null {
   if (request == null) return null;
+  const bad = (why: string) => problem("invalid_request", why);
   const subject = review.subject;
-  if (subject?.kind !== "image-set") return problem("invalid_request", `a ${request.kind} request is only allowed in an image-set review`);
-  if (request.basedOn != null && !subject.variants.some((v) => v.id === request.basedOn)) {
-    return problem("invalid_request", `basedOn: variant "${request.basedOn}" does not exist in this review`);
+  const artifact = request.artifact ?? null;
+  const basedOn = request.kind === "generate" ? null : request.basedOn ?? null;
+  if (request.kind === "redo") {
+    if (request.from === "scratch" && basedOn != null) return bad("a redo from scratch carries no basedOn");
+    if (request.from === "version" && basedOn == null) return bad("a redo on top of a version needs a basedOn (the stem of the file)");
   }
+  if (subject?.kind === "image-set") {
+    if (request.kind === "generate") return bad(`${subject.artifact} already exists in this review: ask for a redo or variants`);
+    if (artifact != null && artifact !== subject.artifact) return bad(`this review is about ${subject.artifact}, not ${artifact}`);
+    if (basedOn != null) {
+      if (basedOn.length === 1 ? !subject.variants.some((v) => v.id === basedOn) : !basedOn.includes(`_${subject.artifact}_`)) {
+        return bad(`basedOn: "${basedOn}" is not a variant of this review or a ${subject.artifact} file`);
+      }
+    }
+    return null;
+  }
+  if (subject?.kind === "post") {
+    if (request.kind === "generate") return bad("the post text already exists in this review: ask for a redo or variants");
+    if (request.kind === "variants" && artifact == null) return bad("a variants request in a post review must name the artifact (post)");
+    if (artifact != null && artifact !== "post") return bad(`this review is about post, not ${artifact}`);
+    return null;
+  }
+  // video review: the request is about a piece asset, which the request itself names
+  if (artifact == null) return bad(`a ${request.kind} request in a video review needs an artifact (cover-9x16, cover-4x5, thumb-16x9, post)`);
   return null;
 }
 

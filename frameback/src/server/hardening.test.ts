@@ -718,6 +718,20 @@ describe("BL-063 · EP-004 attack suite (publishing assets, package, context, re
     expect((await call("reviewer", "POST", `/api/reviews/${COVER}/choice`, { variant: null })).status).toBe(200);
   });
 
+  it("BL-101: a reviewer cannot ask the agent for assets (generate, redo, anything that names an artifact); the owner can", async () => {
+    const send = (who: "reviewer" | "owner", request: unknown) => call(who, "POST", `/api/reviews/${COVER}/comments`, { comment: { anchor: { scope: "video" }, category: "other", body: "ask", request } });
+    const redo = { kind: "redo", artifact: "cover-9x16", from: "scratch" };
+    for (const request of [redo, { kind: "variants", count: 2, artifact: "cover-9x16" }, { kind: "variants", count: 2, reviewId: "r1" }, { kind: "generate", artifact: "cover-9x16" }]) {
+      expect((await send("reviewer", request)).status, JSON.stringify(request)).toBe(403);
+    }
+    expect((await send("owner", redo)).status).toBe(201);
+    expect((await send("owner", { kind: "generate", artifact: "cover-9x16" })).status).toBe(400); // it exists: redo or variants
+    // PATCH: a reviewer cannot add one to a comment of theirs either
+    const mine = await call("reviewer", "POST", `/api/reviews/${COVER}/comments`, { comment: { anchor: { scope: "video" }, category: "other", body: "plain" } });
+    expect(mine.status).toBe(201);
+    expect((await call("reviewer", "PATCH", `/api/reviews/${COVER}/comments/${(JSON.parse(mine.text) as { id: string }).id}`, { request: redo })).status).toBe(403);
+  });
+
   it("request validation: counts out of range, unknown kinds, basedOn a nonexistent variant, a request on a post → 400", async () => {
     const post = (rid: string, request: unknown, anchor: unknown = { scope: "video" }) => call("reviewer", "POST", `/api/reviews/${rid}/comments`, { comment: { anchor, category: "other", body: "more", request } });
     for (const request of [{ kind: "variants", count: 0 }, { kind: "variants", count: 999 }, { kind: "variants", count: 2.5 }, { kind: "delete", count: 1 }, { kind: "variants", count: 2, basedOn: "z" }, { kind: "variants", count: 2, basedOn: "../a" }]) {
