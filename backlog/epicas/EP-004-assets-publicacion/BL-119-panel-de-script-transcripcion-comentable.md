@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Guillermo"
 padre: EP-004
-estado: propuesto
+estado: en-curso
 creado: 2026-12-18
 actualizado: 2026-12-18
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -14,7 +14,7 @@ riesgo: null          # bajo | medio | alto
 puntaje: null
 toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: []
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "pendiente", worktree: "../gbo-video-editor-bl119", rama: "feat/bl119-transcript"}
 lote: null
 trazabilidad: {objetivo: null, origen: "Guillermo vía sesión gbo-video, 2026-12-18", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -23,6 +23,8 @@ release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: propuesto, fecha: 2026-12-18T20:10}
+  - {estado: aprobado, fecha: 2026-12-18T20:13, por: "Guillermo"}
+  - {estado: en-curso, fecha: 2026-12-18T20:13}
 ---
 
 ## Problema / intención
@@ -47,4 +49,11 @@ Guillermo quiere comentar sobre el texto de la conversación, no solo sobre el g
 ## Propuestas
 - a. Detectar sidecars que aparecen o cambian después de crear la revisión, y ofrecer congelarlos de nuevo desde la interfaz.
 - b. Si el script no tiene palabras (no hay track words), decirlo en el panel, en vez de mostrar solo el texto del guion.
-- c. Una vista «Transcripción» por hablante (meta.speaker), aunque no haya script.json.
+- c. (Aclarado por Guillermo) Una sola vista «Transcripción» de la conversación, en orden, donde se ve quién dice cada cosa: el nombre del hablante con dos puntos y un color por hablante (meta.speaker), al estilo de Descript. Funciona aunque no haya script.json y se puede comentar por tramo de texto.
+
+## Criterios de aceptación
+- [ ] Si los sidecars aparecen o cambian después de crear la revisión, la interfaz lo detecta y ofrece cargarlos; al aceptar se congelan de nuevo sin perder comentarios.
+- [ ] Si no hay palabras, el panel lo dice claramente.
+- [ ] Vista «Transcripción»: una sola lista en orden, con turnos por hablante («Nombre:» y un color por hablante), clic en un turno para ir a ese momento, resaltado del turno que suena y comentarios anclados al texto (§8.3). Funciona sin script.json; con 100 min y en el teléfono es fluida.
+- [ ] PROTOCOL actualizado; retrocompatible.
+- [ ] Typecheck, tests, build y smoke en verde, más un check en Playwright con una transcripción de 2 hablantes.
