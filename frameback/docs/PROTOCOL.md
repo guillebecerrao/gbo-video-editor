@@ -297,6 +297,81 @@ If no sidecar exists, Frameback looks for `edl.json` next to the video and conve
 transcripts in `transcripts/<source>.json` with `words[{type:"word",text,start,end}]`). Range output times are the
 cumulative sum of range durations in order.
 
+### 6.1 Multicam — one lane per speaker (BL-118, optional, additive)
+
+A conversation or interview is recorded with one camera (and one microphone) per person, often in several files per
+person (a reconnect starts a new file) plus a screen share. The deliverable shows one of them at a time. The optional
+top-level `multicam` field tells Frameback, per speaker, which files hold that person's video and audio and where each
+file sits in the time of the deliverable, so the timeline can show one lane per speaker (their thumbnails, with the gaps
+where they were not recorded, and their own waveform) under a filmstrip of the deliverable.
+
+```jsonc
+{
+  "schemaVersion": 1,
+  "duration": 5990.4,
+  "tracks": [ /* cuts with source {name: "session", start, end}, speaker-host, speaker-guest, layout, words … */ ],
+  "multicam": {
+    "clock": "session",                       // the cuts' source name that `at` refers to (optional, see below)
+    "speakers": [
+      { "id": "host", "label": "Host", "color": "blue", "track": "speaker-host",
+        "video": [ { "file": "raw/host_take-1.mp4", "at": 0 },
+                   { "file": "raw/host_take-2.mp4", "at": 1838.2, "duration": 4152.0 } ],
+        "audio": { "file": "edit/audio/host_master.wav", "at": 0 } },
+      { "id": "guest", "label": "Guest", "color": "orange", "track": "speaker-guest",
+        "video": [ { "file": "raw/guest_take-1.mp4", "at": -2.4 } ],
+        "audio": { "peaks": { "rate": 20, "data": [0.02, 0.4, 0.8 /* … */] }, "at": 0 } },
+      { "id": "screen", "label": "Screen", "kind": "screen",
+        "video": [ { "file": "raw/screen-share.mp4",
+                     "segments": [ { "outStart": 812.0, "outEnd": 903.5, "srcStart": 31.0 } ] } ] }
+    ]
+  }
+}
+```
+
+**Speaker.** `id` (slug `[a-z0-9][a-z0-9_-]*`, ≤ 40, unique), `label` (≤ 80), optional `color` (a colour key: `blue`,
+`orange`, `green`, `purple`, `pink`, `teal`, `yellow`, `red`; any other slug gets a stable colour from the id), optional
+`track` (the id of this person's `speaker-<id>` track, so the lane and the speaker spans share the colour), optional
+`kind` (`person` by default, or `screen`: a lane with video only), `video` (0–32 media refs) and `audio` (one media ref,
+optional). At most 8 speakers.
+
+**Media ref** — where a file sits in the time of the deliverable. Exactly one of:
+- `at` (seconds, may be negative): the file's time 0 sits at `at` on the **recording clock**, the clock of the cuts'
+  `source` times. Frameback maps it through the cuts (§7 "Carry-over remap" uses the same primary cuts): a cut whose
+  source is `clock` and whose source range overlaps `[at, at + duration)` shows this file there. Everything else is a gap
+  (another file of the same person, a reconnect, or a cut from another clock). This is the one to use when the producer
+  already writes `cuts` with `source` on one session clock: nothing else needs to be computed.
+- `segments`: an explicit list of `{ "outStart", "outEnd", "srcStart" }` (deliverable seconds → file seconds,
+  `outEnd > outStart`, ≤ 5000 per ref): output time `t` in `[outStart, outEnd)` shows file time `srcStart + (t − outStart)`.
+  For media that is not on the cuts' clock, or a per-person stem already rendered in deliverable time
+  (`[{ "outStart": 0, "outEnd": <duration>, "srcStart": 0 }]`).
+
+`file` is a path **relative to the project folder** (the folder with `proyecto.json` / `frameback.project.json` or the
+template parent of the deliveries folder; without a project, the video's folder) — the same root and rules as files in
+agent replies (§3.2): no absolute paths, no `..`, never hidden files, symlinks that leave the root are refused. A ref whose
+file is refused or missing is shown as a gap and reported in `warnings`; it never invalidates the sidecar. Optional
+`duration` (file seconds) saves a probe; without it Frameback asks ffprobe, and without ffprobe the file runs until the
+next ref of the same speaker starts.
+
+`clock` names the recording clock (a cuts `source.name`). It may be left out when every cut with `source` uses the same
+name. A ref may carry its own `clock` when one person's files live on another clock.
+
+**Audio.** `audio` is a media ref with a `file` (Frameback computes the waveform the same way as the deliverable's
+Audio lane, ffmpeg needed) and/or `peaks`: a precomputed waveform of that file, `rate` peaks per second of **file time**
+(1–100, 20 is plenty), `data` 0..1 (≤ 600 000 values), starting at file time 0. `peaks` wins when both are given (no
+decoding). Without `audio`, the waveform comes from the person's `video` files (their audio track).
+
+**Compatibility.** A sidecar without `multicam` (or with one Frameback cannot use) shows the timeline as before; an
+invalid `multicam` is dropped with a warning in `review.timeline.warnings`, the rest of the sidecar still loads. Readers
+that do not know the field ignore it. The field is frozen with the timeline (§7), file paths included; the files
+themselves are read when served.
+
+**HTTP (read-only, reviewers included).** `GET /api/reviews/:rid/multicam` → the resolved lanes (`speakers[].sources[]`
+with their `segments` in deliverable time, sizes, a waveform flag, and the thumbnail grid), 404 without `multicam`;
+`GET /api/reviews/:rid/multicam/:speaker/waveform?buckets=N` → a Waveform in deliverable time;
+`GET /media/:rid/multicam/:speaker/:source` and `/media/:rid/multicam/:speaker/audio` → the file (Range requests);
+`GET /media/:rid/thumbs/:who/:step/:n` → a JPEG strip of 10 thumbnails (160×90) of file time `[n·10·step, (n+1)·10·step)`,
+where `who` is `video` (the deliverable) or `<speaker>.<source>`; made with ffmpeg, cached on disk.
+
 ## 7. Normative rules (v0.1)
 
 **Review state machine**
