@@ -893,8 +893,16 @@ too). `DELETE /api/uploads/:id` cancels an unfinished upload (removes only its p
 - Names: NFC; separators, control and bidi characters become `_`; no leading dot; ≤ 120 bytes UTF-8; extension in
   `mp4 mov m4v webm mkv jpg jpeg png heic heif webp gif m4a mp3 wav aac caf ogg opus pdf md txt srt vtt` (else 415).
   `contexto/` has its own allowlist entry with the same list (EP-005 §5) and the same limits.
-- Errors `{error, code, offset?}`: 409 `offset_mismatch` (with the real `offset`), 409 `upload_busy` (one `PUT` at a time
-  per session), 413 `too_large` (file above `--max-upload-gb`, default 8, max 50; chunk above 8 MiB or past `size`),
+- One `PUT` at a time per session. A new `PUT` or `DELETE` of the session (only its own principal reaches it)
+  **supersedes** the one in flight (BL-111): that request is cut, the bytes it stored are kept, and the new one goes on
+  from the real offset (a stale `Upload-Offset` gets 409 `offset_mismatch` with it). A `PUT` whose body sends nothing
+  for 15 s is cut the same way. So a connection that went silent mid-chunk (phone Wi-Fi or tunnel hiccup, screen lock)
+  never blocks the retry. Clients should cut a `PUT` with no upload progress for ~20 s, or no answer ~30 s after its
+  last byte, and resume from `GET`'s offset.
+- Each finished upload of 1 MiB or more writes one line to the server's stderr (the service log): size, time, rate (KiB/s below 1 MiB/s),
+  requests and interrupted requests; never a name or path.
+- Errors `{error, code, offset?}`: 409 `offset_mismatch` (with the real `offset`), 409 `upload_busy` (only when the
+  request in flight does not let go within 10 s of being superseded), 413 `too_large` (file above `--max-upload-gb`, default 8, max 50; chunk above 8 MiB or past `size`),
   415 `bad_name`, 429 `too_many_uploads` (4 open sessions per principal, 16 in total, 30 creations per minute), 507
   `no_space` (less than 2 GiB would stay free). Sessions of another principal answer 404, like unknown ids.
 - A restarted server rebuilds the sessions from the `.part` files; a session idle for 24 h is discarded.

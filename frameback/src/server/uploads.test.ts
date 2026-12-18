@@ -625,29 +625,106 @@ describe("AC4 · server restart mid-upload", () => {
 
 // ------------------------------------------------------------ concurrency, expiry --
 
-describe("AC5 · one PUT at a time; idle sessions expire", () => {
-  it("a second PUT while the first is streaming → 409 upload_busy; DELETE too", async () => {
+describe("AC5 · one PUT at a time (a new one supersedes it, BL-111); idle sessions expire", () => {
+  /** A PUT that sends `sent` bytes of `declared` and then goes silent (socket open, no FIN), like a phone that lost its link. */
+  function silentPut(port: number, id: string, offset: number, declared: number, sent: number) {
+    let settle!: (status: number | "cut") => void;
+    const outcome = new Promise<number | "cut">((r) => (settle = r));
+    const req = http.request(
+      { host: "127.0.0.1", port, path: `/api/uploads/${id}`, method: "PUT", headers: { Host: `127.0.0.1:${port}`, "Content-Type": "application/octet-stream", "Upload-Offset": String(offset), "Content-Length": String(declared) } },
+      (r) => {
+        r.resume();
+        r.on("end", () => settle(r.statusCode ?? 0));
+      },
+    );
+    req.on("error", () => settle("cut"));
+    req.on("close", () => settle("cut"));
+    req.write(Buffer.alloc(sent, 1));
+    closers.push(() => void req.destroy());
+    return { outcome, finish: (n: number) => req.end(Buffer.alloc(n, 2)) };
+  }
+
+  it("BL-111: a new PUT supersedes one in flight: the old request is cut, its bytes kept, the retry goes on at once", async () => {
     const s = await local();
     const a = api(s.port);
     const id = (await a.create(file("busy.mp4", 2000))).json.uploadId;
-    let done!: (n: number) => void;
-    const first = new Promise<number>((r) => (done = r));
-    const req = http.request(
-      { host: "127.0.0.1", port: s.port, path: `/api/uploads/${id}`, method: "PUT", headers: { Host: `127.0.0.1:${s.port}`, "Content-Type": "application/octet-stream", "Upload-Offset": "0", "Content-Length": "1000" } },
-      (r) => {
-        r.resume();
-        r.on("end", () => done(r.statusCode ?? 0));
-      },
-    );
-    req.write(Buffer.alloc(500, 1));
+    const first = silentPut(s.port, id, 0, 1000, 500);
     await new Promise((r) => setTimeout(r, 150));
+    const t0 = Date.now();
+    // the retry still believes offset 0: told the real one (the 500 bytes that arrived are kept)
     const second = await a.put(id, 0, Buffer.alloc(100));
+    expect(Date.now() - t0).toBeLessThan(5000);
     expect(second.status).toBe(409);
-    expect(second.json.code).toBe("upload_busy");
-    expect((await a.del(id)).status).toBe(409);
-    req.end(Buffer.alloc(500, 2));
-    expect(await first).toBe(200);
-    expect((await a.get(id)).json.offset).toBe(1000);
+    expect(second.json).toMatchObject({ code: "offset_mismatch", offset: 500 });
+    expect(await first.outcome).not.toBe(200);
+    const third = await a.put(id, 500, Buffer.alloc(1500, 3));
+    expect(third.status).toBe(200);
+    expect(third.json).toMatchObject({ offset: 2000, done: true, finalName: "busy.mp4" });
+    const bytes = await fs.readFile(path.join(rawDir, "busy.mp4"));
+    expect(bytes.subarray(0, 500).every((b) => b === 1)).toBe(true);
+    expect(bytes.subarray(500).every((b) => b === 3)).toBe(true);
+  });
+
+  it("BL-111: DELETE supersedes a PUT in flight too (cancel works on a stalled upload)", async () => {
+    const s = await local();
+    const a = api(s.port);
+    const id = (await a.create(file("cancel.mp4", 2000))).json.uploadId;
+    const first = silentPut(s.port, id, 0, 1000, 500);
+    await new Promise((r) => setTimeout(r, 150));
+    expect((await a.del(id)).status).toBe(200);
+    expect(await first.outcome).not.toBe(200);
+    expect((await a.get(id)).status).toBe(404);
+    expect(await rawNames()).toEqual([]);
+  });
+
+  it("BL-111: a PUT whose body goes silent is cut after the idle limit; the bytes stay and the upload resumes", async () => {
+    const s = await local({ bodyIdleMs: 500 });
+    const a = api(s.port);
+    const id = (await a.create(file("silent.mp4", 1000))).json.uploadId;
+    const first = silentPut(s.port, id, 0, 1000, 300);
+    expect(await first.outcome).not.toBe(200);
+    expect((await a.get(id)).json.offset).toBe(300);
+    const r = await a.put(id, 300, Buffer.alloc(700, 4));
+    expect(r.json).toMatchObject({ offset: 1000, done: true });
+  });
+
+  it("BL-111: a body that keeps flowing is not cut, however slow the whole chunk", async () => {
+    const s2 = await local({ bodyIdleMs: 1000 });
+    const a2 = api(s2.port);
+    const id2 = (await a2.create(file("slow2.mp4", 1000))).json.uploadId;
+    const req = http.request({ host: "127.0.0.1", port: s2.port, path: `/api/uploads/${id2}`, method: "PUT", headers: { Host: `127.0.0.1:${s2.port}`, "Content-Type": "application/octet-stream", "Upload-Offset": "0", "Content-Length": "1000" } });
+    const status = new Promise<number>((r) => req.on("response", (res) => (res.resume(), r(res.statusCode ?? 0))));
+    for (let i = 0; i < 10; i++) {
+      req.write(Buffer.alloc(100, 5));
+      await new Promise((r) => setTimeout(r, 150)); // 1.5 s in total, never 1 s silent
+    }
+    req.end();
+    expect(await status).toBe(200);
+  });
+
+  it("BL-111: one log line per finished upload with size, time and rate, never the name", async () => {
+    const lines: string[] = [];
+    const s = await local({ log: (l) => lines.push(l) });
+    const a = api(s.port);
+    const id = (await a.create(file("secret-name.mp4", 3 * MIB))).json.uploadId;
+    await a.put(id, 0, Buffer.alloc(2 * MIB));
+    await a.put(id, 2 * MIB, Buffer.alloc(MIB));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/^frameback: upload received 3\.0 MiB in \d+\.\d s \(\d+\.\d MiB\/s; 2 request\(s\), 0 interrupted\)$/);
+    expect(lines[0]).not.toContain("secret");
+  });
+
+  it("BL-111: a slow upload logs its rate in KiB/s, never 0.0 MiB/s", async () => {
+    const lines: string[] = [];
+    let now = 1_000_000;
+    const s = await local({ log: (l) => lines.push(l), now: () => now });
+    const a = api(s.port);
+    const id = (await a.create(file("slow-phone.mp4", MIB))).json.uploadId;
+    await a.put(id, 0, Buffer.alloc(MIB / 2));
+    now += 20_000; // 1 MiB in 20 s = 51 KiB/s
+    await a.put(id, MIB / 2, Buffer.alloc(MIB / 2));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/^frameback: upload received 1\.0 MiB in 20\.0 s \(51 KiB\/s; 2 request\(s\), 0 interrupted\)$/);
   });
 
   it("a session idle 24 h is discarded (only its .part and .part.json)", async () => {
