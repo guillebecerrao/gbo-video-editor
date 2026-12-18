@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Guillermo"
 padre: EP-004
-estado: en-curso
+estado: en-validacion
 creado: 2026-12-17
 actualizado: 2026-12-18
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -24,6 +24,8 @@ resultado: {senal: "Guillermo ve en el nombre de cada video su formato y la port
 historial:
   - {estado: aprobado, fecha: 2026-12-17T23:57}
   - {estado: en-curso, fecha: 2026-12-18T00:23}
+  - {estado: en-revision, fecha: 2026-12-18T00:34}
+  - {estado: en-validacion, fecha: 2026-12-18T00:34, por: "orquestador: verificado aparte (copias de los proyectos reales, serie mezclada), integrado en main 06e5254 (1557 tests, smoke 59); servicio en rc19"}
 ---
 
 ## Problema / intención
