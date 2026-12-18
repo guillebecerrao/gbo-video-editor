@@ -35,7 +35,11 @@ export type ScriptRow =
   /** separator before the 2nd, 3rd… range of a multi-range section */
   | { kind: "range"; key: string; sectionId: string; range: ScriptRange; rangeIndex: number }
   /** words [w0, w1) of the flat word arrays */
-  | { kind: "para"; key: string; sectionId: string; w0: number; w1: number; start: number; end: number }
+  | {
+      kind: "para"; key: string; sectionId: string; w0: number; w1: number; start: number; end: number;
+      /** BL-119, Transcript view only: the turn this paragraph belongs to, its speaker key, and whether it opens the turn */
+      turn?: number; speaker?: string | null; turnHead?: boolean;
+    }
   | { kind: "anim"; key: string; sectionId: string | null; anim: ScriptAnimation }
   | { kind: "note"; key: string; sectionId: string; text: string };
 
@@ -271,7 +275,7 @@ export function estimateRowHeight(row: ScriptRow, width: number, words?: WordInd
     case "para": {
       let chars = 0;
       for (let i = row.w0; i < row.w1; i++) chars += (words ? words.text[i].length : 5) + 1;
-      return 16 + lines(chars) * 26;
+      return 16 + lines(chars) * 26 + (row.turnHead ? 24 : 0);
     }
   }
 }

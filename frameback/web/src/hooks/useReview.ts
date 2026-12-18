@@ -41,7 +41,7 @@ export function useReview(rid: string): ReviewApi {
     let bundleTimer: ReturnType<typeof setTimeout> | undefined;
     setData({ status: "loading" });
 
-    // The timeline can be large and never changes under a review: only the first load fetches it.
+    // The timeline can be large and changes only when its sidecar is re-frozen (BL-119): kept unless review.timeline changed.
     const refreshComments = () => {
       clearTimeout(commentsTimer);
       commentsTimer = setTimeout(async () => {
@@ -58,7 +58,15 @@ export function useReview(rid: string): ReviewApi {
           const b = await api.bundle(rid);
           if (!cancelled) {
             setData((d) => (d.status === "ready"
-              ? { ...d, review: b.review, comments: b.comments, bundle: { ...d.bundle, ...b, timeline: d.bundle.timeline, script: sameJson(d.bundle.script, b.script) ? d.bundle.script : b.script } }
+              ? {
+                ...d, review: b.review, comments: b.comments,
+                bundle: {
+                  ...d.bundle, ...b,
+                  // BL-119: the timeline changes only when its sidecar is re-frozen (review.timeline then changes too)
+                  timeline: sameJson(d.bundle.review.timeline, b.review.timeline) ? d.bundle.timeline : b.timeline,
+                  script: sameJson(d.bundle.script, b.script) ? d.bundle.script : b.script,
+                },
+              }
               : d));
           }
         } catch { /* ditto */ }

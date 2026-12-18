@@ -16,6 +16,17 @@ versioning follows [SemVer](https://semver.org/).
 - "Ask the agent": when files to read first are picked, "Everything is in the attached context" saves the request
   without text (it gets a short default text pointing to those files). When "Save request" is disabled, the sheet says
   why.
+- Script pane: a **Transcript** view next to Script. The whole conversation as one list of turns grouped by
+  `meta.speaker`, each opening with "Name:" in a colour per speaker (names from an optional `speakers` map in the
+  timeline sidecar). It works without `script.json`. Clicking a word or a name seeks there, the playing turn is
+  highlighted, and selected words become ordinary transcript comments (PROTOCOL §8.3, §8.6). It is virtualized, so a
+  100-minute, two-speaker conversation keeps about 150 words in the page on a phone.
+- Late or changed sidecars (PROTOCOL §8.10): when the editing agent writes `<video>.timeline.json` or `.script.json`
+  after the review was created, or rewrites them, the script pane offers "New transcript available: Load it" (owner and
+  local only). Loading re-freezes them for that review. Comments on the script or transcript keep their place, or are
+  marked detached when their words are gone. `frameback open` warns about them too. The review manifest records a hash
+  of each frozen sidecar (`sourceHash`).
+- When the timeline has no words, the script pane says so plainly ("No transcript").
 
 ## [0.2.0] - 2026-12-18
 

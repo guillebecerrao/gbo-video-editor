@@ -243,7 +243,7 @@ function CommentCard({ comment: c, rid, fps, state, focused, onFocus, onPatch, o
         >
           <span className="target-kind">{targetKindLabel(c.anchor.target.kind)}</span>
           <span className="target-text">{targetChipText(c.anchor.target)}</span>
-          {c.anchor.target.missing && <span className="muted small"> · no longer in this version</span>}
+          {c.anchor.target.missing && <span className="muted small" data-detached> · detached: no longer in the script</span>}
         </button>
       )}
       {(c.anchor.entity || region || c.anchor.source || c.request) && (

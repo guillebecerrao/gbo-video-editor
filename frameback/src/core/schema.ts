@@ -38,6 +38,8 @@ export const EVENT_TYPES = [
   "review.final_approved",
   /** EP-004 (BL-057): the reviewer chose (or cleared) the variant of an image-set review (PROTOCOL §10.5) */
   "choice.set",
+  /** BL-119: the owner loaded sidecars that appeared or changed after the review was created (PROTOCOL §8.10) */
+  "review.sidecars_reloaded",
 ] as const;
 
 export const Category = z.enum(CATEGORIES);
@@ -50,6 +52,7 @@ export const Actor = z.enum(ACTORS);
 export const EventType = z.enum(EVENT_TYPES);
 
 const Iso = z.string(); // ISO-8601 timestamp
+const Sha1 = z.string().regex(/^[0-9a-f]{40}$/);
 const Seconds = z.number().finite().nonnegative();
 const Unit = z.number().min(0).max(1);
 
@@ -587,6 +590,7 @@ export const Review = z.object({
     origin: z.string(),            // "sidecar" | "edl" | adapter name
     sourceFile: z.string().nullable().optional(), // relative to review dir
     sourceMtime: Iso.nullable().optional(),
+    sourceHash: Sha1.nullable().optional(),       // BL-119: sha1 of the source file's bytes when frozen
     approximate: z.boolean().optional(),          // true when derived from EDL durations
     warnings: z.array(z.string()).optional(),
   }).nullable().optional(),
@@ -663,6 +667,8 @@ export const Timeline = z.object({
   cover: z.string().regex(REQUEST_ID_RE).nullable().optional(),
   /** BL-105: how many frames at the start of the FILE are the cover (all times of the sidecars include them); absent = 0 */
   coverFrames: z.number().int().min(0).max(600).optional(),
+  /** BL-119: display names of the `meta.speaker` values of the words (PROTOCOL §6); absent = show the raw values */
+  speakers: z.record(z.string().max(200), z.object({ label: z.string().min(1).max(80) })).optional(),
   tracks: z.array(TimelineTrack),
 });
 
@@ -825,6 +831,8 @@ export const ReviewScript = z.object({
   file: z.string(), // relative to the review dir, usually "script.json"
   sourceFile: z.string().nullable().optional(),
   sourceMtime: Iso.nullable().optional(),
+  /** BL-119: sha1 of the sidecar's bytes when frozen (absent in reviews frozen before it) */
+  sourceHash: Sha1.nullable().optional(),
   status: ScriptStatus,
   warnings: z.array(z.string()).optional(),
   scriptId: z.string().nullable().optional(),

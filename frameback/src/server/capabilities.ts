@@ -79,6 +79,9 @@ const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
   // the video should carry this cover (BL-105): one general comment on the piece's current video review
   [["POST"], /^\/api\/project\/cover\/?$/, "request.create"],
   [["GET"], /^\/api\/project\/requests\/?$/, "projects.read"],
+  // late or changed sidecars of a review (BL-119): see them and load them (re-freeze + re-anchor), owner and local only
+  [["GET"], new RegExp(`^/api/reviews/${SEG}/sidecars/?$`), "review.sidecars"],
+  [["POST"], new RegExp(`^/api/reviews/${SEG}/sidecars/reload/?$`), "review.sidecars"],
 ];
 
 /**
