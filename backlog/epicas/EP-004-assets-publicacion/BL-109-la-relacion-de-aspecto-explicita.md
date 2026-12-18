@@ -45,3 +45,4 @@ El nombre del video lleva su relación de aspecto: `<topico>_<situacion>_<pieza>
 ## Registro
 
 - 2026-12-17 — creado (Guillermo 2026-12-17, al decidir el cover 4:5).
+- 2026-12-17 — acordado con gbo-video (su BL-011): (1) el ratio va solo en el video y sus sidecars, no en los assets; (2) un solo contador de versiones por pieza, con o sin ratio (`…_reel_v03` → `…_reel_9x16_v04` es una serie válida), y Frameback encadena previous y el traspaso de comentarios por (pieza, versión), no por stem; (3) una pieza tiene un solo ratio: dos ratios a la vez son dos piezas, y si cambia entre versiones Frameback solo avisa; (4) el final conserva el ratio (`…_reel_9x16_final.mp4`); (5) regex propuesta por gbo-video, con el ratio y el artefacto excluyentes y tolerancia al medir (540x960 y 720x1280 son 9x16; 1080x1350 es 4x5); (6) un video 1x1 va sin portada.
