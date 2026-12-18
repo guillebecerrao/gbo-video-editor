@@ -7,6 +7,9 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Fixed
 
+- Script pane: a review whose timeline has no words no longer blanks the whole page (the pane read a row before the
+  first one).
+
 - "Ask the agent": the "Tell the agent" box could not be typed into (on the phone and on the desktop). Dialogs now move
   the focus in only when they open and give it back only when they close; before, a re-render of the page behind the
   dialog took the focus back from the text field in a loop.

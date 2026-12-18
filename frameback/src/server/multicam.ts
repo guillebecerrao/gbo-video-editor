@@ -113,7 +113,8 @@ export function mountMulticamRoutes(app: Express, opts: MulticamRouteOptions): v
   const resolve = async (entry: RegistryEntry): Promise<Resolved> => {
     const review = await readReview(entry.reviewDir);
     if (isAssetReview(review)) fail(404, "an asset review has no timeline");
-    const key = `${entry.rid}\u0000${review.timeline?.file ?? ""}\u0000${review.timeline?.sourceMtime ?? ""}`;
+    // a re-frozen timeline (BL-119 "Load it") changes the hash / mtime, so the lanes are resolved again
+    const key = `${entry.rid}\u0000${review.timeline?.file ?? ""}\u0000${review.timeline?.sourceMtime ?? ""}\u0000${review.timeline?.sourceHash ?? ""}`;
     return resolved.get(key, async () => {
       const tl = await readTimeline(entry.reviewDir);
       if (!tl?.multicam) fail(404, "this review has no multicam lanes");
