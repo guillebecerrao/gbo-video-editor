@@ -1,7 +1,7 @@
 import { humanViewNotice } from "./watch.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { spawn, spawnSync } from "node:child_process";
-import { promises as fs } from "node:fs";
+import { promises as fs, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,6 +9,8 @@ import * as S from "../core/store.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const entry = path.join(root, "src", "cli", "index.ts");
+/** BL-115: the CLI must report whatever package.json says, never a literal. */
+const pkgVersion = (JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { version: string }).version;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 let tmp: string;
@@ -49,7 +51,7 @@ const nc = (body: string, start = 1) => ({ anchor: { time: { start } }, category
 describe("frameback --version / errors", () => {
   it("prints the version", () => {
     const r = run("--version");
-    expect(r.stdout.trim()).toBe("0.1.1");
+    expect(r.stdout.trim()).toBe(pkgVersion);
   });
 
   it("reports a missing review without a stack trace", () => {

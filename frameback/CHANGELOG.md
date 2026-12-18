@@ -5,6 +5,15 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-18
+
+Frameback grows from reviewing one video into a home for whole video projects you can reach from your phone. `serve --root`
+browses your projects (Review, Publish, Files and Requests per project), with resumable uploads from the phone, approved
+finals and folder adoption. Reviews now cover covers, thumbnails and post text, and you can ask the agent for new assets and
+follow each request until it is done. Your own devices pair once (`devices pair`), `service install` keeps the server
+running from login, and general, script and question-aware comments make the agent loop richer. Every surface opened to
+the network went through an end-to-end attack suite. The contract stays at schema version 1 and the changes are additive.
+
 ### Added
 
 - A request's state shows where it was made (BL-114): Publish's "Ask the agent", the covers review's "Ask for variants"
@@ -183,6 +192,7 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Fixed
 
+- `frameback --version`, `/api/health` and the MCP server report the package version (BL-115); they said 0.1.1.
 - Uploads from a phone no longer stall for minutes after a connection hiccup (BL-111). A PUT whose connection went silent
   mid-chunk held the upload's lock until Node's 5-minute request timeout, every retry got 409 `upload_busy` with a
   backoff growing to 30 s, and the browser itself never gave up on the silent request. Now a new PUT (or DELETE)
