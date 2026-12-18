@@ -5,7 +5,7 @@ tipo: fix
 via: evidencia
 acepta: "Guillermo"
 padre: EP-001
-estado: en-curso
+estado: en-validacion
 creado: 2026-12-17
 actualizado: 2026-12-17
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -24,6 +24,8 @@ resultado: {senal: "ninguna: higiene", revisar: null, observado: null, experimen
 historial:
   - {estado: aprobado, fecha: 2026-12-17T22:57}
   - {estado: en-curso, fecha: 2026-12-17T23:02}
+  - {estado: en-revision, fecha: 2026-12-17T23:08}
+  - {estado: en-validacion, fecha: 2026-12-17T23:08, por: "orquestador: verificado aparte (1402 tests, smoke 59) e integrado en main 2563b1e"}
 ---
 
 ## Problema / intención
