@@ -27,7 +27,7 @@ revisado: 2026-11-22
 | Entorno | Refleja | Cómo se despliega | Quién | Cómo verificar |
 |---|---|---|---|---|
 | local | main | `npm run demo` | orquestador | navegador en http://localhost:4747 |
-| servicio del Mac (uso real de Guillermo) | build `../frameback-rc21` (main d868f19; rc20 queda para volver atrás) | `frameback service install --root …/video-creation --share tailscale --port 4749` desde el build | orquestador, con permiso de Guillermo | `frameback service status`; `curl http://100.64.0.10:4749/` → 401 (127.0.0.1 → 200, owner local, esperado); log en ~/Library/Logs/Frameback/service.log |
+| servicio del Mac (uso real de Guillermo) | build `../frameback-rc22` (main 9066351, en GitHub; rc21 queda para volver atrás). Al actualizar, reinstalar también la CLI global: `npm pack` en el build y `npm install -g <tgz>` (copia, no symlink) | `frameback service install --root …/video-creation --share tailscale --port 4749` desde el build | orquestador, con permiso de Guillermo | `frameback service status`; `curl http://100.64.0.10:4749/` → 401 (127.0.0.1 → 200, owner local, esperado); log en ~/Library/Logs/Frameback/service.log |
 
 ## Entrega
 
