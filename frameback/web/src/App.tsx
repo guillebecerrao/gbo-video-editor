@@ -622,6 +622,13 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
           </span>
         </div>
       )}
+      {(bundle.aspect?.warnings.length ?? 0) > 0 && (
+        <div className="banner warn" role="status" data-testid="aspect-warning">
+          <span>
+            <strong>Aspect ratio.</strong> {bundle.aspect!.warnings.join(" ")}
+          </span>
+        </div>
+      )}
       <Banner rid={rid} review={review} bundle={bundle} onReopen={reopen} />
       {mobile ? (
         <>

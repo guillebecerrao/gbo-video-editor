@@ -29,8 +29,8 @@ import {
   type DiscoveredProject,
 } from "../core/index.js";
 import { can } from "./capabilities.js";
-import { PendingStoreError, coverArtifactForSize, openCoverComment, readCarriedCover, readPendingCovers, setPendingCover as setPending } from "./cover-state.js";
-export { coverArtifactForSize, openCoverComment, readCarriedCover } from "./cover-state.js";
+import { PendingStoreError, coverArtifactForVideo, openCoverComment, readCarriedCover, readPendingCovers, setPendingCover as setPending } from "./cover-state.js";
+export { coverArtifactForRatio, coverArtifactForSize, coverArtifactForVideo, openCoverComment, readCarriedCover } from "./cover-state.js";
 import { checkAssetPointers } from "./requests.js";
 import { principalOf, resolveProject, sendError, type ProjectIndex } from "./projects.js";
 import type { Registry } from "./registry.js";
@@ -101,7 +101,7 @@ const bodyOf = (basedOn: string | null) =>
 /**
  * Records "this video should carry <basedOn>" (or none) as an open general comment on the piece's current video review.
  * `basedOn` is the full stem of a cover file of the piece (it must exist) and of the artifact that fits the video's
- * aspect ratio (`coverArtifactForSize`). Throws `CoverError`.
+ * aspect ratio (`coverArtifactForVideo`: the ratio of its name, else the measured one, BL-109). Throws `CoverError`.
  * - no review of that video yet: it is opened (registered) first, like open-review;
  * - the review was delivered (nothing newer): reopened, like "add more feedback";
  * - the review is sent or being processed: the change is QUEUED for the piece (`.frameback/cover-pending.json`), replacing an
@@ -115,15 +115,17 @@ export async function recordCoverChange(ctx: CoverContext, piece: string, basedO
   if (!video) throw new CoverError(409, "no_video", `${piece} has no current video yet: the cover is applied when the agent renders one`);
   const { entry } = await ctx.registry.register(video.abs);
   let review = await readReview(entry.reviewDir);
-  const artifact = coverArtifactForSize(review.video.width, review.video.height);
+  const artifact = coverArtifactForVideo(path.basename(video.abs), review.video.width, review.video.height);
+  const declared = parseAssetName(path.basename(video.abs));
+  const what = declared.ok && declared.asset.ratio ? `named ${declared.asset.ratio}` : `${review.video.width ?? "?"}x${review.video.height ?? "?"}`;
   if (!artifact)
-    throw new CoverError(409, "no_cover_for_ratio", `no cover suggested: this video is ${review.video.width ?? "?"}x${review.video.height ?? "?"}, not 9:16, 16:9 or 4:5`);
+    throw new CoverError(409, "no_cover_for_ratio", `no cover suggested: this video is ${what}, not 9:16, 16:9 or 4:5`);
   if (basedOn !== null) {
     const parsed = parseAssetName(`${basedOn}.jpg`);
     if (!parsed.ok || parsed.asset.piece !== piece || parsed.asset.version == null || parsed.asset.final || !(COVER_ARTIFACTS as readonly string[]).includes(parsed.asset.artifact))
       throw new CoverError(400, "invalid_cover", `basedOn: the full stem of a cover file of ${piece} (…_${artifact}_b_v03)`);
     if (parsed.asset.artifact !== artifact)
-      throw new CoverError(400, "invalid_cover", `this video is ${review.video.width}x${review.video.height}: its cover is a ${artifact}, not a ${parsed.asset.artifact}`);
+      throw new CoverError(400, "invalid_cover", `this video is ${what}: its cover is a ${artifact}, not a ${parsed.asset.artifact}`);
   }
   const request = { kind: "cover", artifact, basedOn } as CommentRequest;
   const why = await checkAssetPointers(ctx.projectReal, ctx.dp, piece, request, "request");

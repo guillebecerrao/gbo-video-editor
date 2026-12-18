@@ -6,7 +6,7 @@
  */
 import { promises as fsp } from "node:fs";
 import path from "node:path";
-import { resolveLayout, pieceDirs, type ProjectManifest } from "../core/project.js";
+import { resolveLayout, pieceDirs, stripRatio, type ProjectManifest } from "../core/project.js";
 
 const VERSIONED = /_v(\d{2,})$/;
 const VIDEO_EXT = /\.(mp4|mov|webm|mkv)$/i;
@@ -18,16 +18,17 @@ export async function resolveBaseVideo(projectReal: string, manifest: ProjectMan
   // a delivered version: `<base>_vNN` where <base> is not itself a final name (`reel_final_v05` is not a version of anything)
   const own = VERSIONED.exec(stem);
   if (own && !stem.slice(0, own.index).endsWith("_final")) return stem;
-  const base = stem.replace(/_final$/, "");
+  // BL-109: versions of a piece compare without the ratio (`…_reel_v03` and `…_reel_9x16_v04` are one series)
+  const base = stripRatio(stem.replace(/_final$/, ""));
   // 1. the final's pointer: `finals.<piece>.video.from` names the delivered version that was approved; it must be
-  //    exactly `<base>_vNN` of THIS piece (a tampered pointer to another piece or a ghost file is ignored)
+  //    exactly `<base>[_<ratio>]_vNN` of THIS piece (a tampered pointer to another piece or a ghost file is ignored)
   const ptr = (manifest?.finals?.[piece] as Record<string, { from?: unknown } | undefined> | undefined)?.video;
   if (typeof ptr?.from === "string") {
     const s = stemOf(ptr.from);
     const m = VERSIONED.exec(s);
-    if (m && s.slice(0, m.index) === base) return s;
+    if (m && stripRatio(s.slice(0, m.index)) === base) return s;
   }
-  // 2. missing or broken pointer: highest `<base>_vNN` video in the piece folder, the flat deliveries and their previous
+  // 2. missing or broken pointer: highest `<base>[_<ratio>]_vNN` video in the piece folder, the flat deliveries and their previous
   const layout = resolveLayout(manifest);
   const d = pieceDirs(layout, piece);
   const dirs = [d.deliveries, d.previous, layout.deliveries, `${layout.deliveries}/${layout.previous}`];
@@ -39,7 +40,7 @@ export async function resolveBaseVideo(projectReal: string, manifest: ProjectMan
       if (!VIDEO_EXT.test(n)) continue;
       const s = n.replace(/\.[A-Za-z0-9]+$/, "");
       const m = VERSIONED.exec(s);
-      if (!m || s.slice(0, m.index) !== base) continue;
+      if (!m || stripRatio(s.slice(0, m.index)) !== base) continue;
       const num = Number(m[1]);
       if (!best || num > best.n) best = { n: num, stem: s };
     }
