@@ -5,7 +5,7 @@ tipo: fix
 via: evidencia
 acepta: "Guillermo"
 padre: EP-007
-estado: en-curso
+estado: en-validacion
 creado: 2026-12-18
 actualizado: 2026-12-18
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -24,6 +24,8 @@ resultado: {senal: "Guillermo sube un video de ~25 MB desde el iPhone en segundo
 historial:
   - {estado: aprobado, fecha: 2026-12-18T00:31}
   - {estado: en-curso, fecha: 2026-12-18T00:31}
+  - {estado: en-revision, fecha: 2026-12-18T01:21}
+  - {estado: en-validacion, fecha: 2026-12-18T01:21, por: "orquestador: verificado aparte con revisión de seguridad, integrado en main 9873609; servicio en rc20. Falta una subida real desde el iPhone para confirmar la causa (línea «upload received» del log)"}
 ---
 
 ## Problema / intención

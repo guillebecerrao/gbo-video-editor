@@ -27,6 +27,8 @@ historial:
   - {estado: en-curso, fecha: 2026-12-17T23:34}
   - {estado: en-revision, fecha: 2026-12-18T00:19}
   - {estado: en-validacion, fecha: 2026-12-18T00:19, por: "orquestador: verificado aparte con revisión de seguridad y copia de los proyectos reales; integrado en main cf7bc6c (1538 tests, smoke 59)"}
+  - {estado: en-revision, fecha: 2026-12-18T01:21}
+  - {estado: en-validacion, fecha: 2026-12-18T01:21, por: "orquestador: retrabajo 2 verificado aparte, integrado en main 815abe4; servicio en rc20"}
 ---
 
 ## Problema / intención

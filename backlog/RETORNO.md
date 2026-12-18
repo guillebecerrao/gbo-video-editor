@@ -3,10 +3,10 @@
 Regla del perfil: a Guillermo se le explica con contexto, no en clave.
 
 ## Corriendo ahora
-- Frameback en el puerto 4749 es un SERVICIO del Mac (launchd dev.frameback.serve) desde ../frameback-rc19 (main 06e5254, con BL-109). Sobrevive al cierre de la sesión. Se comprobó así: plist apuntando a rc18; desde el tailnet → 401; desde 127.0.0.1 → 200 (owner local, esperado); 2 dispositivos vinculados.
-  - NO borrar rc19 (lo usa el servicio) ni rc18 (cf7bc6c, para volver atrás). rc14–rc17 ya se borraron (2026-12-18).
-  - Para volver atrás: `node ../frameback-rc18/frameback/dist/cli/index.js service install --root …/video-creation --share tailscale --port 4749`. Puede fallar una vez con EIO de launchd; se reintenta (BL-110).
-- Carril vivo: BL-111 (subida lenta) en ../gbo-video-editor-bl111, rama fix/bl-111-subida-rapida. El worktree ../gbo-video-editor-bl109 ya está integrado.
+- Frameback en el puerto 4749 es un SERVICIO del Mac (launchd dev.frameback.serve) desde ../frameback-rc20 (main 9873609: BL-109, BL-112, BL-105 retrabajo 2 y BL-111). Sobrevive al cierre de la sesión. Se comprobó así: plist apuntando a rc18; desde el tailnet → 401; desde 127.0.0.1 → 200 (owner local, esperado); 2 dispositivos vinculados.
+  - NO borrar rc20 (lo usa el servicio) ni rc19 (06e5254, para volver atrás). rc14–rc17 ya se borraron (2026-12-18).
+  - Para volver atrás: `node ../frameback-rc19/frameback/dist/cli/index.js service install --root …/video-creation --share tailscale --port 4749`. Puede fallar una vez con EIO de launchd; se reintenta (BL-110).
+- No hay carriles vivos ni worktrees de carriles.
 - main es local y va por delante de origin: no se hizo push. Push solo con orden de Guillermo, tras la revisión de seguridad del lote.
 
 ## Integrado en main el 17-18 de diciembre (todo en Validar, esperando a Guillermo)
