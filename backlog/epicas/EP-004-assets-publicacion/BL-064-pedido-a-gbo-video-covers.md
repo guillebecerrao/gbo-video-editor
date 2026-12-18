@@ -44,3 +44,4 @@ Necesidad en el repo gbo-video-method (no se implementa aquí; regla de PERFIL 2
 
 - 2026-11-22 — creado (SPEC EP-004, decisiones de Guillermo 2026-11-22).
 - 2026-12-17 — video-method: es su BL-004, `bloqueado-humano` desde el 22-nov, sin rama. Ya tienen (0.4.0) los nombres de artefactos con variante, el archivado por artefacto y GboCover/GboThumb en Remotion. Les falta: el contador propio por artefacto, `…_post_vNN.md` con bloques por plataforma, atender `request: variants` y generar a pedido. Piden recibir el contrato de BL-101 para diseñarlo junto con su BL-004 y su BL-005. La prioridad allá la decide Guillermo.
+- 2026-12-17 — Guillermo aprueba coordinar con video-method el contrato de pedidos de assets (su BL-004 y BL-005). Se les envió la propuesta: borrador de PROTOCOL antes de mergear BL-101; definir juntos el contador por artefacto, el formato del post y la respuesta a generar/variants/redo.
