@@ -49,12 +49,36 @@ function parseRate(rate: unknown): number | null {
   return Number.isFinite(value) && value > 0 ? Math.round(value * 1000) / 1000 : null;
 }
 
+/** One video stream as ffprobe reports it (BL-105: a cover art stream has `disposition.attached_pic: 1`). */
+export interface ProbedStream {
+  width?: number;
+  height?: number;
+  avg_frame_rate?: string;
+  r_frame_rate?: string;
+  disposition?: { attached_pic?: number };
+  /** display rotation: `side_data_list[].rotation` (new ffmpeg) or `tags.rotate` (old) */
+  side_data_list?: { rotation?: number }[];
+  tags?: { rotate?: string };
+}
+
+/** Does the display rotation swap width and height (90 / 270 degrees)? */
+export function isQuarterTurn(s: ProbedStream): boolean {
+  const r = s.side_data_list?.find((d) => typeof d.rotation === "number")?.rotation ?? Number(s.tags?.rotate ?? 0);
+  return Number.isFinite(r) && Math.abs(Math.round(r / 90)) % 2 === 1;
+}
+
+/** The first video stream that is not an attached picture (cover art): "v:0 skipping attached_pic" (PROTOCOL §10.10). */
+export function pickVideoStream<T extends ProbedStream>(streams: readonly T[] | undefined): T | undefined {
+  return streams?.find((s) => s.disposition?.attached_pic !== 1);
+}
+
 export async function probeVideo(videoPath: string): Promise<Partial<Omit<VideoInfo, "file">> | null> {
   const ffprobe = await findBinary("ffprobe");
   if (!ffprobe) return null;
   const args = [
-    "-v", "error", "-select_streams", "v:0",
-    "-show_entries", "stream=width,height,avg_frame_rate,r_frame_rate:format=duration",
+    // every video stream (BL-105: the first one may be cover art, `attached_pic`), then `pickVideoStream`
+    "-v", "error", "-select_streams", "v",
+    "-show_entries", "stream=width,height,avg_frame_rate,r_frame_rate:stream_disposition=attached_pic:stream_side_data=rotation:stream_tags=rotate:format=duration",
     "-of", "json", videoPath,
   ];
   const stdout = await new Promise<string | null>((resolve) => {
@@ -63,16 +87,17 @@ export async function probeVideo(videoPath: string): Promise<Partial<Omit<VideoI
   if (!stdout) return null;
   try {
     const parsed = JSON.parse(stdout) as {
-      streams?: { width?: number; height?: number; avg_frame_rate?: string; r_frame_rate?: string }[];
+      streams?: ProbedStream[];
       format?: { duration?: string };
     };
-    const stream = parsed.streams?.[0];
+    const stream = pickVideoStream(parsed.streams);
     const duration = Number(parsed.format?.duration);
     const info: Partial<Omit<VideoInfo, "file">> = {
       duration: Number.isFinite(duration) && duration >= 0 ? duration : null,
       fps: parseRate(stream?.avg_frame_rate) ?? parseRate(stream?.r_frame_rate),
-      width: stream?.width ?? null,
-      height: stream?.height ?? null,
+      // the size as DISPLAYED: a phone clip stored 1920x1080 with a 90 degree rotation is 1080x1920
+      width: (stream && isQuarterTurn(stream) ? stream.height : stream?.width) ?? null,
+      height: (stream && isQuarterTurn(stream) ? stream.width : stream?.height) ?? null,
     };
     return stream || info.duration != null ? info : null;
   } catch {

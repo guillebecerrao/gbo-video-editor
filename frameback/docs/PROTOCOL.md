@@ -286,6 +286,12 @@ Lets any editing tool show its structure in Frameback. Times are output-time sec
 }
 ```
 
+**Cover (BL-105, optional, additive).** When the producer renders the video with its cover, the sidecar says so with two
+top-level fields (§10.10): `"cover": "<full asset stem>"` (the cover or thumb carried, e.g.
+`ia_charla_reel-1-hook_cover-9x16_b_v03`; `null` or absent = none) and `"coverFrames": <n>` (frames at the START of the
+file that are the cover; absent = 0, or 1 when `cover` is set; a render parameter, 1 by default). Every time in the
+sidecar, in the captions `.srt` and in `.script.json` is a **file time, cover frames included**. Frameback only reads them.
+
 If no sidecar exists, Frameback looks for `edl.json` next to the video and converts it (the `video-use` `edl.json` shape:
 `sources`, `ranges[{source,start,end,beat?,punch?}]`, `broll[{source,src_start,duration,start_in_output}]`, word
 transcripts in `transcripts/<source>.json` with `words[{type:"word",text,start,end}]`). Range output times are the
@@ -381,6 +387,11 @@ or the anchor has no time (including general comments, `scope: "video"`, §3.1: 
 then holds the nearest surviving neighbour position and `anchor.entity` is dropped). `carriedFrom.time` keeps the original
 anchor time. `anchor.frame` is recomputed from the review's fps when known, else dropped; `region` is untouched; `entity` is
 re-pointed to the new item at the mapped time (same track and type), or dropped. Remap never changes agent fields.
+**Cover frames (BL-105).** Sidecar times are file times with the cover frames included, so comments stay anchored in file time
+as always. When the remap goes through source time the cut items already sit after the cover and nothing extra is applied.
+When it is `identity` (no cuts with source info) and the two timelines declare a different `coverFrames` (none → 1, 1 → none, 1 → 3),
+the anchor `time` is shifted by `(new.coverFrames − old.coverFrames) / fps` (fps of the new video; no shift without it; never
+below 0) so the comment keeps pointing at the same content. When the cuts carry source time, the shift is **already absorbed by the source-time mapping** (sidecars are in file time), so it is never applied twice.
 
 ## 8. Script sidecar — `<video stem>.script.json` (optional)
 
@@ -688,12 +699,15 @@ YYYY-MM-DD_<topic>_<situation>/   recording date; broad topic
   proyecto.json   brief.md   guion.md
   raw/                  originals; uploads from the phone (names kept as they come)
   contexto/             notes, links, voice notes, PDFs, agent requests (EP-005)
-  entregas/<piece>/             the current version of that piece and its assets (covers, thumbs, post text, variants,
-                                sidecars) and their review/<stem>/ dirs
-  entregas/<piece>/anteriores/  previous versions of that piece, each with its sidecars and its review/<stem>/ dir
-  final/<piece>/                approved copies of that piece, ready to download (written only by Frameback)
+  entregas/<piece>/             the current video of that piece, its sidecars and its review/<stem>/ dir
+  entregas/<piece>/publicacion/ the current publishing assets, one folder per type (BL-104):
+    cover-9x16/ cover-4x5/ thumb-16x9/ post/      the variants of the current round and their review/<stem>/ dirs
+  entregas/<piece>/anteriores/  previous versions of the video, each with its sidecars and its review/<stem>/ dir
+  entregas/<piece>/anteriores/publicacion/<artifact>/   previous rounds of each asset (the same tree), with their review/ dirs
+  final/<piece>/                the ready package: the final video and the approved cover / thumb / post, side by side.
+                                Written ONLY by Frameback ("Approve as final", §9.9); producers never write here
   edit/                 the agent's workshop: EDL, transcripts, scripts, audio, frames, checks, proxies, logs
-  .frameback/           Frameback's logs and locks (never listed; producers do not write here)
+  .frameback/           Frameback's logs, locks and queued state such as cover-pending.json (never listed; producers do not write here)
 ```
 
 `<piece>` is the piece part of the name (§9.3): `reel`, `yt`, `feed` or `<format>-<N>-<slug>`. **Every piece always has
@@ -701,27 +715,46 @@ its own folder, also when the project has a single piece** (`entregas/reel/`), s
 reads as `entregas/yt/`, `entregas/reel-1-hook/`, `entregas/reel-2-consejo/` and the user finds what to download at a
 glance. Resolve these folders with `pieceDirs(layout, piece)` (`src/core/project.ts`), never by hand.
 
-Only `raw/` is required when creating a project. Reviews stay next to their videos (§1): a delivery in
-`entregas/reel/` has its review in `entregas/reel/review/<stem>/`. When a producer delivers vNN+1 it moves vNN, its
-sidecars **and its `review/<stem>/` dir** to `entregas/<piece>/anteriores/` together, so the `previous` chain keeps
-working (Frameback also re-resolves a broken link by name across the piece's folders, BL-074). Other sub-folders of
+Only `raw/` is required when creating a project. Reviews stay next to their files (§1): a video in
+`entregas/reel/` has its review in `entregas/reel/review/<stem>/`; a cover in `entregas/reel/publicacion/cover-9x16/` has
+its review in `entregas/reel/publicacion/cover-9x16/review/<stem without letter>/` (§10.1). When a producer delivers
+vNN+1 it moves vNN, its sidecars **and its `review/<stem>/` dir** to `entregas/<piece>/anteriores/` together; for an asset
+it moves the round **mirroring the tree**: `publicacion/<artifact>/<files>` and its `review/` dir go to
+`anteriores/publicacion/<artifact>/` (never flat in `anteriores/`), so the `previous` chain keeps working (Frameback also
+re-resolves a broken link by name across the piece's folders, BL-074, and now also across `publicacion/<artifact>/` and
+`anteriores/publicacion/<artifact>/`). Producers walk `publicacion/`, `anteriores/` and the reviews when they pick the next
+version number, so a number is never reused. File **names do not change**, only their folders (§9.3). Other sub-folders of
 `entregas/` (`entregas/muestras/`) are not piece folders: shown as unclassified, never touched.
 
 Example — one long form, two reels:
 
 ```
 2026-11-22_ia_charla/
-  entregas/yt/ia_charla_yt_v03.mp4  ia_charla_yt_v03.srt  ia_charla_yt_thumb-16x9_v02.jpg  review/ia_charla_yt_v03/
+  entregas/yt/ia_charla_yt_v03.mp4  ia_charla_yt_v03.srt  review/ia_charla_yt_v03/
+  entregas/yt/publicacion/thumb-16x9/ia_charla_yt_thumb-16x9_v02.jpg  review/ia_charla_yt_thumb-16x9_v02/
   entregas/yt/anteriores/ia_charla_yt_v02.mp4  review/ia_charla_yt_v02/
-  entregas/reel-1-hook/ia_charla_reel-1-hook_v02.mp4  ia_charla_reel-1-hook_cover-9x16_b_v01.jpg  ia_charla_reel-1-hook_post_v01.md
+  entregas/yt/anteriores/publicacion/thumb-16x9/ia_charla_yt_thumb-16x9_v01.jpg  review/ia_charla_yt_thumb-16x9_v01/
+  entregas/reel-1-hook/ia_charla_reel-1-hook_v02.mp4
+  entregas/reel-1-hook/publicacion/cover-9x16/ia_charla_reel-1-hook_cover-9x16_b_v01.jpg
+  entregas/reel-1-hook/publicacion/post/ia_charla_reel-1-hook_post_v01.md
   entregas/reel-2-consejo/ia_charla_reel-2-consejo_v01.mp4
-  final/reel-1-hook/ia_charla_reel-1-hook_final.mp4  ia_charla_reel-1-hook_final.srt
+  final/reel-1-hook/ia_charla_reel-1-hook_final.mp4  ia_charla_reel-1-hook_final.srt  ia_charla_reel-1-hook_cover-9x16_final.jpg
 ```
 
-**Flat layout (before BL-090).** A project adopted with the flat folders (`entregas/<file>`,
-`entregas/anteriores/<file>`, `final/<file>`) is still read: those files classify as before (legacy of the template),
-approving one copies it into `final/<piece>/`, and `frameback adopt` reports `already_adopted` with a `flat_layout`
-warning. Nothing migrates it automatically; move each piece's files into its folder by hand.
+**Assets next to the video (before BL-104).** Projects whose covers, thumbs and post text sit directly in
+`entregas/<piece>/` (and `anteriores/<file>`) are still read exactly as before: same classes, same reviews (next to the
+files), same package. Frameback never moves them; migrating is the producer's or the user's job (BL-106).
+
+**Flat layout (before BL-090) — a third accepted layout, read but never written.** A project adopted with the flat folders
+(`entregas/<file>`, `entregas/anteriores/<file>`, `final/<file>`; reviews in `entregas/review/<stem>/` and
+`entregas/anteriores/review/<stem>/`) is still read **in every view**: the **piece is inferred from the file name**
+(`parseAssetName`; the manifest may declare it or not), videos, covers, thumbs and post text there are `current` / `previous` /
+`final` as before, their reviews, ★ choices, the cover change of §10.10 and the asset-request pointer checks of §10.9
+(`basedOn` / `reviewId`) work on them, and approving one copies it into `final/<piece>/` (`frameback adopt` reports
+`already_adopted` with a `flat_layout` warning). **Precedence**: when the same file name appears in two layouts, the newest wins
+(`entregas/<piece>/publicacion/<artifact>/` over `entregas/<piece>/` over the flat folders) and the Publish package carries a
+`warnings` entry. Frameback never moves, renames or rewrites these files; nothing migrates them automatically (move each
+piece's files into its folders by hand, or see BL-106). Producers must not write new files in the flat folders.
 
 ### 9.3 File names
 
@@ -751,6 +784,8 @@ Normative regular expression (`ASSET_NAME_RE`; `P` = `[a-z0-9]+(?:-[a-z0-9]+)*`)
   `ia_street-interviews_reel_final.mp4`.
 - Project folders: `YYYY-MM-DD_<topic>_<situation>` (`PROJECT_FOLDER_RE`).
 
+**One base per piece.** Every file of a piece starts with the same `<topic>_<situation>` as the piece's video (the project folder's when a video of the piece uses it, else the base of its highest-version video). A file of piece `reel` with another base (`otherproj_x_reel_cover-9x16_z_v03.png`) is not that piece's: Publish and the package do not list it as a variant, the project view shows it as unclassified with the reason, it is refused as a cover `basedOn` and cannot be approved as final (`400 foreign_base`).
+
 `parseAssetName(name)` returns the parts or a readable reason (`uppercase letters are not allowed`, `'reel-2' needs a
 slug after the number`, `version 'v7' needs two digits (e.g. v07)`, …). `frameback check-name <file>...` reports the same `code` and `reason` per name without touching the files (exit 0 all
 valid, 1 some invalid, 2 usage error; `--json` prints `[{name, ok, parsed?, code?, reason?}]`). Codes: `empty`,
@@ -766,8 +801,11 @@ By folder and name (`classify(path, {layout})`, path relative to the project):
 |---|---|
 | a `_vNN` name of piece P directly in `entregas/P/` | `current` |
 | a `_vNN` name of piece P directly in `entregas/P/anteriores/` | `previous` |
+| BL-104: a `_vNN` asset of piece P and artifact A directly in `entregas/P/publicacion/A/` | `current` |
+| BL-104: the same in `entregas/P/anteriores/publicacion/A/` | `previous` |
 | a `_final` name of piece P directly in `final/P/` | `final` |
-| the piece folders themselves (`entregas/P`, `entregas/P/anteriores`, `final/P`) | `other` (navigation) |
+| the piece folders themselves (`entregas/P`, `entregas/P/anteriores`, `final/P`) and the publication folders (`…/publicacion`, `…/publicacion/A`, `…/anteriores/publicacion[/A]`) | `other` (navigation) |
+| BL-104: a file directly in a `publicacion/` folder, an asset of another artifact or a video in `publicacion/A/`, a `_final` name there | `unclassified` (the reason names the right folder) |
 | flat (pre BL-090): a `_vNN` name directly in `entregas/` / `entregas/anteriores/`, a `_final` directly in `final/` | `current` / `previous` / `final` |
 | anything else under `entregas/` or `final/` (bad name, a name of another piece, `_final` outside `final/`, non-piece sub-folders such as `entregas/muestras/`, deeper folders) | `unclassified` (listed under "Unclassified", never hidden, with the reason) |
 | under `edit/` | `workshop` (folded in the UI) |
@@ -845,6 +883,9 @@ too). `DELETE /api/uploads/:id` cancels an unfinished upload (removes only its p
 - A restarted server rebuilds the sessions from the `.part` files; a session idle for 24 h is discarded.
 
 ### 9.9 Approve as final (N9)
+
+`final/<piece>/` is written **only by Frameback**; a producer never creates, moves or edits files there (BL-104). A cover,
+thumb or post approved from `publicacion/<artifact>/` lands there next to the final video.
 
 Capability `final.approve` (local and owner; a reviewer link gets 403). `POST /api/project/final {path, file,
 acknowledgeOpen?, dryRun?}` → `ApproveFinalResponse {piece, artifact, final, replaced}`; with `dryRun: true` →
@@ -954,19 +995,37 @@ the viewers land with P3/P4 (UI) and the rest of the agent surface of 10.7 with 
 
 ### 10.1 Files and where their reviews live
 
-Assets follow the naming convention (§9.3) and live in the piece folder next to the video (§9.2, BL-090):
+Assets follow the naming convention (§9.3, names unchanged) and, since BL-104, live in `publicacion/`, one folder per
+type, inside the piece folder (§9.2). The video stays in the piece folder:
 
 ```
 entregas/reel-1-hook/
   ia_charla_reel-1-hook_v02.mp4                          the video (its own counter)
-  ia_charla_reel-1-hook_cover-9x16_a_v02.jpg             cover 9:16, round v02, variants a, b, c
-  ia_charla_reel-1-hook_cover-9x16_b_v02.jpg
-  ia_charla_reel-1-hook_cover-9x16_c_v02.png
-  ia_charla_reel-1-hook_post_v01.md                      post text (its own counter)
-  review/ia_charla_reel-1-hook_cover-9x16_v02/           ONE review for the artifact + version (all variants)
-  review/ia_charla_reel-1-hook_post_v01/
-  anteriores/ia_charla_reel-1-hook_cover-9x16_{a,b}_v01.jpg  + anteriores/review/ia_charla_reel-1-hook_cover-9x16_v01/
+  publicacion/
+    cover-9x16/
+      ia_charla_reel-1-hook_cover-9x16_a_v02.jpg         cover 9:16, round v02, variants a, b, c
+      ia_charla_reel-1-hook_cover-9x16_b_v02.jpg
+      ia_charla_reel-1-hook_cover-9x16_c_v02.png
+      review/ia_charla_reel-1-hook_cover-9x16_v02/       ONE review for the artifact + version (all variants)
+    post/
+      ia_charla_reel-1-hook_post_v01.md                  post text (its own counter)
+      review/ia_charla_reel-1-hook_post_v01/
+  anteriores/publicacion/cover-9x16/                     the previous round, mirroring the tree
+      ia_charla_reel-1-hook_cover-9x16_{a,b}_v01.jpg     + review/ia_charla_reel-1-hook_cover-9x16_v01/
 ```
+
+- **Folders**: `publicacion/cover-9x16/`, `publicacion/cover-4x5/`, `publicacion/thumb-16x9/`, `publicacion/post/` (the
+  folder name is the artifact). A file of another artifact, a video, or a loose file directly in `publicacion/` is
+  `unclassified` (§9.4). Resolve with `publicationDirs(layout, piece)` (`src/core/project.ts`), never by hand.
+- **Archiving**: when the producer delivers round vNN+1 it moves the vNN files **and** their `review/<stem>/` dir to
+  `anteriores/publicacion/<artifact>/` (same tree), never flat in `anteriores/`. Only the files and review dirs of
+  that artifact move; the video's archive (`anteriores/`) is separate.
+- **Producers**: write only under `publicacion/` and `anteriores/`; **never** under `final/<piece>/`, which only
+  Frameback writes (Approve as final, §9.9). To pick the next number, walk `publicacion/`, `anteriores/` and the
+  reviews: a number is never reused.
+- **Old layout** (assets directly in `entregas/<piece>/` and `anteriores/<file>`, reviews in `entregas/<piece>/review/`
+  and `anteriores/review/`) is still read in every view, chain and pointer check; both can coexist in one piece (v01
+  in the old place, v02 in `publicacion/`). Frameback never moves files.
 
 - **Artifacts**: `cover-9x16` (Reels/TikTok), `cover-4x5` (feed), `thumb-16x9` (YouTube) — images — and `post` (text).
   Each has **its own version counter** per piece (it does not follow the video). The variants of one round share the
@@ -974,12 +1033,12 @@ entregas/reel-1-hook/
   not mix a lettered and an unlettered file in one artifact + version.
 - **One review per artifact + version**: the review id (= folder) is the stem **without the variant letter**
   (`assetReviewStem`): `…_cover-9x16_b_v02.jpg` → `review/…_cover-9x16_v02/`. §1 applied to that stem, in the folder
-  of the files. When the producer delivers vNN+1 it moves the vNN files **and** their review dir to `anteriores/`, as
-  for the video.
+  of the files (`publicacion/<artifact>/review/<stem>/`). When the producer delivers vNN+1 it moves the vNN files **and**
+  their review dir to `anteriores/publicacion/<artifact>/`.
 - `previous` (§2) chains the reviews of the same artifact by its own counter (`…_cover-9x16_v01` ← `…_cover-9x16_v02`).
   `nextVideo` holds the primary file of the next version (name kept for compatibility).
 - **Final**: a variant becomes the final of its artifact with *Approve as final* (§9.9) on that file; the letter is
-  dropped (`…_cover-9x16_final.jpg`). Choosing a variant (10.5) does not approve anything. The post text is approved as
+  dropped (`…_cover-9x16_final.jpg`) and the copy goes to `final/<piece>/`, next to the final video (BL-104). Choosing a variant (10.5) does not approve anything. The post text is approved as
   one file (one file = one final).
 - Images: `jpg`, `jpeg`, `png`, `webp` only — checked by extension **and** magic bytes; `svg` never. At most 40 MB per
   image. The post text: `.md`, at most 64 KB (10.4).
@@ -1112,7 +1171,7 @@ Restricted Markdown (`parsePost`, `src/core/post.ts`):
 
 - `kind`: `variants` (BL-057); `count`: integer 1–6; `basedOn`: optional variant letter of this review. In an image-set
   review, and `basedOn` must exist there (`validateCommentRequest`; `400 invalid_request`). BL-101 adds the kinds
-  `generate` and `redo`, the optional fields `artifact`, `reviewId`, `requestId`, `baseVideo`, and lets `basedOn` also be
+  `generate` and `redo` (and BL-105 the kind `cover`, §10.10, a video-review comment), the optional fields `artifact`, `reviewId`, `requestId`, `baseVideo`, and lets `basedOn` also be
   a full file stem: all of it in §10.9. A `variants` without `artifact` is still refused outside an image-set review.
 - Sent with `POST …/comments` and editable with `PATCH` (a content edit: bumps `revision`; `null` removes it). The agent
   receives it like any other field: `request` in the `comment.created` / `comment.updated` / `comment.carried` event
@@ -1142,7 +1201,7 @@ Restricted Markdown (`parsePost`, `src/core/post.ts`):
 - Publishing package (BL-061, owner and local only, capability `publish.package`; the reviewer gets `403`):
   `GET /api/project/package?path=[&piece=]` reports per piece the status of video, subtitles, thumb 16:9, cover 9:16,
   cover 4:5 and post text (`final` = a `_final` file in `final/<piece>/`; `chosen` = the current version's review has a
-  choice; `in-review` = a current version in `entregas/<piece>/`; `missing`). `GET /media/project/package?path=&piece=`
+  choice; `in-review` = a current version in `entregas/<piece>/` or, for assets, in `entregas/<piece>/publicacion/<artifact>/`; `missing`). `GET /media/project/package?path=&piece=`
   streams a zip (store, no compression, exact `Content-Length`, zip64 when needed) holding only the regular files of
   `final/<piece>/` that classify as finals of that piece; no symlink is followed, names inside the zip are bare
   `[A-Za-z0-9._-]` file names (no folders, no `..`, no leading dot), `409 no_finals` when there is nothing final.
@@ -1246,6 +1305,77 @@ the request contract (`variants` / `redo` with `artifact: "post"`) is implemente
 was. Readers that predate BL-101 reject a `Comment` whose `request.kind` is `generate` or `redo` (unknown kind, as in
 §10.8): `list` skips that comment file and `watch --json` still streams the event. That is harmless because the request
 file (§11.1) carries the same information. Consumers must ignore fields they do not know.
+
+### 10.10 The cover of the video — first frame and cover art (BL-105)
+
+The accepted cover is part of the video that gets published. **gbo-video renders it; Frameback never renders and never
+generates anything by itself.** Additive: `schemaVersion` stays `1`.
+
+**Which asset goes into which video** (producer contract). It depends on the video's **displayed aspect ratio** (the first
+non-`attached_pic` video stream, rotation applied; 2 % tolerance), never on the piece id: **9:16 → `cover-9x16`**,
+**16:9 → `thumb-16x9`**, **4:5 → `cover-4x5`** (a feed video in 4:5 takes the 4:5 cover as its first frame). A video of any other
+ratio gets **no cover suggested** (the UI says so; `409 no_cover_for_ratio`). `cover-4x5` therefore goes into a video only when that
+video is 4:5; a cover of another ratio than the video's is refused (`400 invalid_cover`). `coverArtifactForSize` (`src/server/cover-state.ts`).
+
+**Who decides.** A producer **never picks a cover by itself**: not from `final/`, not from a review's `choice`. A cover enters a render
+only through a `request: {kind: "cover", basedOn}` comment (below), or when the owner asks in the agent's chat. So Frameback posts that
+comment both for a ★ choice and for *Approve as final* on a cover / thumb (also from the queue below).
+
+**What the render does.** In the same final render: (1) `coverFrames` frame(s) of the cover at the start of the file (1 by
+default; the thumb scaled to the video size); (2) the cover embedded as MP4 cover art, an extra video stream with
+`disposition: attached_pic` (optional, on by default on the producer side). All sidecars are in file time (§6). `coverFrames: 0` with a `cover` means the cover is **only** embedded as cover art, with no frame
+at the start: valid; Frameback shows the cover as carried and applies no time shift.
+**Readers must use the first video stream that is not `attached_pic`** (Frameback's probe does: `pickVideoStream`).
+
+**How the video declares its cover.** In its timeline sidecar (§6): `cover: "<full asset stem>"` and `coverFrames: <n>`. The
+stem includes version and letter and stays valid after the file is copied to `final/<piece>/`. Frameback shows it in Publish
+(the video card) and on the video's review (a banner), and never writes it.
+
+**How a cover change reaches the agent.** Accepting a cover (★ choose a variant by the owner or local client, or *Approve as
+final* on a `cover-9x16` / `cover-4x5` / `thumb-16x9`) or choosing "No cover" records **one general comment** (§3.1) on the piece's
+**current video review** (the highest `_vNN` video in `entregas/<piece>/`; its review is opened if it has none; `request.artifact` is the one that fits its ratio):
+
+```jsonc
+{ "anchor": { "scope": "video" }, "category": "other", "priority": "must",
+  "body": "Use ia_charla_reel-1-hook_cover-9x16_b_v03 as this video's cover: one frame at the start of the video and the cover art of the MP4.",
+  "request": { "kind": "cover", "artifact": "cover-9x16", "basedOn": "ia_charla_reel-1-hook_cover-9x16_b_v03" } }
+// "no cover" is a valid option:  "request": { "kind": "cover", "artifact": "cover-9x16", "basedOn": null }
+```
+
+- `kind: "cover"`: `basedOn` = the **full stem** of a `cover-9x16` / `cover-4x5` / `thumb-16x9` file of that piece (it must exist in
+  `publicacion/<artifact>/` or `anteriores/publicacion/<artifact>/`, or the old layout: `400 invalid_cover`), or `null` = remove the cover.
+  `artifact` (`cover-9x16` | `thumb-16x9` | `cover-4x5`) is filled in by Frameback and is **always the one that matches the current video's aspect ratio** (`validateCommentRequest`: only in a video review).
+- It appears like any comment: `comment.created` / `comment.updated` events (`data.request`), `watch` (text `request(cover use <stem>)`,
+  `request(cover none)`), `list --json`, `show --json`, the export and MCP (`requestText`). **It is what makes Process review available**,
+  also on a version approved as final (BL-100): the human still presses *Process review*; **Frameback never starts a render**.
+- **Queue.** If the video review is **sent or being processed** (`submitted` / `processing`) the change is not lost and the flow is not
+  broken (comments may be in process in parallel): it is queued for the piece in `.frameback/cover-pending.json`
+  (`{"<piece>": {"basedOn": <stem>|null, "artifact": …, "at": <iso>}}`, written only by Frameback, one entry per piece: a later choice, or
+  "No cover", replaces it). The route answers `result: "queued"`; Publish and the video review say *"New cover chosen: it will go into the
+  next round"* (`PackageElement.cover.queued`). When the piece's **current video review opens** (the next version) or **returns to
+  `reviewing`** (reopen), Frameback posts the single cover comment there automatically and clears the queue; a version whose sidecar
+  already carries that cover (or none, for `null`) only clears it; a change that no longer fits (file gone, other ratio) is dropped.
+  This only adds a comment: it never generates or sends anything. A dropped change is **not silent**: the entry is kept with a
+  `dropped` reason and Publish / the video review say *"The queued cover change was dropped (…); choose the cover again."*
+  (`PackageElement.cover.queuedProblem`); a new choice replaces it. The same field reports an unreadable queue file (corrupt, over
+  64 KB, not a regular file): *"a pending cover change could not be read; choose the cover again"*, and the server logs it once.
+- **No-op rule.** While no round is in flight (`reviewing`, or `delivered` with nothing newer), if the video **already carries** what is asked (its sidecar `cover` equals `basedOn`; `null` = no cover), nothing is recorded:
+  `result: "unchanged"`, no comment (an open comment that asked for something else is withdrawn, a queued change is cleared), and the
+  idempotent re-approval of an already-final file (§9.9) never runs the cover hook. While the review is **sent or being processed** the rule does not apply: the agent may be rendering another cover, so going back to the carried one is queued for the next round (a version that carries it clears it).
+- At most **one open cover comment per video review**: choosing another cover updates it in place (`revision` + 1, `comment.updated`);
+  the same cover again changes nothing. Once resolved, a new choice makes a new comment. Carry-over (§7) carries it like any open comment.
+- Only an **owner or local client** records it: `POST /api/project/cover {path, piece, basedOn}` (`basedOn: null` = none; capability
+  `request.create`) → `{result: "created" | "updated" | "unchanged", commentId, rid}`; errors `{error, code}`: `400 invalid_cover`,
+  `409 no_video` (no current video yet), `409 no_cover_for_ratio`, `409 review_closed` (a newer version exists), `409 template_required`, `400 invalid_piece` (the piece must be `reel|yt|feed` or `<format>-<N>-<slug>`; the input is never echoed), `403 frameback_dir_unsafe` (`.frameback` is not a plain folder: nothing is written); a
+  *delivered* review with nothing newer is reopened, like "add more feedback" (a sent / processing one is queued, above). A `--share` reviewer link
+  gets `403` there, `403` when creating a comment with `request.kind: "cover"`, and `403` when editing, resolving or deleting one; a
+  reviewer's own choice of a variant (§10.5) is a signal only and never records the cover.
+- **Agent.** On a `request.kind: "cover"` comment: re-render the video with that cover (or without it), write `cover` / `coverFrames` in the new
+  sidecar, deliver vNN+1 as usual and answer the comment. The new version follows the normal review and approval flow.
+
+**Compatibility.** `request.kind: "cover"` is a new kind: readers that predate BL-105 reject that one comment (as §10.9 describes for
+`generate` / `redo`): `list` skips it and `watch --json` still streams the event. `cover` / `coverFrames` in the sidecar are new optional
+fields: older readers drop them.
 
 ## 11. Agent requests — `<context>/pedidos/` (EP-005 R5, optional)
 

@@ -33,7 +33,10 @@ import {
   ASSET_REQUEST_KINDS,
   CommentRequest,
   PIECE_RE,
-  pieceDirs,
+  pieceSearchDirs,
+  parseAssetName,
+  ARTIFACTS,
+  PUBLICATION_DIR,
   validateCommentRequest,
   checkRelPath,
   safeResolve,
@@ -47,6 +50,7 @@ import { can, type CapabilityAction, type Principal } from "./capabilities.js";
 import { principalOf, resolveProject, sendError, type ProjectIndex } from "./projects.js";
 import { piecesOf, scanPiece } from "./package.js";
 import { resolveBaseVideo } from "./base-video.js";
+import { pieceBaseOf } from "./piece-base.js";
 import type { Registry } from "./registry.js";
 
 /** The folder inside the project's context folder. */
@@ -213,13 +217,15 @@ const STEM_EXTS = ["jpg", "jpeg", "png", "webp", "md"] as const;
  * Returns the problem, or null.
  */
 export async function checkAssetPointers(projectReal: string, dp: DiscoveredProject, piece: string, a: CommentRequest, how: "request" | "comment"): Promise<string | null> {
-  const dirs = pieceDirs(dp.layout, piece);
-  const roots = [dirs.deliveries, dirs.previous];
+  // BL-104: the piece's folders and the publication folders of the artifact (the old layout stays valid)
+  const roots = pieceSearchDirs(dp.layout, piece, a.artifact);
   const basedOn = a.kind === "generate" ? null : a.basedOn ?? null;
   if (basedOn != null && (how === "request" || basedOn.length > 1)) {
     if (basedOn.length < 2) return "basedOn: name the full file stem, not a variant letter";
     const art = a.artifact ?? "";
-    if (!basedOn.includes(`_${piece}_`) || !basedOn.includes(`_${art}_`)) return `basedOn: "${basedOn.slice(0, 80)}" is not a ${art} file of ${piece}`;
+    // the stem starts with the piece's own `<topic>_<situation>` (a foreign prefix is not this piece's file)
+    const base = await pieceBaseOf(projectReal, dp, piece);
+    if ((base && !basedOn.startsWith(`${base}_${piece}_`)) || !basedOn.includes(`_${piece}_`) || !basedOn.includes(`_${art}_`)) return `basedOn: "${basedOn.slice(0, 80)}" is not a ${art} file of ${piece}`;
     let found = false;
     for (const d of roots) {
       if (!(await isPlainDir(projectReal, d))) continue;
@@ -239,7 +245,7 @@ export async function checkAssetPointers(projectReal: string, dp: DiscoveredProj
 }
 
 /** The project a review folder lives in (found by path), or null (a review opened on its own, outside any project). */
-async function projectOfReview(index: ProjectIndex | null, reviewDir: string): Promise<{ dp: DiscoveredProject; projectReal: string } | null> {
+export async function projectOfReview(index: ProjectIndex | null, reviewDir: string): Promise<{ dp: DiscoveredProject; projectReal: string } | null> {
   if (!index) return null;
   const real = await fsp.realpath(reviewDir).catch(() => reviewDir);
   const root = await fsp.realpath(index.root).catch(() => index.root);
@@ -248,11 +254,21 @@ async function projectOfReview(index: ProjectIndex | null, reviewDir: string): P
 }
 
 /** The piece a review folder belongs to: `<deliveries>/<piece>/review/<rid>` or `<deliveries>/<piece>/<previous>/review/<rid>`. */
-function pieceOfReviewDir(projectReal: string, dp: DiscoveredProject, reviewDir: string): string | null {
+export function pieceOfReviewDir(projectReal: string, dp: DiscoveredProject, reviewDir: string): string | null {
   const segs = path.relative(projectReal, reviewDir).split(path.sep);
   const i = segs.lastIndexOf("review");
   if (i < 1) return null;
-  const piece = segs[i - 1] === dp.layout.previous ? segs[i - 2] : segs[i - 1];
+  // the flat layout (before BL-090): `entregas/review/<rid>` and `entregas/anteriores/review/<rid>`: the piece is in the name
+  const above = segs.slice(0, i).join("/");
+  if (above === dp.layout.deliveries || above === `${dp.layout.deliveries}/${dp.layout.previous}`) {
+    const parsed = segs[i + 1] ? parseAssetName(`${segs[i + 1]}.x`) : null;
+    return parsed?.ok ? parsed.asset.piece : null;
+  }
+  let at = i - 1;
+  // BL-104: …/<piece>/publicacion/<artifact>/review/<rid> and …/<piece>/anteriores/publicacion/<artifact>/review/<rid>
+  if ((ARTIFACTS as readonly string[]).includes(segs[at]) && segs[at - 1] === PUBLICATION_DIR) at -= 2;
+  if (segs[at] === dp.layout.previous) at -= 1;
+  const piece = segs[at];
   return piece && PIECE_RE.test(piece) ? piece : null;
 }
 

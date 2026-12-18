@@ -61,7 +61,10 @@ export function initialForm(el: Pick<PackageElement, "key" | "version" | "status
 }
 
 /** The structured ask (same object as `Comment.request`, §10.5). Throws when the form cannot be an ask. */
-export function buildRequest(f: AskForm): CommentRequest {
+/** The asks Publish can make (BL-101); `cover` (BL-105) is not one of them: it comes from choosing a cover. */
+export type AssetAsk = Exclude<CommentRequest, { kind: "cover" }>;
+
+export function buildRequest(f: AskForm): AssetAsk {
   const reviewId = f.reviewId ? { reviewId: f.reviewId } : {};
   if (f.kind === "generate") return { kind: "generate", artifact: f.artifact, ...reviewId };
   if (f.kind === "variants") return { kind: "variants", count: clampCount(f.count), artifact: f.artifact, ...(f.basedOn ? { basedOn: f.basedOn } : {}), ...reviewId };
@@ -71,7 +74,7 @@ export function buildRequest(f: AskForm): CommentRequest {
 }
 
 /** What the request says in words (also the default text): "Generate cover 9:16 from the latest video (v03, not final)." */
-export function describeRequest(r: CommentRequest, base: string): string {
+export function describeRequest(r: AssetAsk, base: string): string {
   const art = r.artifact ? artifactName(r.artifact) : "the asset";
   const from = base ? ` from ${base}` : "";
   if (r.kind === "generate") return `Generate ${art}${from}.`;
@@ -106,6 +109,7 @@ export function fileAsks(list: AgentRequestView[], piece: string, artifact: AskA
 /** Short label of a request in the list (the web bundle cannot import core/export.ts: it pulls node modules). */
 export function askLabel(r: CommentRequest): string {
   const art = r.artifact ? ` ${r.artifact}` : "";
+  if (r.kind === "cover") return r.basedOn ? `cover${art} · use ${r.basedOn}` : `cover${art} · none`;
   if (r.kind === "variants") return `variants x${r.count}${art}${r.basedOn ? ` · on ${r.basedOn}` : ""}`;
   if (r.kind === "generate") return `generate${art}`;
   return `redo${art} ${r.from === "scratch" ? "from scratch" : `on top of ${r.basedOn ?? "?"}`}`;

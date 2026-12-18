@@ -379,8 +379,12 @@ export async function assetVersions(entry: RegistryEntry, registry: Registry): P
   if (!cur) return [];
   const dir = path.dirname(entry.videoPath);
   const base = artifactBaseOf(cur);
+  // the folder of the review first, then the rest of the chain: next to the video / its anteriores/ (old layout) and
+  // publicacion/<artifact>/ + anteriores/publicacion/<artifact>/ (BL-104)
   const archive = path.basename(dir) === "anteriores";
   const dirs = [dir, archive ? path.dirname(dir) : path.join(dir, "anteriores")];
+  const ctx = await chainContext(entry.videoPath);
+  if (ctx) for (const rel of ctx.dirs) if (rel !== "") dirs.push(path.join(ctx.root, ...rel.split("/")));
   const byVersion = new Map<number, string>(); // version -> absolute path
   for (const d of dirs) {
     for (const name of (await fs.readdir(d).catch(() => [] as string[])).sort()) {
@@ -422,6 +426,8 @@ const ChoiceBody = z.object({ variant: z.string().max(16).nullable() });
 const VARIANT_PARAM = /^[a-z]$/;
 
 export interface AssetRouteOptions {
+  /** BL-105: after an owner / local choice of a variant (never a reviewer's): the cover of the video follows. Best effort. */
+  onChoice?: (entry: RegistryEntry, review: Review) => Promise<void>;
   /** the registered review of `:rid` if this principal may reach it (the app's `entryOf`: 404 out of a reviewer's scope) */
   entryOf: (req: Request) => RegistryEntry;
 }
@@ -444,7 +450,10 @@ export function mountAssetRoutes(app: Express, opts: AssetRouteOptions): void {
       const review = await readReview(entry.reviewDir);
       const problem = validateChoice(review, body.data.variant);
       if (problem) throw new AssetHttpError(400, problem.reason, problem.code);
-      res.json(await setChoice(entry.reviewDir, body.data.variant));
+      const updated = await setChoice(entry.reviewDir, body.data.variant);
+      // BL-105: a reviewer link may choose (as before) but never marks a pending change on the video
+      if (opts.onChoice && body.data.variant && (res.locals.principal ?? "reviewer") !== "reviewer") await opts.onChoice(entry, updated).catch(() => undefined);
+      res.json(updated);
     }),
   );
 

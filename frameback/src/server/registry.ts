@@ -69,8 +69,15 @@ export class Registry {
   register(videoPath: string, opts: PrepareOptions = {}): Promise<{ entry: RegistryEntry; prepared: PreparedReview }> {
     const run = this.queue.then(() => this.registerNow(videoPath, opts));
     this.queue = run.catch(() => undefined);
-    return run;
+    // BL-105: the server may react once a review is open (outside the queue; its failures never fail the register)
+    return run.then(async (r) => {
+      await this.afterRegister?.(r.entry).catch(() => undefined);
+      return r;
+    });
   }
+
+  /** BL-105: called after every `register` (set by the app: posts a queued cover change on the piece's video review). */
+  afterRegister?: (entry: RegistryEntry) => Promise<void>;
 
   private async registerNow(videoPath: string, opts: PrepareOptions) {
     if (reviewableAssetName(path.basename(videoPath))) return this.registerAsset(videoPath, opts);

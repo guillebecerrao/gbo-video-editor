@@ -79,6 +79,9 @@ export const api = {
     request<ApproveFinalPreview>("POST", "/api/project/final", { ...body, dryRun: true }),
   approveFinal: (body: Omit<ApproveFinalRequest, "dryRun">) => request<ApproveFinalResponse>("POST", "/api/project/final", body),
   /** EP-004 P5 (BL-061): the publishing package of one piece (with its post blocks) or of every piece (owner / local only). */
+  /** BL-105: the video should carry this cover (`basedOn` = full stem; null = no cover). Owner / local; never renders. */
+  setVideoCover: (body: { path: string; piece: string; basedOn: string | null }) =>
+    request<{ result: "created" | "updated" | "unchanged"; commentId: string; rid: string }>("POST", "/api/project/cover", body),
   publishPackage: (path: string, piece?: string | null) => request<PackageResponse>("GET", packageUrl(path, piece)),
   /** EP-006 N10/N11: adopt the template. Plan: owner / local; apply and undo: this computer only. */
   adoptPlan: (path: string) => request<AdoptPlanView>("POST", "/api/project/adopt/plan", { path }),

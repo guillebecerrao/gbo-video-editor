@@ -176,12 +176,13 @@ left from Frameback (PROTOCOL §11). Frameback only writes the file; you are the
 Same loop, other subject. Open one file of the version and Frameback reviews all its variants together:
 
 ```bash
-frameback open entregas/reel/reel_cover-9x16_a_v02.jpg --no-open   # <piece>_<artifact>_<letter>_vNN.jpg|png|webp
-frameback open entregas/reel/reel_post_v01.md --no-open             # post text, one ## block per platform
-frameback watch entregas/reel/reel_cover-9x16_a_v02.jpg --json --actor human,system    # Monitor, as for a video
+frameback open entregas/reel/publicacion/cover-9x16/reel_cover-9x16_a_v02.jpg --no-open   # <piece>_<artifact>_<letter>_vNN.jpg|png|webp
+frameback open entregas/reel/publicacion/post/reel_post_v01.md --no-open             # post text, one ## block per platform
+frameback watch entregas/reel/publicacion/cover-9x16/reel_cover-9x16_a_v02.jpg --json --actor human,system    # Monitor, as for a video
 ```
 
 - Comments have no time: `target` is `cover-9x16/b` (+ `region` if circled) or `copy instagram "quote"`.
+- A general comment on the VIDEO review with `request: {kind:"cover", basedOn:"<full stem>"|null}` (shown in `watch`/`list` as `request(cover use <stem>)` or `request(cover none)`) means: re-render the video with that cover (1 frame at the start + MP4 cover art) or without it, write `cover` and `coverFrames` in the new `.timeline.json`, deliver vNN+1. Frameback never renders; the human presses Process review. See PROTOCOL §10.10.
 - `request: {kind:"variants", count:3, basedOn:"b"}` = produce 3 NEW variants (next letters) based on b. Deliver them in
   the next version `vNN+1` (never into the version under review), `reply --attach` the files, then
   `review --state delivered --next-video <first new file>` and `frameback open <new file>` (chain `previous`, open comments carried).

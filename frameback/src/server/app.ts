@@ -51,6 +51,7 @@ import {
   type ReviewSummary,
   type Waveform,
   type WhoAmI,
+  COVER_ARTIFACTS,
 } from "../core/index.js";
 import { InvalidVideoError, VideoChangedError, VIDEO_EXTENSIONS, splitVersion } from "./prepare.js";
 import { redactPaths, redactWarnings } from "./redact.js";
@@ -89,7 +90,8 @@ import { mountFinalRoutes, type FinalOptions } from "./finals.js";
 import { mountPackageRoutes } from "./package.js";
 import { mountFolderRoutes } from "./folders.js";
 import { mountProjectRoutes, type ProjectIndex } from "./projects.js";
-import { mountRequestRoutes, verifyRequestComment } from "./requests.js";
+import { mountRequestRoutes, pieceOfReviewDir, projectOfReview, verifyRequestComment } from "./requests.js";
+import { applyQueuedCover, mountCoverRoutes, recordCoverChange } from "./cover.js";
 import { mountUploadRoutes, type UploadOptions } from "./uploads.js";
 import { mountContextRoutes } from "./context.js";
 import { streamEvents } from "./sse.js";
@@ -104,6 +106,16 @@ function assertRequestAllowed(res: Response, request: CommentRequest | null | un
   if (!request || res.locals.principal !== "reviewer") return;
   if (request.kind === "variants" && !request.artifact && !request.reviewId && !request.requestId && !request.baseVideo) return;
   throw new HttpError(403, "asking the agent for assets is not available for this access", "forbidden");
+}
+
+/**
+ * BL-105: the cover request of a video is the owner's pending change. A `--share` reviewer cannot edit, resolve or delete
+ * it (they could not create it either: `assertRequestAllowed`).
+ */
+async function assertNotCoverRequestForReviewer(res: Response, reviewDir: string, id: string): Promise<void> {
+  if (res.locals.principal !== "reviewer") return;
+  const stored = await readComment(reviewDir, id).catch(() => null);
+  if (stored?.request?.kind === "cover") throw new HttpError(403, "the cover of the video is not available for this access", "forbidden");
 }
 
 /** Owner / local: the request must point at real things (its request file, its review, its files): PROTOCOL §10.9. */
@@ -334,6 +346,19 @@ export function createApp(opts: AppOptions): express.Express {
     return id;
   };
 
+  const applyQueuedFor = async (entry: RegistryEntry): Promise<void> => {
+    try {
+      const review = await readReview(entry.reviewDir);
+      if (review.subject && review.subject.kind !== "video") return;
+      const where = await projectOfReview(index, entry.reviewDir);
+      const piece = where ? pieceOfReviewDir(where.projectReal, where.dp, entry.reviewDir) : null;
+      if (!where || !piece) return;
+      await applyQueuedCover({ registry, projectReal: where.projectReal, dp: where.dp }, piece);
+    } catch {
+      /* best effort */
+    }
+  };
+
   const summary = async (e: RegistryEntry): Promise<ReviewSummary> => {
     const [review, counts] = await Promise.all([readReview(e.reviewDir), countComments(e.reviewDir)]);
     return {
@@ -446,7 +471,10 @@ export function createApp(opts: AppOptions): express.Express {
   }));
 
   app.post("/api/reviews/:rid/reopen", route(async (req, res) => {
-    res.json(await reopenReview(entryOf(req).reviewDir));
+    const entry = entryOf(req);
+    const reopened = await reopenReview(entry.reviewDir);
+    await applyQueuedFor(entry); // BL-105: a cover change queued while the review was sent
+    res.json(reopened);
   }));
 
   app.post("/api/reviews/:rid/video-info", json, route(async (req, res) => {
@@ -514,6 +542,7 @@ export function createApp(opts: AppOptions): express.Express {
     const patch = CommentPatch.parse(req.body);
     const review = await readReview(entry.reviewDir);
     assertRequestAllowed(res, patch.request);
+    await assertNotCoverRequestForReviewer(res, entry.reviewDir, id);
     if (patch.anchor) assertAnchorFits(patch.anchor, review.video.duration);
     // same rule as POST: a new or changed target must exist in the frozen script (an unchanged one, e.g. a carried
     // target flagged `missing`, is kept as is)
@@ -537,11 +566,15 @@ export function createApp(opts: AppOptions): express.Express {
 
   app.post("/api/reviews/:rid/comments/:id/status", json, route(async (req, res) => {
     const { status } = StatusBody.parse(req.body);
-    res.json(await setHumanStatus(entryOf(req).reviewDir, commentId(req), status));
+    const entry = entryOf(req);
+    await assertNotCoverRequestForReviewer(res, entry.reviewDir, commentId(req));
+    res.json(await setHumanStatus(entry.reviewDir, commentId(req), status));
   }));
 
   app.delete("/api/reviews/:rid/comments/:id", route(async (req, res) => {
-    res.json(await setHumanStatus(entryOf(req).reviewDir, commentId(req), "deleted"));
+    const entry = entryOf(req);
+    await assertNotCoverRequestForReviewer(res, entry.reviewDir, commentId(req));
+    res.json(await setHumanStatus(entry.reviewDir, commentId(req), "deleted"));
   }));
 
   // BL-041: the reviewer accepts the agent's script change proposal (the frozen script never changes)
@@ -565,7 +598,20 @@ export function createApp(opts: AppOptions): express.Express {
   }));
 
   // EP-004 (BL-058): choose a variant; serve variants / the post text of an asset review (reviewer: only in scope)
-  mountAssetRoutes(app, { entryOf });
+  mountAssetRoutes(app, {
+    entryOf,
+    // BL-105: choosing a cover / thumb (owner, local) is a pending change of the piece's video
+    onChoice: async (entry, review) => {
+      const subject = review.subject;
+      if (subject?.kind !== "image-set" || !review.choice || !(COVER_ARTIFACTS as readonly string[]).includes(subject.artifact)) return;
+      const where = await projectOfReview(index, entry.reviewDir);
+      const piece = where ? pieceOfReviewDir(where.projectReal, where.dp, entry.reviewDir) : null;
+      const variant = subject.variants.find((v) => v.id === review.choice!.variant);
+      if (!where || !piece || !variant) return; // a cover of another ratio is refused by recordCoverChange
+      const stem = path.posix.basename(variant.file.split("\\").join("/")).replace(/\.[a-z0-9]+$/, "");
+      await recordCoverChange({ registry, projectReal: where.projectReal, dp: where.dp }, piece, stem);
+    },
+  });
 
   app.get("/media/:rid/snapshots/:file", route(async (req, res) => {
     const entry = entryOf(req);
@@ -608,10 +654,22 @@ export function createApp(opts: AppOptions): express.Express {
   // ---------------------------------------------------------------- projects --
 
   const { index } = mountProjectRoutes(app, { registry, root: opts.root, summary });
+  // BL-105: a cover change queued while the video review was sent / processing becomes its ONE comment as soon as the piece's
+  // current video review opens or is back to `reviewing`. It only adds a comment: it never generates or sends anything.
+  registry.afterRegister = (entry) => applyQueuedFor(entry);
   mountUploadRoutes(app, { ...opts.uploads, index });
   mountContextRoutes(app, { index });
   mountFileRoutes(app, { index, registry });
-  mountFinalRoutes(app, { ...opts.finals, index });
+  mountFinalRoutes(app, {
+    ...opts.finals,
+    index,
+    // BL-105: approving a cover / thumb as final is a pending change of the piece's video too (best effort)
+    afterApprove: async ({ abs, dp, piece, artifact, from }) => {
+      const stem = path.posix.basename(from).replace(/\.[a-z0-9]+$/, "");
+      await recordCoverChange({ registry, projectReal: await fs.realpath(abs), dp }, piece, stem);
+    },
+  });
+  mountCoverRoutes(app, { index, registry });
   mountPackageRoutes(app, { index, registry });
   mountPackageRoutes(app, { index, registry });
   mountAdoptRoutes(app, { index, registry });

@@ -35,11 +35,17 @@ import {
   assetReviewStem,
   classify,
   listShowcaseDirs,
+  flatDirs,
+  parseAssetName,
   mediaKindOf,
   parsePost,
   parseProjectFolderName,
   pieceDirs,
+  publicationDirs,
+  ARTIFACTS,
   readReview,
+  listComments,
+  probeVideo,
   variantIdOf,
   type AssetName,
   type DiscoveredProject,
@@ -52,6 +58,8 @@ import {
   type Review,
 } from "../core/index.js";
 import { can } from "./capabilities.js";
+import { baseOf, pieceBaseOf } from "./piece-base.js";
+import { coverArtifactForSize, openCoverComment, readCarriedCover, readPendingState } from "./cover-state.js";
 import { contentDisposition, openedInside } from "./files.js";
 import { principalOf, resolveProject, sendError, type ProjectIndex } from "./projects.js";
 import type { Registry } from "./registry.js";
@@ -422,6 +430,13 @@ export async function piecesOf(projectReal: string, dp: DiscoveredProject): Prom
   const out = new Map<string, { id: string; label?: string; platforms?: string[] }>();
   for (const p of dp.manifest?.pieces ?? []) out.set(p.id, { id: p.id, ...(p.label ? { label: p.label } : {}), ...(p.platforms ? { platforms: p.platforms } : {}) });
   const found = (await listShowcaseDirs(projectReal, dp.layout)).map((d) => d.piece).filter((p): p is string => !!p);
+  // the flat folders (before BL-090): the piece is in the file names
+  for (const dir of [flatDirs(dp.layout).deliveries, flatDirs(dp.layout).final]) {
+    for (const name of await fsp.readdir(path.join(projectReal, ...dir.split("/"))).catch(() => [] as string[])) {
+      const parsed = parseAssetName(name);
+      if (parsed.ok) found.push(parsed.asset.piece);
+    }
+  }
   for (const id of [...new Set(found)].sort()) if (!out.has(id)) out.set(id, { id });
   return [...out.values()];
 }
@@ -436,12 +451,32 @@ export interface ScanOptions {
 export async function scanPiece(projectReal: string, dp: DiscoveredProject, meta: { id: string; label?: string; platforms?: string[] }, opts: ScanOptions): Promise<PiecePackage & { finals: Found[] }> {
   const piece = meta.id;
   const dirs = pieceDirs(dp.layout, piece);
-  const [fin, cur] = await Promise.all([
+  const pub = publicationDirs(dp.layout, piece);
+  const flat = flatDirs(dp.layout);
+  // BL-104: current assets live in publicacion/<artifact>/; the piece folder (assets next to the video) and the flat
+  // `entregas/` of before BL-090 (the piece is in the name) are still read. Newest layout first: it wins on the same name.
+  const [fin, finFlat, cur, curFlat, ...pubs] = await Promise.all([
     filesIn(projectReal, dp, dirs.final, "final", piece),
+    filesIn(projectReal, dp, flat.final, "final", piece),
     filesIn(projectReal, dp, dirs.deliveries, "current", piece),
+    filesIn(projectReal, dp, flat.deliveries, "current", piece),
+    ...ARTIFACTS.map((a) => filesIn(projectReal, dp, pub.current[a], "current", piece)),
   ]);
-  const finals = fin.files;
-  const current = cur.files;
+  const warnings: string[] = [];
+  const newestWins = (lists: Found[][]): Found[] => {
+    const seen = new Map<string, Found>();
+    for (const f of lists.flat()) {
+      const prior = seen.get(f.name);
+      if (!prior) seen.set(f.name, f);
+      else warnings.push(`${f.name} is in ${path.posix.dirname(prior.rel)}/ and in ${path.posix.dirname(f.rel)}/: the first one is used (newest layout)`);
+    }
+    return [...seen.values()];
+  };
+  // a file whose `<topic>_<situation>` is not the piece's (a foreign prefix) is not this piece's, whatever its piece part says
+  const base = await pieceBaseOf(projectReal, dp, piece);
+  const ours = (f: Found) => !base || baseOf(f.asset) === base;
+  const finals = newestWins([fin.files, finFlat.files]).filter(ours);
+  const current = newestWins([pubs.flatMap((x) => x.files), cur.files, curFlat.files]).filter(ours);
 
   const latestFinal = (artifact: string) =>
     finals.filter((f) => f.asset.artifact === artifact && !f.asset.sidecar).sort((a, b) => b.mtimeMs - a.mtimeMs)[0] ?? null;
@@ -470,9 +505,10 @@ export async function scanPiece(projectReal: string, dp: DiscoveredProject, meta
     const c = currentOf(key);
     let review: Review | null = null;
     let reviewInfo: PackageElement["review"] = null;
-    if (c.length && cur.abs) {
+    if (c.length) {
       const stem = key === "video" ? c[0].asset.stem : assetReviewStem(c[0].asset);
-      if (stem) review = await reviewAt(path.join(cur.abs, "review", stem));
+      // the review dir sits next to the files (PROTOCOL §1, §10.1): in publicacion/<artifact>/ or, old layout, beside the video
+      if (stem) review = await reviewAt(path.join(path.dirname(c[0].abs), "review", stem));
       reviewInfo = { file: c[0].rel, rid: opts.registry.byVideo(c[0].abs)?.rid ?? null, state: review?.state ?? null };
     }
     const chosen = review?.subject?.kind === "image-set" ? review.choice?.variant ?? null : null;
@@ -489,12 +525,43 @@ export async function scanPiece(projectReal: string, dp: DiscoveredProject, meta
     if (key !== "video" && key !== "post") {
       el.variants = c.map((x) => variantIdOf(x.asset) ?? "a");
       el.chosen = chosen;
+      el.chosenStem = chosenFile ? chosenFile.asset.stem : null;
     }
     if (key === "post" && opts.blocks) {
       const src = f ?? c[0];
       if (src) Object.assign(el, await readBlocks(src));
     }
     elements.push(el);
+  }
+
+  // BL-105: which cover the current video carries, which one is wanted and whether a change is pending
+  const video = elements.find((e) => e.key === "video");
+  const curVideo = currentOf("video")[0];
+  if (video && curVideo) {
+    const carried = await readCarriedCover(curVideo.abs);
+    let pending: NonNullable<PackageElement["cover"]>["pending"] = null;
+    const vdir = path.join(path.dirname(curVideo.abs), "review", curVideo.asset.stem);
+    const vrev = await reviewAt(vdir);
+    // the cover that fits is decided by the video's aspect ratio (its review's probe, else ffprobe)
+    const size = vrev?.video.width && vrev.video.height ? { width: vrev.video.width, height: vrev.video.height } : await probeVideo(curVideo.abs).then((i) => (i?.width && i.height ? { width: i.width, height: i.height } : null));
+    const artifact = coverArtifactForSize(size?.width, size?.height);
+    if (vrev && artifact) {
+      const open = openCoverComment(await listComments(vdir).catch(() => []), artifact);
+      if (open) pending = { basedOn: (open.request as { basedOn: string | null }).basedOn, commentId: open.id };
+    }
+    const { pending: queuedAll, problem } = await readPendingState(projectReal);
+    const queuedEntry = queuedAll[piece] ?? null;
+    const queued = queuedEntry && !queuedEntry.dropped ? queuedEntry : null;
+    video.cover = {
+      artifact,
+      size,
+      carries: carried?.cover ?? null,
+      coverFrames: carried?.coverFrames ?? 0,
+      wanted: artifact ? elements.find((e) => e.key === artifact)?.chosenStem ?? null : null,
+      pending,
+      queued: queued && queued.artifact === artifact ? { basedOn: queued.basedOn } : null,
+      queuedProblem: problem ?? (queuedEntry?.dropped ? `The queued cover change was dropped (${queuedEntry.dropped}); choose the cover again.` : null),
+    };
   }
 
   const entries: PackageZipEntry[] = [];
@@ -505,6 +572,7 @@ export async function scanPiece(projectReal: string, dp: DiscoveredProject, meta
   const prefix = named ? `${named.topic}_${named.situation}_` : folder.ok ? `${folder.topic}_${folder.situation}_` : "";
   return {
     piece,
+    ...(warnings.length ? { warnings: [...new Set(warnings)] } : {}),
     ...(meta.label ? { label: meta.label } : {}),
     ...(meta.platforms ? { platforms: meta.platforms } : {}),
     elements,

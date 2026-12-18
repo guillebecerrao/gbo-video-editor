@@ -14,11 +14,14 @@ import {
   MANIFEST_FILES,
   MAX_MANIFEST_BYTES,
   PIECE_RE,
+  ARTIFACTS,
+  PUBLICATION_DIR,
   flatDirs,
   locateShowcaseDir,
   parseAssetName,
   parseManifest,
   pieceDirs,
+  publicationDirs,
   resolveLayout,
   safeResolve,
   type AssetName,
@@ -120,7 +123,10 @@ export async function chainContext(videoAbs: string): Promise<ChainContext | nul
   const piece = parsed.ok ? parsed.asset.piece : locateShowcaseDir(ownDir, layout)?.piece ?? null;
   const flat = flatDirs(layout);
   const own = piece ? pieceDirs(layout, piece) : null;
-  const dirs = [...new Set([ownDir, ...(own ? [own.deliveries, own.previous] : []), flat.deliveries, flat.previous])];
+  // BL-104: an asset's previous/current versions may sit next to the video (old layout) or in publicacion/<artifact>/
+  const pub = piece ? publicationDirs(layout, piece) : null;
+  const pubDirs = pub ? [...Object.values(pub.current), ...Object.values(pub.previous)] : [];
+  const dirs = [...new Set([ownDir, ...(own ? [own.deliveries, own.previous] : []), ...pubDirs, flat.deliveries, flat.previous])];
   return { root, dirs, ownDir };
 }
 
@@ -133,6 +139,10 @@ function templateRootOf(videoDir: string): string {
   const n = segs.length;
   const d = DEFAULT_LAYOUT;
   const up = (k: number) => path.resolve(videoDir, ...Array(k).fill(".."));
+  // BL-104: entregas/<piece>/publicacion/<artifact>[/…] and entregas/<piece>/anteriores/publicacion/<artifact>
+  const art = (ARTIFACTS as readonly string[]).includes(segs[n - 1] ?? "");
+  if (art && n >= 4 && segs[n - 2] === PUBLICATION_DIR && PIECE_RE.test(segs[n - 3]) && segs[n - 4] === d.deliveries) return up(4);
+  if (art && n >= 5 && segs[n - 2] === PUBLICATION_DIR && segs[n - 3] === d.previous && PIECE_RE.test(segs[n - 4]) && segs[n - 5] === d.deliveries) return up(5);
   if (n >= 3 && segs[n - 1] === d.previous && PIECE_RE.test(segs[n - 2]) && segs[n - 3] === d.deliveries) return up(3);
   if (n >= 2 && PIECE_RE.test(segs[n - 1]) && segs[n - 2] === d.deliveries) return up(2);
   if (n >= 2 && segs[n - 1] === d.previous && segs[n - 2] === d.deliveries) return up(2);

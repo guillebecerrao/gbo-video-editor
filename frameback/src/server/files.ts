@@ -238,7 +238,7 @@ async function shortcutsOf(projectAbs: string, dp: DiscoveredProject): Promise<F
   ];
   const showcase = await listShowcaseDirs(projectAbs, dp.layout);
   const piecesOf = (area: "deliveries" | "final") =>
-    showcase.filter((d) => d.area === area && d.piece !== null).map((d) => ({ id: d.piece!, dir: d.dir }));
+    showcase.filter((d) => d.area === area && d.piece !== null && !d.artifact && !d.publicationRoot).map((d) => ({ id: d.piece!, dir: d.dir }));
   return Promise.all(
     keys.map(async ([key, dir]) => {
       if (await exists(dir)) return { key, dir, exists: true, ...(key === "final" || key === "deliveries" ? { pieces: piecesOf(key) } : {}) };

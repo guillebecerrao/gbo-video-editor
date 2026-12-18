@@ -60,6 +60,7 @@ import {
   type DiscoveredProject,
   type FinalPointer,
 } from "../core/index.js";
+import { baseOf, pieceBaseOf } from "./piece-base.js";
 import { can, type Principal } from "./capabilities.js";
 import { resolveProject, type ProjectIndex } from "./projects.js";
 
@@ -189,6 +190,9 @@ async function makePlan(projectAbs: string, dp: DiscoveredProject, file: string)
   const asset = cls.asset;
   if ((cls.class !== "current" && cls.class !== "previous") || !asset || asset.final || asset.version == null || asset.sidecar)
     throw new FinalError(400, "not_versioned", "only a current or previous versioned file (`…_vNN`) can be approved as final");
+  const base = await pieceBaseOf(projectReal, dp, asset.piece);
+  if (base && baseOf(asset) !== base)
+    throw new FinalError(400, "foreign_base", `this file does not belong to piece ${asset.piece}: its base is '${baseOf(asset)}', the piece's is '${base}'`);
   const r = await safeResolve(projectReal, lex.rel);
   if (!r.ok) throw new FinalError(r.status, r.code === "outside_root" ? "outside_root" : r.status === 404 ? "not_found" : "invalid_path", r.reason);
   // the lexical path itself (not its realpath) must be a regular file: no symlink to some other file of the project
@@ -408,13 +412,20 @@ export interface ApproveInput {
   principal: Principal;
 }
 
+/** Responses of BL-107's idempotent re-approval (nothing written): hooks after an approval skip them. */
+const noopApprovals = new WeakSet<object>();
+
 /** Approve `file` of the project `dp` (real dir `projectAbs`). Throws FinalError. */
 export async function approveFinal(projectAbs: string, dp: DiscoveredProject, input: ApproveInput, opts: FinalOptions = {}): Promise<ApproveFinalResponse | ApproveFinalPreview> {
   const plan0 = await makePlan(projectAbs, dp, input.file);
   // BL-107: approving the version that already is this piece's final is idempotent: nothing is written
   const current = (dp.manifest?.finals?.[plan0.piece] as Record<string, FinalPointer | undefined> | undefined)?.[plan0.artifact];
   if (!input.dryRun && current && current.from === plan0.fromRel && current.file === plan0.toRel && (await lstatOrNull(path.join(plan0.projectReal, ...plan0.toRel.split("/"))))?.isFile())
-    return { piece: plan0.piece, artifact: plan0.artifact, final: current, replaced: null } satisfies ApproveFinalResponse;
+  {
+    const noop = { piece: plan0.piece, artifact: plan0.artifact, final: current, replaced: null } satisfies ApproveFinalResponse;
+    noopApprovals.add(noop); // BL-105: the route must not run its cover hook for a no-op
+    return noop;
+  }
   if (plan0.openComments > 0 && !input.acknowledgeOpen && !input.dryRun)
     throw new FinalError(409, "open_comments", `this version still has ${plan0.openComments} open comment${plan0.openComments === 1 ? "" : "s"}`, { open: plan0.openComments });
   if (input.dryRun) {
@@ -575,6 +586,8 @@ async function findFresh(projectAbs: string, dp: DiscoveredProject, file: string
 
 export interface FinalRoutesOptions extends FinalOptions {
   index: ProjectIndex | null;
+  /** BL-105: called after a real (not dry-run) approval; failures are ignored (the approval is already done) */
+  afterApprove?: (info: { abs: string; dp: DiscoveredProject; piece: string; artifact: string; from: string }) => Promise<void>;
 }
 
 const Body = z.object({
@@ -604,6 +617,9 @@ export function mountFinalRoutes(app: Express, opts: FinalRoutesOptions): void {
       const found = await resolveProject(opts.index, res, body.data.path);
       if (!found) return;
       const out = await approveFinal(found.abs, found.dp, { file: body.data.file, acknowledgeOpen: body.data.acknowledgeOpen, dryRun: body.data.dryRun, principal }, opts);
+      if (opts.afterApprove && !("dryRun" in out) && !noopApprovals.has(out) && (out.artifact === "cover-9x16" || out.artifact === "thumb-16x9" || out.artifact === "cover-4x5")) {
+        await opts.afterApprove({ abs: found.abs, dp: found.dp, piece: out.piece, artifact: out.artifact, from: out.final.from }).catch(() => undefined);
+      }
       res.json(out);
     })().catch((e) => {
       if (res.headersSent) return;

@@ -76,6 +76,8 @@ const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
   [["POST"], /^\/api\/projects\/?$/, "project.create"],
   // requests to the agent by file (EP-005 R5): write one request file; read the requests and their state
   [["POST"], /^\/api\/project\/requests\/?$/, "request.create"],
+  // the video should carry this cover (BL-105): one general comment on the piece's current video review
+  [["POST"], /^\/api\/project\/cover\/?$/, "request.create"],
   [["GET"], /^\/api\/project\/requests\/?$/, "projects.read"],
 ];
 

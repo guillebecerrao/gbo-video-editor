@@ -6,6 +6,7 @@
  * Every path that arrives is relative and goes through `safeResolve`; nothing in a response is absolute.
  */
 import { redactWarnings } from "./redact.js";
+import { baseOf, pieceBaseOf } from "./piece-base.js";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import express, { type Express, type Request, type RequestHandler, type Response } from "express";
@@ -20,6 +21,7 @@ import {
   assetReviewStem,
   legacyVersionOf,
   listShowcaseDirs,
+  layoutRank,
   locateShowcaseDir,
   mediaKindOf,
   nodeDiscoverFs,
@@ -540,7 +542,23 @@ async function detail(
 
   const unclassified: FileEntry[] = [];
   const finalsByKey = new Map<string, { entry: ScanFile }>();
+  // the same file name in two layouts (publicacion/, piece folder, flat folders): the newest layout is the one listed
+  const bestRank = new Map<string, number>();
+  const keyOf = (f: ScanFile) => `${f.cls.class}|${f.cls.asset?.name}`;
+  for (const f of scan.files) if (f.cls.asset && f.type === "file") bestRank.set(keyOf(f), Math.max(bestRank.get(keyOf(f)) ?? 0, layoutRank(f.rel, dp.layout)));
+  const bases = new Map<string, string | null>();
   for (const f of scan.files) {
+    if (f.cls.asset && f.type === "file" && layoutRank(f.rel, dp.layout) < (bestRank.get(keyOf(f)) ?? 0)) continue;
+    // a foreign `<topic>_<situation>` is not this piece's file (PROTOCOL §9.3): listed as unclassified with the reason
+    const a0 = f.cls.asset;
+    if (a0 && f.type === "file" && !a0.sidecar && (f.cls.class === "current" || f.cls.class === "previous" || f.cls.class === "final")) {
+      if (!bases.has(a0.piece)) bases.set(a0.piece, await pieceBaseOf(projectAbs, dp, a0.piece));
+      const base = bases.get(a0.piece);
+      if (base && baseOf(a0) !== base) {
+        unclassified.push(toEntry({ ...f, cls: { ...f.cls, class: "unclassified", reason: `its base '${baseOf(a0)}' is not this piece's ('${base}')` } }, registry, projectAbs));
+        continue;
+      }
+    }
     const cls: AssetClass = f.cls.class;
     const asset = f.cls.asset;
     if (cls === "unclassified") {

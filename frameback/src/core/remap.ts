@@ -207,6 +207,14 @@ function remapByTime(oldTl: Timeline | null | undefined, newTl: Timeline | null 
   // anchored only to the script and not carried by target: nothing to move in time
   if (!from) return { anchor: { ...anchor }, remap: { method: "identity", status: "exact" } };
   const res = mapSpan(oldTl, newTl, from, anchor.source ?? null);
+  // BL-105: sidecar times are FILE times, cover frames included. Through source time the cut items already sit after the
+  // cover, but a plain identity map must still account for a different number of cover frames (none -> 1, 1 -> none).
+  if (res.method === "identity" && fps && fps > 0) {
+    const shift = ((newTl?.coverFrames ?? 0) - (oldTl?.coverFrames ?? 0)) / fps;
+    if (shift !== 0) {
+      res.time = { start: Math.max(0, r3(res.time.start + shift)), ...(res.time.end != null ? { end: Math.max(0, r3(res.time.end + shift)) } : {}) };
+    }
+  }
   const next: Anchor = { ...anchor, time: res.time.end != null ? { start: res.time.start, end: res.time.end } : { start: res.time.start } };
   const moved = Math.abs(res.time.start - from.start) > EPS;
 

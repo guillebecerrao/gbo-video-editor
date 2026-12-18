@@ -647,6 +647,26 @@ export interface PackageElement {
   variants?: string[];
   /** the chosen variant of the current version's review */
   chosen?: string | null;
+  /** BL-105: cover / thumb: the full stem of the chosen variant (`…_cover-9x16_b_v03`), the one the video should carry */
+  chosenStem?: string | null;
+  /**
+   * BL-105: video only. The cover this piece's current video carries (`carries`: stem declared in its timeline sidecar,
+   * `coverFrames` frames at the start), the cover the human wants on it (`wanted`: the chosen one of the current round)
+   * and the pending change (an open cover comment on the video's review: `{basedOn}`, null basedOn = "no cover").
+   */
+  cover?: {
+    /** the cover that fits this video's displayed aspect ratio (9:16 / 16:9 / 4:5); null = no cover suggested for its ratio */
+    artifact: "cover-9x16" | "thumb-16x9" | "cover-4x5" | null;
+    size: { width: number; height: number } | null;
+    carries: string | null;
+    coverFrames: number;
+    wanted: string | null;
+    pending: { basedOn: string | null; commentId: string } | null;
+    /** a change made while the review was sent / processing: it goes into the next round (`.frameback/cover-pending.json`) */
+    queued: { basedOn: string | null } | null;
+    /** why a queued change is not applied: the queue file could not be read, or the change was dropped (ratio changed, file gone) */
+    queuedProblem: string | null;
+  };
   /** versioned file "Approve as final" (POST /api/project/final) would take: the chosen variant, a lone variant, the current post/video */
   approve?: string | null;
   /** the viewer of this element: the current version's file (open-review accepts it) and its registered review, if any */
@@ -668,6 +688,8 @@ export interface PiecePackage {
   label?: string;
   platforms?: string[];
   elements: PackageElement[];
+  /** the same file in two layouts (the newest layout is used), notes for the owner; absent = none */
+  warnings?: string[];
   zip: {
     /** download name: `<topic>_<situation>_<piece>_package.zip` */
     name: string;
