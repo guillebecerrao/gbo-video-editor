@@ -10,23 +10,30 @@ import { coverInvitation, coverLabel, pendingCover, queuedInvitation } from "../
 import { useFrame } from "./AppShell";
 
 /** A cover change queued while this review is sent / processing (it goes into the next round). */
-function useQueued(state: Review["state"]): { basedOn: string | null } | null {
+function useQueued(state: Review["state"]): { queued: { basedOn: string | null } | null; problem: string | null } {
   const frame = useFrame();
   const [queued, setQueued] = useState<{ basedOn: string | null } | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
   const path = frame?.project?.path;
   const piece = frame?.piece;
   useEffect(() => {
-    if (!path || !piece || state === "reviewing") return setQueued(null);
+    if (!path || !piece || state === "reviewing") return (setQueued(null), setProblem(null));
     let live = true;
-    api.publishPackage(path, piece).then((r) => live && setQueued(r.pieces[0]?.elements.find((e) => e.key === "video")?.cover?.queued ?? null), () => undefined);
+    api.publishPackage(path, piece).then((r) => {
+      if (!live) return;
+      const cover = r.pieces[0]?.elements.find((e) => e.key === "video")?.cover;
+      setQueued(cover?.queued ?? null);
+      setProblem(cover?.queuedProblem ?? null);
+    }, () => undefined);
     return () => { live = false; };
   }, [path, piece, state]);
-  return queued;
+  return { queued, problem };
 }
 
 export function CoverBanner({ carries, reviewState, comments, canProcess, onProcess }: { carries: string | null; reviewState: Review["state"]; comments: Comment[]; canProcess: boolean; onProcess: () => void }) {
   const pending = pendingCover(comments);
-  const queued = useQueued(reviewState);
+  const { queued, problem } = useQueued(reviewState);
+  if (!pending && problem) return <div className="banner warn" role="alert" data-cover-banner="problem"><span>{problem}</span></div>;
   if (!pending && queued)
     return <div className="banner info" role="status" data-cover-banner="queued"><span><strong>{queuedInvitation(queued.basedOn)}</strong></span></div>;
   if (!pending && !carries) return null;

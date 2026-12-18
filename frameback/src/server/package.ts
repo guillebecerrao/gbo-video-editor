@@ -56,7 +56,7 @@ import {
   type Review,
 } from "../core/index.js";
 import { can } from "./capabilities.js";
-import { coverArtifactForSize, openCoverComment, readCarriedCover, readPendingCovers } from "./cover-state.js";
+import { coverArtifactForSize, openCoverComment, readCarriedCover, readPendingState } from "./cover-state.js";
 import { contentDisposition, openedInside } from "./files.js";
 import { principalOf, resolveProject, sendError, type ProjectIndex } from "./projects.js";
 import type { Registry } from "./registry.js";
@@ -522,7 +522,9 @@ export async function scanPiece(projectReal: string, dp: DiscoveredProject, meta
       const open = openCoverComment(await listComments(vdir).catch(() => []), artifact);
       if (open) pending = { basedOn: (open.request as { basedOn: string | null }).basedOn, commentId: open.id };
     }
-    const queued = (await readPendingCovers(projectReal))[piece] ?? null;
+    const { pending: queuedAll, problem } = await readPendingState(projectReal);
+    const queuedEntry = queuedAll[piece] ?? null;
+    const queued = queuedEntry && !queuedEntry.dropped ? queuedEntry : null;
     video.cover = {
       artifact,
       size,
@@ -531,6 +533,7 @@ export async function scanPiece(projectReal: string, dp: DiscoveredProject, meta
       wanted: artifact ? elements.find((e) => e.key === artifact)?.chosenStem ?? null : null,
       pending,
       queued: queued && queued.artifact === artifact ? { basedOn: queued.basedOn } : null,
+      queuedProblem: problem ?? (queuedEntry?.dropped ? `The queued cover change was dropped (${queuedEntry.dropped}); choose the cover again.` : null),
     };
   }
 

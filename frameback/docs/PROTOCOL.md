@@ -391,7 +391,7 @@ re-pointed to the new item at the mapped time (same track and type), or dropped.
 as always. When the remap goes through source time the cut items already sit after the cover and nothing extra is applied.
 When it is `identity` (no cuts with source info) and the two timelines declare a different `coverFrames` (none → 1, 1 → none, 1 → 3),
 the anchor `time` is shifted by `(new.coverFrames − old.coverFrames) / fps` (fps of the new video; no shift without it; never
-below 0) so the comment keeps pointing at the same content.
+below 0) so the comment keeps pointing at the same content. When the cuts carry source time, the shift is **already absorbed by the source-time mapping** (sidecars are in file time), so it is never applied twice.
 
 ## 8. Script sidecar — `<video stem>.script.json` (optional)
 
@@ -1324,7 +1324,7 @@ stem includes version and letter and stays valid after the file is copied to `fi
 (the video card) and on the video's review (a banner), and never writes it.
 
 **How a cover change reaches the agent.** Accepting a cover (★ choose a variant by the owner or local client, or *Approve as
-final* on a `cover-9x16` / `thumb-16x9`) or choosing "No cover" records **one general comment** (§3.1) on the piece's
+final* on a `cover-9x16` / `cover-4x5` / `thumb-16x9`) or choosing "No cover" records **one general comment** (§3.1) on the piece's
 **current video review** (the highest `_vNN` video in `entregas/<piece>/`; its review is opened if it has none; `request.artifact` is the one that fits its ratio):
 
 ```jsonc
@@ -1334,9 +1334,9 @@ final* on a `cover-9x16` / `thumb-16x9`) or choosing "No cover" records **one ge
 // "no cover" is a valid option:  "request": { "kind": "cover", "artifact": "cover-9x16", "basedOn": null }
 ```
 
-- `kind: "cover"`: `basedOn` = the **full stem** of a `cover-9x16` / `thumb-16x9` file of that piece (it must exist in
+- `kind: "cover"`: `basedOn` = the **full stem** of a `cover-9x16` / `cover-4x5` / `thumb-16x9` file of that piece (it must exist in
   `publicacion/<artifact>/` or `anteriores/publicacion/<artifact>/`, or the old layout: `400 invalid_cover`), or `null` = remove the cover.
-  `artifact` (`cover-9x16` | `thumb-16x9` | `cover-4x5`) is filled in by Frameback (`validateCommentRequest`: only in a video review).
+  `artifact` (`cover-9x16` | `thumb-16x9` | `cover-4x5`) is filled in by Frameback and is **always the one that matches the current video's aspect ratio** (`validateCommentRequest`: only in a video review).
 - It appears like any comment: `comment.created` / `comment.updated` events (`data.request`), `watch` (text `request(cover use <stem>)`,
   `request(cover none)`), `list --json`, `show --json`, the export and MCP (`requestText`). **It is what makes Process review available**,
   also on a version approved as final (BL-100): the human still presses *Process review*; **Frameback never starts a render**.
@@ -1347,12 +1347,18 @@ final* on a `cover-9x16` / `thumb-16x9`) or choosing "No cover" records **one ge
   next round"* (`PackageElement.cover.queued`). When the piece's **current video review opens** (the next version) or **returns to
   `reviewing`** (reopen), Frameback posts the single cover comment there automatically and clears the queue; a version whose sidecar
   already carries that cover (or none, for `null`) only clears it; a change that no longer fits (file gone, other ratio) is dropped.
-  This only adds a comment: it never generates or sends anything.
+  This only adds a comment: it never generates or sends anything. A dropped change is **not silent**: the entry is kept with a
+  `dropped` reason and Publish / the video review say *"The queued cover change was dropped (…); choose the cover again."*
+  (`PackageElement.cover.queuedProblem`); a new choice replaces it. The same field reports an unreadable queue file (corrupt, over
+  64 KB, not a regular file): *"a pending cover change could not be read; choose the cover again"*, and the server logs it once.
+- **No-op rule.** If the video **already carries** what is asked (its sidecar `cover` equals `basedOn`; `null` = no cover), nothing is recorded:
+  `result: "unchanged"`, no comment (an open comment that asked for something else is withdrawn, a queued change is cleared), and the
+  idempotent re-approval of an already-final file (§9.9) never runs the cover hook.
 - At most **one open cover comment per video review**: choosing another cover updates it in place (`revision` + 1, `comment.updated`);
   the same cover again changes nothing. Once resolved, a new choice makes a new comment. Carry-over (§7) carries it like any open comment.
 - Only an **owner or local client** records it: `POST /api/project/cover {path, piece, basedOn}` (`basedOn: null` = none; capability
   `request.create`) → `{result: "created" | "updated" | "unchanged", commentId, rid}`; errors `{error, code}`: `400 invalid_cover`,
-  `409 no_video` (no current video yet), `409 no_cover_for_ratio`, `409 review_closed` (a newer version exists), `409 template_required`; a
+  `409 no_video` (no current video yet), `409 no_cover_for_ratio`, `409 review_closed` (a newer version exists), `409 template_required`, `400 invalid_piece` (the piece must be `reel|yt|feed` or `<format>-<N>-<slug>`; the input is never echoed), `403 frameback_dir_unsafe` (`.frameback` is not a plain folder: nothing is written); a
   *delivered* review with nothing newer is reopened, like "add more feedback" (a sent / processing one is queued, above). A `--share` reviewer link
   gets `403` there, `403` when creating a comment with `request.kind: "cover"`, and `403` when editing, resolving or deleting one; a
   reviewer's own choice of a variant (§10.5) is a signal only and never records the cover.

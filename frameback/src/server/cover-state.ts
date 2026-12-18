@@ -50,39 +50,78 @@ export interface PendingCover {
   basedOn: string | null;
   artifact: CoverArtifactName;
   at: string;
+  /** set when the change could no longer be applied (file gone, other ratio): kept so the UI can say so, never retried */
+  dropped?: string;
 }
 export const COVER_PENDING_FILE = "cover-pending.json";
 const FRAMEBACK = ".frameback";
+const MAX_PENDING_BYTES = 64 * 1024;
 const queue = new Map<string, Promise<unknown>>();
 
-const pendingPath = (projectReal: string) => path.join(projectReal, FRAMEBACK, COVER_PENDING_FILE);
+/** The queue cannot be written (a `.frameback` that is not a plain folder). Typed so routes answer 4xx, not 500. */
+export class PendingStoreError extends Error {
+  readonly status = 403;
+  readonly code = "frameback_dir_unsafe";
+}
 
-export async function readPendingCovers(projectReal: string): Promise<Record<string, PendingCover>> {
-  try {
-    const dir = await fsp.lstat(path.join(projectReal, FRAMEBACK));
-    if (!dir.isDirectory() || dir.isSymbolicLink()) return {};
-    const st = await fsp.lstat(pendingPath(projectReal));
-    if (!st.isFile() || st.isSymbolicLink() || st.size > 64 * 1024) return {};
-    const raw = JSON.parse(await fsp.readFile(pendingPath(projectReal), "utf8")) as Record<string, PendingCover>;
-    const out: Record<string, PendingCover> = {};
-    for (const [piece, v] of Object.entries(raw)) {
-      if (/^[a-z0-9-]{1,80}$/.test(piece) && v && typeof v === "object" && (v.basedOn === null || typeof v.basedOn === "string") && (COVER_ARTIFACTS as readonly string[]).includes(v.artifact)) out[piece] = { basedOn: v.basedOn, artifact: v.artifact, at: String(v.at ?? "") };
+const pendingPath = (projectReal: string) => path.join(projectReal, FRAMEBACK, COVER_PENDING_FILE);
+const warned = new Set<string>();
+
+export interface PendingRead {
+  pending: Record<string, PendingCover>;
+  /** why the file could not be read (a queued change may have been lost); null = fine or absent */
+  problem: string | null;
+}
+
+/** Reads the queue. A file that exists but cannot be read is reported in `problem` (and logged once), never thrown. */
+export async function readPendingState(projectReal: string): Promise<PendingRead> {
+  const bad = (problem: string): PendingRead => {
+    const key = `${projectReal}|${problem}`;
+    if (!warned.has(key)) {
+      warned.add(key);
+      console.warn(`[frameback] a project's ${FRAMEBACK}/${COVER_PENDING_FILE} could not be read (${problem}); a queued cover change may be lost`);
     }
-    return out;
+    return { pending: {}, problem: "a pending cover change could not be read; choose the cover again" };
+  };
+  try {
+    const dir = await fsp.lstat(path.join(projectReal, FRAMEBACK)).catch((e: NodeJS.ErrnoException) => (e.code === "ENOENT" ? null : Promise.reject(e)));
+    if (!dir) return { pending: {}, problem: null };
+    if (!dir.isDirectory() || dir.isSymbolicLink()) return bad("the folder is not a plain folder");
+    const st = await fsp.lstat(pendingPath(projectReal)).catch((e: NodeJS.ErrnoException) => (e.code === "ENOENT" ? null : Promise.reject(e)));
+    if (!st) return { pending: {}, problem: null };
+    if (!st.isFile() || st.isSymbolicLink()) return bad("not a regular file");
+    if (st.size > MAX_PENDING_BYTES) return bad("larger than 64 KB");
+    let raw: unknown;
+    try {
+      raw = JSON.parse(await fsp.readFile(pendingPath(projectReal), "utf8"));
+    } catch {
+      return bad("not valid JSON");
+    }
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return bad("not an object");
+    const out: Record<string, PendingCover> = {};
+    for (const [piece, v] of Object.entries(raw as Record<string, PendingCover>)) {
+      if (/^[a-z0-9-]{1,80}$/.test(piece) && v && typeof v === "object" && (v.basedOn === null || typeof v.basedOn === "string") && (COVER_ARTIFACTS as readonly string[]).includes(v.artifact))
+        out[piece] = { basedOn: v.basedOn, artifact: v.artifact, at: String(v.at ?? ""), ...(typeof v.dropped === "string" ? { dropped: v.dropped.slice(0, 200) } : {}) };
+    }
+    return { pending: out, problem: null };
   } catch {
-    return {};
+    return bad("unreadable");
   }
 }
 
-/** Sets (or, with null, clears) the queued change of a piece. Serialized per project; atomic write. */
+export async function readPendingCovers(projectReal: string): Promise<Record<string, PendingCover>> {
+  return (await readPendingState(projectReal)).pending;
+}
+
+/** Sets (or, with null, clears) the queued change of a piece. Serialized per project; atomic write. Throws `PendingStoreError`. */
 export function setPendingCover(projectReal: string, piece: string, value: PendingCover | null): Promise<void> {
   const run = (queue.get(projectReal) ?? Promise.resolve()).catch(() => undefined).then(async () => {
+    const dir = path.join(projectReal, FRAMEBACK);
+    const st = await fsp.lstat(dir).catch(() => null);
+    if (st && (st.isSymbolicLink() || !st.isDirectory())) throw new PendingStoreError("the project's .frameback is not a plain folder: nothing was written");
     const all = await readPendingCovers(projectReal);
     if (value) all[piece] = value;
     else delete all[piece];
-    const dir = path.join(projectReal, FRAMEBACK);
-    const st = await fsp.lstat(dir).catch(() => null);
-    if (st && (st.isSymbolicLink() || !st.isDirectory())) throw new Error(".frameback is not a plain folder");
     if (!st) await fsp.mkdir(dir).catch((e: NodeJS.ErrnoException) => (e.code === "EEXIST" ? undefined : Promise.reject(e)));
     const tmp = `${pendingPath(projectReal)}.${process.pid}.${Date.now()}.tmp`;
     await fsp.writeFile(tmp, JSON.stringify(all, null, 2), { flag: "wx" });

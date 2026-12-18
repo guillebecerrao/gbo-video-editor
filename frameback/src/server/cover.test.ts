@@ -134,13 +134,14 @@ describe("POST /api/project/cover (owner, local)", () => {
     expect(list[0].request).toMatchObject({ basedOn: STEM_A });
     expect(list[0].human.revision).toBe(2);
 
-    // "no cover" is a valid option
+    // "no cover" is a valid option (the video carries a cover, so removing it is a change)
+    await fs.writeFile(P(`${D}/ia_charla_${PIECE}_v02.timeline.json`), JSON.stringify({ schemaVersion: 1, tracks: [], cover: `ia_charla_${PIECE}_cover-9x16_a_v01`, coverFrames: 1 }));
     expect((await owner("/api/project/cover", "POST", coverPost(null))).json.result).toBe("updated");
     expect((await commentsOf(rid)).find((c) => c.request?.kind === "cover")!.request).toMatchObject({ kind: "cover", basedOn: null });
 
     // it never generates anything: no file appeared next to the video (only the review dir the comment lives in)
     const after = await fs.readdir(P(D));
-    expect(after.filter((n) => !before.includes(n))).toEqual([]);
+    expect(after.filter((n) => !before.includes(n) && !n.endsWith(".timeline.json"))).toEqual([]); // (the sidecar is the test's own)
   });
 
   it("the package says what the video carries (timeline sidecar `cover` / `coverFrames`), what is wanted and what is pending", async () => {
@@ -265,6 +266,7 @@ describe("queued cover change", () => {
   });
   it("'No cover' queues the same way", async () => {
     const rid = await videoRid();
+    await fs.writeFile(P(`${D}/ia_charla_${PIECE}_v02.timeline.json`), JSON.stringify({ schemaVersion: 1, tracks: [], cover: STEM_A, coverFrames: 1 }));
     await owner(`/api/reviews/${rid}/submit`, "POST");
     expect((await owner("/api/project/cover", "POST", coverPost(null))).json.result).toBe("queued");
     makeVideo(P(V03), 180, 320);
@@ -351,5 +353,103 @@ describe("a reviewer link cannot set the cover or mark a pending change", () => 
   });
   it("no key: 401", async () => {
     expect((await raw(s.port, "/api/project/cover", { Host: TS_NAME }, "POST", coverPost(STEM_B))).status).toBe(401);
+  });
+});
+
+// ---- security review rework (D1-D4)
+describe("D1 · a cover the video already carries is no change", () => {
+  const carry = (cover: string | null) => fs.writeFile(P(`${D}/ia_charla_${PIECE}_v02.timeline.json`), JSON.stringify({ schemaVersion: 1, tracks: [], ...(cover ? { cover } : {}), coverFrames: 1 }));
+  it("record: unchanged, no comment, Process review stays off", async () => {
+    await carry(STEM_B);
+    const rid = await videoRid();
+    const r = await owner("/api/project/cover", "POST", coverPost(STEM_B));
+    expect(r.json).toMatchObject({ result: "unchanged", commentId: null });
+    expect((await commentsOf(rid)).filter((c) => c.request?.kind === "cover")).toHaveLength(0);
+    // no cover asked and none carried: also nothing
+    await carry(null);
+    expect((await owner("/api/project/cover", "POST", coverPost(null))).json.result).toBe("unchanged");
+  });
+  it("Approve as final of the carried cover records nothing, also when approved again (BL-107 no-op)", async () => {
+    await carry(STEM_B);
+    const rid = await videoRid();
+    const approve = () => owner("/api/project/final", "POST", { path: PROJECT, file: `${D}/ia_charla_${PIECE}_cover-9x16_b_v02.jpg`, acknowledgeOpen: true });
+    expect((await approve()).status).toBe(200);
+    expect((await approve()).status).toBe(200); // idempotent no-op
+    expect((await commentsOf(rid)).filter((c) => c.request?.kind === "cover")).toHaveLength(0);
+  });
+  it("a no-op re-approval of a DIFFERENT cover than the carried one does not add a second comment after resolving the first", async () => {
+    await carry(`ia_charla_${PIECE}_cover-9x16_a_v01`);
+    const rid = await videoRid();
+    const approve = () => owner("/api/project/final", "POST", { path: PROJECT, file: `${D}/ia_charla_${PIECE}_cover-9x16_b_v02.jpg`, acknowledgeOpen: true });
+    await approve();
+    const first = (await commentsOf(rid)).filter((c) => c.request?.kind === "cover");
+    expect(first).toHaveLength(1);
+    await owner(`/api/reviews/${rid}/comments/${first[0].id}/status`, "POST", { status: "resolved_by_human" });
+    await approve(); // BL-107: idempotent, writes nothing -> the hook must not run
+    expect((await commentsOf(rid)).filter((c) => c.request?.kind === "cover" && c.human.status === "open")).toHaveLength(0);
+  });
+  it("going back to what the video carries withdraws the open comment", async () => {
+    await carry(`ia_charla_${PIECE}_cover-9x16_a_v01`);
+    const rid = await videoRid();
+    await owner("/api/project/cover", "POST", coverPost(STEM_B));
+    expect((await commentsOf(rid)).filter((c) => c.request?.kind === "cover")).toHaveLength(1);
+    await carry(STEM_B); // the agent rendered it... then the owner picks the carried one again: nothing to do
+    expect((await owner("/api/project/cover", "POST", coverPost(STEM_B))).json.result).toBe("unchanged");
+    expect((await commentsOf(rid)).filter((c) => c.request?.kind === "cover")).toHaveLength(0);
+  });
+});
+
+describe("D2 / D3 / D4 · the queue file and the piece name", () => {
+  const FB = () => P(".frameback");
+  async function queueOne() {
+    const rid = await videoRid();
+    await owner(`/api/reviews/${rid}/submit`, "POST");
+    return rid;
+  }
+  it("D2: a .frameback symlink answers a typed 4xx and writes nothing outside the project", async () => {
+    const outside = path.join(tmp, `outside-${Math.random().toString(36).slice(2)}`);
+    await fs.mkdir(outside);
+    await fs.rm(FB(), { recursive: true, force: true });
+    await fs.symlink(outside, FB());
+    await queueOne();
+    const r = await owner("/api/project/cover", "POST", coverPost(STEM_B));
+    expect(r.status).toBe(403);
+    expect(r.json.code).toBe("frameback_dir_unsafe");
+    expect(await fs.readdir(outside)).toEqual([]);
+    expect(r.body).not.toContain(tmp);
+  });
+  it("D3: a corrupt, oversized or non-regular queue file is reported, never silent, never a crash", async () => {
+    await fs.mkdir(FB(), { recursive: true });
+    for (const content of ["{not json", JSON.stringify({ x: "y".repeat(70 * 1024) }), "[1,2]"]) {
+      await fs.writeFile(path.join(FB(), "cover-pending.json"), content);
+      const p = await pkg();
+      expect(p.elements.find((e: { key: string }) => e.key === "video").cover.queuedProblem, content.slice(0, 12)).toMatch(/could not be read.*choose the cover again/);
+    }
+    // choosing again while it is sent rewrites a healthy file
+    await queueOne();
+    expect((await owner("/api/project/cover", "POST", coverPost(STEM_B))).json.result).toBe("queued");
+    expect((await pkg()).elements.find((e: { key: string }) => e.key === "video").cover).toMatchObject({ queuedProblem: null, queued: { basedOn: STEM_B } });
+  });
+  it("a queued change dropped because the ratio changed is shown, not silently lost", async () => {
+    const rid = await queueOne();
+    await owner("/api/project/cover", "POST", coverPost(STEM_B));
+    // v03 comes out 16:9: the queued 9:16 cover no longer fits
+    const V03 = `${D}/ia_charla_${PIECE}_v03.mp4`;
+    makeVideo(P(V03), 320, 180);
+    const open = await owner("/api/project/open-review", "POST", { path: PROJECT, file: V03 });
+    expect((await commentsOf(open.json.rid)).filter((c) => c.request?.kind === "cover")).toHaveLength(0);
+    void rid;
+    const cover = (await pkg()).elements.find((e: { key: string }) => e.key === "video").cover;
+    expect(cover.queued).toBeNull();
+    expect(cover.queuedProblem).toMatch(/dropped.*choose the cover again/);
+  });
+  it("D4: an invalid piece is a 400 invalid_piece that does not echo the input", async () => {
+    for (const piece of ["../../etc", "<script>alert(1)</script>", "reel/../x", "x".repeat(300), "", "Reel"]) {
+      const r = await owner("/api/project/cover", "POST", { path: PROJECT, piece, basedOn: STEM_B });
+      expect(r.status, piece).toBe(400);
+      expect(r.json.code).toBe("invalid_piece");
+      expect(r.body).not.toContain("script");
+      expect(r.body).not.toContain("etc");
+    }
   });
 });

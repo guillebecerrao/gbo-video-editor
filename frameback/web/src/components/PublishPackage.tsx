@@ -252,6 +252,7 @@ function VideoCover({ projectPath, pkg, cover, review, onChanged }: { projectPat
   return (
     <div className="pp-cover" data-video-cover>
       <p className="small">Cover this video carries: <strong>{coverLabel(cover.carries)}</strong>{cover.carries ? ` · ${cover.coverFrames} frame${cover.coverFrames === 1 ? "" : "s"}` : ""}</p>
+      {cover.queuedProblem && <p className="pp-error" role="alert">{cover.queuedProblem}</p>}
       {cover.queued ? (
         <div className="pp-cover-invite" role="status"><strong>{queuedInvitation(cover.queued.basedOn)}</strong></div>
       ) : cover.pending ? (

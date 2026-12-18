@@ -664,6 +664,8 @@ export interface PackageElement {
     pending: { basedOn: string | null; commentId: string } | null;
     /** a change made while the review was sent / processing: it goes into the next round (`.frameback/cover-pending.json`) */
     queued: { basedOn: string | null } | null;
+    /** why a queued change is not applied: the queue file could not be read, or the change was dropped (ratio changed, file gone) */
+    queuedProblem: string | null;
   };
   /** versioned file "Approve as final" (POST /api/project/final) would take: the chosen variant, a lone variant, the current post/video */
   approve?: string | null;

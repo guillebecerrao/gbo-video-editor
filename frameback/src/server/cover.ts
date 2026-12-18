@@ -13,6 +13,7 @@ import express, { type Express, type Request, type Response } from "express";
 import { z } from "zod";
 import {
   COVER_ARTIFACTS,
+  PIECE_RE,
   classify,
   createComment,
   listComments,
@@ -20,13 +21,14 @@ import {
   pieceDirs,
   readReview,
   reopenReview,
+  setHumanStatus,
   updateCommentHuman,
   type Comment,
   type CommentRequest,
   type DiscoveredProject,
 } from "../core/index.js";
 import { can } from "./capabilities.js";
-import { coverArtifactForSize, openCoverComment, readCarriedCover, readPendingCovers, setPendingCover } from "./cover-state.js";
+import { PendingStoreError, coverArtifactForSize, openCoverComment, readCarriedCover, readPendingCovers, setPendingCover as setPending } from "./cover-state.js";
 export { coverArtifactForSize, openCoverComment, readCarriedCover } from "./cover-state.js";
 import { checkAssetPointers } from "./requests.js";
 import { principalOf, resolveProject, sendError, type ProjectIndex } from "./projects.js";
@@ -77,6 +79,16 @@ export interface CoverContext {
   dp: DiscoveredProject;
 }
 
+/** `setPendingCover` with the typed 4xx instead of a 500 when `.frameback` is not a plain folder. */
+async function setPendingCover(...args: Parameters<typeof setPending>): ReturnType<typeof setPending> {
+  try {
+    await setPending(...args);
+  } catch (e) {
+    if (e instanceof PendingStoreError) throw new CoverError(e.status, e.code, e.message);
+    throw e;
+  }
+}
+
 const bodyOf = (basedOn: string | null) =>
   basedOn
     ? `Use ${basedOn} as this video's cover: one frame at the start of the video and the cover art of the MP4.`
@@ -94,6 +106,7 @@ const bodyOf = (basedOn: string | null) =>
  * It never starts anything: the human still presses Process review.
  */
 export async function recordCoverChange(ctx: CoverContext, piece: string, basedOn: string | null): Promise<CoverChange> {
+  if (!PIECE_RE.test(piece)) throw new CoverError(400, "invalid_piece", "invalid piece");
   const video = await currentVideoOf(ctx.projectReal, ctx.dp, piece);
   if (!video) throw new CoverError(409, "no_video", `${piece} has no current video yet: the cover is applied when the agent renders one`);
   const { entry } = await ctx.registry.register(video.abs);
@@ -112,6 +125,15 @@ export async function recordCoverChange(ctx: CoverContext, piece: string, basedO
   const why = await checkAssetPointers(ctx.projectReal, ctx.dp, piece, request, "request");
   if (why) throw new CoverError(400, "invalid_cover", why);
 
+  // D1: the video already carries what is asked (null = no cover): nothing to regenerate. An open comment that asked for
+  // something else is withdrawn (the owner went back to what the video has); a queued change is cleared.
+  const carried = await readCarriedCover(video.abs);
+  if ((carried?.cover ?? null) === basedOn) {
+    const stale = openCoverComment(await listComments(entry.reviewDir), artifact);
+    if (stale && review.state === "reviewing") await setHumanStatus(entry.reviewDir, stale.id, "deleted");
+    await setPendingCover(ctx.projectReal, piece, null).catch(() => undefined);
+    return { result: "unchanged", commentId: null, rid: entry.rid };
+  }
   if (review.state === "submitted" || review.state === "processing") {
     await setPendingCover(ctx.projectReal, piece, { basedOn, artifact, at: new Date().toISOString() });
     return { result: "queued", commentId: null, rid: entry.rid };
@@ -155,7 +177,7 @@ export async function applyQueuedCover(ctx: CoverContext, piece: string): Promis
   applying.add(key);
   try {
     const pend = (await readPendingCovers(ctx.projectReal))[piece];
-    if (!pend) return null;
+    if (!pend || pend.dropped) return null;
     const video = await currentVideoOf(ctx.projectReal, ctx.dp, piece);
     if (!video) return null;
     const carried = await readCarriedCover(video.abs);
@@ -169,7 +191,9 @@ export async function applyQueuedCover(ctx: CoverContext, piece: string): Promis
       return await recordCoverChange(ctx, piece, pend.basedOn);
     } catch (e) {
       // a change that can no longer be applied (file gone, other ratio) is dropped; a transient problem keeps it queued
-      if (e instanceof CoverError && (e.code === "invalid_cover" || e.code === "no_cover_for_ratio")) await setPendingCover(ctx.projectReal, piece, null);
+      // kept (marked) so the UI can tell the owner instead of the change vanishing; a new choice replaces it
+      if (e instanceof CoverError && (e.code === "invalid_cover" || e.code === "no_cover_for_ratio"))
+        await setPendingCover(ctx.projectReal, piece, { ...pend, dropped: e.code === "no_cover_for_ratio" ? "the video's aspect ratio changed" : e.message.slice(0, 160) }).catch(() => undefined);
       return null;
     }
   } catch {
@@ -184,7 +208,7 @@ export interface CoverRoutesOptions {
   registry: Registry;
 }
 
-const Body = z.object({ path: z.string().min(1).max(4096), piece: z.string().min(1).max(80), basedOn: z.string().min(2).max(200).nullable() }).strict();
+const Body = z.object({ path: z.string().min(1).max(4096), piece: z.string().max(80).regex(PIECE_RE, "invalid piece"), basedOn: z.string().min(2).max(200).nullable() }).strict();
 
 const sendCoverError = (res: Response, e: CoverError) => sendError(res, e.status, e.code, e.message);
 
@@ -196,7 +220,12 @@ export function mountCoverRoutes(app: Express, opts: CoverRoutesOptions): void {
     if (!can(principalOf(req, res), "request.create")) return sendError(res, 403, "forbidden", "not available for this access");
     void (async () => {
       const body = Body.safeParse(req.body);
-      if (!body.success) return sendError(res, 400, "invalid_request", `${body.error.issues[0]?.path.join(".") || "body"}: ${body.error.issues[0]?.message ?? "invalid"}`);
+      if (!body.success) {
+        const issue = body.error.issues[0];
+        // never echo the raw input back
+        if (issue?.path[0] === "piece") return sendError(res, 400, "invalid_piece", "invalid piece");
+        return sendError(res, 400, "invalid_request", `${issue?.path.join(".") || "body"}: ${issue?.message ?? "invalid"}`);
+      }
       const found = await resolveProject(opts.index, res, body.data.path);
       if (!found) return;
       if (found.dp.template !== "v1") return sendError(res, 409, "template_required", "Adopt the template first: covers are tied to a piece of a project with proyecto.json");

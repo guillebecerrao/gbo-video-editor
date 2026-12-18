@@ -405,7 +405,7 @@ export const CommentRequest = z.discriminatedUnion("kind", [
   /**
    * BL-105: "this video should carry this cover" (PROTOCOL §10.10). A general comment on the piece's CURRENT VIDEO review.
    * `basedOn` is the full stem of the chosen/approved cover file (`…_cover-9x16_b_v03`), or null = "no cover". `artifact`
-   * (cover-9x16 | thumb-16x9) is filled in by Frameback. Frameback never renders: gbo-video does, when the round is processed.
+   * (cover-9x16 | thumb-16x9 | cover-4x5: the one that fits the current video's aspect ratio) is filled in by Frameback. Frameback never renders: gbo-video does, when the round is processed.
    */
   z.object({
     kind: z.literal("cover"),
