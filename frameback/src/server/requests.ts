@@ -33,6 +33,7 @@ import {
   ASSET_REQUEST_KINDS,
   CommentRequest,
   PIECE_RE,
+  pieceDirs,
   validateCommentRequest,
   checkRelPath,
   safeResolve,
@@ -190,6 +191,107 @@ export function parseStatus(src: string): { state: AgentRequestState; stateAt: s
 function assetOf(v: unknown): CommentRequest | null {
   const p = CommentRequest.safeParse(v);
   return p.success ? p.data : null;
+}
+
+/** `<dir>` (project-relative) as an existing plain folder, or false. Never follows a symlink. */
+async function isPlainDir(projectReal: string, rel: string): Promise<boolean> {
+  try {
+    return (await plainDir(projectReal, rel, false)) !== null;
+  } catch {
+    return false;
+  }
+}
+
+const STEM_EXTS = ["jpg", "jpeg", "png", "webp", "md"] as const;
+
+/**
+ * BL-101: the identifiers an asset request carries must point at real things of THIS piece: `basedOn` (a full stem)
+ * is a file of the piece (deliveries or previous versions, an image or the post text) of the request's artifact, and
+ * `reviewId` is a review folder of the piece. `how` = "request": a request file (a lone variant letter means nothing
+ * there); "comment": inside a review (a letter is checked by `validateCommentRequest` against its variants).
+ * Returns the problem, or null.
+ */
+export async function checkAssetPointers(projectReal: string, dp: DiscoveredProject, piece: string, a: CommentRequest, how: "request" | "comment"): Promise<string | null> {
+  const dirs = pieceDirs(dp.layout, piece);
+  const roots = [dirs.deliveries, dirs.previous];
+  const basedOn = a.kind === "generate" ? null : a.basedOn ?? null;
+  if (basedOn != null && (how === "request" || basedOn.length > 1)) {
+    if (basedOn.length < 2) return "basedOn: name the full file stem, not a variant letter";
+    const art = a.artifact ?? "";
+    if (!basedOn.includes(`_${piece}_`) || !basedOn.includes(`_${art}_`)) return `basedOn: "${basedOn.slice(0, 80)}" is not a ${art} file of ${piece}`;
+    let found = false;
+    for (const d of roots) {
+      if (!(await isPlainDir(projectReal, d))) continue;
+      for (const ext of STEM_EXTS) {
+        const st = await fsp.lstat(path.join(projectReal, d, `${basedOn}.${ext}`)).catch(() => null);
+        if (st && st.isFile() && !st.isSymbolicLink()) found = true;
+      }
+    }
+    if (!found) return `basedOn: "${basedOn.slice(0, 80)}" does not exist in this piece`;
+  }
+  if (a.reviewId) {
+    let found = false;
+    for (const d of roots) if (await isPlainDir(projectReal, `${d}/review/${a.reviewId}`)) found = true;
+    if (!found) return `reviewId: "${a.reviewId.slice(0, 80)}" is not a review of this piece`;
+  }
+  return null;
+}
+
+/** The project a review folder lives in (found by path), or null (a review opened on its own, outside any project). */
+async function projectOfReview(index: ProjectIndex | null, reviewDir: string): Promise<{ dp: DiscoveredProject; projectReal: string } | null> {
+  if (!index) return null;
+  const real = await fsp.realpath(reviewDir).catch(() => reviewDir);
+  const root = await fsp.realpath(index.root).catch(() => index.root);
+  const dp = (await index.get()).projects.find((p) => real.startsWith(path.join(root, p.path) + path.sep));
+  return dp ? { dp, projectReal: path.join(root, dp.path) } : null;
+}
+
+/** The piece a review folder belongs to: `<deliveries>/<piece>/review/<rid>` or `<deliveries>/<piece>/<previous>/review/<rid>`. */
+function pieceOfReviewDir(projectReal: string, dp: DiscoveredProject, reviewDir: string): string | null {
+  const segs = path.relative(projectReal, reviewDir).split(path.sep);
+  const i = segs.lastIndexOf("review");
+  if (i < 1) return null;
+  const piece = segs[i - 1] === dp.layout.previous ? segs[i - 2] : segs[i - 1];
+  return piece && PIECE_RE.test(piece) ? piece : null;
+}
+
+/**
+ * BL-101 (comments, owner / local): what a request-comment points at must be real.
+ * - `requestId` / `baseVideo`: only as the live notice of a request FILE that exists in this project and says the same
+ *   (kind, artifact, requestId, baseVideo, reviewId). `baseVideo` without `requestId` is refused.
+ * - a request in a VIDEO review (asset requests, which name an `artifact`) must come with its `requestId`: the file is the
+ *   source of truth, a comment alone is not a request.
+ * - `reviewId` and a full-stem `basedOn` must exist and belong to the review's piece (`checkAssetPointers`).
+ * Returns the problem or null.
+ */
+export async function verifyRequestComment(index: ProjectIndex | null, reviewDir: string, review: { subject?: { kind: string } | null }, r: CommentRequest): Promise<string | null> {
+  const inVideoReview = !review.subject || review.subject.kind === "video";
+  if (inVideoReview && r.artifact && !r.requestId) return "an asset request in a video review comes with the requestId of its request file";
+  const where = await projectOfReview(index, reviewDir);
+  if (!r.requestId && r.baseVideo) return "baseVideo comes only with the requestId of a request file";
+  const stem = r.kind !== "generate" && r.basedOn != null && r.basedOn.length > 1;
+  if (!r.requestId && !r.reviewId && !stem) return null;
+  if (!where) return "this review is not inside a project: requestId, reviewId and a file stem cannot be checked";
+  if (r.requestId) {
+    const lex = checkRelPath(`${where.dp.layout.context}/${REQUESTS_DIR}`);
+    if (!lex.ok) return "requestId: the project's requests folder is not valid";
+    const dir = await plainDir(where.projectReal, lex.rel, false).catch(() => null);
+    const src = dir ? await readSmall(path.join(dir, `${r.requestId}.md`), MAX_REQUEST_FILE_BYTES) : null;
+    const parsed = src === null ? null : parseRequestFile(src);
+    const file = parsed ? CommentRequest.safeParse(parsed.header.asset) : null;
+    if (!parsed || !file?.success || parsed.header.id !== r.requestId) return `requestId: there is no request ${r.requestId} in this project`;
+    const a = file.data;
+    const same = a.kind === r.kind && (a.artifact ?? null) === (r.artifact ?? null) && (a.baseVideo ?? null) === (r.baseVideo ?? null) && (a.reviewId ?? null) === (r.reviewId ?? null) && a.requestId === r.requestId;
+    if (!same) return `requestId: ${r.requestId} does not match that request (kind, artifact, baseVideo, reviewId)`;
+  }
+  if (r.reviewId || stem) {
+    const piece = pieceOfReviewDir(where.projectReal, where.dp, reviewDir);
+    if (!piece) return "this review is not a piece's review: reviewId and a file stem cannot be checked";
+    // an asset review's own artifact names the stem's artifact when the request does not
+    const art = r.artifact ?? (review.subject && review.subject.kind === "image-set" ? (review.subject as unknown as { artifact: string }).artifact : review.subject?.kind === "post" ? "post" : undefined);
+    return checkAssetPointers(where.projectReal, where.dp, piece, { ...r, artifact: art as CommentRequest["artifact"] } as CommentRequest, "comment");
+  }
+  return null;
 }
 
 // ------------------------------------------------------------------ fs helpers --
@@ -397,9 +499,15 @@ export function mountRequestRoutes(app: Express, opts: RequestRoutesOptions): vo
       if (!refs.ok) return sendError(res, refs.status, refs.code, refs.reason);
       // B (BL-101): the base is frozen now, from the piece's video; the agent never resolves "latest" itself
       let baseVideo: string | null = null;
-      if (asset && opts.registry) {
+      if (asset) {
         const meta = (await piecesOf(projectReal, found.dp)).find((p) => p.id === b.data.pieces![0]);
         if (!meta) return sendError(res, 404, "not_found", "no such piece in this project");
+        // what the request points at must be real and belong to this piece (never trusted as an identifier alone)
+        const bad = await checkAssetPointers(projectReal, found.dp, meta.id, asset, "request");
+        if (bad) return sendError(res, 400, "invalid_request", `asset: ${bad}`);
+      }
+      if (asset && opts.registry) {
+        const meta = (await piecesOf(projectReal, found.dp)).find((p) => p.id === b.data.pieces![0])!;
         const pkg = await scanPiece(projectReal, found.dp, meta, { registry: opts.registry });
         const v = pkg.elements.find((e) => e.key === "video");
         const file = v?.review?.file ?? v?.file?.path ?? null;

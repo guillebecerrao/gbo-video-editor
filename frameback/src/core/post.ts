@@ -23,6 +23,7 @@ export const POST_PLATFORM_LIMITS: Readonly<Record<string, number>> = Object.fre
   tiktok: 2200,
   "youtube-title": 100,
   "youtube-description": 5000,
+  linkedin: 3000,
 });
 
 /** Id of the text written before the first heading (or of a file without headings): the whole post. */

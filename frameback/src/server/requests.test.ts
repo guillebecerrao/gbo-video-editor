@@ -389,6 +389,8 @@ describe("BL-101 · asset requests (generate | variants | redo) written as files
     await fs.mkdir(d, { recursive: true });
     await fs.writeFile(path.join(d, `demo_taller_${PIECE}_v01.mp4`), "x");
     await fs.writeFile(path.join(d, `demo_taller_${PIECE}_v02.mp4`), "x");
+    for (const f of [`demo_taller_${PIECE}_post_v01.md`, `demo_taller_${PIECE}_cover-4x5_b_v03.jpg`]) await fs.writeFile(path.join(d, f), "x");
+    await fs.mkdir(path.join(d, "review", `demo_taller_${PIECE}_cover-4x5_v03`), { recursive: true });
   };
 
   it("writes requestId + baseVideo (frozen by the server) in the header and the asset; the client cannot set them", async () => {
@@ -419,7 +421,11 @@ describe("BL-101 · asset requests (generate | variants | redo) written as files
     const before = await listPedidos();
     const bad: [Record<string, unknown>, Record<string, unknown>?][] = [
       [{ kind: "redo", artifact: "cover-9x16", from: "scratch", basedOn: "a" }],
-      [{ kind: "redo", artifact: "cover-9x16", from: "version" }],
+      [{ kind: "redo", artifact: "cover-9x16", from: "version" }], // (e) on top of nothing
+      [{ kind: "redo", artifact: "cover-4x5", from: "version", basedOn: "b" }], // a letter means nothing in a file
+      [{ kind: "redo", artifact: "cover-4x5", from: "version", basedOn: `demo_taller_${PIECE}_cover-4x5_b_v09` }], // no such file
+      [{ kind: "redo", artifact: "cover-9x16", from: "scratch", reviewId: "demo_taller_reel-1-hook_v02-2" }], // not a review of this piece
+      [{ kind: "redo", artifact: "cover-9x16", from: "scratch", reviewId: "nope" }],
       [{ kind: "redo", from: "scratch" }], // no artifact: nothing says what
       [{ kind: "variants", count: 7, artifact: "cover-9x16" }],
       [{ kind: "variants", count: 2, artifact: "cover-9x16", basedOn: "../x" }],
@@ -432,6 +438,7 @@ describe("BL-101 · asset requests (generate | variants | redo) written as files
       [{ kind: "generate", artifact: "cover-9x16" }, { pieces: ["nope-1-x"] }], // not a piece of the project
     ];
     for (const [a, over] of bad) expect((await c.create(ask101(a, over))).status, JSON.stringify([a, over])).toBeGreaterThanOrEqual(400);
+    expect((await c.create(ask101({ kind: "redo", artifact: "cover-4x5", from: "version" }))).status).toBe(400); // (e) explicit
     expect((await c.create({ path: PROJECT, kind: "generate", text: "no asset" })).status).toBe(400);
     expect(await listPedidos()).toEqual(before); // nothing written by the refused ones
   });
