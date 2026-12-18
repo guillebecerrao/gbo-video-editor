@@ -23,9 +23,9 @@ BL-099 servicio · BL-100 Process review tras aprobar la final · BL-101 pedir a
 Frameback está limpio: responde en milisegundos. El camino iPhone → Mac (Tailscale directo por el wifi de casa) va a unos 84 KiB/s. Próximo paso: Guillermo sube el mismo video desde el MacBook para comparar. Si el MacBook va rápido, revisar Tailscale en el iPhone; si no, probar con iperf3.
 
 ## Esperando a Guillermo (sin urgencia, salvo el 1)
-1. **Renovar el vínculo de los dispositivos antes del 2026-12-25** (vence a los 7 días). Hay que escanear un código desde cada dispositivo; ofrecer `devices pair --days 90`.
+1. **Renovar el vínculo de los dispositivos antes del 2026-12-25**, con `devices pair --days 15` (decisión de Guillermo; no 90). Hay que escanear un código desde cada dispositivo.
 2. Prueba de subida desde el MacBook (ver arriba).
-3. Decidir si `backlog/` debe seguir en el repo público o pasar a privado (PERFIL lo llama «privado», pero se publica).
+3. (Resuelto) backlog/ y p60/ siguen públicos: son notas de cómo se construye Frameback, sin datos de los videos.
 4. Pasada de validación (en Validar), en lenguaje simple.
 5. Spike del despachador (EP-007).
 
