@@ -12,9 +12,15 @@ import type { MulticamLaneView, MulticamView, Waveform } from "@core/api";
 import { api } from "../api/client";
 import { useTime, type VideoController } from "../hooks/useVideo";
 import {
-  coverage, deliverableSources, laneHue, laneTiles, orderedLanes, pickStep, readCollapsed, saveCollapsed, waveBuckets, type LaneSource,
+  coverage, deliverableSources, laneTiles, orderedLanes, pickStep, readCollapsed, saveCollapsed, waveBuckets, type LaneSource,
 } from "../lib/multicam";
 import { timeToX, xToTime } from "../lib/mobileTimeline";
+import { speakerStyles, type SpeakerStyle } from "../lib/speakers";
+import type { Timeline } from "@core/schema";
+
+/** Label and colour of a lane: the same as the transcript's (lib/speakers.ts). */
+const styleOf = (styles: Map<string, SpeakerStyle>, lane: MulticamLaneView): SpeakerStyle =>
+  styles.get(lane.id) ?? { key: lane.id, label: lane.label, color: "#5cc8ff" };
 
 const FILM_KEY = "__film";
 
@@ -116,6 +122,8 @@ function useLaneTiles(rid: string, speaker: string | null, sources: LaneSource[]
 interface DesktopProps {
   rid: string;
   view: MulticamView;
+  /** the frozen timeline (speaker names and colours, shared with the transcript) */
+  timeline: Timeline | null;
   pps: number;
   t0: number;
   t1: number;
@@ -134,6 +142,7 @@ const FOLDED_H = 14;
 
 export function DesktopMulticamLanes(p: DesktopProps) {
   const lanes = useMemo(() => orderedLanes(p.view), [p.view]);
+  const styles = useMemo(() => speakerStyles(p.timeline), [p.timeline]);
   const [collapsed, toggle] = useCollapsed();
   const buckets = waveBuckets(p.view.duration, p.pps);
   const waves = useLaneWaves(p.rid, lanes, buckets, (id) => !collapsed.has(id));
@@ -142,10 +151,10 @@ export function DesktopMulticamLanes(p: DesktopProps) {
   const common = { ...p, visibleW };
   return (
     <div className="mc-desktop" data-multicam>
-      <DesktopLane {...common} id={FILM_KEY} label="Filmstrip" hue={null} speaker={null} sources={film} collapsed={collapsed.has(FILM_KEY)} onToggle={toggle} wave={null} hasWave={false} />
+      <DesktopLane {...common} id={FILM_KEY} label="Filmstrip" color={null} speaker={null} sources={film} collapsed={collapsed.has(FILM_KEY)} onToggle={toggle} wave={null} hasWave={false} />
       {lanes.map((l) => (
         <DesktopLane
-          key={l.id} {...common} id={l.id} label={l.label} hue={laneHue(l)} speaker={l.id} sources={l.sources} kind={l.kind}
+          key={l.id} {...common} id={l.id} label={styleOf(styles, l).label} color={styleOf(styles, l).color} speaker={l.id} sources={l.sources} kind={l.kind}
           collapsed={collapsed.has(l.id)} onToggle={toggle} wave={waves.get(l.id) ?? null} hasWave={l.waveform}
         />
       ))}
@@ -154,7 +163,7 @@ export function DesktopMulticamLanes(p: DesktopProps) {
 }
 
 const DesktopLane = memo(function DesktopLane(p: DesktopProps & {
-  visibleW: number; id: string; label: string; hue: number | null; speaker: string | null; sources: LaneSource[];
+  visibleW: number; id: string; label: string; color: string | null; speaker: string | null; sources: LaneSource[];
   kind?: "person" | "screen"; collapsed: boolean; onToggle: (id: string) => void; wave: Waveform | null; hasWave: boolean;
 }) {
   const isFilm = p.speaker == null;
@@ -164,14 +173,14 @@ const DesktopLane = memo(function DesktopLane(p: DesktopProps & {
   const { tiles, cover } = useLaneTiles(p.rid, p.speaker, p.sources, p.view, p.t0, p.t1, slotDur);
   const waveOn = !p.collapsed && p.hasWave;
   const height = p.collapsed ? FOLDED_H : rowH + (waveOn ? WAVE_H : 0);
-  const color = p.hue == null ? undefined : `hsl(${p.hue} 62% 58%)`;
+  const color = p.color ?? undefined;
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     if (!canvas.current || !p.wave || p.visibleW <= 0) return;
     drawWave(canvas.current, p.wave, p.visibleW, WAVE_H, p.pps, (x) => (p.viewLeft + x) / p.pps, color ?? "#5a78d6");
   }, [p.wave, p.visibleW, p.pps, p.viewLeft, color, waveOn]);
   return (
-    <div className={`lane mc-lane${isFilm ? " mc-film" : ""}${p.collapsed ? " folded" : ""}${p.kind === "screen" ? " screen" : ""}`} style={{ height, ...(p.hue != null ? { "--mc-hue": p.hue } : {}) } as CSSProperties} data-lane={p.id}>
+    <div className={`lane mc-lane${isFilm ? " mc-film" : ""}${p.collapsed ? " folded" : ""}${p.kind === "screen" ? " screen" : ""}`} style={{ height, ...(color ? { "--mc-color": color } : {}) } as CSSProperties} data-lane={p.id}>
       <div className="lane-label mc-label" title={p.label}>
         <button className="mc-fold" aria-expanded={!p.collapsed} aria-label={`${p.collapsed ? "Show" : "Fold"} ${p.label}`} onClick={() => p.onToggle(p.id)}>
           <span className="mc-chev" aria-hidden>{p.collapsed ? "▸" : "▾"}</span>
@@ -196,6 +205,7 @@ const DesktopLane = memo(function DesktopLane(p: DesktopProps & {
 interface PhoneProps {
   rid: string;
   view: MulticamView;
+  timeline: Timeline | null;
   video: VideoController;
   pps: number;
   width: number;
@@ -206,6 +216,7 @@ interface PhoneProps {
 /** Phone lanes under the strip: same centered playhead and zoom as the strip; tap seeks. */
 export function PhoneMulticamLanes(p: PhoneProps) {
   const lanes = useMemo(() => orderedLanes(p.view), [p.view]);
+  const styles = useMemo(() => speakerStyles(p.timeline), [p.timeline]);
   const [collapsed, toggle] = useCollapsed();
   const now = useTime(p.video.time);
   const buckets = waveBuckets(p.view.duration, p.pps, 16_384);
@@ -219,7 +230,7 @@ export function PhoneMulticamLanes(p: PhoneProps) {
     <div className="mc-phone" data-multicam role="group" aria-label="Speakers">
       {lanes.map((l) => (
         <PhoneLane
-          key={l.id} {...p} lane={l} now={now} t0={t0} t1={t1} center={center} rowH={rowH} waveH={waveH}
+          key={l.id} {...p} lane={l} style={styleOf(styles, l)} now={now} t0={t0} t1={t1} center={center} rowH={rowH} waveH={waveH}
           collapsed={collapsed.has(l.id)} onToggle={toggle} wave={waves.get(l.id) ?? null}
         />
       ))}
@@ -228,31 +239,31 @@ export function PhoneMulticamLanes(p: PhoneProps) {
 }
 
 function PhoneLane(p: PhoneProps & {
-  lane: MulticamLaneView; now: number; t0: number; t1: number; center: number; rowH: number; waveH: number;
+  lane: MulticamLaneView; style: SpeakerStyle; now: number; t0: number; t1: number; center: number; rowH: number; waveH: number;
   collapsed: boolean; onToggle: (id: string) => void; wave: Waveform | null;
 }) {
   const { lane, pps } = p;
   const tileW = Math.round(p.rowH * (p.view.thumbs.tileW / p.view.thumbs.tileH));
   const slotDur = tileW / pps;
   const { tiles, cover } = useLaneTiles(p.rid, lane.id, lane.sources, p.view, p.t0, p.t1, slotDur);
-  const hue = laneHue(lane);
+  const color = p.style.color;
   const waveOn = !p.collapsed && lane.waveform;
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     if (!canvas.current || !p.wave || !waveOn) return;
-    drawWave(canvas.current, p.wave, p.width, p.waveH, pps, (x) => xToTime(x, p.now, pps, p.center), `hsl(${hue} 62% 58%)`);
-  }, [p.wave, p.width, p.waveH, pps, p.now, p.center, hue, waveOn]);
+    drawWave(canvas.current, p.wave, p.width, p.waveH, pps, (x) => xToTime(x, p.now, pps, p.center), color);
+  }, [p.wave, p.width, p.waveH, pps, p.now, p.center, color, waveOn]);
   const bodyH = p.collapsed ? 0 : p.rowH + (waveOn ? p.waveH : 0);
   const seekAt = (clientX: number, el: HTMLElement) => {
     const x = clientX - el.getBoundingClientRect().left;
     p.onSeek(Math.min(p.view.duration, Math.max(0, xToTime(x, p.video.time.get(), pps, p.center))));
   };
   return (
-    <div className={`mc-plane${p.collapsed ? " folded" : ""}${lane.kind === "screen" ? " screen" : ""}`} style={{ "--mc-hue": hue } as CSSProperties} data-lane={lane.id}>
-      <button className="mc-phead" aria-expanded={!p.collapsed} onClick={() => p.onToggle(lane.id)} title={lane.label}>
+    <div className={`mc-plane${p.collapsed ? " folded" : ""}${lane.kind === "screen" ? " screen" : ""}`} style={{ "--mc-color": color } as CSSProperties} data-lane={lane.id}>
+      <button className="mc-phead" aria-expanded={!p.collapsed} onClick={() => p.onToggle(lane.id)} title={p.style.label}>
         <span className="mc-chev" aria-hidden>{p.collapsed ? "▸" : "▾"}</span>
         <i className="mc-dot" aria-hidden />
-        <span className="mc-name">{lane.label}</span>
+        <span className="mc-name">{p.style.label}</span>
       </button>
       {!p.collapsed && (
         <div className="mc-pbody" style={{ height: bodyH }} onClick={(e) => seekAt(e.clientX, e.currentTarget)}>

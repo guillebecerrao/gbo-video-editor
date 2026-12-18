@@ -7,11 +7,6 @@ import type { MulticamLaneView, MulticamView } from "@core/api";
 export type LaneSource = Pick<MulticamLaneView["sources"][number], "index" | "segments" | "ok">;
 type Seg = LaneSource["segments"][number];
 
-/** CSS hue of each colour key (PROTOCOL §6.1); other lanes get a stable hue from their id. */
-const HUES: Record<string, number> = { blue: 220, orange: 28, green: 140, purple: 270, pink: 330, teal: 180, yellow: 50, red: 0 };
-export const hueOfId = (s: string) => [...s].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 7);
-export const laneHue = (lane: Pick<MulticamLaneView, "id" | "color">): number => (lane.color && lane.color in HUES ? HUES[lane.color] : hueOfId(lane.id));
-
 /** The smallest server step that is at least the file time one thumbnail spans on screen (else the largest). */
 export function pickStep(secondsPerThumb: number, steps: readonly number[]): number {
   for (const s of steps) if (s >= secondsPerThumb) return s;

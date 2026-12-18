@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coverage, deliverableSources, laneHue, laneTiles, orderedLanes, pickStep, sourceAt, thumbUrl, waveBuckets, type LaneSource } from "./multicam";
+import { coverage, deliverableSources, laneTiles, orderedLanes, pickStep, sourceAt, thumbUrl, waveBuckets, type LaneSource } from "./multicam";
 import type { MulticamView } from "@core/api";
 
 const STEPS = [1, 2, 5, 10, 30, 60, 150, 300, 600];
@@ -51,9 +51,7 @@ describe("multicam lanes (UI)", () => {
     expect(waveBuckets(10, 1)).toBe(256);
   });
 
-  it("colours by key, else by id; screens last", () => {
-    expect(laneHue({ id: "x", color: "orange" })).toBe(28);
-    expect(laneHue({ id: "host", color: null })).toBe(laneHue({ id: "host", color: "nope" }));
+  it("puts screens last", () => {
     const lane = (id: string, kind: "person" | "screen") => ({ id, label: id, kind, color: null, track: null, owner: null, sources: [], waveform: false, audio: false });
     const view = { speakers: [lane("screen", "screen"), lane("host", "person"), lane("guest", "person")] } as unknown as MulticamView;
     expect(orderedLanes(view).map((l) => l.id)).toEqual(["host", "guest", "screen"]);

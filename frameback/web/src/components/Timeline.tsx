@@ -223,7 +223,7 @@ export function Timeline(p: TimelineProps) {
           <CommentsLane comments={p.comments} pps={pps} focusId={p.focusId} onFocus={p.onFocusComment} t0={t0} t1={t1} />
           {multicam && p.rid && (
             <DesktopMulticamLanes
-              rid={p.rid} view={multicam} pps={pps} t0={t0} t1={t1} viewLeft={view.left} viewWidth={view.width} gutter={GUTTER} timeAt={timeAt} onSeek={p.onSeek}
+              rid={p.rid} view={multicam} timeline={p.timeline} pps={pps} t0={t0} t1={t1} viewLeft={view.left} viewWidth={view.width} gutter={GUTTER} timeAt={timeAt} onSeek={p.onSeek}
             />
           )}
           {animOn && animations.length > 0 && (
