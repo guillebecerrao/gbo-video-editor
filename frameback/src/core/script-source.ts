@@ -3,6 +3,7 @@
  * Order: explicit `--script <file>` -> `<video dir>/<stem>.script.json` -> none.
  * Never throws for a bad sidecar: it becomes a warning and "no script". Only these two paths are ever read.
  */
+import { createHash } from "node:crypto";
 import { promises as fs, type Stats } from "node:fs";
 import path from "node:path";
 import { SCRIPT_LIMITS, type Timeline } from "./schema.js";
@@ -75,7 +76,7 @@ export async function resolveScript(videoPath: string, opts: ResolveScriptOption
   const warnings = parsed.warnings.map((w) => `script: ${w}`);
   if (status === "stale") warnings.push(`script ${name} does not match this video (stale); it is shown with a warning`);
   return {
-    frozen: { script: parsed.script, status, sourceFile: file, sourceMtime: st.mtime.toISOString(), warnings: parsed.warnings },
+    frozen: { script: parsed.script, status, sourceFile: file, sourceMtime: st.mtime.toISOString(), sourceHash: createHash("sha1").update(bytes).digest("hex"), warnings: parsed.warnings },
     warnings,
   };
 }

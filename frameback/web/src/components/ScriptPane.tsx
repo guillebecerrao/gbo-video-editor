@@ -18,6 +18,15 @@ import { getHighlightState, splitPieces, subscribeHighlight, textRangeIn, wordRa
 import { useTouchSelection } from "../hooks/useTouchSelection";
 import { TimeStore } from "../hooks/useVideo";
 import { useScriptVersions, VersionBanner, VersionSelector, type ScriptVersionsState } from "./ScriptVersions";
+import { buildTranscriptView, type Speaker, type TranscriptView } from "../lib/transcript-view";
+import { SidecarNotice } from "./SidecarNotice";
+
+/** BL-119: the pane shows the written script (sections) or the conversation (turns by speaker). */
+export type ScriptMode = "script" | "transcript";
+const MODE_KEY = "frameback.scriptMode";
+function storedMode(): ScriptMode | null {
+  try { const v = localStorage.getItem(MODE_KEY); return v === "script" || v === "transcript" ? v : null; } catch { return null; }
+}
 
 /**
  * Script view (BL-037): the script of THIS version of the video, read next to it, with the transcript of the final
@@ -81,6 +90,19 @@ export function ScriptPane(props: ScriptPaneProps) {
   const versions = useScriptVersions(props.rid, `${props.script?.scriptId}:${props.script?.version}:${props.script?.original ? 1 : 0}`);
   const old = versions.viewing;
   const frozenVideo = useMemo(() => ({ ...props.video, time: FROZEN_TIME, playing: false }), [props.video]);
+  // BL-119: Script or Transcript; without a producer script the conversation is what there is to read
+  const [chosen, setChosen] = useState<ScriptMode | null>(storedMode);
+  const mode: ScriptMode = chosen ?? (props.script ? "script" : "transcript");
+  const setMode = useCallback((m: ScriptMode) => {
+    setChosen(m);
+    try { localStorage.setItem(MODE_KEY, m); } catch { /* private mode */ }
+  }, []);
+  // a comment on a script object (not on the transcript) picked in the panel: show the script, where it lives
+  const focusKind = props.focus?.target.kind;
+  useEffect(() => {
+    if (focusKind && focusKind !== "transcript" && mode === "transcript") setChosen("script");
+  }, [props.focus, focusKind, mode]);
+  const notice = props.rid && !old ? <SidecarNotice rid={props.rid} /> : null;
   if (versions.pending) {
     return (
       <div className={`script-pane ${props.surface}`} role="region" aria-label="Script">
@@ -91,24 +113,28 @@ export function ScriptPane(props: ScriptPaneProps) {
   if (old) {
     return (
       <ScriptDoc
-        {...props} key={old.info.id} script={old.script} timeline={old.timeline} status={old.status} warnings={old.warnings}
-        video={frozenVideo} onSeek={NO_SEEK} readOnly versions={versions}
+        {...props} key={`${old.info.id}:${mode}`} script={old.script} timeline={old.timeline} status={old.status} warnings={old.warnings}
+        video={frozenVideo} onSeek={NO_SEEK} readOnly versions={versions} mode={mode} setMode={setMode} notice={null}
       />
     );
   }
-  return <ScriptDoc {...props} key="current" versions={versions} />;
+  return <ScriptDoc {...props} key={`current:${mode}`} versions={versions} mode={mode} setMode={setMode} notice={notice} />;
 }
 
-function ScriptDoc(props: ScriptPaneProps & { versions: ScriptVersionsState }) {
-  const { script, timeline, surface } = props;
+type DocProps = ScriptPaneProps & { versions: ScriptVersionsState; mode: ScriptMode; setMode: (m: ScriptMode) => void; notice: ReactNode };
+
+function ScriptDoc(props: DocProps) {
+  const { script, timeline, surface, mode, notice } = props;
   const view = useMemo(() => {
     const doc = resolveScriptDoc(script, timeline);
-    return doc ? buildScriptView(doc.script, timeline, doc.auto) : null;
-  }, [script, timeline]);
+    if (!doc) return null;
+    return mode === "transcript" ? buildTranscriptView(doc.script, timeline, doc.auto) : buildScriptView(doc.script, timeline, doc.auto);
+  }, [script, timeline, mode]);
   if (!view) {
     return (
       <div className={`script-pane ${surface}`} role="region" aria-label="Script">
-        <div className="sp-empty">
+        {notice}
+        <div className="sp-empty" data-empty="no-script">
           <p className="sp-empty-title">No script for this video yet</p>
           <p>
             The editing agent can deliver one as <code>&lt;video&gt;.script.json</code> next to the video
@@ -123,7 +149,7 @@ function ScriptDoc(props: ScriptPaneProps & { versions: ScriptVersionsState }) {
 }
 
 /** Provides the comments index to the rows; the reader itself does not know about comments except through it. */
-function ScriptCommentsHost(props: ScriptPaneProps & { view: ScriptView; versions: ScriptVersionsState }) {
+function ScriptCommentsHost(props: DocProps & { view: ScriptView }) {
   const { comments, editable = true, readOnly = false, onComment, onRetarget, onFocusComment, view, onAcceptProposal, canAcceptProposals = false } = props;
   const index = useMemo(() => indexScriptComments(comments ?? []), [comments]);
   // BL-041: proposals belong to the script under review; an older version (readOnly) shows none
@@ -145,6 +171,9 @@ function ScriptCommentsHost(props: ScriptPaneProps & { view: ScriptView; version
 
 interface Live {
   gi: number;
+  /** BL-119: the playing turn (Transcript view) and its rows on screen */
+  turn: number;
+  turnEls: HTMLElement[];
   sid: string | null;
   wordEl: HTMLElement | null;
   secEl: HTMLElement | null;
@@ -158,7 +187,8 @@ function prefersReducedMotion(): boolean {
   try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; }
 }
 
-function ScriptReader({ view, status, warnings, fps, video, onSeek, surface, focus, versions, readOnly }: ScriptPaneProps & { view: ScriptView; versions: ScriptVersionsState }) {
+function ScriptReader({ view, timeline, status, warnings, fps, video, onSeek, surface, focus, versions, readOnly, mode, setMode, notice }: DocProps & { view: ScriptView }) {
+  const tview = mode === "transcript" ? (view as TranscriptView) : null;
   const { rows, words } = view;
   const scroller = useRef<HTMLDivElement>(null);
   const width = useRef(480);
@@ -167,7 +197,7 @@ function ScriptReader({ view, status, warnings, fps, video, onSeek, surface, foc
   const [, setTick] = useState(0);
   const [follow, setFollow] = useState(true);
   const [paused, setPaused] = useState(false);
-  const live = useRef<Live>({ gi: -2, sid: null, wordEl: null, secEl: null, lastT: -1, lastManual: 0, rendered: 0, queried: -1 });
+  const live = useRef<Live>({ gi: -2, turn: -2, turnEls: [], sid: null, wordEl: null, secEl: null, lastT: -1, lastManual: 0, rendered: 0, queried: -1 });
   const pendingAnchor = useRef<{ idx: number; within: number } | null>(null);
   const flags = useRef({ follow, paused, playing: video.playing });
   flags.current = { follow, paused, playing: video.playing };
@@ -274,6 +304,16 @@ function ScriptReader({ view, status, warnings, fps, video, onSeek, surface, foc
       const el = gi >= 0 ? sc.querySelector<HTMLElement>(`[data-w="${gi}"]`) : null;
       if (el !== L.wordEl) { L.wordEl?.classList.remove("is-now"); el?.classList.add("is-now"); L.wordEl = el; }
       L.gi = gi;
+      // BL-119: the turn being spoken (its rows on screen) is highlighted; it holds through pauses like the word
+      if (tview) {
+        const turn = gi >= 0 ? tview.turnOf[gi] : -1;
+        if (turn !== L.turn || requery) {
+          L.turnEls.forEach((x) => x.classList.remove("is-turn"));
+          L.turnEls = turn >= 0 ? [...sc.querySelectorAll<HTMLElement>(`[data-turn="${turn}"]`)] : [];
+          L.turnEls.forEach((x) => x.classList.add("is-turn"));
+          L.turn = turn;
+        }
+      }
     }
     if (secChanged || requery) {
       const el = sid ? sc.querySelector<HTMLElement>(`article[data-section-id="${CSS.escape(sid)}"]`) : null;
@@ -285,7 +325,7 @@ function ScriptReader({ view, status, warnings, fps, video, onSeek, surface, foc
     L.lastT = t;
     const f = flags.current;
     if (f.follow && !f.paused && (wordChanged || secChanged) && (f.playing || jumped)) reveal(false);
-  }, [words, view, reveal, fps]);
+  }, [words, view, tview, reveal, fps]);
 
   useEffect(() => {
     let raf = 0;
@@ -385,7 +425,9 @@ function ScriptReader({ view, status, warnings, fps, video, onSeek, surface, foc
     switch (row.kind) {
       case "head": return <HeadRow key={row.key} idx={idx} row={row} view={view} status={status} warnings={warnings} fps={fps} />;
       case "section": return <SectionRow key={row.key} idx={idx} row={row} fps={fps} />;
-      case "para": return <Para key={row.key} idx={idx} row={row} words={words} />;
+      case "para": return row.turn !== undefined && tview
+        ? <TurnPara key={row.key} idx={idx} row={row} words={words} speakers={tview.speakers} />
+        : <Para key={row.key} idx={idx} row={row} words={words} />;
       case "anim": return <div key={row.key} className="sp-row sp-anim-row" data-row={idx}><AnimChip anim={row.anim} fps={fps} /></div>;
       case "range": return (
         <div key={row.key} className="sp-row sp-range" data-row={idx}>
@@ -432,20 +474,30 @@ function ScriptReader({ view, status, warnings, fps, video, onSeek, surface, foc
   return (
     <div className={`script-pane ${surface}`} role="region" aria-label={`Script: ${view.script.title}`}>
       <div className="sp-bar">
-        <span className={`sp-source${view.auto ? " auto" : ""}`}>{sourceLabel(view)}</span>
-        {!view.auto && <VersionSelector state={versions} currentLabel={`v${versions.versions.find((v) => v.isCurrent)?.version ?? view.script.version}`} currentVersion={view.script.version} />}
+        <span className="sp-modes" role="group" aria-label="Show">
+          <button type="button" className={`sp-mode${mode === "script" ? " on" : ""}`} aria-pressed={mode === "script"} data-script-mode="script" onClick={() => setMode("script")}>Script</button>
+          <button type="button" className={`sp-mode${mode === "transcript" ? " on" : ""}`} aria-pressed={mode === "transcript"} data-script-mode="transcript" onClick={() => setMode("transcript")}>Transcript</button>
+        </span>
+        {mode === "script" && <span className={`sp-source${view.auto ? " auto" : ""}`}>{sourceLabel(view)}</span>}
+        {!view.auto && mode === "script" && <VersionSelector state={versions} currentLabel={`v${versions.versions.find((v) => v.isCurrent)?.version ?? view.script.version}`} currentVersion={view.script.version} />}
         <span className="grow" />
         {!(readOnly && versions.viewing) && <button className={`btn small sp-follow${follow ? " on" : ""}`} aria-pressed={follow} onClick={toggleFollow} title="Follow the playhead (F)">
           {follow && paused ? "Follow · paused" : "Follow"}
         </button>}
       </div>
       <VersionBanner state={versions} />
+      {notice}
+      {!view.hasTranscript && mode === "script" && (
+        <div className="sp-banner info" role="status" data-no-words>
+          <strong>No transcript.</strong> This video’s timeline has no words, so only the written script is shown.
+        </div>
+      )}
       {stale && (
         <div className="sp-banner warn" role="status">
           <strong>This script may not match this video.</strong> It was written for a different render, so its times and words can be off.
         </div>
       )}
-      {view.auto && (
+      {view.auto && mode === "script" && (
         <div className="sp-banner info" role="note">
           <strong>Auto-generated</strong> from the timeline: the editing agent did not deliver a script for this video.
         </div>
@@ -460,9 +512,23 @@ function ScriptReader({ view, status, warnings, fps, video, onSeek, surface, foc
         onClick={onClick}
         onKeyDown={onKeyDown}
       >
-        <div style={{ height: top }} aria-hidden />
-        {groups}
-        <div style={{ height: bottom }} aria-hidden />
+        {tview && !tview.hasTranscript ? (
+          <div className="sp-empty" data-empty="no-words">
+            <p className="sp-empty-title">No transcript for this video</p>
+            <p>
+              {!timeline
+                ? "This review has no timeline, so there are no words to show."
+                : "The timeline of this video has no words (no word timings), so there is no conversation to show."}{" "}
+              The editing agent can add a <code>words</code> track to <code>&lt;video&gt;.timeline.json</code> (docs/PROTOCOL.md §6).
+            </p>
+          </div>
+        ) : (
+          <>
+            <div style={{ height: top }} aria-hidden />
+            {groups}
+            <div style={{ height: bottom }} aria-hidden />
+          </>
+        )}
       </div>
       <SelectionAffordance scroller={scroller} view={view} />
       <SelectionHandles scroller={scroller} view={view} />
@@ -567,7 +633,6 @@ const HeadRow = memo(function HeadRow({ idx, row, view, status, warnings, fps }:
     <div className="sp-row sp-head" data-row={idx}>
       <p className="sp-title">{s.title}</p>
       {s.summary && <p className="sp-summary">{s.summary}</p>}
-      {!view.hasTranscript && <p className="sp-note-inline">This timeline has no word timings, so the transcript is not shown.</p>}
       {status === "unverified" && <p className="sp-note-inline">Frameback could not verify that this script belongs to this exact render.</p>}
       {warnings && warnings.length > 0 && (
         <details className="sp-fold sp-warnings">
@@ -622,6 +687,11 @@ const SectionRow = memo(function SectionRow({ idx, row, fps }: { idx: number; ro
 });
 
 const Para = memo(function Para({ idx, row, words }: { idx: number; row: Extract<ScriptRow, { kind: "para" }>; words: WordIndex }) {
+  return <ParaWords row={row} words={words} idx={idx} />;
+});
+
+/** The words of a transcript paragraph; with `idx` the paragraph is itself a row of the reader (script view). */
+function ParaWords({ idx, row, words }: { idx?: number; row: Extract<ScriptRow, { kind: "para" }>; words: WordIndex }) {
   const spans: ReactNode[] = [];
   const marked = wordComments(useScriptComments()?.index.byKey.get(`transcript:${row.sectionId}`), words, row.w0, row.w1);
   // Frameback's own highlight of the words being commented (not the native selection)
@@ -634,9 +704,31 @@ const Para = memo(function Para({ idx, row, words }: { idx: number; row: Extract
     spans.push(<span key={gi} data-w={gi} {...(cls ? { className: cls } : {})} {...(ids ? { "data-cids": ids.join(" ") } : {})}>{words.text[gi]}</span>, " ");
   }
   return (
-    <p className="sp-row sp-para" data-row={idx} data-para-start={row.start} data-target-kind="transcript" data-target-id={row.sectionId} tabIndex={0}>
+    <p
+      className={idx !== undefined ? "sp-row sp-para" : "sp-para"} {...(idx !== undefined ? { "data-row": idx } : {})}
+      data-para-start={row.start} data-target-kind="transcript" data-target-id={row.sectionId} tabIndex={0}
+    >
       {spans}
     </p>
+  );
+}
+
+/**
+ * BL-119: one paragraph of the Transcript view. The first paragraph of a turn shows "Name:" (a button: seeks to the start
+ * of the turn); every paragraph of the turn carries the speaker's colour as a stripe and `data-turn` (the playing turn is
+ * highlighted by the reader). The words are the same `data-w` spans as in the script view, inside the same
+ * `data-target-kind="transcript"` paragraph, so selecting and commenting work unchanged.
+ */
+const TurnPara = memo(function TurnPara({ idx, row, words, speakers }: { idx: number; row: Extract<ScriptRow, { kind: "para" }>; words: WordIndex; speakers: Speaker[] }) {
+  const spk = row.speaker != null ? speakers.find((x) => x.key === row.speaker) : undefined;
+  const style = spk ? ({ "--spk": spk.color } as React.CSSProperties) : undefined;
+  return (
+    <div className={`sp-row sp-turn${row.turnHead ? " head" : ""}${spk ? "" : " anon"}`} data-row={idx} data-turn={row.turn} data-speaker={row.speaker ?? undefined} style={style}>
+      {row.turnHead && spk && (
+        <button type="button" className="sp-spk" data-seek={row.start} title="Seek to this turn">{spk.label}:</button>
+      )}
+      <ParaWords row={row} words={words} />
+    </div>
   );
 });
 

@@ -40,6 +40,7 @@ historial:
 ## Registro
 
 - 2026-12-18 — creado (Guillermo vía sesión gbo-video, 2026-12-18).
+- 2026-12-18 — construido en feat/bl119-transcript: vista «Transcript» por hablante (turnos con «Nombre:» y color, clic para buscar, turno activo resaltado, comentarios §8.6 sobre palabras, virtualizada), aviso «New transcript available: Load it» con re-congelado que conserva o marca como detached los comentarios (§8.10, solo owner/local), aviso «No transcript» sin palabras. Typecheck, 1 648 tests, build, smoke y chequeo WebKit (escritorio + iPhone 13, 100 min, 2 hablantes) en verde.
 
 ## Contexto
 Guillermo quiere comentar sobre el texto de la conversación, no solo sobre el guion estratégico. La función existe (§8.3 y ScriptComments.tsx), pero no se veía: los sidecars (.timeline.json y .script.json) se escribieron después de crear la revisión y review.timeline quedó null.

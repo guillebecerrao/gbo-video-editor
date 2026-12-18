@@ -4,7 +4,7 @@ import type {
   AdoptApplyRequest, AdoptApplyResponse, AdoptPlan, AdoptUndoRequest, ContextNoteRequest, ContextNoteResponse,
   AgentRequestView, AgentRequestsResponse, CreateAgentRequest,
   CreateFolderRequest, CreateFolderResponse, CreateProjectRequest, CreateProjectResponse, FoldersResponse, WhoAmI,
-  Comment, CommentPatch, CreateCommentRequest, HumanStatus, OpenReviewRequest, OpenReviewResponse, PackageResponse, ProjectDetail, ProjectsResponse, Review, ReviewBundle, ReviewPresence, ReviewSummary, ScriptVersionDoc, ScriptVersionList, VideoInfo, VideoStatus, Waveform,
+  Comment, CommentPatch, CreateCommentRequest, HumanStatus, OpenReviewRequest, OpenReviewResponse, PackageResponse, ProjectDetail, ProjectsResponse, Review, ReviewBundle, ReviewPresence, ReviewSummary, ReloadSidecarsResult, SidecarsStatus, ScriptVersionDoc, ScriptVersionList, VideoInfo, VideoStatus, Waveform,
 } from "@core/api";
 
 import { filesListUrl } from "../lib/files";
@@ -103,6 +103,9 @@ export const api = {
   scriptVersions: (rid: string) => request<ScriptVersionList>("GET", `${r(rid)}/script-versions`),
   scriptVersion: (rid: string, id: string) => request<ScriptVersionDoc>("GET", `${r(rid)}/script-versions/${encodeURIComponent(id)}`),
   videoStatus: (rid: string) => request<VideoStatus>("GET", `${r(rid)}/video-status`),
+  /** BL-119: timeline/script sidecars newer than what the review froze (owner and local only) */
+  sidecars: (rid: string) => request<SidecarsStatus>("GET", `${r(rid)}/sidecars`),
+  reloadSidecars: (rid: string) => request<ReloadSidecarsResult>("POST", `${r(rid)}/sidecars/reload`),
   comments: (rid: string) => request<Comment[]>("GET", `${r(rid)}/comments`),
   createComment: (rid: string, body: CreateCommentRequest) => request<Comment>("POST", `${r(rid)}/comments`, body),
   patchComment: (rid: string, id: string, patch: CommentPatch) => request<Comment>("PATCH", c(rid, id), patch),

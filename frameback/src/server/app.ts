@@ -54,6 +54,10 @@ import {
   COVER_ARTIFACTS,
   checkAspect,
   stripRatio,
+  sidecarsStatus,
+  reloadSidecars,
+  type SidecarsStatus,
+  type ReloadSidecarsResult,
 } from "../core/index.js";
 import { InvalidVideoError, VideoChangedError, VIDEO_EXTENSIONS, splitVersion } from "./prepare.js";
 import { redactPaths, redactWarnings } from "./redact.js";
@@ -448,6 +452,17 @@ export function createApp(opts: AppOptions): express.Express {
 
   app.get("/api/reviews/:rid/video-status", route(async (req, res) => {
     res.json(await checkVideo(entryOf(req).reviewDir));
+  }));
+
+  // BL-119: sidecars that appeared or changed after the review was created (owner and local; capability review.sidecars)
+  app.get("/api/reviews/:rid/sidecars", route(async (req, res) => {
+    const status: SidecarsStatus = await sidecarsStatus(entryOf(req).reviewDir);
+    res.json(status);
+  }));
+
+  app.post("/api/reviews/:rid/sidecars/reload", route(async (req, res) => {
+    const r: ReloadSidecarsResult = await reloadSidecars(entryOf(req).reviewDir);
+    res.json({ ...r, warnings: redactWarnings(r.warnings, !!res.locals.remote) });
   }));
 
   app.get("/api/reviews/:rid/script-versions", route(async (req, res) => {
