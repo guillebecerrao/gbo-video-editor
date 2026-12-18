@@ -7,7 +7,9 @@
  *   after bytes moved starts the backoff over (1 s), so one hiccup in a long upload never costs 30 s (BL-111);
  * - a PUT whose upload makes no progress for `STALL_MS`, or gets no answer `RESPONSE_MS` after its last byte, is cut
  *   and resumed (BL-111): a phone connection that goes silent mid-chunk (Wi-Fi or tunnel hiccup, screen lock) no
- *   longer waits on the browser's own timeout, which may never come;
+ *   longer waits on the browser's own timeout, which may never come; the answer's deadline scales with the confirmed rate;
+ * - BL-111 r3: the bar and the speed count only what the SERVER confirmed (each PUT's answer). iOS reports a whole chunk as
+ *   sent as soon as it sits in the 4 MiB socket buffer, so `xhr.upload` progress is shown only as a faint "sending" hint;
  * - 409 offset_mismatch → adopt the server's offset and go on; 413 / 415 / 507 → stop with a clear message; 429 → wait;
  * - session ids are remembered per browser (localStorage, wrapped in try/catch); after a reload the item waits for the
  *   same file (name + size + lastModified) to be chosen again and continues from the server's offset.
@@ -15,7 +17,8 @@
 import type { CreateUploadRequest, UploadDest, UploadProgress, UploadSession } from "@core/api";
 
 export const MAX_PARALLEL = 2;
-export const CHUNK_BYTES = 4 * 1024 * 1024;
+/** BL-111 r3: 1 MiB (was 4): finer confirmed progress and resumes on a slow phone link; the server accepts ≤ 8 MiB */
+export const CHUNK_BYTES = 1024 * 1024;
 export const BACKOFF_MS = [1000, 2000, 4000, 8000, 15000, 30000];
 export const MAX_ATTEMPTS = 10;
 export const MAX_RESYNCS = 5;
@@ -24,10 +27,53 @@ export const BUSY_WAIT_MS = 20000;
 /** BL-111: a PUT with no upload progress for this long is cut and resumed from the server's offset */
 export const STALL_MS = 20000;
 /**
- * BL-111: after the last byte left, the answer must come within this long (the server answers at once, except the last
+ * BL-111: after the last byte left, the answer must come within a deadline (the server answers at once, except the last
  * chunk: fsync and link). Otherwise the bytes may be stuck in a dead connection's buffers: cut and resume.
+ * BL-111 r3: "the last byte left" is a lie on iOS (it means "in the socket buffer"), so the deadline scales with the
+ * confirmed rate: max(RESPONSE_MS, 3 × chunk / rate); before any rate is known, FIRST_RESPONSE_MS.
  */
 export const RESPONSE_MS = 30000;
+export const FIRST_RESPONSE_MS = 90000;
+/** BL-111 r3: the confirmed rate is measured over at least this long (rolling window) */
+export const RATE_WINDOW_MS = 30000;
+/** BL-111 r3: below this confirmed rate for at least SLOW_AFTER_MS, the item says the link is slow */
+export const SLOW_RATE = 300 * 1024;
+export const SLOW_AFTER_MS = 10000;
+
+/** BL-111 r3: how long the answer to a PUT of `chunkBytes` may take once the browser says it left. */
+export function responseMsFor(chunkBytes: number, rate: number): number {
+  if (!(rate > 0)) return FIRST_RESPONSE_MS;
+  return Math.max(RESPONSE_MS, Math.ceil((3 * chunkBytes * 1000) / rate));
+}
+
+/**
+ * BL-111 r3: bytes per second the server CONFIRMED, over a rolling window. The oldest sample kept is the newest one at
+ * least RATE_WINDOW_MS old, so the rate spans ≥ the window once there is enough history (and the whole run before).
+ */
+export class ConfirmedRate {
+  private s: Array<{ t: number; bytes: number }> = [];
+  reset(t: number, bytes: number): void {
+    this.s = [{ t, bytes }];
+  }
+  add(t: number, bytes: number): void {
+    this.s.push({ t, bytes });
+    while (this.s.length > 2 && t - this.s[1].t >= RATE_WINDOW_MS) this.s.shift();
+  }
+  /** ms the rate is measured over (0 = no rate yet) */
+  get span(): number {
+    return this.s.length < 2 ? 0 : this.s[this.s.length - 1].t - this.s[0].t;
+  }
+  /** bytes/s; 0 when unknown */
+  get rate(): number {
+    const span = this.span;
+    if (span <= 0) return 0;
+    return Math.max(0, ((this.s[this.s.length - 1].bytes - this.s[0].bytes) * 1000) / span);
+  }
+  /** slow: measured over ≥ SLOW_AFTER_MS and below SLOW_RATE */
+  get slow(): boolean {
+    return this.span >= SLOW_AFTER_MS && this.rate < SLOW_RATE;
+  }
+}
 
 /**
  * BL-111: calls `onStall` once if `touch()` is not called within `ms`; `stop()` disarms it. Timers injectable (tests).
@@ -60,10 +106,17 @@ export interface UploadItem {
   size: number;
   lastModified: number;
   state: UploadState;
-  /** bytes the server has stored */
+  /** bytes the server has stored (CONFIRMED: the bar shows only this) */
   offset: number;
-  /** bytes per second, smoothed; 0 when unknown */
+  /**
+   * BL-111 r3: bytes the browser says it handed to the network (≥ offset). Never counted as uploaded: on iOS it includes
+   * the socket buffer. The view shows it as a faint "sending" hint only.
+   */
+  sentTo?: number;
+  /** bytes per second the server confirmed (rolling window); 0 when unknown */
   speed: number;
+  /** BL-111 r3: the confirmed rate stayed below SLOW_RATE for SLOW_AFTER_MS: the view says the link is slow */
+  slow?: boolean;
   /** human text for waiting / error states */
   message: string | null;
   /** retry attempt in progress (0 = none) */
@@ -97,7 +150,8 @@ export class UploadHttpError extends Error {
 export interface Transport {
   create(req: CreateUploadRequest): Promise<UploadSession & { reopened?: boolean }>;
   status(id: string): Promise<UploadProgress>;
-  put(id: string, offset: number, body: Blob, onProgress: (sent: number) => void, signal: AbortSignal): Promise<UploadProgress>;
+  /** `opts.responseMs`: how long the answer may take once the body left (BL-111 r3, scaled by the confirmed rate) */
+  put(id: string, offset: number, body: Blob, onProgress: (sent: number) => void, signal: AbortSignal, opts?: { responseMs?: number }): Promise<UploadProgress>;
   cancel(id: string): Promise<void>;
 }
 
@@ -133,6 +187,10 @@ export const formatBytes = (n: number): string => {
   return `${v >= 100 ? v.toFixed(0) : v.toFixed(1)} ${u[i]}`;
 };
 
+/** BL-111 r3: a rate for people: below 1 MiB/s in KiB/s (a slow phone link must never read "0.0 MB/s"). */
+export const formatRate = (bytesPerSec: number): string =>
+  bytesPerSec >= 1024 * 1024 ? `${(bytesPerSec / (1024 * 1024)).toFixed(1)} MiB/s` : `${Math.max(1, Math.round(bytesPerSec / 1024))} KiB/s`;
+
 /** Decides what to do with a failed request. `attempt` counts consecutive failures (1-based). */
 export function classify(err: unknown, attempt: number): Verdict {
   if (!(err instanceof UploadHttpError)) return { kind: "retry", wait: backoffMs(attempt), message: "Connection problem" };
@@ -162,7 +220,7 @@ export class UploadQueue {
   private running = new Set<string>();
   private snapshot: UploadItem[] = [];
   private seq = 0;
-  private samples = new Map<string, { t: number; bytes: number }>();
+  private rates = new Map<string, ConfirmedRate>();
 
   constructor(
     private projectPath: string,
@@ -291,6 +349,11 @@ export class UploadQueue {
     }
   }
 
+  /** BL-111 r3: the confirmed rate of an item (for tests and diagnostics); 0 when unknown */
+  rateOf(id: string): number {
+    return this.rates.get(id)?.rate ?? 0;
+  }
+
   private async run(it: UploadItem): Promise<void> {
     const ctl = new AbortController();
     this.aborts.set(it.id, ctl);
@@ -322,22 +385,27 @@ export class UploadQueue {
               return;
             }
           }
-          this.samples.set(it.id, { t: this.clock.now(), bytes: it.offset });
+          // a fresh measure after each (re)start: a backoff wait is not upload time
+          const rate = new ConfirmedRate();
+          rate.reset(this.clock.now(), it.offset);
+          this.rates.set(it.id, rate);
           while (it.offset < it.size) {
             if (signal.aborted) throw new DOMException("aborted", "AbortError");
             const start = it.offset;
             const end = Math.min(it.size, start + chunk);
             const body = (it.file as Blob).slice(start, end);
-            const res = await this.transport.put(it.uploadId!, start, body, (sent) => this.progress(it, start + sent), signal);
+            const responseMs = responseMsFor(body.size, rate.rate);
+            const res = await this.transport.put(it.uploadId!, start, body, (sent) => this.progress(it, start, start + sent), signal, { responseMs });
             attempt = 0;
-            this.set(it, { offset: res.offset, attempt: 0, message: null, ...(res.finalName ? { finalName: res.finalName } : {}) });
+            rate.add(this.clock.now(), res.offset);
+            this.set(it, { offset: res.offset, sentTo: res.offset, speed: rate.rate, slow: rate.slow, attempt: 0, message: null, ...(res.finalName ? { finalName: res.finalName } : {}) });
             if (res.done) break;
           }
           if (it.size === 0 && it.uploadId) {
             const res = await this.transport.put(it.uploadId, 0, new Blob([]), () => {}, signal);
             if (res.finalName) this.set(it, { finalName: res.finalName });
           }
-          this.set(it, { state: "done", offset: it.size, speed: 0, message: null, attempt: 0 });
+          this.set(it, { state: "done", offset: it.size, sentTo: it.size, speed: 0, slow: false, message: null, attempt: 0 });
           for (const l of this.doneListeners) l(it);
           return;
         } catch (err) {
@@ -346,10 +414,12 @@ export class UploadQueue {
           failedAt = it.offset;
           const v = classify(err, ++attempt);
           needStatus = it.uploadId !== undefined;
+          it.sentTo = it.offset; // what was only "sending" is not uploaded
+          it.slow = false;
           if (v.kind === "resync") {
             if (++resyncs > MAX_RESYNCS) return this.set(it, { state: "error", message: "The server and this device disagree about the progress. Retry.", speed: 0 });
             attempt = 0;
-            this.set(it, { offset: v.offset });
+            this.set(it, { offset: v.offset, sentTo: v.offset });
             continue;
           }
           if (v.kind === "recreate") {
@@ -374,21 +444,19 @@ export class UploadQueue {
       }
     } finally {
       this.aborts.delete(it.id);
-      this.samples.delete(it.id);
+      this.rates.delete(it.id);
     }
   }
 
-  private progress(it: UploadItem, bytes: number): void {
-    const now = this.clock.now();
-    const s = this.samples.get(it.id);
-    let speed = it.speed;
-    if (s && now - s.t >= 500) {
-      const inst = ((bytes - s.bytes) * 1000) / (now - s.t);
-      speed = it.speed ? it.speed * 0.6 + inst * 0.4 : inst;
-      this.samples.set(it.id, { t: now, bytes });
-    }
-    it.speed = Math.max(0, speed);
-    it.offset = Math.max(it.offset, bytes);
+  /**
+   * BL-111 r3: the browser's upload progress is only a "sending" hint: it never moves `offset` (the bar) nor the speed,
+   * which come from the server's answers. Stale callbacks (from a chunk already answered or cut) are ignored.
+   */
+  private progress(it: UploadItem, start: number, sentTo: number): void {
+    if (it.offset !== start || it.state !== "uploading") return;
+    const next = Math.min(it.size, Math.max(it.offset, sentTo));
+    if (next === it.sentTo) return;
+    it.sentTo = next;
     this.refreshSnapshot();
   }
 }
@@ -465,7 +533,7 @@ export const browserTransport: Transport = {
   status: (id) => json("GET", `/api/uploads/${encodeURIComponent(id)}`),
   cancel: async (id) => void (await json("DELETE", `/api/uploads/${encodeURIComponent(id)}`)),
   /** XHR, not fetch: only XHR reports upload progress and works the same in every phone browser. */
-  put(id, offset, body, onProgress, signal) {
+  put(id, offset, body, onProgress, signal, opts) {
     return new Promise<UploadProgress>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open("PUT", `/api/uploads/${encodeURIComponent(id)}`);
@@ -482,10 +550,11 @@ export const browserTransport: Transport = {
         watch.touch();
         if (e.lengthComputable) onProgress(e.loaded);
       };
-      // every byte handed to the network: now the answer has RESPONSE_MS to arrive
+      // every byte handed to the network (on iOS: to the socket buffer, which can hold the whole chunk while the link
+      // still has seconds of work): the answer has a deadline scaled to the confirmed rate (BL-111 r3)
       xhr.upload.onload = () => {
         watch.stop();
-        watch = stallWatch(RESPONSE_MS, cut);
+        watch = stallWatch(opts?.responseMs ?? FIRST_RESPONSE_MS, cut);
       };
       xhr.onloadend = () => watch.stop();
       xhr.onload = () => {

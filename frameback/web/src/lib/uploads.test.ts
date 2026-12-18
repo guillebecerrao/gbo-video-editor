@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { UploadProgress } from "@core/api";
-import { backoffMs, classify, stallWatch, STALL_MS, UploadHttpError, UploadQueue, type Clock, type StoredItem, type Storage, type Transport } from "./uploads";
+import { backoffMs, browserTransport, CHUNK_BYTES, classify, ConfirmedRate, FIRST_RESPONSE_MS, formatRate, RATE_WINDOW_MS, RESPONSE_MS, responseMsFor, SLOW_RATE, stallWatch, STALL_MS, UploadHttpError, UploadQueue, type Clock, type StoredItem, type Storage, type Transport, type UploadItem } from "./uploads";
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 async function until(f: () => boolean, ms = 2000) {
@@ -282,5 +282,193 @@ describe("UploadQueue", () => {
     const q = new UploadQueue("p", t, bad, clock(), { chunk: 4 });
     q.add([file(4)]);
     await until(() => q.getItems()[0].state === "done");
+  });
+});
+
+// ------------------------------------------------------------ BL-111 r3: honest bar ----
+const KiB = 1024;
+const MiB = 1024 * 1024;
+
+describe("BL-111 r3: confirmed rate", () => {
+  it("is the confirmed bytes over time, over a rolling window", () => {
+    const r = new ConfirmedRate();
+    r.reset(0, 0);
+    expect(r.rate).toBe(0); // unknown before the first answer
+    r.add(12_000, 1 * MiB); // 1 MiB confirmed in 12 s
+    expect(r.rate).toBeCloseTo(MiB / 12, 0);
+    for (let i = 2; i <= 6; i++) r.add(i * 12_000, i * MiB);
+    // the link speeds up: 4 MiB in the next 12 s; the window forgets the slow start
+    r.add(84_000, 10 * MiB);
+    r.add(96_000, 14 * MiB);
+    expect(r.span).toBeGreaterThanOrEqual(RATE_WINDOW_MS);
+    expect(r.span).toBeLessThan(RATE_WINDOW_MS + 12_000);
+    expect(r.rate).toBeGreaterThan(MiB / 12);
+  });
+
+  it("says slow only below SLOW_RATE measured over ≥ 10 s", () => {
+    const r = new ConfirmedRate();
+    r.reset(0, 0);
+    r.add(5_000, 100 * KiB); // 20 KiB/s, but over 5 s only
+    expect(r.slow).toBe(false);
+    r.add(12_200, MiB); // ≈ 84 KiB/s over 12 s
+    expect(r.slow).toBe(true);
+    const fast = new ConfirmedRate();
+    fast.reset(0, 0);
+    fast.add(11_000, 11 * MiB);
+    expect(fast.rate).toBeGreaterThan(SLOW_RATE);
+    expect(fast.slow).toBe(false);
+  });
+
+  it("formats slow rates in KiB/s", () => {
+    expect(formatRate(84 * KiB)).toBe("84 KiB/s");
+    expect(formatRate(100)).toBe("1 KiB/s");
+    expect(formatRate(3.5 * MiB)).toBe("3.5 MiB/s");
+  });
+});
+
+describe("BL-111 r3: response watchdog scales with the confirmed rate", () => {
+  it("is generous before any rate, 3 × chunk time after, never under 30 s", () => {
+    expect(CHUNK_BYTES).toBe(MiB);
+    expect(responseMsFor(MiB, 0)).toBe(FIRST_RESPONSE_MS);
+    expect(FIRST_RESPONSE_MS).toBeGreaterThanOrEqual(90_000);
+    expect(responseMsFor(MiB, 84 * KiB)).toBe(Math.ceil((3 * MiB * 1000) / (84 * KiB))); // ≈ 36.6 s
+    expect(responseMsFor(MiB, 10 * MiB)).toBe(RESPONSE_MS);
+  });
+
+  it("never cuts a healthy 1 MiB chunk at 50 KiB/s, whatever rate was measured before", () => {
+    const chunkAt50 = (MiB / (50 * KiB)) * 1000; // ≈ 20.5 s on the wire
+    for (const measured of [0, 50 * KiB, 84 * KiB, 300 * KiB, MiB, 50 * MiB]) expect(responseMsFor(MiB, measured)).toBeGreaterThan(chunkAt50);
+    // the first chunk (no rate yet) at 50 KiB/s, even with iOS calling it "sent" at once
+    expect(responseMsFor(MiB, 0)).toBeGreaterThan(chunkAt50 * 3);
+  });
+});
+
+/** a clock the test moves by hand */
+function manualClock() {
+  const c = { t: 0, now: () => c.t, sleep: async () => {} };
+  return c;
+}
+
+describe("BL-111 r3: the bar counts only confirmed bytes", () => {
+  it("browser progress is a 'sending' hint; offset and speed move only on the server's answer", async () => {
+    const size = 3 * MiB;
+    const clk = manualClock();
+    const calls: Array<{ offset: number; responseMs?: number }> = [];
+    let answer!: () => void;
+    let progress!: (n: number) => void;
+    const t: Transport = {
+      async create(req) { return { uploadId: "s1", offset: 0, finalName: req.name }; },
+      async status() { return { offset: 0, done: false }; },
+      put: (_id, offset, body, onProgress, _signal, opts) => new Promise((res) => {
+        calls.push({ offset, responseMs: opts?.responseMs });
+        progress = onProgress;
+        answer = () => res({ offset: offset + body.size, done: offset + body.size >= size });
+      }),
+      async cancel() {},
+    };
+    const q = new UploadQueue("p", t, new Mem(), clk, { chunk: MiB });
+    q.add([file(size)]);
+    const item = () => q.getItems()[0] as UploadItem;
+    const bars: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      await until(() => calls.length === i + 1);
+      // iOS: the whole chunk "sent" at once (socket buffer)
+      progress(MiB);
+      expect(item().offset).toBe(i * MiB); // the bar does not move
+      expect(item().sentTo).toBe((i + 1) * MiB); // only the faint hint does
+      clk.t += 12_190; // ≈ 84 KiB/s through the real link
+      answer();
+      await until(() => item().offset === (i + 1) * MiB || item().state === "done");
+      bars.push(item().offset);
+      if (item().state !== "done") {
+        expect(item().speed).toBeGreaterThan(80 * KiB);
+        expect(item().speed).toBeLessThan(90 * KiB);
+        expect(item().slow).toBe(true);
+      }
+    }
+    expect(bars).toEqual([MiB, 2 * MiB, 3 * MiB]);
+    expect(item().state).toBe("done");
+    // first chunk: the generous default; then scaled to the confirmed rate (≈ 36.6 s), never the old fixed 30 s
+    expect(calls[0].responseMs).toBe(FIRST_RESPONSE_MS);
+    expect(calls[1].responseMs).toBeGreaterThan(35_000);
+    expect(calls[1].responseMs).toBeLessThan(38_000);
+  });
+
+  it("a cut chunk drops its 'sending' bytes: they were never uploaded", async () => {
+    const size = 2 * MiB;
+    let stored = 0;
+    let n = 0;
+    const t: Transport = {
+      async create(req) { return { uploadId: "s1", offset: 0, finalName: req.name }; },
+      async status() { return { offset: stored, done: stored >= size }; },
+      async put(_id, offset, body, onProgress) {
+        onProgress(body.size);
+        if (n++ === 0) throw new UploadHttpError("Connection stalled", 0, "network");
+        stored = offset + body.size;
+        return { offset: stored, done: stored >= size };
+      },
+      async cancel() {},
+    };
+    const q = new UploadQueue("p", t, new Mem(), manualClock(), { chunk: MiB });
+    const seen: Array<{ offset: number; sentTo?: number; state: string }> = [];
+    q.subscribe(() => { const i = q.getItems()[0]; if (i) seen.push({ offset: i.offset, sentTo: i.sentTo, state: i.state }); });
+    q.add([file(size)]);
+    await until(() => q.getItems()[0].state === "done");
+    const waiting = seen.find((s) => s.state === "waiting")!;
+    expect(waiting.offset).toBe(0);
+    expect(waiting.sentTo).toBe(0);
+  });
+});
+
+describe("BL-111 r3: browserTransport response deadline", () => {
+  /** an XHR whose upload ends at once (like iOS filling its socket buffer) and answers when the test says */
+  class FakeXhr {
+    static last: FakeXhr;
+    upload: { onprogress?: (e: { lengthComputable: boolean; loaded: number }) => void; onload?: () => void } = {};
+    status = 0; statusText = ""; responseText = "";
+    onload?: () => void; onerror?: () => void; ontimeout?: () => void; onabort?: () => void; onloadend?: () => void;
+    aborted = false;
+    constructor() { FakeXhr.last = this; }
+    open() {}
+    setRequestHeader() {}
+    send(body: Blob) {
+      this.upload.onprogress?.({ lengthComputable: true, loaded: body.size });
+      this.upload.onload?.();
+    }
+    abort() { this.aborted = true; this.onabort?.(); this.onloadend?.(); }
+    respond(offset: number) { this.status = 200; this.responseText = JSON.stringify({ offset, done: false }); this.onload?.(); this.onloadend?.(); }
+  }
+
+  it("waits out a slow but healthy chunk and cuts only past the scaled deadline", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("XMLHttpRequest", FakeXhr);
+    try {
+      const deadline = responseMsFor(MiB, 84 * KiB);
+      // healthy: the answer comes after 20.5 s (1 MiB at 50 KiB/s): not cut
+      const ok = browserTransport.put("s1", 0, new Blob([new Uint8Array(MiB)]), () => {}, new AbortController().signal, { responseMs: deadline });
+      vi.advanceTimersByTime(20_500);
+      expect(FakeXhr.last.aborted).toBe(false);
+      FakeXhr.last.respond(MiB);
+      await expect(ok).resolves.toMatchObject({ offset: MiB });
+      // silent: no answer at all → cut right after the deadline, not before
+      const dead = browserTransport.put("s1", MiB, new Blob([new Uint8Array(MiB)]), () => {}, new AbortController().signal, { responseMs: deadline });
+      const caught = dead.catch((e) => e);
+      vi.advanceTimersByTime(deadline - 1);
+      expect(FakeXhr.last.aborted).toBe(false);
+      vi.advanceTimersByTime(2);
+      expect(FakeXhr.last.aborted).toBe(true);
+      expect(await caught).toMatchObject({ status: 0, message: "Connection stalled" });
+      // no deadline given: the generous first-chunk default
+      const first = browserTransport.put("s1", 0, new Blob([new Uint8Array(10)]), () => {}, new AbortController().signal);
+      const firstCaught = first.catch((e) => e);
+      vi.advanceTimersByTime(FIRST_RESPONSE_MS - 1);
+      expect(FakeXhr.last.aborted).toBe(false);
+      vi.advanceTimersByTime(2);
+      expect(FakeXhr.last.aborted).toBe(true);
+      await firstCaught;
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
   });
 });

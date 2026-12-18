@@ -6,7 +6,7 @@
  */
 import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import type { Principal } from "@core/api";
-import { formatBytes, queueFor, type UploadItem } from "../lib/uploads";
+import { formatBytes, formatRate, queueFor, type UploadItem } from "../lib/uploads";
 
 const ACCEPT = "video/*,image/*,audio/*,.mp4,.mov,.m4v,.webm,.mkv,.heic,.heif,.m4a,.mp3,.wav,.aac,.caf,.ogg,.opus,.pdf,.md,.txt,.srt,.vtt";
 
@@ -31,7 +31,8 @@ function eta(it: UploadItem): string {
 function statusText(it: UploadItem): string {
   switch (it.state) {
     case "queued": return "Waiting for a free slot";
-    case "uploading": return [`${formatBytes(it.offset)} of ${formatBytes(it.size)}`, it.speed ? `${formatBytes(it.speed)}/s` : "", eta(it)].filter(Boolean).join(" · ");
+    // BL-111 r3: only what the server confirmed counts (offset and speed); "sending" bytes are not uploaded yet
+    case "uploading": return [`${formatBytes(it.offset)} of ${formatBytes(it.size)}`, it.speed ? formatRate(it.speed) : "", eta(it)].filter(Boolean).join(" · ");
     case "paused": return `Paused at ${formatBytes(it.offset)} of ${formatBytes(it.size)}`;
     case "done": {
       const where = it.dest === "context" ? "contexto/" : "raw/";
@@ -139,12 +140,19 @@ export function UploadQueue({ projectPath, principal, onUploaded, actions, lead 
                 aria-valuemax={100}
                 aria-valuenow={it.size ? Math.round((it.offset / it.size) * 100) : it.state === "done" ? 100 : 0}
               >
+                {/* BL-111 r3: the faint segment is what the browser handed to the network, not yet confirmed by the Mac */}
+                {it.state === "uploading" && it.size > 0 && (it.sentTo ?? 0) > it.offset && (
+                  <span className="upq-sending" data-testid="upload-sending" style={{ left: `${(it.offset / it.size) * 100}%`, width: `${Math.min(100, (((it.sentTo ?? 0) - it.offset) / it.size) * 100)}%` }} />
+                )}
                 <span className="upq-fill" style={{ width: `${it.state === "done" ? 100 : it.size ? Math.min(100, (it.offset / it.size) * 100) : 0}%` }} />
               </div>
               <p className={it.state === "error" ? "upq-status upq-status--error" : "upq-status"} role={it.state === "error" ? "alert" : undefined}>
                 {it.state === "done" && <span aria-hidden>✓ </span>}
                 {statusText(it)}
               </p>
+              {it.state === "uploading" && it.slow && it.speed > 0 && (
+                <p className="upq-slow" data-testid="upload-slow">Slow connection to the Mac (≈{formatRate(it.speed)}). The upload continues.</p>
+              )}
               <div className="upq-actions">
                 {(it.state === "uploading" || it.state === "waiting" || it.state === "queued") && (
                   <button type="button" onClick={() => q.pause(it.id)}>Pause</button>

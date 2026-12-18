@@ -1425,12 +1425,15 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .upq-head { display: flex; justify-content: space-between; gap: 12px; }
 .upq-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .upq-size { flex: none; color: var(--text-2, var(--text)); opacity: 0.75; }
-.upq-track { height: 8px; border-radius: 999px; background: var(--bg-3); overflow: hidden; }
-.upq-fill { display: block; height: 100%; background: var(--accent); transition: width 0.2s linear; }
+.upq-track { position: relative; height: 8px; border-radius: 999px; background: var(--bg-3); overflow: hidden; }
+.upq-fill { position: relative; display: block; height: 100%; background: var(--accent); transition: width 0.2s linear; }
+/* BL-111 r3: handed to the network, not yet confirmed by the server: a faint hint, never the bar itself */
+.upq-sending { position: absolute; top: 0; bottom: 0; background: var(--accent); opacity: 0.22; }
 .upq-item--done .upq-fill { background: var(--ok, var(--accent)); }
 .upq-item--error .upq-fill { background: var(--warn); }
 .upq-status { margin: 0; font-size: 0.88rem; opacity: 0.85; }
 .upq-status--error { color: var(--warn); opacity: 1; font-weight: 500; }
+.upq-slow { margin: 0; font-size: 0.82rem; opacity: 0.75; }
 .upq-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .upq-actions button { min-height: 44px; min-width: 88px; padding: 8px 16px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--bg-3); color: var(--text); font-weight: 600; }
 
