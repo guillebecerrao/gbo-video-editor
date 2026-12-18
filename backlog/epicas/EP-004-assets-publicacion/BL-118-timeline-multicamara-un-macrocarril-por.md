@@ -17,7 +17,7 @@ depende_de: []
 asignacion: {carril: null, agente: "pendiente", worktree: "../gbo-video-editor-bl118", rama: "feat/bl118-multicam"}
 lote: null
 trazabilidad: {objetivo: null, origen: "Guillermo vía sesión gbo-video, 2026-12-18: primer caso real multicámara", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
-retrabajos: 0
+retrabajos: 1
 prs: []
 release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
@@ -58,3 +58,4 @@ Hoy gbo-video ya escribe en el .timeline.json: tracks `speaker-<persona>` (segme
 - [ ] Un macrocarril por hablante con su video y su onda, alineados al tiempo del entregable.
 - [ ] Carril de miniaturas que sigue el cursor de reproducción.
 - [ ] Rendimiento aceptable con 100 min y varias fuentes por persona, también en el teléfono.
+- 2026-12-18 — retrabajo 1: La verificación independiente bloqueó el merge. Un revisor podía lanzar procesos ffmpeg sin límite (cálculo de la onda de audio, sin tope ni timeout). Además, dos huecos con datos reales: los reels congelados por 0.2.0 no ofrecen «Load it» para traer la multicámara, y los reels sin tiempos de origen en los cuts ubican las tomas en el segundo 0. Devuelto al carril con los arreglos y evidencia en capturas.
