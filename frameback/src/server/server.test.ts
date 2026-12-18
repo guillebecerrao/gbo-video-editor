@@ -6,6 +6,10 @@ import path from "node:path";
 import * as S from "../core/store.js";
 import type { Comment, ReviewBundle, ReviewSummary } from "../core/api.js";
 import { startServer, type RunningServer } from "./index.js";
+import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
+
+const pkgVersion = (JSON.parse(readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "package.json"), "utf8")) as { version: string }).version;
 
 let tmp: string;
 let server: RunningServer;
@@ -36,7 +40,7 @@ const newComment = (body: string, start = 1) => ({ comment: { anchor: { time: { 
 
 describe("registration", () => {
   it("answers health and rejects unknown paths", async () => {
-    expect(await getJson("/api/health")).toMatchObject({ app: "frameback", version: "0.1.1" });
+    expect(await getJson("/api/health")).toMatchObject({ app: "frameback", version: pkgVersion });
     expect((await api("/api/nope")).status).toBe(404);
     expect((await api("/api/reviews/ghost")).status).toBe(404);
   });
