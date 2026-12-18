@@ -17,7 +17,7 @@ depende_de: []
 asignacion: {carril: null, agente: "bl099", worktree: "../gbo-video-editor-bl099", rama: "feat/bl-099-servicio"}
 lote: null
 trazabilidad: {objetivo: null, origen: "pedido de Guillermo 2026-12-17: funcionalidad pública opcional", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
-retrabajos: 0
+retrabajos: 1
 prs: []
 release: null
 resultado: {senal: "Guillermo cierra todas las sesiones de Claude (y reinicia el Mac) y sigue entrando a Frameback desde el iPhone", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
@@ -49,3 +49,4 @@ El despachador de sesiones (resto de EP-007). Windows.
 ## Registro
 
 - 2026-12-17 — creado (pedido de Guillermo 2026-12-17: funcionalidad pública opcional).
+- 2026-12-17 — retrabajo 1: verificación independiente: escapes incompletos en la unidad systemd (Environment PATH sin escapar comillas ni barras; StandardOutput=append con ruta de log sin validar ni escapar %); falta test de salida no-cero sin Tailscale
