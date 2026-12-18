@@ -296,7 +296,12 @@ export interface TailscaleInfo {
   ips: string[];
 }
 
-const TAILSCALE_BINS = ["tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"];
+const TAILSCALE_BINS = [
+  "tailscale",
+  "/usr/local/bin/tailscale",
+  "/opt/homebrew/bin/tailscale",
+  "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+];
 
 function run(bin: string): Promise<string | null> {
   return new Promise((resolve) => {
@@ -308,23 +313,58 @@ function run(bin: string): Promise<string | null> {
   });
 }
 
+type Interfaces = ReturnType<typeof os.networkInterfaces>;
+
+/** Tunnel interface a Tailscale address can live on: `utunN` (macOS), `tailscale0` (Linux). */
+function isTunnelInterface(name: string): boolean {
+  return /^utun\d+$/.test(name) || /^tailscale\d+$/.test(name);
+}
+
+/**
+ * Fallback when no CLI answers (e.g. under launchd, where the app's CLI refuses to start): Tailscale IPv4 addresses
+ * (100.64.0.0/10) on a tunnel interface. The same range on en0/eth0 (carrier-grade NAT ISPs) is NOT Tailscale and is
+ * ignored, so the service never publishes there. No MagicDNS name is known on this path.
+ */
+export function tailscaleFromInterfaces(interfaces: Interfaces = os.networkInterfaces()): TailscaleInfo | null {
+  const ips: string[] = [];
+  for (const [name, list] of Object.entries(interfaces)) {
+    if (!isTunnelInterface(name)) continue;
+    for (const i of list ?? []) {
+      if (i.family === "IPv4" && !i.internal && isTailscaleRange(i.address)) ips.push(i.address);
+    }
+  }
+  return ips.length ? { ips: [...new Set(ips)] } : null;
+}
+
 /** Optional: never throws, returns null when Tailscale is absent, stopped or slow. */
-export async function detectTailscale(): Promise<TailscaleInfo | null> {
-  for (const bin of TAILSCALE_BINS) {
-    const out = await run(bin);
+export async function detectTailscale(
+  runner: (bin: string) => Promise<string | null> = run,
+  interfaces: () => Interfaces = os.networkInterfaces,
+  bins: string[] = TAILSCALE_BINS,
+): Promise<TailscaleInfo | null> {
+  for (const bin of bins) {
+    const out = await runner(bin);
     if (!out) continue;
     try {
       const status = JSON.parse(out) as { BackendState?: string; Self?: { DNSName?: string; TailscaleIPs?: string[] } };
       const self = status.Self;
-      if (!self || (status.BackendState && status.BackendState !== "Running")) continue;
+      if (!self || (status.BackendState && status.BackendState !== "Running")) {
+        // The CLI answered that Tailscale is not running: believe it, do not guess from interfaces.
+        if (self || status.BackendState) return null;
+        continue;
+      }
       const dnsName = self.DNSName?.replace(/\.$/, "").toLowerCase() || undefined;
       const ips = (self.TailscaleIPs ?? []).filter(isTailscaleRange);
       if (ips.length) return { dnsName, ips };
     } catch {
-      /* not JSON: try the next binary */
+      /* not JSON (e.g. the app CLI under launchd): try the next binary */
     }
   }
-  return null;
+  try {
+    return tailscaleFromInterfaces(interfaces());
+  } catch {
+    return null;
+  }
 }
 
 export interface ShareNetwork {
