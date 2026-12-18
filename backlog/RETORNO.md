@@ -19,3 +19,4 @@ Guillermo volvió tras casi un mes. Regla nueva en el perfil: explicarle con con
 1. Visto bueno para instalar el servicio en este Mac cuando BL-099 esté listo.
 2. Spike del despachador cuando tenga tiempo.
 3. Pasada de validación (51 ítems en Validar), en lenguaje simple.
+- 2026-12-18 — Guillermo aprueba actualizar el servicio de Frameback del Mac a un build nuevo (rc18) cuando la integración de BL-104/105 salga en verde, sin volver a preguntar (solo esta actualización).
