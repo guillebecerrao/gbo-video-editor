@@ -11,7 +11,7 @@
 <!-- tablero:inicio -->
 | Columna | N.º | Ítems |
 |---|---|---|
-| Refinar | 9 | BL-020 · ayudar-cuando-el-link-de; BL-078 · open-script-sobre-un-video; BL-093 · redisenar-el-icono-personal; BL-095 · https-por-tailscale-tailscal; BL-097 · export-markdown-un-comentari; BL-098 · fix-el-telefono-emparejado-v; BL-102 · fix-el-log-del-servicio; BL-103 · endurecer-los-avisos-de-pedi; BL-110 · reinstalar-el-servicio-falla |
+| Refinar | 10 | BL-020 · ayudar-cuando-el-link-de; BL-078 · open-script-sobre-un-video; BL-093 · redisenar-el-icono-personal; BL-095 · https-por-tailscale-tailscal; BL-097 · export-markdown-un-comentari; BL-098 · fix-el-telefono-emparejado-v; BL-102 · fix-el-log-del-servicio; BL-103 · endurecer-los-avisos-de-pedi; BL-110 · reinstalar-el-servicio-falla; BL-112 · el-estado-y-la-nota |
 | Listo | 4 | BL-066 · remoto-r2-entrada-fija-en; BL-070 · remoto-r6-bajar-al-carrete; BL-071 · remoto-r7-seguridad-ataques; BL-106 · ordenar-los-assets-de-proyec |
 | En curso | 1 | BL-111 · subir-fotos-videos-y-documen |
 | Revisión | 8 | BL-002 · l1-servidor-http-cli-adaptad; BL-003 · l2-ui-web-player-regiones; BL-004 · l3-servidor-mcp-list-get; BL-005 · l4-kit-de-agente-skill; BL-006 · l5-integracion-opcional-en-g; BL-007 · revision-multi-agente-post-i; BL-008 · comentarios-traspasados-apun; BL-009 · comentarios-verificados-cola |
@@ -20,6 +20,6 @@
 | Prod | 6 | últimos: BL-088 · antes-del-push-limpiar-del; BL-018 · revisar-las-7-vulnerabilidad; BL-016 · actualizar-enlaces-gbo-video; BL-015 · revisar-desde-otro-computado; BL-012 · avisar-si-el-video-cambio |
 | Ideas | 2 | ver `items/` |
 
-**Por vía** (sin ideas ni descartados): evidencia 36 · mantenimiento 17 · urgencia 3 · apuesta 48.
-**Sin traza al OST** (evidencia o sin vía): 36 de 104.
+**Por vía** (sin ideas ni descartados): evidencia 37 · mantenimiento 17 · urgencia 3 · apuesta 48.
+**Sin traza al OST** (evidencia o sin vía): 37 de 105.
 <!-- tablero:fin -->
