@@ -21,11 +21,11 @@ Regla del perfil: a Guillermo se le explica con contexto, no en clave.
 BL-099 servicio · BL-100 Process review tras aprobar la final · BL-101 pedir assets desde Publish · BL-104/105 carpetas de assets, layout antiguo, cover como primer frame (con 4:5), vista de covers sin barra de revisión, banda «revisa los comentarios» · BL-107 aprobar como final · BL-108 carpetas fantasma · BL-109 ratio en el nombre · BL-111 subidas (cortes y barra honesta) · BL-112 pestaña Requests · BL-114 estado del pedido donde se pide, sin duplicados.
 
 ## Hallazgo abierto: subida lenta desde el iPhone
-Frameback está limpio: responde en milisegundos. El camino iPhone → Mac (Tailscale directo por el wifi de casa) va a unos 84 KiB/s. Próximo paso: Guillermo sube el mismo video desde el MacBook para comparar. Si el MacBook va rápido, revisar Tailscale en el iPhone; si no, probar con iperf3.
+Desde el MacBook la subida es muy rápida: unos 500 MB en menos de un minuto (Guillermo, 2026-12-18). Ni Frameback ni la red de casa son el límite; queda el camino del iPhone. Próximo paso: Guillermo repite desde el teléfono con 0.2.0, tras recargar. Si sigue lento, revisar Tailscale en el iPhone: Modo de datos reducidos, VPN a demanda y si la conexión va directa o por relay.
 
 ## Esperando a Guillermo (sin urgencia, salvo el 1)
 1. **Renovar el vínculo de los dispositivos antes del 2026-12-25**, con `devices pair --days 15` (decisión de Guillermo; no 90). Hay que escanear un código desde cada dispositivo.
-2. Prueba de subida desde el MacBook (ver arriba).
+2. (Hecha desde el MacBook: rápida.) Repetir desde el iPhone con 0.2.0.
 3. (Resuelto) backlog/ y p60/ siguen públicos: son notas de cómo se construye Frameback, sin datos de los videos.
 4. Pasada de validación (en Validar), en lenguaje simple.
 5. Spike del despachador (EP-007).
