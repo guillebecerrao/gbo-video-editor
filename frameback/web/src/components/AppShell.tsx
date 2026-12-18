@@ -205,7 +205,10 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
     setTick((t) => t + 1);
   }, [detail, rid, reviewFile]);
   const approvedFiles = useMemo(
-    () => (detail?.pieces ?? []).flatMap((p) => p.artifacts.map((a) => a.final?.from).filter((f): f is string => !!f)),
+    () => [
+      ...(detail?.pieces ?? []).flatMap((p) => p.artifacts.map((a) => a.final?.from).filter((f): f is string => !!f)),
+      ...(detail?.reviews ?? []).filter((r) => r.approvedFinal).map((r) => r.file), // BL-107: marked on the review
+    ],
     [detail],
   );
   const ctx: FrameContext = { mode, homeHref: HOME, project: summary, piece, pieces, items, reviewFile, approvedFiles, refresh: () => setTick((t) => t + 1) };

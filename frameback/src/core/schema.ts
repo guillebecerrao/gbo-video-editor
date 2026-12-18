@@ -34,6 +34,8 @@ export const EVENT_TYPES = [
   "review.state",
   "review.video_adopted",
   "review.link_repaired",
+  /** BL-107: the owner approved this version as the piece's final (PROTOCOL §9.9) */
+  "review.final_approved",
   /** EP-004 (BL-057): the reviewer chose (or cleared) the variant of an image-set review (PROTOCOL §10.5) */
   "choice.set",
 ] as const;
@@ -577,6 +579,8 @@ export const Review = z.object({
   /** frozen script sidecar inside the review dir (usually "script.json"); absent/null = no script (see PROTOCOL §8) */
   script: z.lazy(() => ReviewScript).nullable().optional(),
   state: ReviewState,
+  /** BL-107: set when this version was approved as final (PROTOCOL §9.9); absent = not approved (or approved before BL-107) */
+  approvedFinal: z.object({ at: Iso, file: z.string() }).nullable().optional(),
   round: z.number().int().positive(),
   previous: z.string().nullable().optional(),
   nextVideo: z.string().nullable().optional(),

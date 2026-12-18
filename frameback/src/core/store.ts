@@ -583,6 +583,39 @@ export async function setReviewState(
 }
 
 /**
+ * BL-107: record on the review that its version was approved as final (`approvedFinal` in review.json + a
+ * `review.final_approved` event), under the review lock. Returns `undo`, which puts the three files back exactly as
+ * they were (approving as final calls it when a later step fails: no half state). The review state is not changed.
+ */
+export async function markApprovedFinal(reviewDir: string, final: { at: string; file: string; principal?: string }): Promise<{ review: Review; undo: () => Promise<void> }> {
+  return withLock(reviewDir, async () => {
+    const reviewFile = p.review(reviewDir);
+    const seqFile = path.join(reviewDir, SEQ_FILE);
+    const before = await fs.readFile(reviewFile, "utf8");
+    const seqBefore = await fs.readFile(seqFile, "utf8").catch(() => null);
+    const eventsSize = await fs.stat(p.events(reviewDir)).then((s) => s.size).catch(() => null);
+    const r = Review.parse(JSON.parse(before));
+    const next: Review = { ...r, approvedFinal: { at: final.at, file: final.file }, updatedAt: now() };
+    await atomicWriteJson(reviewFile, next);
+    try {
+      await appendEventLocked(reviewDir, { type: "review.final_approved", review: r.id, actor: "human", data: { file: final.file, at: final.at, state: r.state } });
+    } catch (e) {
+      await atomicWrite(reviewFile, before).catch(() => undefined);
+      throw e;
+    }
+    const undo = () =>
+      withLock(reviewDir, async () => {
+        await atomicWrite(reviewFile, before);
+        if (eventsSize === null) await fs.rm(p.events(reviewDir), { force: true });
+        else await fs.truncate(p.events(reviewDir), eventsSize);
+        if (seqBefore === null) await fs.rm(seqFile, { force: true });
+        else await atomicWrite(seqFile, seqBefore);
+      });
+    return { review: next, undo };
+  });
+}
+
+/**
  * BL-074: re-point `nextVideo` at `target` (the file the chain resolver found after the producer moved it, e.g. into
  * `entregas/<piece>/anteriores/`). Only when the stored value is still `expectedRel` (a concurrent change wins); records
  * `review.link_repaired`. Returns the review (unchanged when someone else already changed it).

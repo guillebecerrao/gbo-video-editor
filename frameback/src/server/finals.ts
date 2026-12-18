@@ -45,6 +45,8 @@ import {
   classify,
   finalNameOf,
   listComments,
+  markApprovedFinal,
+  reviewExists,
   locateShowcaseDir,
   parseManifest,
   pieceDirs,
@@ -87,6 +89,8 @@ export interface FinalOptions {
   faults?: {
     copy?: (kind: "main" | "srt") => Promise<void> | void;
     beforeManifest?: () => Promise<void> | void;
+    /** after the review is marked, before the manifest is written (BL-107) */
+    afterReview?: () => Promise<void> | void;
   };
 }
 
@@ -167,6 +171,8 @@ interface Plan {
   /** the main file among `displaced` (for `replaced`) */
   replaces: { rel: string; as: string } | null;
   openComments: number;
+  /** BL-107: the review of `file` (absolute), when it has one: approving marks it */
+  reviewAbs: string | null;
 }
 
 /** Validates the request against the disk. Writes nothing. */
@@ -237,12 +243,14 @@ async function makePlan(projectAbs: string, dp: DiscoveredProject, file: string)
   }
 
   let openComments = 0;
+  let reviewAbs: string | null = null;
   if (asset.artifact === "video") {
     const reviewRel = `${POSIX(path.relative(projectReal, srcDir)) || "."}/${REVIEW_DIR_NAME}/${asset.stem}`.replace(/^\.\//, "");
     const rd = await safeResolve(projectReal, reviewRel);
     if (rd.ok) {
       const lst = await lstatOrNull(path.join(projectReal, ...reviewRel.split("/")));
       if (lst?.isDirectory() && !lst.isSymbolicLink()) {
+        if (await reviewExists(rd.abs)) reviewAbs = rd.abs;
         const comments = await listComments(rd.abs);
         openComments = comments.filter((c) => c.human.status === "open" || c.human.status === "reopened").length;
       }
@@ -267,6 +275,7 @@ async function makePlan(projectAbs: string, dp: DiscoveredProject, file: string)
     displaced,
     replaces,
     openComments,
+    reviewAbs,
   };
 }
 
@@ -455,6 +464,7 @@ export async function approveFinal(projectAbs: string, dp: DiscoveredProject, in
         const moved: { from: string; to: string }[] = [];
         const linked: string[] = [];
         let manifestWritten = false;
+        let undoReview: (() => Promise<void>) | null = null;
         let prevDirAbs: string | null = null;
         try {
           // 1. displaced finals → final/.previous/<iso>/ (moved, never deleted)
@@ -497,6 +507,9 @@ export async function approveFinal(projectAbs: string, dp: DiscoveredProject, in
           const next = JSON.stringify({ ...raw, finals }, null, 2) + "\n";
           if (Buffer.byteLength(next) > MAX_MANIFEST_BYTES) throw new FinalError(409, "invalid_manifest", "the project manifest would become too large");
           await opts.faults?.beforeManifest?.();
+          // BL-107: the review records the approval (review.json + event) in the same commit; undone if a later step fails
+          if (plan.reviewAbs) undoReview = (await markApprovedFinal(plan.reviewAbs, { at: pointer.at, file: plan.toRel })).undo;
+          await opts.faults?.afterReview?.();
           await writeFileSynced(plan.manifestAbs, next);
           manifestWritten = true;
 
@@ -524,6 +537,7 @@ export async function approveFinal(projectAbs: string, dp: DiscoveredProject, in
         } catch (e) {
           // roll back: no partial effects
           if (manifestWritten) await writeFileSynced(plan.manifestAbs, manifest.text).catch(() => undefined);
+          await undoReview?.().catch(() => undefined);
           for (const l of linked.reverse()) await fsp.unlink(l).catch(() => undefined);
           for (const m of moved.reverse()) await fsp.rename(m.to, m.from).catch(() => undefined);
           if (prevDirAbs) await fsp.rmdir(prevDirAbs).catch(() => undefined);
