@@ -29,6 +29,7 @@ Frameback está limpio: responde en milisegundos. El camino iPhone → Mac (Tail
 3. (Resuelto) backlog/ y p60/ siguen públicos: son notas de cómo se construye Frameback, sin datos de los videos.
 4. Pasada de validación (en Validar), en lenguaje simple.
 5. Spike del despachador (EP-007).
+6. Mergear el PR #15 de gbo-video (video-method): recomienda Frameback 0.2.0 como versión mínima.
 
 ## Próximo (cuando haya capacidad)
 BL-103 (endurecer avisos de assets) · BL-110 (EIO al reinstalar el servicio) · BL-113 (CLI del PATH vs servicio) · BL-102 (texto del log del servicio) · BL-106 (reordenar proyectos antiguos).
