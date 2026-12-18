@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentRequestView, FileEntry, PieceSummary } from "@core/api";
-import { FRESH_MS, deliveryOf, isNews, latestDone, readSeen, requestsChip, sessionPrompt, splitRequests, summarize, textBytes, unseenDone, writeSeen } from "./agentRequests";
+import { CONTEXT_ONLY_LABEL, CONTEXT_ONLY_TEXT, FRESH_MS, MAX_TEXT_BYTES, deliveryOf, requestReadiness, isNews, latestDone, readSeen, requestsChip, sessionPrompt, splitRequests, summarize, textBytes, unseenDone, writeSeen } from "./agentRequests";
 
 const r = (state: AgentRequestView["state"]): AgentRequestView => ({ id: "x", file: "contexto/pedidos/x.md", kind: "other", created: null, refs: [], pieces: [], text: "", textTruncated: false, state, stateAt: null, note: null, agent: null });
 
@@ -113,5 +113,34 @@ describe("BL-112 · state at a glance", () => {
     expect(deliveryOf({ ...done, stateChangedAt: "2026-12-18T10:27:00Z" }, pieces, routes)).toBeNull();
     // without the sidecar's mtime, the agent's `at` bounds the window
     expect(deliveryOf({ ...done, stateChangedAt: null, stateAt: "2026-12-18T10:35:00Z" }, pieces, routes)?.label).toBe("v01 · reel");
+  });
+});
+
+// ------------------------------------------------------------------ BL-117 ----
+
+describe("requestReadiness (BL-117)", () => {
+  const refs = ["contexto/brief.md"];
+  it("a typed text is enough, and wins over the default text", () => {
+    expect(requestReadiness({ text: "A 30 s reel", refs: [], contextOnly: false })).toEqual({ ready: true, text: "A 30 s reel", reason: null });
+    expect(requestReadiness({ text: "A 30 s reel", refs, contextOnly: true }).text).toBe("A 30 s reel");
+  });
+  it("no text and no files: not ready, and says why", () => {
+    const r = requestReadiness({ text: "  \n ", refs: [], contextOnly: false });
+    expect(r.ready).toBe(false);
+    expect(r.reason).toBe("Write what you need for the agent.");
+  });
+  it("no text with files: the reason offers the box; ticked, it saves the default text", () => {
+    const off = requestReadiness({ text: "", refs, contextOnly: false });
+    expect(off.ready).toBe(false);
+    expect(off.reason).toContain(CONTEXT_ONLY_LABEL);
+    expect(requestReadiness({ text: "", refs, contextOnly: true })).toEqual({ ready: true, text: CONTEXT_ONLY_TEXT, reason: null });
+  });
+  it("the box does not count without files", () => {
+    expect(requestReadiness({ text: "", refs: [], contextOnly: true }).ready).toBe(false);
+  });
+  it("too long is never ready, ticked or not", () => {
+    const r = requestReadiness({ text: "x".repeat(MAX_TEXT_BYTES + 1), refs, contextOnly: true });
+    expect(r.ready).toBe(false);
+    expect(r.reason).toMatch(/too long/);
   });
 });

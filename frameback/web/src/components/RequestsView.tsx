@@ -8,7 +8,7 @@
  * "Seen" is a per-device marker in localStorage (`readSeen` / `writeSeen`); nothing is written on the server.
  * Read only: no button here starts or runs anything. Owner / local only (`request.create`), as the routes it reads.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { AgentRequestView, AgentRequestsResponse, PieceSummary } from "@core/api";
 import {
   KIND_LABELS, STATE_LABELS, changedAt, deliveryOf, latestDone, readSeen, splitRequests, summarize, unseenDone, writeSeen, type Delivery,
@@ -63,11 +63,12 @@ const titleOf = (r: AgentRequestView) => `${KIND_LABELS[r.kind]}${r.pieces.lengt
 
 export function AgentRequestsBar({ projectPath, reqs, pieces }: { projectPath: string; reqs: ProjectRequests; pieces: PieceSummary[] | undefined }) {
   const [asking, setAsking] = useState(false);
+  const closeSheet = useCallback(() => setAsking(false), []); // BL-117: a stable onClose for the sheet's Modal
   const list = reqs.data?.requests ?? [];
   const news = useMemo(() => unseenDone(list, reqs.seen), [list, reqs.seen]);
   if (!reqs.allowed) return null;
   const href = formatRoute(projectPath, "requests");
-  const sheet = asking && <RequestSheet projectPath={projectPath} data={reqs.data} onClose={() => setAsking(false)} onSent={() => void reqs.reload()} requestsHref={href} watch={reqs.watch} pieces={pieces} />;
+  const sheet = asking && <RequestSheet projectPath={projectPath} data={reqs.data} onClose={closeSheet} onSent={() => void reqs.reload()} requestsHref={href} watch={reqs.watch} pieces={pieces} />;
 
   if (news.length > 0) {
     const r = news[0];
@@ -109,6 +110,7 @@ export function AgentRequestsBar({ projectPath, reqs, pieces }: { projectPath: s
 
 export function RequestsSection({ projectPath, reqs, pieces }: { projectPath: string; reqs: ProjectRequests; pieces: PieceSummary[] | undefined }) {
   const [asking, setAsking] = useState(false);
+  const closeSheet = useCallback(() => setAsking(false), []); // BL-117: a stable onClose for the sheet's Modal
   // what was news when the section opened stays marked "New" while it is on screen; the marker moves on at once
   const [opened] = useState(() => reqs.seen);
   const list = reqs.data?.requests ?? [];
@@ -154,7 +156,7 @@ export function RequestsSection({ projectPath, reqs, pieces }: { projectPath: st
         </section>
       )}
       {reqs.data?.truncated && <p className="muted small">Showing the newest 100 requests.</p>}
-      {asking && <RequestSheet projectPath={projectPath} data={reqs.data} onClose={() => setAsking(false)} onSent={() => void reqs.reload()} requestsHref={null} watch={reqs.watch} pieces={pieces} />}
+      {asking && <RequestSheet projectPath={projectPath} data={reqs.data} onClose={closeSheet} onSent={() => void reqs.reload()} requestsHref={null} watch={reqs.watch} pieces={pieces} />}
     </div>
   );
 }

@@ -25,6 +25,39 @@ export function textBytes(s: string): number {
   return new TextEncoder().encode(s.replace(/\r\n?/g, "\n").trim()).length;
 }
 
+// ------------------------------------------------------------- BL-117: when the request can be saved ----
+
+/** The checkbox shown once at least one file to read first is picked. */
+export const CONTEXT_ONLY_LABEL = "Everything is in the attached context";
+/** The text saved when that box is ticked and nothing is written (the server needs a text). */
+export const CONTEXT_ONLY_TEXT = "The details are in the attached context files: read them first.";
+
+export interface RequestDraft {
+  /** what the user typed */
+  text: string;
+  /** files to read first */
+  refs: string[];
+  /** "Everything is in the attached context" is ticked (only counts while there are refs) */
+  contextOnly: boolean;
+}
+
+/**
+ * Whether "Save request" is enabled, the text it would save and, when it is not enabled, why (shown next to the
+ * button). Without text the request can still be saved when files are attached and the box is ticked; it then gets
+ * `CONTEXT_ONLY_TEXT`. A typed text always wins over the default one.
+ */
+export function requestReadiness(d: RequestDraft): { ready: boolean; text: string; reason: string | null } {
+  const bytes = textBytes(d.text);
+  if (bytes > MAX_TEXT_BYTES) return { ready: false, text: d.text, reason: "The text is too long: shorten it to 16 KB." };
+  if (bytes > 0) return { ready: true, text: d.text, reason: null };
+  if (d.refs.length > 0 && d.contextOnly) return { ready: true, text: CONTEXT_ONLY_TEXT, reason: null };
+  return {
+    ready: false,
+    text: d.text,
+    reason: d.refs.length > 0 ? `Write what you need, or tick «${CONTEXT_ONLY_LABEL}».` : "Write what you need for the agent.",
+  };
+}
+
 /** The text to paste into the agent session the human opens himself (Frameback never starts it). */
 export function sessionPrompt(projectPath: string, dir: string): string {
   return [
