@@ -334,6 +334,9 @@ version (`_v(N+1)`) instead. A review without a fingerprint adopts the current f
   `--since <n>` / `--tail` take priority over the saved cursor (and then update it); `--since 0` starts over. If the
   saved cursor is ahead of the log (review recreated) the watch starts from the beginning and says so on stderr.
   Use a distinct `--cursor` per consumer watching the same review.
+- **Archived review**: `watch` never creates a review dir or `.cursors/`. If the review vanishes from its path (a producer
+  archived it into `anteriores/`), `watch` follows it to the archived location (same lookup as the chain: `entregas/<piece>/anteriores/`,
+  `entregas/anteriores/`), keeps its cursor and says so on stderr; if it is not found within ~15 s it exits 1 with a message.
 - `--json`: one Event per line. `--text`: one human-readable line per event, e.g.
   `#12 comment.created c-0007 [must/framing] 00:12.48–00:15.20 region(rect) "Center the speaker…" snapshot=…/c-0007.jpg`.
 - `--exit-on <type>` exits 0 right after printing the first event of that type (e.g. `review.submitted`).
