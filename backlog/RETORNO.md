@@ -25,3 +25,4 @@ Regla del perfil: a Guillermo se le explica con contexto, no en clave.
 3. Spike del despachador (EP-007) cuando tenga tiempo.
 4. Pasada de validación (en Validar), en lenguaje simple.
 5. Push a GitHub cuando lo ordene.
+- 2026-12-18 — Guillermo aprueba actualizar el servicio a un build con BL-109 (rc19) cuando la revisión salga en verde, sin volver a preguntar (solo esta actualización).
