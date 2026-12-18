@@ -341,7 +341,7 @@ export const CarriedFrom = z.object({
 
 /** Bounds of `Comment.request` (EP-004, PROTOCOL §10.5). */
 export const REQUEST_LIMITS = { variantsMin: 1, variantsMax: 6 } as const;
-/** `variants` (BL-057), `generate` and `redo` (BL-101: ask for an asset from Publish, PROTOCOL §10.8). */
+/** `variants` (BL-057), `generate` and `redo` (BL-101: ask for an asset from Publish, PROTOCOL §10.9). */
 export const REQUEST_KINDS = ["variants", "generate", "redo"] as const;
 /** What a request can be about (BL-101): the three image artifacts and the post text. */
 export const REQUEST_ARTIFACTS = ["cover-9x16", "cover-4x5", "thumb-16x9", "post"] as const;
@@ -367,7 +367,7 @@ const RequestCommon = {
 
 /**
  * What the human asks the agent to produce. Three kinds (an unknown `kind` is rejected: readers older than BL-101
- * only know `variants`, see PROTOCOL §10.8):
+ * only know `variants`, see PROTOCOL §10.9):
  * - `variants` (BL-057): "give me `count` more variants" of the artifact (optionally based on one variant).
  *   `artifact` says which one when the request is not in that artifact's own review (BL-101).
  * - `generate` (BL-101): produce this artifact for the piece (none exists yet). `artifact` required.

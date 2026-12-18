@@ -1,5 +1,5 @@
 /**
- * Pure helpers of "Ask the agent" in Publish (BL-101, PROTOCOL §10.8, §11): build the ask, say how it travels, read its
+ * Pure helpers of "Ask the agent" in Publish (BL-101, PROTOCOL §10.9, §11): build the ask, say how it travels, read its
  * state back. The request FILE in contexto/pedidos/ is always written and is the source of truth (stable `requestId`,
  * state in `<requestId>.status.json`); when an agent is listening, a request-comment with the same id is added as a live
  * notice. Frameback never generates anything; the text the user types is untrusted data for the agent.
@@ -101,4 +101,12 @@ export const ASK_STATE_LABEL: Record<AskState, string> = { pending: "Pending", p
 /** Request files about this piece's artifact, newest first (as the server lists them), at most `max`. */
 export function fileAsks(list: AgentRequestView[], piece: string, artifact: AskArtifact, max = 5): AgentRequestView[] {
   return list.filter((r) => r.asset && r.asset.artifact === artifact && r.pieces.includes(piece)).slice(0, max);
+}
+
+/** Short label of a request in the list (the web bundle cannot import core/export.ts: it pulls node modules). */
+export function askLabel(r: CommentRequest): string {
+  const art = r.artifact ? ` ${r.artifact}` : "";
+  if (r.kind === "variants") return `variants x${r.count}${art}${r.basedOn ? ` · on ${r.basedOn}` : ""}`;
+  if (r.kind === "generate") return `generate${art}`;
+  return `redo${art} ${r.from === "scratch" ? "from scratch" : `on top of ${r.basedOn ?? "?"}`}`;
 }

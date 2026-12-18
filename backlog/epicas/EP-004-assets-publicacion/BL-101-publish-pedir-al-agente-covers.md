@@ -49,3 +49,4 @@ Que Frameback genere imágenes o texto (SPEC EP-004: lo produce el agente).
 ## Registro
 
 - 2026-12-17 — creado (uso real de Guillermo 2026-12-17 (saludos demo)).
+- 2026-12-17 — worker (rama feat/bl-101-pedir-assets): control «Ask the agent» por artefacto en Publish (generar · variantes 1–6 · rehacer), pedido siempre como archivo en contexto/pedidos/ con requestId y baseVideo congelado por el servidor, comentario-pedido como aviso en vivo si hay agente escuchando; contrato aditivo en PROTOCOL §10.9 y §11.1. Verificado: typecheck, tests, build, smoke, Playwright escritorio y iPhone.

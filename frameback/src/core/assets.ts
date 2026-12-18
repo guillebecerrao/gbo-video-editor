@@ -68,7 +68,7 @@ export function validateAssetAnchor(review: Pick<Review, "subject">, anchor: Anc
 }
 
 /**
- * Does a request (`Comment.request`) fit the review it is sent in? (PROTOCOL §10.5, §10.8)
+ * Does a request (`Comment.request`) fit the review it is sent in? (PROTOCOL §10.5, §10.9)
  * - the shape: `redo` `from: "scratch"` carries no `basedOn`; `from: "version"` needs one;
  * - image-set review: `variants` (as before) and `redo`; `artifact`, when given, is this review's; `basedOn` is one of
  *   its variant letters, or a full stem of this artifact; `generate` is refused (it exists: redo or variants);

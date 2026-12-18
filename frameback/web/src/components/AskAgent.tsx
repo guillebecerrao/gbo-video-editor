@@ -1,5 +1,5 @@
 /**
- * "Ask the agent" per artifact in Publish (BL-101, PROTOCOL §10.8): always there (also with nothing produced, also before
+ * "Ask the agent" per artifact in Publish (BL-101, PROTOCOL §10.9): always there (also with nothing produced, also before
  * the final video is approved), with three kinds — generate · variants (1–6) · redo (from scratch | on top of a version
  * or variant) — free text, and the round's comments of the artifact's review when it has one.
  *
@@ -11,11 +11,10 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import type { AgentRequestView, PackageElement, PiecePackage } from "@core/api";
-import { formatRequest } from "@core/export";
 import { api } from "../api/client";
 import { VARIANTS_MAX, VARIANTS_MIN } from "../lib/coverReview";
 import {
-  ASK_KINDS, ASK_KIND_LABEL, ASK_STATE_LABEL, artifactName, askBase, baseVideoFile, baseVideoLabel, buildRequest, describeRequest, fileAsks, initialForm, shouldNotify,
+  ASK_KINDS, ASK_KIND_LABEL, askLabel, ASK_STATE_LABEL, artifactName, askBase, baseVideoFile, baseVideoLabel, buildRequest, describeRequest, fileAsks, initialForm, shouldNotify,
   type AskArtifact, type AskForm, type AskKind,
 } from "../lib/askAgent";
 
@@ -161,7 +160,7 @@ export function AskAgent({ projectPath, pkg, el, asks }: { projectPath: string; 
           {list.map((a) => (
             <li key={a.id} className={`pp-ask-item pp-ask-item--${a.state}`}>
               <span className={`review-chip pp-ask-state pp-ask-state--${a.state}`}>{ASK_STATE_LABEL[a.state]}</span>
-              <span className="pp-ask-what mono">{formatRequest(a.asset)}</span>
+              <span className="pp-ask-what mono">{a.asset ? askLabel(a.asset) : ""}</span>
               {a.asset?.baseVideo && <span className="muted small">from {a.asset.baseVideo}</span>}
               {a.note && <span className="muted small pp-ask-note">{a.note}</span>}
             </li>

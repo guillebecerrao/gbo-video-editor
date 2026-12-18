@@ -5,6 +5,13 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Publish: an always-available "Ask the agent" per piece and artifact (covers 9:16 / 4:5, thumb 16:9, post text) with
+  three kinds of request (generate, 1-6 variants, redo from scratch or on top of a version), free text and the round's
+  comments (BL-101). The request is always a file in `contexto/pedidos/` (stable `requestId`, base video frozen by the
+  server); a listening agent also gets a request-comment as a live notice. Additive contract (PROTOCOL §10.9, §11.1).
+
 ### Security
 
 - Publishing close-out (BL-063): an end-to-end attack suite over the EP-004 surface and what came after the navigation
