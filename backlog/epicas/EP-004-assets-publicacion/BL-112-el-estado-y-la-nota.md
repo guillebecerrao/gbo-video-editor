@@ -5,24 +5,26 @@ tipo: fix
 via: evidencia
 acepta: "Guillermo"
 padre: EP-004
-estado: propuesto
+estado: en-curso
 creado: 2026-12-18
 actualizado: 2026-12-18
 valor: {estrategico: null, urgencia: null, habilita: null}
-tamano: null          # XS | S | M | L
-riesgo: null          # bajo | medio | alto
+tamano: M             # XS | S | M | L
+riesgo: bajo          # bajo | medio | alto
 puntaje: null
 toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: []
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "bl112", worktree: "../gbo-video-editor-bl112", rama: "feat/bl-112-pedidos-visibles"}
 lote: null
 trazabilidad: {objetivo: null, origen: "prueba real de Guillermo 2026-12-18, reportada por video-method", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
 prs: []
 release: null
-resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+resultado: {senal: "Guillermo ve el estado y la nota de sus pedidos sin buscarlos", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: propuesto, fecha: 2026-12-18T00:45}
+  - {estado: aprobado, fecha: 2026-12-18T00:48, por: "Guillermo 2026-12-18"}
+  - {estado: en-curso, fecha: 2026-12-18T00:48}
 ---
 
 ## Problema / intención
@@ -31,7 +33,12 @@ historial:
 
 ## Criterios de aceptación
 
-- [ ]
+- [ ] Home: la tarjeta de cada proyecto muestra cuántos pedidos tiene abiertos (pendientes o tomados) y si hay alguno Hecho sin ver.
+- [ ] Proyecto: la barra de pedidos se ve en todas las secciones, no solo en Files, y abre la lista sin pasar por el formulario.
+- [ ] Vista de pedidos propia (lista separada del formulario «Pedir»), con el tipo, las piezas, el texto, el chip de estado, quién y cuándo, y la nota del agente; ordenada de más nueva a más vieja.
+- [ ] Cuando un pedido pasa a Hecho o Rechazado, se muestra un aviso con la nota y un enlace a lo entregado cuando se puede inferir (la versión nueva de la pieza o el asset).
+- [ ] Solo el owner ve todo esto (capacidad request.create o la de lectura equivalente); el link de revisor no ve pedidos.
+- [ ] Funciona en el iPhone (Playwright con viewport móvil).
 
 ## Fuera de alcance
 
