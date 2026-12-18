@@ -16,6 +16,7 @@ import {
   fingerprintVideo,
   findPreviousReviewByName,
   reviewExists,
+  sidecarsStatus,
   type Review,
 } from "../core/index.js";
 
@@ -165,6 +166,15 @@ export async function prepareReview(videoPath: string, opts: PrepareOptions = {}
       }
       current = await adoptVideo(dir);
       warnings.push(`${path.basename(video)} changed since it was opened; re-adopted the current file (--force). Existing comments may not match the new cut.`);
+    }
+  }
+  if (!created && !explicitTimeline && !explicitScript) {
+    // BL-119: sidecars written (or rewritten) after the review was created are not frozen by a plain `open`
+    const late = await sidecarsStatus(dir).catch(() => null);
+    for (const sc of late ? [late.timeline, late.script] : []) {
+      if (sc.state === "new" || sc.state === "changed") {
+        warnings.push(`${sc.file} is ${sc.state === "new" ? "new" : "newer"} than what this review froze: load it from the Script panel ("Load it"), which keeps the comments' anchors`);
+      }
     }
   }
   let carried = 0;

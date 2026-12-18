@@ -68,6 +68,7 @@ allowlist and scope when it carries only a reviewer key.
 | `GET /media/:rid/video`, `/media/:rid/next`, `/media/:rid/snapshots/:file`, `/media/:rid/attachments/…` | `review` | yes | yes | in scope (`next`: stored `nextVideo` only) |
 | `GET /media/:rid/asset/<a-z>`, `GET /media/:rid/asset/post`, `POST /api/reviews/:rid/choice` (EP-004) | `review` | yes | yes | in scope |
 | `GET /media/:rid/previous`, `GET /api/me` | `review` (not in the reviewer allowlist) | yes | yes | no |
+| `GET /api/reviews/:rid/sidecars`, `POST /api/reviews/:rid/sidecars/reload` (BL-119: re-freeze late sidecars, PROTOCOL §8.10) | `review.sidecars` (not in the reviewer allowlist) | yes | yes | no |
 | `GET /api/projects`, `GET /api/project`, `GET /api/folders` | `projects.read` | yes | yes | no |
 | `POST /api/project/open-review` | `review.open` | yes | yes | no |
 | `GET /api/project/files`, `GET /media/project/file` | `files.read` | yes | yes | no |

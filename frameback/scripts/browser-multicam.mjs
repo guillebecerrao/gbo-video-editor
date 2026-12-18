@@ -163,6 +163,7 @@ try {
   {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await context.newPage();
+    page.on("pageerror", (e) => console.log("  page error:", e.message));
     let thumbs = 0, thumbFails = 0;
     page.on("response", (r) => { if (r.url().includes("/thumbs/")) { if (r.ok()) thumbs++; else thumbFails++; } });
     await page.goto(`${base}/?r=plain_v1`);

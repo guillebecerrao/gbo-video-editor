@@ -34,7 +34,8 @@ lock with `seq = last seq + 1` (starting at 1).
   "video": { "file": "../../final_v2.mp4",  // relative to the review dir
              "duration": 2412.48, "fps": 24, "width": 1920, "height": 1080,   // filled when known
              "fingerprint": { "size": 81920000, "mtimeMs": 1794200000000, "hash": "<sha1 of first+last 64 KB>" } },  // optional; set on open
-  "timeline": { "file": "../../final_v2.timeline.json" } ,              // optional; or null
+  "timeline": { "file": "timeline.json", "origin": "sidecar", "sourceFile": "../../final_v2.timeline.json",
+                "sourceMtime": "…", "sourceHash": "<sha1 of the sidecar>" },   // optional; or null (sourceHash: BL-119, §8.10)
   "script": { "file": "script.json", "sourceFile": "../../final_v2.script.json", "sourceMtime": "…",
               "status": "ok", "warnings": [], "scriptId": "demo-video", "version": 2 },  // optional; or null — see §8
   "state": "reviewing",                   // reviewing | submitted | processing | delivered | closed
@@ -230,6 +231,7 @@ Every line: `{ "seq": 12, "at": "ISO", "type": "<type>", "review": "<stem>", "co
 | `review.link_repaired` | system | the stored `nextVideo` no longer existed (the producer archived the version) and Frameback re-resolved it by name inside the project (§9.2) | `{ field: "nextVideo", from, to }` (paths relative to the review dir) |
 | `review.final_approved` | human | this version was approved as final (§9.9); the state does not change | `{ file, at, state }` |
 | `choice.set` | human | the reviewer chose (or cleared) the variant of an image-set review (§10.5) | `{ variant, previous }` (`variant` null = cleared) |
+| `review.sidecars_reloaded` | human | the owner loaded timeline/script sidecars that appeared or changed after the review was created (§8.10) | `{ timeline: {origin, sourceHash} \| null, script: {scriptId, version, status} \| null, kept, moved: [ids], detached: [ids] }` |
 | `review.state` | agent\|human | processing / delivered / closed (agent); reviewing after reopen (human, `reopened: true`, `round`) | `{ state, nextVideo?, reopened?, round? }` |
 
 ## 5. Agent interface
@@ -297,6 +299,17 @@ If no sidecar exists, Frameback looks for `edl.json` next to the video and conve
 transcripts in `transcripts/<source>.json` with `words[{type:"word",text,start,end}]`). Range output times are the
 cumulative sum of range durations in order.
 
+**Speakers (BL-119/BL-118, optional, additive).** A speaker has one **id**, used everywhere: the `meta.speaker` of its
+words, its `multicam.speakers[].id` (§6.1) and the `<id>` of its `speaker-<id>` track (use a slug such as `"host"`; any
+string is accepted in `meta.speaker`). The script pane's Transcript view (§8.3) groups the words into turns by it. A
+top-level `"speakers": { "<id>": { "label": "Host Full Name", "color": "blue" } }` gives display names (label 1–80
+characters, plain text) and colour keys (§6.1 keys; optional). **One name and one colour per speaker, everywhere** (the
+transcript and the multicam lanes): label and colour are each resolved in this order — the top-level `speakers` entry,
+then the matching `multicam.speakers[i]` (`label`, `color`), then the raw id as the label and Frameback's palette in order
+of first appearance (in the words, then the multicam speakers no word names) as the colour. A sidecar that put display
+names in `meta.speaker` still matches its multicam speaker when that speaker's `label` equals it. Readers that predate
+these fields ignore them.
+
 ### 6.1 Multicam — one lane per speaker (BL-118, optional, additive)
 
 A conversation or interview is recorded with one camera (and one microphone) per person, often in several files per
@@ -329,7 +342,7 @@ where they were not recorded, and their own waveform) under a filmstrip of the d
 ```
 
 **Speaker.** `id` (slug `[a-z0-9][a-z0-9_-]*`, ≤ 40, unique), `label` (≤ 80), optional `color` (a colour key: `blue`,
-`orange`, `green`, `purple`, `pink`, `teal`, `yellow`, `red`; any other slug gets a stable colour from the id), optional
+`orange`, `green`, `purple`, `pink`, `teal`, `yellow`, `red`; any other slug is ignored; precedence under "Speakers" above), optional
 `track` (the id of this person's speaker track; absent = `speaker-<id>` when such a track exists, so the lane and the
 speaker spans share the colour; producers reuse the slug of their existing `speaker-<id>` tracks as `id`), optional
 `kind` (`person` by default, or `screen`: a lane of its own with video only, no waveform unless it has `audio`), optional `owner` (`screen` lanes: the id of
@@ -502,7 +515,9 @@ The resolved document (see 8.3) is **frozen** to `review/<stem>/script.json` and
 | `warnings` | non-fatal problems found while resolving (e.g. `ranges derived from beats`, overlaps) |
 | `scriptId`, `version` | copied from the document, so version lists need not open every frozen file |
 
-`frameback open <video> --script <file>` on an existing review re-freezes it (advisory, like `--timeline`). A sidecar
+`frameback open <video> --script <file>` on an existing review re-freezes it (advisory, like `--timeline`). Sidecars
+that appear or change after the review was created are offered to the owner and re-frozen with the comments' anchors
+checked (§8.10). The frozen reference also records `sourceHash` (sha1 of the sidecar's bytes; absent before BL-119). A sidecar
 that is invalid or larger than 2 MB is ignored with a warning, exactly like an invalid timeline sidecar, and the
 review falls back to the auto-script (8.5). Frameback only ever reads `<stem>.script.json` or the `--script` path;
 it never opens `video.file` or any other path written inside the script. Either must be a regular file (a directory,
@@ -587,7 +602,14 @@ folder: a `review.script.file` that escapes it is treated as no script.
   belong to the first section in order.
 - **The transcript is not duplicated.** A section's words are the items of the frozen timeline's `words` track
   (else the first track with `word` items) whose **center** falls in one of its ranges (`[start, end)`), in range
-  order. Without a `words` track the sections are shown without transcript.
+  order. Without a `words` track the sections are shown without transcript, and the pane says so ("No transcript").
+- **Transcript view (BL-119).** The pane can also show the whole conversation as one ordered list: the same words in
+  time order, grouped into turns by `meta.speaker` (§6), each turn opening with "Name:" in the speaker's colour; the
+  playing turn is highlighted, and a click on a word or a name seeks there. It needs no `script.json` (it reads the
+  frozen timeline; without a producer script the sections are the auto-script's, 8.5). Comments made there are the
+  same `transcript` targets as above (8.6): `id` = the section that holds the selected words, `quote` = the words,
+  `anchor.time` = their span; a selection is cut where its section ends. Words outside every placed section are shown
+  but cannot be commented on. Nothing new is stored: older readers see these comments as ordinary transcript comments.
 
 ### 8.4 Status — does the script belong to this video?
 
@@ -733,6 +755,37 @@ no place in the cut (omitted/global) loses `time`, `frame` and `region`.
 to anyone with the link (it travels in the review bundle), together with the agent's proposals and the frozen scripts of
 earlier versions and the original (8.5); webhook summaries include the quoted text (`target.quote`, and a proposal's
 `before`/`after` on `comment.proposal_accepted`, cut to 280 characters).
+
+### 8.10 Late or changed sidecars — re-freezing (BL-119)
+
+A review freezes the sidecars it finds when it is created (8.1, §6). A producer that writes `<stem>.timeline.json` or
+`<stem>.script.json` **after** that (or rewrites them) would otherwise leave the review without a transcript, or with
+an old one. Frameback compares the sidecars next to the video with what the review froze:
+
+- `GET /api/reviews/:rid/sidecars` → `{ timeline, script, available }`, each `{ state, file, mtime? }` with `state`
+  `none` (no sidecar, or the review uses an explicit `--timeline`/`--script` file chosen elsewhere: never replaced),
+  `same`, `new` (nothing frozen, or the timeline was built from `edl.json`) or `changed` (the bytes differ from
+  `sourceHash`; reviews frozen before BL-119 have no hash, so a different mtime counts as changed). `file` is a name,
+  never a path. `frameback open` on an existing review prints a warning when one is new or changed.
+- `POST /api/reviews/:rid/sidecars/reload` re-freezes the new/changed ones **for this review** (same resolution and
+  limits as 8.1 and §6; an invalid sidecar is reported and nothing changes). The script is also re-resolved when only
+  the timeline changed and the frozen script came from the sidecar (its `beats` may place differently). The video did
+  not change, so `anchor.time` of every comment stays as it was; in the same locked step every comment with a script
+  `target` is checked against the new frozen documents:
+  - `transcript`: the words now spoken in `anchor.time` must still read as `quote` (case, accents and punctuation
+    ignored); the target is re-pointed to the section that holds that time;
+  - `text`: the `quote` must still be in the same field (new `offsets` if it moved);
+  - other kinds: the object must still exist;
+  - if so the target is kept (`scriptVersion` updated; `null` for the auto-script), else it is **detached**:
+    `target.missing = true`, the comment, its body and its time are kept, and the UI marks it "detached". A detached
+    target that fits again after a later reload loses the flag.
+  The answer and the `review.sidecars_reloaded` event (§4) list the ids that moved and the ids that were detached.
+  Nothing is written when there is nothing new to load.
+- **Who.** Both routes are the capability `review.sidecars`: the owner (paired device or owner link) and the trusted
+  local client; a reviewer link gets 403 (they are not in the reviewer allowlist). The UI polls the first one every
+  15 s and offers "New transcript available: Load it" in the script pane.
+- **Compatibility.** Additive: `sourceHash`, the event type and the routes are new; a reader that predates them ignores
+  `sourceHash` (zod strips it) and skips the unknown event type (§4 readers skip unknown types).
 
 ## 9. Projects — manifest, folder template and naming (optional)
 

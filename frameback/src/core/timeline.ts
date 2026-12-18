@@ -5,6 +5,7 @@
  * (video-use shape, see docs/PROTOCOL.md §6) -> null. EDL-derived timelines are `approximate: true`:
  * the EDL describes the intended cut, not the rendered file.
  */
+import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
@@ -75,13 +76,15 @@ export async function resolveTimeline(videoPath: string, opts: ResolveTimelineOp
 }
 
 async function fromSidecar(file: string, opts: ResolveTimelineOptions, warnings: string[]): Promise<FrozenTimeline> {
-  const timeline = parseJson(Timeline, dropInvalidMulticam(await fs.readFile(file, "utf8"), warnings), file);
+  const bytes = await fs.readFile(file);
+  const timeline = parseJson(Timeline, dropInvalidMulticam(bytes.toString("utf8"), warnings), file);
   warnDurationDrift(timeline.duration, opts.videoDuration, warnings);
   return {
     timeline: { ...timeline, origin: "sidecar" },
     origin: "sidecar",
     sourceFile: file,
     sourceMtime: (await fs.stat(file)).mtime.toISOString(),
+    sourceHash: createHash("sha1").update(bytes).digest("hex"),
     approximate: false,
     warnings,
   };

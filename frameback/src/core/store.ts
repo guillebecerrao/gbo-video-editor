@@ -29,6 +29,7 @@ import {
   AttachmentRef,
   ThreadMessage,
   type Actor,
+  type Anchor,
   type AgentStatus,
   type EventType,
   EVENT_TYPES,
@@ -275,6 +276,8 @@ export interface FrozenTimeline {
   origin: string;
   sourceFile?: string | null; // absolute path of the sidecar / edl used
   sourceMtime?: string | null;
+  /** BL-119: sha1 of the source file's bytes (sidecars), to tell a changed sidecar from a touched one */
+  sourceHash?: string | null;
   approximate?: boolean;
   warnings?: string[];
 }
@@ -285,6 +288,8 @@ export interface FrozenScript {
   status: ScriptStatus;
   sourceFile?: string | null; // absolute path of the sidecar used
   sourceMtime?: string | null;
+  /** BL-119: sha1 of the sidecar's bytes */
+  sourceHash?: string | null;
   warnings?: string[];
 }
 
@@ -301,6 +306,82 @@ export interface OpenReviewOptions {
   refreshScript?: boolean;
   /** stem of the version this review was carried from */
   previous?: string | null;
+}
+
+/** Write the frozen timeline into the review dir; returns the `review.timeline` reference. MUST hold the lock. */
+async function freezeTimelineInto(dir: string, tl: FrozenTimeline): Promise<NonNullable<Review["timeline"]>> {
+  await atomicWriteJson(p.timeline(dir), tl.timeline);
+  return {
+    file: TIMELINE_FILE,
+    origin: tl.origin,
+    sourceFile: tl.sourceFile ? relToReview(dir, tl.sourceFile) : null,
+    sourceMtime: tl.sourceMtime ?? null,
+    ...(tl.sourceHash ? { sourceHash: tl.sourceHash } : {}),
+    approximate: tl.approximate ?? false,
+    warnings: tl.warnings ?? [],
+  };
+}
+
+/** Write the frozen script into the review dir; returns the `review.script` reference. MUST hold the lock. */
+async function freezeScriptInto(dir: string, sc: FrozenScript): Promise<NonNullable<Review["script"]>> {
+  await atomicWriteJson(p.script(dir), sc.script);
+  return {
+    file: SCRIPT_FILE,
+    sourceFile: sc.sourceFile ? relToReview(dir, sc.sourceFile) : null,
+    sourceMtime: sc.sourceMtime ?? null,
+    ...(sc.sourceHash ? { sourceHash: sc.sourceHash } : {}),
+    status: sc.status,
+    warnings: sc.warnings ?? [],
+    scriptId: sc.script.scriptId,
+    version: sc.script.version,
+  };
+}
+
+/** BL-119: what happened to one comment's script anchor when the sidecars were re-frozen (see core/sidecars.ts). */
+export type ReanchorOutcome = "kept" | "moved" | "detached";
+export type Reanchor = (anchor: Anchor, frozen: { timeline: Timeline | null; script: Script | null }) => { anchor: Anchor; outcome: ReanchorOutcome } | null;
+
+/**
+ * BL-119 (PROTOCOL §8.10): re-freeze the timeline and/or script of an existing review from sidecars that appeared or
+ * changed after it was created, and re-anchor its script-anchored comments in the same locked step, so a comment never
+ * points into a document that is not the frozen one. `reanchor` returns null for a comment it leaves alone. Emits
+ * `review.sidecars_reloaded` (actor human) with the ids of the comments that moved or were detached.
+ */
+export async function refreezeSidecars(
+  reviewDir: string,
+  input: { timeline?: FrozenTimeline | null; script?: FrozenScript | null; reanchor: Reanchor },
+): Promise<{ review: Review; kept: string[]; moved: string[]; detached: string[] }> {
+  return withLock(reviewDir, async () => {
+    let review = Review.parse(await readJson(p.review(reviewDir)));
+    if (review.subject && review.subject.kind !== "video") throw new StoreError("invalid", "only a video review has sidecars");
+    const t = now();
+    if (input.timeline) review = { ...review, timeline: await freezeTimelineInto(reviewDir, input.timeline) };
+    if (input.script) review = { ...review, script: await freezeScriptInto(reviewDir, input.script) };
+    review = Review.parse({ ...review, updatedAt: t });
+    await atomicWriteJson(p.review(reviewDir), review);
+    const frozen = { timeline: await readTimeline(reviewDir), script: await readScript(reviewDir) };
+    const kept: string[] = [], moved: string[] = [], detached: string[] = [];
+    for (const c of await listComments(reviewDir)) {
+      const r = input.reanchor(c.anchor, frozen);
+      if (!r) continue;
+      (r.outcome === "kept" ? kept : r.outcome === "moved" ? moved : detached).push(c.id);
+      if (JSON.stringify(r.anchor) === JSON.stringify(c.anchor)) continue;
+      await atomicWriteJson(p.comment(reviewDir, c.id), Comment.parse({ ...c, anchor: r.anchor, updatedAt: t }));
+    }
+    await appendEventLocked(reviewDir, {
+      type: "review.sidecars_reloaded",
+      review: review.id,
+      actor: "human",
+      data: {
+        timeline: input.timeline ? { origin: input.timeline.origin, sourceHash: input.timeline.sourceHash ?? null } : null,
+        script: input.script ? { scriptId: input.script.script.scriptId, version: input.script.script.version, status: input.script.status } : null,
+        kept: kept.length,
+        moved,
+        detached,
+      },
+    });
+    return { review, kept, moved, detached };
+  });
 }
 
 export async function reviewExists(reviewDir: string): Promise<boolean> {
@@ -324,29 +405,8 @@ export async function videoPathOf(reviewDir: string): Promise<string> {
 export async function openReview(videoPath: string, opts: OpenReviewOptions = {}): Promise<{ dir: string; review: Review; created: boolean }> {
   const dir = reviewDirForVideo(videoPath);
   return withLock(dir, async () => {
-    const freeze = async (tl: FrozenTimeline): Promise<NonNullable<Review["timeline"]>> => {
-      await atomicWriteJson(p.timeline(dir), tl.timeline);
-      return {
-        file: TIMELINE_FILE,
-        origin: tl.origin,
-        sourceFile: tl.sourceFile ? relToReview(dir, tl.sourceFile) : null,
-        sourceMtime: tl.sourceMtime ?? null,
-        approximate: tl.approximate ?? false,
-        warnings: tl.warnings ?? [],
-      };
-    };
-    const freezeScript = async (sc: FrozenScript): Promise<NonNullable<Review["script"]>> => {
-      await atomicWriteJson(p.script(dir), sc.script);
-      return {
-        file: SCRIPT_FILE,
-        sourceFile: sc.sourceFile ? relToReview(dir, sc.sourceFile) : null,
-        sourceMtime: sc.sourceMtime ?? null,
-        status: sc.status,
-        warnings: sc.warnings ?? [],
-        scriptId: sc.script.scriptId,
-        version: sc.script.version,
-      };
-    };
+    const freeze = (tl: FrozenTimeline) => freezeTimelineInto(dir, tl);
+    const freezeScript = (sc: FrozenScript) => freezeScriptInto(dir, sc);
     if (await exists(p.review(dir))) {
       let review = Review.parse(await readJson(p.review(dir)));
       if (opts.refreshScript && opts.script) {

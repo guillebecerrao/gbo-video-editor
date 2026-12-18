@@ -45,6 +45,12 @@ recorded, their own waveform) under a filmstrip of the deliverable.
   audio keeps coming from the master); a declared take that no cut uses is harmless.
 - The screen share is its own lane: `"kind": "screen"`, with an optional informative `"owner": "<speaker id>"`.
 - `id` reuses the slug of your `speaker-<id>` track (`track` defaults to it); `label` is the full name.
+- One id per person everywhere (PROTOCOL §6 "Speakers"): write that same slug in the words' `meta.speaker` (today it
+  carries the display name; Frameback still matches it to the lane whose `label` equals it, so nothing breaks, but the id
+  is the contract). Names and colours shown by the transcript and the lanes are resolved once: the top-level
+  `speakers: { "<id>": { label, color } }` map if you send it, else the multicam `label` / `color`, else the id and a
+  default palette. Sending `label` and `color` in `multicam` is enough; the top-level map is only needed for people
+  without a lane.
 - When a file is not on the cuts' clock, use `segments: [{ outStart, outEnd, srcStart }]` (deliverable seconds → file
   seconds) instead of `at`.
 - Optional per ref: `duration` (file seconds; saves a probe), `clock` (another clock for that ref).

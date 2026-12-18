@@ -12,6 +12,8 @@
  *  GET    /api/reviews/:rid/video-status           -> VideoStatus                (has the file changed since it was opened?)
  *  GET    /api/reviews/:rid/timeline               -> Timeline | null
  *                                                     (the frozen script travels inside ReviewBundle: `script`, `scriptStatus`)
+ *  GET    /api/reviews/:rid/sidecars               -> SidecarsStatus             (BL-119: are there timeline/script sidecars newer than what the review froze? owner and local only, capability `review.sidecars`)
+ *  POST   /api/reviews/:rid/sidecars/reload        -> ReloadSidecarsResult       (BL-119: re-freeze them and re-anchor the script comments; owner and local only; emits `review.sidecars_reloaded`)
  *  GET    /api/reviews/:rid/script-versions        -> ScriptVersionList          (script versions along the `previous` chain, oldest first, + "original"; empty when there is nothing to choose)
  *  GET    /api/reviews/:rid/script-versions/:vid   -> ScriptVersionDoc           (read-only; `vid` = a listed id: a review id of the chain or "original"; 404 otherwise)
  *  GET    /api/reviews/:rid/comments               -> Comment[]                  (non-deleted)
@@ -97,6 +99,36 @@ import type { Comment, CommentRequest, Review, Script, ScriptStatus, Timeline, V
 import type { PostBlock, PostProblem } from "./post.js";
 
 export type { Comment, Review, Script, ScriptStatus, Timeline, VideoInfo, HumanStatus, CommentPatch, NewComment, Event };
+
+// ------------------------------------------------------------ late sidecars (BL-119) ----
+
+/** GET /api/reviews/:rid/sidecars — see core/sidecars.ts and PROTOCOL §8.10. */
+/** `none`: no sidecar next to the video (or the review uses an explicit file); `same`: what the review froze. */
+export type SidecarState = "none" | "same" | "new" | "changed";
+
+export interface SidecarInfo {
+  state: SidecarState;
+  /** file name of the sidecar (never a path) */
+  file: string;
+  /** mtime of the sidecar on disk, when there is one */
+  mtime?: string;
+}
+
+export interface SidecarsStatus {
+  timeline: SidecarInfo;
+  script: SidecarInfo;
+  /** at least one sidecar is new or changed: the UI offers to load it */
+  available: boolean;
+}
+
+/** POST /api/reviews/:rid/sidecars/reload */
+export interface ReloadSidecarsResult {
+  review: Review;
+  reloaded: { timeline: boolean; script: boolean };
+  /** comment ids whose script/transcript anchor still fits (`kept`), was re-pointed (`moved`) or no longer fits (`detached`) */
+  comments: { kept: number; moved: string[]; detached: string[] };
+  warnings: string[];
+}
 
 /** One entry of the script version selector (BL-042). */
 export interface ScriptVersionInfo {
@@ -353,6 +385,8 @@ export const CAPABILITY_ACTIONS = [
   "context.write",
   "request.create",
   "devices.manage",
+  /** BL-119: see and load sidecars that appeared or changed after the review was created (re-freezes them) */
+  "review.sidecars",
   // local-only server functions
   "review.register",
   "review.video-info",
@@ -383,6 +417,7 @@ export const CAPABILITY_MATRIX: Readonly<Record<CapabilityAction, Readonly<Recor
   "context.write": { local: true, owner: true, reviewer: false },
   "request.create": { local: true, owner: true, reviewer: false },
   "devices.manage": { local: true, owner: false, reviewer: false },
+  "review.sidecars": { local: true, owner: true, reviewer: false },
   "review.register": { local: true, owner: false, reviewer: false },
   "review.video-info": { local: true, owner: false, reviewer: false },
   "share.links": { local: true, owner: false, reviewer: false },

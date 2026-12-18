@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Timeline } from "@core/schema";
 import { SPEAKER_COLORS, SPEAKER_COLOR_KEYS, speakerStyles } from "./speakers";
+import { speakersOf } from "./transcript-view";
 
 const word = (i: number, speaker: string) => ({ id: `word:${i}`, type: "word", start: i, end: i + 0.5, label: "w", meta: { speaker } });
 const timeline = (extra: Record<string, unknown> = {}, speakers = ["guest", "host", "guest"]): Timeline => ({
@@ -47,5 +48,20 @@ describe("speaker label and colour (one source for the transcript and the lanes)
     const s = speakerStyles(timeline({}, ["constructor", "__proto__"]));
     expect(s.get("constructor")?.label).toBe("constructor");
     expect(s.get("__proto__")?.label).toBe("__proto__");
+  });
+
+  it("the transcript turns and the multicam lanes show the same name and colour", () => {
+    const cases: Timeline[] = [
+      timeline({ multicam: { speakers: [{ id: "host", label: "Host Full Name", color: "orange" }, { id: "guest", label: "Guest Full Name" }] } }),
+      timeline({ speakers: { guest: { label: "Guest (map)", color: "teal" } }, multicam: { speakers: [{ id: "host", label: "H", color: "red" }, { id: "guest", label: "G", color: "blue" }] } }),
+      timeline({ multicam: { speakers: [{ id: "host", label: "Host Person" }, { id: "guest", label: "Guest" }] } }, ["Guest", "Host Person"]),
+    ];
+    for (const tl of cases) {
+      const lanes = speakerStyles(tl); // what DesktopMulticamLanes / PhoneMulticamLanes read, by multicam id
+      for (const turn of speakersOf(tl)) {
+        const laneId = tl.multicam!.speakers.find((s) => lanes.get(s.id) === lanes.get(turn.key))!.id;
+        expect({ label: lanes.get(laneId)!.label, color: lanes.get(laneId)!.color }).toEqual({ label: turn.label, color: turn.color });
+      }
+    }
   });
 });
