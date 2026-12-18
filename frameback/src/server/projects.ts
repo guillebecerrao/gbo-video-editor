@@ -56,6 +56,7 @@ import { can } from "./capabilities.js";
 import type { Principal } from "./capabilities.js";
 import type { Registry, RegistryEntry } from "./registry.js";
 import { isTrustedLocal } from "./share.js";
+import { summarizeRequests } from "./requests.js";
 
 /** Projects per page of `GET /api/projects`. */
 export const PROJECTS_PAGE = 200;
@@ -337,7 +338,8 @@ async function summarize(
   }
   const manifestFinals = Object.values(dp.manifest?.finals ?? {}).some((f) => f && Object.keys(f).length > 0);
   const hasFinal = manifestFinals || scan.files.some((f) => f.cls.class === "final" && f.type === "file");
-  void projectAbs;
+  // BL-112: the agent requests at a glance (owner / local only, as every project route)
+  const requests = await summarizeRequests(await fsp.realpath(projectAbs).catch(() => projectAbs), dp).catch(() => null);
   return {
     path: dp.path,
     name: dp.name,
@@ -349,6 +351,7 @@ async function summarize(
     openComments,
     hasFinal,
     thumbUrl: null,
+    ...(requests ? { requests } : {}),
   };
 }
 

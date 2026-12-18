@@ -1482,7 +1482,10 @@ A 30 s reel from the street interview: hook in the first 2 s, captions, end with
   `agent` (a short name) are optional. Extra fields are ignored. Write it atomically (temp file + rename), ≤ 16 KB,
   a regular file (a symlink, a folder, a larger file or invalid JSON shows as *unreadable status*).
 - Frameback only reads it (`GET /api/project/requests?path=` → newest first, at most 100) and shows Pending / Taken /
-  Done / Declined. It never writes or deletes it.
+  Done / Declined. It never writes or deletes it. (BL-112) Each listed request also carries `stateChangedAt`, the
+  sidecar's mtime, and the project summary carries `requests: {open, done, lastDoneAt}`; both are read-only and, like
+  every project route, owner / local only (a review link gets 403). Whether the user has seen a `done` is kept per
+  device in the browser, never in the project.
 
 ### 11.3 Picking up requests (agents)
 

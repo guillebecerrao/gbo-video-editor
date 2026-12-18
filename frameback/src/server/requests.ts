@@ -44,6 +44,7 @@ import {
   type AgentRequestState,
   type AgentRequestView,
   type AgentRequestsResponse,
+  type AgentRequestsSummary,
   type DiscoveredProject,
 } from "../core/index.js";
 import { can, type CapabilityAction, type Principal } from "./capabilities.js";
@@ -340,6 +341,11 @@ async function plainDir(projectReal: string, rel: string, create: boolean): Prom
 
 /** A small regular file (no symlink), or null. */
 async function readSmall(abs: string, max: number): Promise<string | null> {
+  return (await readSmallStat(abs, max))?.src ?? null;
+}
+
+/** A small regular file (no symlink) and its mtime, or null. */
+async function readSmallStat(abs: string, max: number): Promise<{ src: string; mtimeMs: number } | null> {
   let fh;
   try {
     fh = await fsp.open(abs, FS.O_RDONLY | FS.O_NOFOLLOW | FS.O_NONBLOCK);
@@ -349,10 +355,48 @@ async function readSmall(abs: string, max: number): Promise<string | null> {
   try {
     const st = await fh.stat();
     if (!st.isFile() || st.size > max) return null;
-    return await fh.readFile("utf8");
+    return { src: await fh.readFile("utf8"), mtimeMs: st.mtimeMs };
   } finally {
     await fh.close();
   }
+}
+
+/** `<context>/pedidos`, relative to the project. */
+export const requestsDirOf = (dp: DiscoveredProject) => `${dp.layout.context}/${REQUESTS_DIR}`;
+
+/**
+ * BL-112: the requests of a project at a glance (Home card): open (pending + taken), done, and the mtime of the newest
+ * `done` status file. Read-only; never follows a symlink; at most MAX_LISTED requests (newest first) are looked at.
+ * null when the project has no plain requests folder.
+ */
+export async function summarizeRequests(projectReal: string, dp: DiscoveredProject): Promise<AgentRequestsSummary | null> {
+  const lex = checkRelPath(requestsDirOf(dp));
+  if (!lex.ok) return null;
+  let dir: string | null;
+  try {
+    dir = await plainDir(projectReal, lex.rel, false);
+  } catch {
+    return null;
+  }
+  if (!dir) return null;
+  const all = await fsp.readdir(dir).catch(() => [] as string[]);
+  const names = all.filter((n) => REQUEST_FILE_RE.test(n)).sort().reverse().slice(0, MAX_LISTED);
+  const present = new Set(all);
+  const out: AgentRequestsSummary = { open: 0, done: 0, lastDoneAt: null };
+  let last = 0;
+  for (const n of names) {
+    const id = n.slice(0, -3);
+    if (!present.has(`${id}.status.json`)) { out.open++; continue; }
+    const st = await readSmallStat(path.join(dir, `${id}.status.json`), MAX_STATUS_BYTES);
+    const state = st ? parseStatus(st.src).state : "invalid";
+    if (state === "picked") out.open++;
+    else if (state === "done") {
+      out.done++;
+      if (st && st.mtimeMs > last) last = st.mtimeMs;
+    }
+  }
+  if (last) out.lastDoneAt = new Date(last).toISOString();
+  return out;
 }
 
 /** Validated refs (relative to the project, deduplicated), or the first problem. */
@@ -481,7 +525,7 @@ export function mountRequestRoutes(app: Express, opts: RequestRoutesOptions): vo
       });
     };
 
-  const dirOf = (dp: DiscoveredProject) => `${dp.layout.context}/${REQUESTS_DIR}`;
+  const dirOf = requestsDirOf;
 
   app.post(
     "/api/project/requests",
@@ -613,7 +657,8 @@ export function mountRequestRoutes(app: Express, opts: RequestRoutesOptions): vo
         const h = parsed?.header ?? {};
         const body = parsed?.text ?? "";
         const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, MAX_REFS) : []);
-        const statusSrc = await readSmall(path.join(dir, `${id}.status.json`), MAX_STATUS_BYTES);
+        const status = await readSmallStat(path.join(dir, `${id}.status.json`), MAX_STATUS_BYTES);
+        const statusSrc = status?.src ?? null;
         const statusExists = statusSrc === null ? await fsp.lstat(path.join(dir, `${id}.status.json`)).then(() => true, () => false) : true;
         const st = statusSrc !== null ? parseStatus(statusSrc) : statusExists ? { state: "invalid" as const, stateAt: null, note: "the status file cannot be read (too large, a folder or a link)", agent: null } : { state: "pending" as const, stateAt: null, note: null, agent: null };
         out.requests.push({
@@ -627,6 +672,7 @@ export function mountRequestRoutes(app: Express, opts: RequestRoutesOptions): vo
           text: body.slice(0, LISTED_TEXT),
           textTruncated: body.length > LISTED_TEXT,
           ...st,
+          stateChangedAt: status ? new Date(status.mtimeMs).toISOString() : null,
         });
       }
       res.json(out);

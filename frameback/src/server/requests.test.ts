@@ -485,3 +485,56 @@ describe("BL-101 · asset requests (generate | variants | redo) written as files
     expect(r.json.asset.requestId).toBe(r.json.id);
   });
 });
+
+// ------------------------------------------------------------------------------------------ BL-112 --
+
+describe("BL-112 · request state at a glance (read-only, owner / local only)", () => {
+  const TS_NAME = "review-mac.example.ts.net";
+  const NET: ShareNetwork = { links: [{ host: TS_NAME, kind: "tailscale" }], accepted: [TS_NAME], listen: [] };
+  const writeStatus = (id: string, doc: unknown) => fs.writeFile(path.join(pedidos(), `${id}.status.json`), JSON.stringify(doc));
+  const summaryOf = async (port: number, headers: Record<string, string> = {}) =>
+    (await request(port, "GET", "/api/projects", headers)).json.projects.find((p: { path: string }) => p.path === PROJECT);
+
+  it("the project summary counts open / done and dates the newest done sidecar; the list carries stateChangedAt", async () => {
+    const port = await local();
+    expect((await summaryOf(port)).requests).toBeUndefined(); // no requests folder yet
+    const c = client(port);
+    const ids: string[] = [];
+    for (let i = 0; i < 4; i++) ids.push((await c.create(ask({ text: `r${i}` }))).json.id);
+    await writeStatus(ids[0], { state: "done", note: "Delivered v01" });
+    await writeStatus(ids[1], { state: "picked" });
+    await writeStatus(ids[2], { state: "declined", note: "No footage" });
+    const s = (await summaryOf(port)).requests;
+    expect(s).toMatchObject({ open: 2, done: 1 });
+    expect(Date.parse(s.lastDoneAt)).toBeGreaterThan(0);
+    const l = (await c.list()).json.requests as { id: string; stateChangedAt: string | null; state: string }[];
+    expect(l.find((r) => r.id === ids[0])).toMatchObject({ state: "done", stateChangedAt: s.lastDoneAt });
+    expect(l.find((r) => r.id === ids[3])).toMatchObject({ state: "pending", stateChangedAt: null });
+    // the detail of the project carries the same summary
+    const d = await request(port, "GET", `/api/project?path=${encodeURIComponent(PROJECT)}`);
+    expect(d.json.project.requests).toEqual(s);
+  });
+
+  it("a symlinked status file counts as neither open nor done and is never read", async () => {
+    const port = await local();
+    const c = client(port);
+    const id = (await c.create(ask())).json.id;
+    await fs.symlink(path.join(tmp, "fuera", "secreto.txt"), path.join(pedidos(), `${id}.status.json`));
+    expect((await summaryOf(port)).requests).toEqual({ open: 0, done: 0, lastDoneAt: null });
+  });
+
+  it("the reviewer link cannot see requests: the list, the projects and the project detail are 403", async () => {
+    const s = await startServer({ port: 0, serveWeb: false, share: "tailscale", shareNetwork: NET, root });
+    closers.push(() => s.close());
+    const owner = { Host: TS_NAME, Cookie: `${ownerCookieName(s.share!)}=${s.share!.ownerKey}` };
+    const reviewer = { Host: TS_NAME, Cookie: `${shareCookieName(s.share!)}=${s.share!.key}` };
+    const id = (await client(s.port, owner).create(ask())).json.id;
+    await writeStatus(id, { state: "done", note: "Delivered v01" });
+    expect((await summaryOf(s.port, owner)).requests).toMatchObject({ done: 1 });
+    for (const p of ["/api/projects", `/api/project?path=${encodeURIComponent(PROJECT)}`, `/api/project/requests?path=${encodeURIComponent(PROJECT)}`]) {
+      const r = await request(s.port, "GET", p, reviewer);
+      expect(r.status, p).toBe(403);
+      expect(JSON.stringify(r.json ?? "")).not.toContain("Delivered v01");
+    }
+  });
+});
