@@ -35,6 +35,8 @@ import { SaveToPhone } from "./FilesView";
 import { copyText } from "./PostReview";
 import { isImageArtifact } from "../lib/coverReview";
 import { coversHref } from "./CoverReviewList";
+import { AskAgent, useAsks, type Asks } from "./AskAgent";
+import { isAskArtifact } from "../lib/askAgent";
 import "./PublishPackage.css";
 
 const makeFile = (name: string, type: string) => new File([], name, { type });
@@ -167,20 +169,7 @@ function PackageView({ projectPath, piece }: { projectPath: string; piece: strin
         <>
           <PackageStrip projectPath={projectPath} pkg={pkg} layout={data.layout} />
           <ZipBar projectPath={projectPath} pkg={pkg} env={env} />
-          <div className="pp-cards">
-            {pkg.elements.map((e) => (
-              <ElementCard
-                key={e.key}
-                projectPath={projectPath}
-                pkg={pkg}
-                layout={data.layout}
-                el={e}
-                env={env}
-                template={data.template}
-                onApprove={(file) => setApproving(file)}
-              />
-            ))}
-          </div>
+          <Cards projectPath={projectPath} pkg={pkg} data={data} env={env} onApprove={(file) => setApproving(file)} />
           {approving && (
             <ApproveFinalDialog
               projectPath={projectPath}
@@ -191,6 +180,18 @@ function PackageView({ projectPath, piece }: { projectPath: string; piece: strin
           )}
         </>
       )}
+    </div>
+  );
+}
+
+/** The element cards of one piece; owns the requests of the project (BL-101) so each card shows its own. */
+function Cards({ projectPath, pkg, data, env, onApprove }: { projectPath: string; pkg: PiecePackage; data: PackageResponse; env: { coarse: boolean; canShareFiles: boolean }; onApprove: (file: string) => void }) {
+  const asks = useAsks(projectPath);
+  return (
+    <div className="pp-cards">
+      {pkg.elements.map((e) => (
+        <ElementCard key={e.key} projectPath={projectPath} pkg={pkg} layout={data.layout} el={e} env={env} template={data.template} asks={asks} onApprove={onApprove} />
+      ))}
     </div>
   );
 }
@@ -221,13 +222,14 @@ function ZipBar({ projectPath, pkg, env }: { projectPath: string; pkg: PiecePack
   );
 }
 
-function ElementCard({ projectPath, pkg, layout, el, env, template, onApprove }: {
+function ElementCard({ projectPath, pkg, layout, el, env, template, asks, onApprove }: {
   projectPath: string;
   pkg: PiecePackage;
   layout: PackageResponse["layout"];
   el: PackageElement;
   env: { coarse: boolean; canShareFiles: boolean };
   template: "v1" | "none";
+  asks: Asks;
   onApprove: (file: string) => void;
 }) {
   const entry = asFileEntry(el);
@@ -283,6 +285,7 @@ function ElementCard({ projectPath, pkg, layout, el, env, template, onApprove }:
           </button>
         )}
       </div>
+      {isAskArtifact(el.key) && <AskAgent projectPath={projectPath} pkg={pkg} el={el} asks={asks} />}
     </section>
   );
 }

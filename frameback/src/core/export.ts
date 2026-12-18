@@ -58,9 +58,17 @@ export function formatTarget(t: ScriptTarget | null | undefined, maxQuote = 80):
   return `${head}${q}${t.missing ? " (missing in this version)" : ""}`;
 }
 
-/** `variants x3 based on b` (EP-004): what the reviewer asks the agent to produce. */
+/**
+ * `variants x3 based on b` (EP-004); BL-101: `generate cover-9x16`, `redo cover-9x16 from scratch`,
+ * `redo cover-9x16 on top of <stem>`, optionally `· comments of <review>`: what the reviewer asks the agent to produce.
+ */
 export function formatRequest(r: CommentRequest | null | undefined): string {
-  return r ? `${r.kind} x${r.count}${r.basedOn ? ` based on ${r.basedOn}` : ""}` : "";
+  if (!r) return "";
+  const art = r.artifact ? ` ${r.artifact}` : "";
+  const comments = r.reviewId ? ` · comments of ${r.reviewId}` : "";
+  if (r.kind === "variants") return `variants x${r.count}${art}${r.basedOn ? ` based on ${r.basedOn}` : ""}${comments}`;
+  if (r.kind === "generate") return `generate${art}${comments}`;
+  return `redo${art} ${r.from === "scratch" ? "from scratch" : `on top of ${r.basedOn ?? "?"}`}${comments}`;
 }
 
 /**

@@ -10,6 +10,10 @@ versioning follows [SemVer](https://semver.org/).
 - `frameback service install|status|uninstall`: optional per-user service (launchd on macOS, `systemd --user` on Linux)
   that runs `frameback serve` from login and restarts it if it stops. No root, no owner link in its `0600` logs, and
   `--share tailscale` retries until Tailscale is up instead of exposing the local network. See "Run as a service".
+- Publish: an always-available "Ask the agent" per piece and artifact (covers 9:16 / 4:5, thumb 16:9, post text) with
+  three kinds of request (generate, 1-6 variants, redo from scratch or on top of a version), free text and the round's
+  comments (BL-101). The request is always a file in `contexto/pedidos/` (stable `requestId`, base video frozen by the
+  server); a listening agent also gets a request-comment as a live notice. Additive contract (PROTOCOL §10.9, §11.1).
 
 ### Security
 

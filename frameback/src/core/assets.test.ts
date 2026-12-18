@@ -19,7 +19,7 @@ import { ARTIFACTS, parseAssetName } from "./project.js";
 import { assetReviewStem, imageSize, isReviewableAsset, reviewableAssetName, sniffImage, validateAssetAnchor, validateChoice, validateCommentRequest, variantIdOf } from "./assets.js";
 import { ASSET_ATTACK_FILES, ASSET_PIECE_DIR } from "./__fixtures__/assets/index.js";
 import { parsePost } from "./post.js";
-import { formatTarget } from "./export.js";
+import { formatRequest, formatTarget } from "./export.js";
 import { ASSET_ATTACK_FILES, ASSET_FILES, ASSET_REVIEWS } from "./__fixtures__/assets/index.js";
 
 const json = (f: string) => JSON.parse(readFileSync(f, "utf8"));
@@ -203,6 +203,40 @@ describe("validators against the subject", () => {
     expect(validateCommentRequest(set, { kind: "variants", count: 3, basedOn: "q" })?.code).toBe("invalid_request");
     expect(validateCommentRequest(pst, { kind: "variants", count: 3 })?.code).toBe("invalid_request");
     expect(validateCommentRequest(vid, { kind: "variants", count: 3 })?.code).toBe("invalid_request");
+  });
+
+  it("BL-101: generate / variants / redo — shapes, ids and where they fit", () => {
+    const art = "cover-9x16";
+    // schema: additive, BL-057 requests stay valid; ids are identifiers, never paths
+    expect(CommentRequest.safeParse({ kind: "generate", artifact: art, requestId: "2026-12-17T143005_generate", baseVideo: "ia_charla_reel-1-hook_v03" }).success).toBe(true);
+    expect(CommentRequest.safeParse({ kind: "redo", artifact: art, from: "version", basedOn: "ia_charla_reel-1-hook_cover-9x16_b_v03" }).success).toBe(true);
+    expect(CommentRequest.safeParse({ kind: "variants", count: 2, artifact: "post" }).success).toBe(true);
+    for (const bad of [{ kind: "generate" }, { kind: "generate", artifact: "cover-1x1" }, { kind: "redo", from: "never" }, { kind: "redo", from: "version", basedOn: "../x" },
+      { kind: "generate", artifact: art, reviewId: "a/b" }, { kind: "generate", artifact: art, requestId: "../../x" }, { kind: "generate", artifact: art, baseVideo: ".hidden" }]) {
+      expect(CommentRequest.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    }
+    // redo shapes
+    expect(validateCommentRequest(vid, { kind: "redo", artifact: art, from: "scratch" })).toBeNull();
+    expect(validateCommentRequest(vid, { kind: "redo", artifact: art, from: "scratch", basedOn: "b" })?.code).toBe("invalid_request");
+    expect(validateCommentRequest(vid, { kind: "redo", artifact: art, from: "version" })?.code).toBe("invalid_request");
+    // video review: needs an artifact; generate and variants are for assets that may not exist
+    expect(validateCommentRequest(vid, { kind: "generate", artifact: "thumb-16x9" })).toBeNull();
+    expect(validateCommentRequest(vid, { kind: "variants", count: 2, artifact: "post" })).toBeNull();
+    expect(validateCommentRequest(vid, { kind: "redo", from: "scratch" })?.code).toBe("invalid_request");
+    // image-set: its own artifact, its variants or a stem of it; generate refused
+    expect(validateCommentRequest(set, { kind: "generate", artifact: art })?.code).toBe("invalid_request");
+    expect(validateCommentRequest(set, { kind: "redo", from: "version", basedOn: "b" })).toBeNull();
+    expect(validateCommentRequest(set, { kind: "redo", from: "version", basedOn: "q" })?.code).toBe("invalid_request");
+    expect(validateCommentRequest(set, { kind: "redo", from: "version", basedOn: "x_cover-9x16_b_v02" })).toBeNull();
+    expect(validateCommentRequest(set, { kind: "redo", from: "version", basedOn: "x_thumb-16x9_b_v02" })?.code).toBe("invalid_request");
+    expect(validateCommentRequest(set, { kind: "variants", count: 2, artifact: "cover-4x5" })?.code).toBe("invalid_request");
+    // post review: redo, or variants that name the post
+    expect(validateCommentRequest(pst, { kind: "redo", from: "scratch" })).toBeNull();
+    expect(validateCommentRequest(pst, { kind: "variants", count: 2, artifact: "post" })).toBeNull();
+    expect(validateCommentRequest(pst, { kind: "generate", artifact: "post" })?.code).toBe("invalid_request");
+    expect(formatRequest({ kind: "redo", artifact: art, from: "version", basedOn: "s_b_v03", reviewId: "r_v03" })).toBe("redo cover-9x16 on top of s_b_v03 · comments of r_v03");
+    expect(formatRequest({ kind: "generate", artifact: "post" })).toBe("generate post");
+    expect(formatRequest({ kind: "variants", count: 3, basedOn: "b" })).toBe("variants x3 based on b");
   });
 
   it("validateChoice", () => {

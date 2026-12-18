@@ -718,6 +718,66 @@ describe("BL-063 · EP-004 attack suite (publishing assets, package, context, re
     expect((await call("reviewer", "POST", `/api/reviews/${COVER}/choice`, { variant: null })).status).toBe(200);
   });
 
+  it("BL-101: a reviewer cannot ask the agent for assets (generate, redo, anything that names an artifact); the owner can", async () => {
+    const send = (who: "reviewer" | "owner", request: unknown) => call(who, "POST", `/api/reviews/${COVER}/comments`, { comment: { anchor: { scope: "video" }, category: "other", body: "ask", request } });
+    const redo = { kind: "redo", artifact: "cover-9x16", from: "scratch" };
+    for (const request of [redo, { kind: "variants", count: 2, artifact: "cover-9x16" }, { kind: "variants", count: 2, reviewId: "r1" }, { kind: "generate", artifact: "cover-9x16" }]) {
+      expect((await send("reviewer", request)).status, JSON.stringify(request)).toBe(403);
+    }
+    expect((await send("owner", redo)).status).toBe(201);
+    expect((await send("owner", { kind: "generate", artifact: "cover-9x16" })).status).toBe(400); // it exists: redo or variants
+    // PATCH: a reviewer cannot add one to a comment of theirs either
+    const mine = await call("reviewer", "POST", `/api/reviews/${COVER}/comments`, { comment: { anchor: { scope: "video" }, category: "other", body: "plain" } });
+    expect(mine.status).toBe(201);
+    expect((await call("reviewer", "PATCH", `/api/reviews/${COVER}/comments/${(JSON.parse(mine.text) as { id: string }).id}`, { request: redo })).status).toBe(403);
+  });
+
+  it("BL-101 review: requestId / baseVideo / reviewId / basedOn are never trusted as typed", async () => {
+    const cm = (who: "reviewer" | "owner", rid: string, request: unknown) => call(who, "POST", `/api/reviews/${rid}/comments`, { comment: { anchor: { scope: "video" }, category: "other", body: "x", request } });
+    const stat = async (who: "reviewer" | "owner", rid: string, request: unknown) => (await cm(who, rid, request)).status;
+    const forged = { kind: "variants", count: 2, requestId: "2026-01-01T000000_redo", baseVideo: "forged_v99" };
+    // 1. a reviewer can never set them (POST and PATCH); the owner only for a request file that exists and says the same
+    expect(await stat("reviewer", COVER, forged)).toBe(403);
+    expect(await stat("reviewer", COVER, { kind: "variants", count: 2, baseVideo: "forged_v99" })).toBe(403);
+    const mine = JSON.parse((await call("reviewer", "POST", `/api/reviews/${COVER}/comments`, { comment: { anchor: { scope: "video" }, category: "other", body: "plain" } })).text) as { id: string };
+    expect((await call("reviewer", "PATCH", `/api/reviews/${COVER}/comments/${mine.id}`, { request: forged })).status).toBe(403);
+    expect(await stat("owner", COVER, forged)).toBe(400);
+    expect(await stat("owner", COVER, { kind: "variants", count: 2, baseVideo: "forged_v99" })).toBe(400);
+    const vr = await call("local", "POST", "/api/reviews", { video: pieceFile("ia_charla_reel-1-hook_v02.mp4") });
+    const VID = (JSON.parse(vr.text) as { rid: string }).rid;
+    expect(await stat("owner", VID, { kind: "generate", artifact: "cover-4x5", requestId: "2026-01-01T000000_generate", baseVideo: "forged_v99" })).toBe(400);
+    expect(await stat("owner", VID, { kind: "generate", artifact: "cover-4x5" })).toBe(400); // a comment alone is not a request
+    // the real flow: the file first, then its notice
+    const made = await call("owner", "POST", "/api/project/requests", { path: P, kind: "generate", text: "go", pieces: [PIECE], asset: { kind: "generate", artifact: "cover-4x5" } });
+    expect(made.status).toBe(201);
+    const asset = (JSON.parse(made.text) as { asset: Record<string, unknown> }).asset;
+    expect(asset.baseVideo).toBe("ia_charla_reel-1-hook_v02");
+    expect(await stat("owner", VID, asset)).toBe(201);
+    expect(await stat("owner", VID, { ...asset, baseVideo: "forged_v99" })).toBe(400);
+    expect(await stat("owner", VID, { ...asset, artifact: "thumb-16x9" })).toBe(400);
+    expect(await stat("owner", VID, { kind: "redo", from: "scratch", artifact: "cover-4x5", requestId: asset.requestId })).toBe(400);
+    expect(await stat("reviewer", VID, asset)).toBe(404); // out of the reviewer's scope anyway
+    // 2. reviewId: a review of the piece, not another project's and not made up
+    const gen = (reviewId: string) => call("owner", "POST", "/api/project/requests", { path: P, kind: "redo", text: "go", pieces: [PIECE], asset: { kind: "redo", artifact: "cover-9x16", from: "scratch", reviewId } });
+    expect((await gen(COVER)).status).toBe(201);
+    expect((await gen("ia_charla_reel-1-hook_v02-2")).status).toBe(400);
+    expect((await gen("nope_cover-9x16_v09")).status).toBe(400);
+    expect((await gen("..")).status).toBe(400);
+    expect(await stat("owner", COVER, { kind: "redo", from: "scratch", reviewId: "nope_cover-9x16_v09" })).toBe(400);
+    // 3. basedOn: a letter that is a variant, or a stem of a file that exists; a made-up stem is refused for everyone
+    expect(await stat("reviewer", COVER, { kind: "variants", count: 2, basedOn: "zzz_cover-9x16_a_v99" })).toBe(400);
+    expect(await stat("owner", COVER, { kind: "redo", from: "version", basedOn: "zzz_cover-9x16_a_v99" })).toBe(400);
+    expect(await stat("reviewer", COVER, { kind: "variants", count: 2, basedOn: "ia_charla_reel-1-hook_cover-9x16_a_v02" })).toBe(201);
+    expect(await stat("owner", COVER, { kind: "redo", from: "version", basedOn: "ia_charla_reel-1-hook_cover-9x16_b_v02" })).toBe(201);
+    expect(await stat("owner", COVER, { kind: "redo", from: "version", basedOn: "ia_charla_reel-1-hook_cover-4x5_v01" })).toBe(400); // another artifact
+    const ask = (basedOn: string, from = "version") => call("owner", "POST", "/api/project/requests", { path: P, kind: "redo", text: "go", pieces: [PIECE], asset: { kind: "redo", artifact: "cover-9x16", from, basedOn } });
+    expect((await ask("ia_charla_reel-1-hook_cover-9x16_a_v02")).status).toBe(201);
+    expect((await ask("zzz_cover-9x16_a_v99")).status).toBe(400);
+    expect((await ask("b")).status).toBe(400); // a letter means nothing in a file
+    expect((await call("owner", "POST", "/api/project/requests", { path: P, kind: "redo", text: "go", pieces: [PIECE], asset: { kind: "redo", artifact: "cover-9x16", from: "version" } })).status).toBe(400); // (e)
+    await fs.rm(path.join(proj, "contexto", "pedidos"), { recursive: true, force: true }); // the other suites read this folder as theirs
+  });
+
   it("request validation: counts out of range, unknown kinds, basedOn a nonexistent variant, a request on a post → 400", async () => {
     const post = (rid: string, request: unknown, anchor: unknown = { scope: "video" }) => call("reviewer", "POST", `/api/reviews/${rid}/comments`, { comment: { anchor, category: "other", body: "more", request } });
     for (const request of [{ kind: "variants", count: 0 }, { kind: "variants", count: 999 }, { kind: "variants", count: 2.5 }, { kind: "delete", count: 1 }, { kind: "variants", count: 2, basedOn: "z" }, { kind: "variants", count: 2, basedOn: "../a" }]) {

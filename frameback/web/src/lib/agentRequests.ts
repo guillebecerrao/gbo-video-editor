@@ -9,6 +9,8 @@ export const KIND_LABELS: Record<AgentRequestKind, string> = {
   "first-version": "First version",
   variants: "Variants",
   other: "Something else",
+  generate: "Generate an asset",
+  redo: "Redo an asset",
 };
 
 export const STATE_LABELS: Record<AgentRequestState, string> = {

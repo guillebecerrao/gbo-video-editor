@@ -341,19 +341,61 @@ export const CarriedFrom = z.object({
 
 /** Bounds of `Comment.request` (EP-004, PROTOCOL §10.5). */
 export const REQUEST_LIMITS = { variantsMin: 1, variantsMax: 6 } as const;
-export const REQUEST_KINDS = ["variants"] as const;
+/** `variants` (BL-057), `generate` and `redo` (BL-101: ask for an asset from Publish, PROTOCOL §10.9). */
+export const REQUEST_KINDS = ["variants", "generate", "redo"] as const;
+/** What a request can be about (BL-101): the three image artifacts and the post text. */
+export const REQUEST_ARTIFACTS = ["cover-9x16", "cover-4x5", "thumb-16x9", "post"] as const;
+export const RequestArtifact = z.enum(REQUEST_ARTIFACTS);
+/** An identifier of a file or review (stem, review folder name): no slash, no dot-first, no extension needed. Data, never a path. */
+export const REQUEST_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
+/** The stem (name without extension) of an agent request file: `2026-12-17T143005_redo`, `…_redo-2` (PROTOCOL §11.1). */
+export const REQUEST_FILE_STEM_RE = /^\d{4}-\d{2}-\d{2}T\d{6}_[a-z-]{3,20}(?:-\d{1,2})?$/;
+/** `basedOn`: a variant letter of the review it is sent in (legacy, BL-057) or the full stem of an asset file (BL-101). */
+export const BasedOn = z.union([VariantId, z.string().regex(REQUEST_ID_RE).min(2)]);
+/** `redo`: from nothing, or on top of `basedOn`. */
+export const REDO_FROM = ["scratch", "version"] as const;
+
+/** Fields every request kind may carry (BL-101): all optional, so a BL-057 request stays valid as it is. */
+const RequestCommon = {
+  /** the review whose round comments the ask applies to ("redo from the comments") */
+  reviewId: z.string().regex(REQUEST_ID_RE).nullable().optional(),
+  /** the request file this belongs to (stem, PROTOCOL §11.1): set by Frameback; its state lives in `<requestId>.status.json` */
+  requestId: z.string().regex(REQUEST_FILE_STEM_RE).optional(),
+  /** the video the asset starts from, frozen by Frameback when the request is created (stem, `…_vNN`) */
+  baseVideo: z.string().regex(REQUEST_ID_RE).optional(),
+};
 
 /**
- * BL-057: what the reviewer asks the agent to produce, attached to a comment. `variants` = "give me `count` more
- * variants" of the image-set under review, optionally based on one of its variants. Only in image-set reviews (checked
- * by `validateAssetComment`, src/core/assets.ts). The agent sees it in the `comment.created` summary like any field.
+ * What the human asks the agent to produce. Three kinds (an unknown `kind` is rejected: readers older than BL-101
+ * only know `variants`, see PROTOCOL §10.9):
+ * - `variants` (BL-057): "give me `count` more variants" of the artifact (optionally based on one variant).
+ *   `artifact` says which one when the request is not in that artifact's own review (BL-101).
+ * - `generate` (BL-101): produce this artifact for the piece (none exists yet). `artifact` required.
+ * - `redo` (BL-101): produce it again as a new version. `from: "scratch"` = ignore the current one; `from: "version"`
+ *   = on top of `basedOn` (a stem).
+ * Frameback never generates anything: it carries the request; the agent does the work.
+ * Checked against the review by `validateCommentRequest` (src/core/assets.ts).
  */
 export const CommentRequest = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("variants"),
     count: z.number().int().min(REQUEST_LIMITS.variantsMin).max(REQUEST_LIMITS.variantsMax),
     /** the variant the new ones should start from; absent/null = the agent decides (the comment's target, if any) */
-    basedOn: VariantId.nullable().optional(),
+    basedOn: BasedOn.nullable().optional(),
+    artifact: RequestArtifact.optional(),
+    ...RequestCommon,
+  }),
+  z.object({
+    kind: z.literal("generate"),
+    artifact: RequestArtifact,
+    ...RequestCommon,
+  }),
+  z.object({
+    kind: z.literal("redo"),
+    artifact: RequestArtifact.optional(),
+    from: z.enum(REDO_FROM),
+    basedOn: BasedOn.nullable().optional(),
+    ...RequestCommon,
   }),
 ]);
 

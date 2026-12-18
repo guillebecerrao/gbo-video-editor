@@ -41,6 +41,8 @@ import {
   submitReview,
   updateCommentHuman,
   updateVideoInfo,
+  type CommentRequest,
+  type Review,
   type CreateCommentRequest,
   type Health,
   type ReviewBundle,
@@ -86,12 +88,30 @@ import { attachmentFile } from "../core/attachments.js";
 import { mountFinalRoutes, type FinalOptions } from "./finals.js";
 import { mountPackageRoutes } from "./package.js";
 import { mountFolderRoutes } from "./folders.js";
-import { mountProjectRoutes } from "./projects.js";
-import { mountRequestRoutes } from "./requests.js";
+import { mountProjectRoutes, type ProjectIndex } from "./projects.js";
+import { mountRequestRoutes, verifyRequestComment } from "./requests.js";
 import { mountUploadRoutes, type UploadOptions } from "./uploads.js";
 import { mountContextRoutes } from "./context.js";
 import { streamEvents } from "./sse.js";
 import { AssetHttpError, assertFitsSubject, assetVersions, buildAssetView, isAssetReview, mountAssetRoutes } from "./assets.js";
+
+/**
+ * BL-101: asking the agent for assets (generate, redo, any request that names an artifact or a review) is an owner /
+ * local action; a `--share` reviewer keeps only what they had: "more variants" inside the image-set they were given,
+ * with none of the fields Frameback itself sets or checks (`requestId`, `baseVideo`).
+ */
+function assertRequestAllowed(res: Response, request: CommentRequest | null | undefined): void {
+  if (!request || res.locals.principal !== "reviewer") return;
+  if (request.kind === "variants" && !request.artifact && !request.reviewId && !request.requestId && !request.baseVideo) return;
+  throw new HttpError(403, "asking the agent for assets is not available for this access", "forbidden");
+}
+
+/** Owner / local: the request must point at real things (its request file, its review, its files): PROTOCOL §10.9. */
+async function assertRequestPointers(index: ProjectIndex | null, reviewDir: string, review: Review, request: CommentRequest | null | undefined): Promise<void> {
+  if (!request) return;
+  const why = await verifyRequestComment(index, reviewDir, review, request);
+  if (why) throw new HttpError(400, why, "invalid_request");
+}
 
 export interface AppOptions {
   registry: Registry;
@@ -479,8 +499,10 @@ export function createApp(opts: AppOptions): express.Express {
     const comment = NewComment.parse(body?.comment);
     const snapshot = decodeSnapshot(body?.snapshotDataUrl);
     const review = await readReview(entry.reviewDir);
+    assertRequestAllowed(res, comment.request);
     // EP-004: image/copy targets only in their asset review, the variant / block must exist; `request` image-set only
     await assertFitsSubject(entry.reviewDir, review, comment.anchor, comment.request ?? null);
+    await assertRequestPointers(index, entry.reviewDir, review, comment.request);
     assertAnchorFits(comment.anchor, review.video.duration);
     if (comment.anchor.target && !isAssetReview(review)) await assertTargetExists(entry.reviewDir, comment.anchor.target);
     res.status(201).json(await createComment(entry.reviewDir, comment, { snapshot }));
@@ -491,6 +513,7 @@ export function createApp(opts: AppOptions): express.Express {
     const id = commentId(req);
     const patch = CommentPatch.parse(req.body);
     const review = await readReview(entry.reviewDir);
+    assertRequestAllowed(res, patch.request);
     if (patch.anchor) assertAnchorFits(patch.anchor, review.video.duration);
     // same rule as POST: a new or changed target must exist in the frozen script (an unchanged one, e.g. a carried
     // target flagged `missing`, is kept as is)
@@ -500,6 +523,7 @@ export function createApp(opts: AppOptions): express.Express {
     const targetChanged = !!target && JSON.stringify(target) !== JSON.stringify(stored?.anchor.target ?? null);
     // EP-004: a changed anchor must fit the subject (an asset review: its variants / post blocks; a video: no image/copy)
     await assertFitsSubject(entry.reviewDir, review, anchorChanged ? patch.anchor : undefined, patch.request);
+    await assertRequestPointers(index, entry.reviewDir, review, patch.request);
     if (targetChanged && !isAssetReview(review)) await assertTargetExists(entry.reviewDir, target!);
     res.json(await updateCommentHuman(entry.reviewDir, id, patch));
   }));
@@ -592,7 +616,7 @@ export function createApp(opts: AppOptions): express.Express {
   mountPackageRoutes(app, { index, registry });
   mountAdoptRoutes(app, { index, registry });
   mountFolderRoutes(app, { index });
-  mountRequestRoutes(app, { index });
+  mountRequestRoutes(app, { index, registry });
 
   // --------------------------------------------------------------- static UI --
 

@@ -64,7 +64,7 @@ export function CoverList({ project, piece, detail, loadError }: Props) {
     <div className="page review-list publish-list" data-publish-list>
       {head}
       {rows.length === 0 ? (
-        <p className="muted">The agent has not produced covers for this piece yet.</p>
+        <p className="muted">The agent has not produced covers for this piece yet. <a href={backHref} onClick={(e) => onLinkClick(e, backHref)}>Ask the agent for them from the package ›</a></p>
       ) : (
         <p className="muted review-list-hint">Pick one to compare its variants side by side, comment on a region and choose.</p>
       )}

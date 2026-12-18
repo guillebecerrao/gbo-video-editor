@@ -93,7 +93,7 @@
  * out of ReviewSummary and absolute paths are removed from error messages.
  */
 import type { AssetClass, AssetName, FinalPointer, MediaKind, ProjectLayout, ProjectManifest } from "./project.js";
-import type { Comment, Review, Script, ScriptStatus, Timeline, VideoInfo, VideoFingerprint, HumanStatus, CommentPatch, NewComment, Event, ImageArtifact, ReviewChoice } from "./schema.js";
+import type { Comment, CommentRequest, Review, Script, ScriptStatus, Timeline, VideoInfo, VideoFingerprint, HumanStatus, CommentPatch, NewComment, Event, ImageArtifact, ReviewChoice } from "./schema.js";
 import type { PostBlock, PostProblem } from "./post.js";
 
 export type { Comment, Review, Script, ScriptStatus, Timeline, VideoInfo, HumanStatus, CommentPatch, NewComment, Event };
@@ -847,7 +847,9 @@ export interface CreateConflict {
 // ------------------------------------------------------------ agent requests (EP-005 R5, PROTOCOL §11) --
 
 /** What the human asks the agent for (EP-005 SPEC §6). */
-export const AGENT_REQUEST_KINDS = ["start", "first-version", "variants", "other"] as const;
+export const AGENT_REQUEST_KINDS = ["start", "first-version", "variants", "other", "generate", "redo"] as const;
+/** BL-101: the kinds that carry a structured `asset` (what to produce); `generate` and `redo` require it. */
+export const ASSET_REQUEST_KINDS = ["variants", "generate", "redo"] as const;
 export type AgentRequestKind = (typeof AGENT_REQUEST_KINDS)[number];
 
 /** POST /api/project/requests. Frameback only writes the file: it never starts or runs anything (option A). */
@@ -861,6 +863,12 @@ export interface CreateAgentRequest {
   refs?: string[];
   /** pieces it is about (`reel`, `yt`, `reel-2-backstage`): what to make */
   pieces?: string[];
+  /**
+   * BL-101 (PROTOCOL §11.1): the structured ask for `kind` `generate` | `redo` (required) or `variants` (optional): the
+   * same object as `Comment.request` (§10.5), its `kind` equal to the request's and `artifact` always given. Other
+   * kinds must not carry it. Frameback only records it; the agent produces the asset.
+   */
+  asset?: CommentRequest;
 }
 
 /** What the agent wrote back in `<request>.status.json` (absent = `pending`; unreadable or invalid = `invalid`). */
@@ -876,6 +884,8 @@ export interface AgentRequestView {
   created: string | null;
   refs: string[];
   pieces: string[];
+  /** BL-101: the structured ask of a generate / redo / variants request (null = none or unreadable) */
+  asset?: CommentRequest | null;
   /** the user's text (at most 2 000 characters here; `textTruncated` when longer) */
   text: string;
   textTruncated: boolean;
