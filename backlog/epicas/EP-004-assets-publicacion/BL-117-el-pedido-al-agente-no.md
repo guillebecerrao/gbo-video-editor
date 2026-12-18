@@ -5,7 +5,7 @@ tipo: fix
 via: evidencia
 acepta: "Guillermo"
 padre: EP-004
-estado: en-curso
+estado: en-validacion
 creado: 2026-12-18
 actualizado: 2026-12-18
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,8 @@ historial:
   - {estado: propuesto, fecha: 2026-12-18T13:31}
   - {estado: aprobado, fecha: 2026-12-18T13:34, por: "Guillermo"}
   - {estado: en-curso, fecha: 2026-12-18T13:34}
+  - {estado: en-revision, fecha: 2026-12-18T13:52}
+  - {estado: en-validacion, fecha: 2026-12-18T13:52, por: "orquestador: verificado aparte, integrado y en servicio rc24"}
 ---
 
 ## Problema / intención
