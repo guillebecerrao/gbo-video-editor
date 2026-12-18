@@ -17,7 +17,7 @@ depende_de: []
 asignacion: {carril: null, agente: "bl104", worktree: "../gbo-video-editor-bl104", rama: "feat/bl-104-105-assets-carpetas-portada"}
 lote: null
 trazabilidad: {objetivo: null, origen: "pedido de Guillermo 2026-12-17: no tener que mandar el cover aparte al publicar", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
-retrabajos: 1
+retrabajos: 2
 prs: []
 release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
@@ -62,3 +62,4 @@ Que Frameback renderice (lo hace gbo-video).
 - 2026-12-18 — retrabajo 1: revisión de seguridad: D1 se registra un cambio de cover aunque el video ya lleve ese cover (y se repite con la reaprobación no-op de BL-107); D2 .frameback como symlink da 500; D3 un pendiente corrupto o >64 KB se pierde sin aviso; D4 piece sin validar al inicio; más dos menciones que omiten el 4:5 (PROTOCOL:1318, schema.ts:406) y los puntos 1, 2, 3 y 5 de gbo-video
 - 2026-12-18 — retrabajo 1 aplicado: merge de main (BL-107/108), D1 (sin cambio si el video ya lleva ese cover; sin hook en la reaprobación idempotente), D2 (.frameback symlink: 403 tipado), D3 (cola ilegible avisada en UI y log), D4 (pieza inválida 400 sin eco), cambios descartados por cambio de relación visibles en la UI; PROTOCOL §7, §10.10.
 - 2026-12-18 — retrabajo 1 (cont.): layout plano previo a BL-090 como tercer layout aceptado (pieza inferida del nombre; assets y reviews en entregas/ y entregas/review/); gana el layout más nuevo con aviso; PROTOCOL §9.2. Prueba con fixture y Playwright.
+- 2026-12-18 — retrabajo 2: uso real (Guillermo 2026-12-18): al elegir un cover (queda «chosen»), Process review se habilita, pero al usarlo la interfaz dice que no hay comentarios y que no sabe qué procesar. El comentario de cambio de cover no se cuenta como algo para procesar
