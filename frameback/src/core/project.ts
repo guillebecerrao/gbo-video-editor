@@ -58,6 +58,55 @@ export type AssetArtifact = (typeof ARTIFACTS)[number];
 export type ArtifactKey = "video" | AssetArtifact;
 export const ARTIFACT_KEYS: readonly ArtifactKey[] = ["video", ...ARTIFACTS];
 
+/**
+ * BL-109: the aspect ratio a video declares in its name (`…_<piece>_<ratio>_vNN.mp4`). Only videos and their same-stem
+ * sidecars carry it; a publishing artifact never does (its own id already says its format). Optional: without it the
+ * measured ratio of the file is used.
+ */
+export const ASPECT_RATIOS = ["9x16", "4x5", "16x9", "1x1"] as const;
+export type AspectRatio = (typeof ASPECT_RATIOS)[number];
+
+/** The aspect ratio of a size (2 % tolerance: 540x960 and 720x1280 are 9x16, 1080x1350 is 4x5); null for any other. */
+export function ratioOfSize(width: number | null | undefined, height: number | null | undefined): AspectRatio | null {
+  if (!width || !height || width <= 0 || height <= 0) return null;
+  const r = width / height;
+  for (const a of ASPECT_RATIOS) {
+    const [w, h] = a.split("x").map(Number);
+    if (Math.abs(r / (w / h) - 1) <= 0.02) return a;
+  }
+  return null;
+}
+
+/** BL-109: `ReviewBundle.aspect`. */
+export interface AspectCheck {
+  /** the ratio of the video's name; null when it has none */
+  declared: AspectRatio | null;
+  /** the ratio of the file's size (2 % tolerance); null when unknown or none of ASPECT_RATIOS */
+  measured: AspectRatio | null;
+  /** readable warnings (never blocking): name vs file, or a ratio change since the previous version */
+  warnings: string[];
+}
+
+/** Compares the ratio a video's name declares with its measured size and with the previous version's name. Pure. */
+export function checkAspect(name: string, width: number | null | undefined, height: number | null | undefined, previousName?: string | null): AspectCheck {
+  const parsed = parseAssetName(name);
+  const declared = parsed.ok ? parsed.asset.ratio : null;
+  const measured = ratioOfSize(width, height);
+  const warnings: string[] = [];
+  if (declared && width && height && measured !== declared)
+    warnings.push(`The name says ${declared} but the file measures ${width}x${height}${measured ? ` (${measured})` : ""}: rename it or render it at ${declared}.`);
+  const prev = previousName ? parseAssetName(previousName) : null;
+  const prevRatio = prev?.ok ? prev.asset.ratio : null;
+  if (declared && prevRatio && prevRatio !== declared)
+    warnings.push(`The ratio changed from ${prevRatio} (previous version) to ${declared}: one piece has one ratio; two ratios at once are two pieces.`);
+  return { declared, measured, warnings };
+}
+
+/** A `…_<base>` without its trailing `_<ratio>` segment (`ia_calle_reel_9x16` → `ia_calle_reel`): versions compare by piece, not stem. */
+export function stripRatio(base: string): string {
+  return base.replace(new RegExp(`_(?:${ASPECT_RATIOS.join("|")})$`), "");
+}
+
 /** A piece id: `reel`, `yt`, `feed`, or `<format>-<N>-<slug>` when there are several pieces of one format. */
 export const PIECE = `(?:${FORMATS.join("|")})(?:-[1-9][0-9]*-${NAME_PART})?`;
 export const PIECE_RE = new RegExp(`^${PIECE}$`);
@@ -357,12 +406,12 @@ export function parseManifest(input: string | Uint8Array): ManifestParse {
 
 /**
  * Normative file-name pattern (PROTOCOL §9.3):
- *   <topic>_<situation>_<format>[_<artifact>][_<variant>]_<vNN|final>.<ext>
- * Named groups: topic, situation, format, artifact, variant, version, ext.
+ *   <topic>_<situation>_<format>[_<ratio>|_<artifact>][_<variant>]_<vNN|final>.<ext>
+ * Named groups: topic, situation, format, ratio, artifact, variant, version, ext. Ratio and artifact are exclusive (BL-109).
  */
 export const ASSET_NAME_RE = new RegExp(
   `^(?<topic>${NAME_PART})_(?<situation>${NAME_PART})_(?<format>${PIECE})` +
-    `(?:_(?<artifact>${ARTIFACTS.join("|")}))?(?:_(?<variant>[a-z])(?=_v[0-9]))?_(?<version>v[0-9]{2,}|final)` +
+    `(?:_(?<ratio>${ASPECT_RATIOS.join("|")})|_(?<artifact>${ARTIFACTS.join("|")}))?(?:_(?<variant>[a-z])(?=_v[0-9]))?_(?<version>v[0-9]{2,}|final)` +
     `\\.(?<ext>[a-z0-9]+(?:\\.[a-z0-9]+)*)$`,
 );
 
@@ -382,6 +431,8 @@ export interface AssetName {
   pieceNumber: number | null;
   pieceSlug: string | null;
   artifact: ArtifactKey;
+  /** BL-109: the aspect ratio the name declares (videos and their sidecars only); null when the name has none */
+  ratio: AspectRatio | null;
   /** one letter `a`–`z`; variants of one round share the version */
   variant: string | null;
   /** NN of `_vNN`; null when `final` */
@@ -391,9 +442,13 @@ export interface AssetName {
   ext: string;
   sidecar: SidecarKind | null;
   mediaKind: MediaKind;
-  /** the name without the version and extension: `ia_entrevista-calle_reel-2-backstage_cover-9x16_b` */
+  /**
+   * the SERIES KEY (PROTOCOL §9.3; historical field name `base`, not the `<topic>_<situation>` base of the one-base rule):
+   * the name without the version, the ratio (BL-109) and the extension: `ia_entrevista-calle_reel-2-backstage_cover-9x16_b`.
+   * Versions of one piece share it with or without the ratio (`…_reel_v03` → `…_reel_9x16_v04` is one series).
+   */
   base: string;
-  /** the name without the extension */
+  /** the name without the extension (literal: keeps the ratio) */
   stem: string;
 }
 
@@ -413,6 +468,7 @@ export type AssetNameProblem =
   | "piece_needs_slug"
   | "bad_piece"
   | "unknown_artifact"
+  | "ratio_with_artifact"
   | "bad_variant"
   | "variant_on_final"
   | "bad_version";
@@ -460,7 +516,11 @@ export function parseAssetName(name: string): AssetNameParse {
   if (!/^[a-z0-9]+(?:\.[a-z0-9]+)*$/.test(ext)) return fail("bad_extension", `bad extension '.${ext}'`);
 
   const parts = stem.split("_");
-  if (parts.length < 4) return fail("too_few_parts", "expected <topic>_<situation>_<format>[_<artifact>][_<variant>]_<vNN|final>");
+  if (parts.length < 4) return fail("too_few_parts", "expected <topic>_<situation>_<format>[_<ratio>|_<artifact>][_<variant>]_<vNN|final>");
+  const ratioPart = parts.slice(3).find((x) => (ASPECT_RATIOS as readonly string[]).includes(x));
+  const artifactPart = parts.slice(3).find((x) => (ARTIFACTS as readonly string[]).includes(x));
+  if (ratioPart && artifactPart)
+    return fail("ratio_with_artifact", `a '${artifactPart}' file never carries a ratio (its id already says its format); drop '_${ratioPart}'`);
   if (parts.length > 6) return fail("too_many_parts", "too many '_'-separated parts; use '-' inside a part");
   for (const [i, p] of parts.entries()) {
     if (!NAME_PART_RE.test(p))
@@ -479,8 +539,16 @@ export function parseAssetName(name: string): AssetNameParse {
 
   let artifact: ArtifactKey = "video";
   let variant: string | null = null;
-  for (const r of rest) {
+  let ratio: AspectRatio | null = null;
+  for (const [i, r] of rest.entries()) {
+    if ((ASPECT_RATIOS as readonly string[]).includes(r)) {
+      if (artifact !== "video") return fail("ratio_with_artifact", `a '${artifact}' file never carries a ratio (its id already says its format); drop '_${r}'`);
+      if (i !== 0) return fail("bad_part", `the ratio goes right after the piece (…_${piece}_${r}_v01)`);
+      ratio = r as AspectRatio;
+      continue;
+    }
     const isArtifact = (ARTIFACTS as readonly string[]).includes(r);
+    if (isArtifact && ratio !== null) return fail("ratio_with_artifact", `a '${r}' file never carries a ratio (its id already says its format); drop '_${ratio}'`);
     if (isArtifact && artifact === "video" && variant === null) artifact = r as AssetArtifact;
     else if (isArtifact && variant !== null) return fail("unknown_artifact", "the artifact goes before the variant letter (…_cover-9x16_b_v02)");
     else if (isArtifact) return fail("unknown_artifact", "only one artifact is allowed");
@@ -505,7 +573,7 @@ export function parseAssetName(name: string): AssetNameParse {
 
   const pm = /^([a-z]+)(?:-([0-9]+)-(.+))?$/.exec(piece)!;
   const sidecar: SidecarKind | null = ext === "srt" ? "srt" : ext === "timeline.json" ? "timeline" : ext === "script.json" ? "script" : null;
-  const base = parts.slice(0, -1).join("_");
+  const base = parts.slice(0, -1).filter((p, i) => !(i === 3 && ratio !== null)).join("_");
   return {
     ok: true,
     asset: {
@@ -517,6 +585,7 @@ export function parseAssetName(name: string): AssetNameParse {
       pieceNumber: pm[2] ? Number(pm[2]) : null,
       pieceSlug: pm[3] ?? null,
       artifact,
+      ratio,
       variant,
       version,
       final: isFinal,
@@ -533,8 +602,9 @@ export function parseAssetName(name: string): AssetNameParse {
  * Name of the approved copy of a versioned asset (EP-006 §8.2): the version becomes `final` and the variant letter is
  * dropped (`…_cover-9x16_b_v02.jpg` → `…_cover-9x16_final.jpg`), so every variant of a round competes for one final.
  */
-export function finalNameOf(asset: Pick<AssetName, "topic" | "situation" | "piece" | "artifact" | "ext">): string {
-  const art = asset.artifact === "video" ? "" : `_${asset.artifact}`;
+export function finalNameOf(asset: Pick<AssetName, "topic" | "situation" | "piece" | "artifact" | "ext"> & { ratio?: AspectRatio | null }): string {
+  // BL-109: the final keeps the video's ratio (`…_reel_9x16_final.mp4`)
+  const art = asset.artifact === "video" ? (asset.ratio ? `_${asset.ratio}` : "") : `_${asset.artifact}`;
   return `${asset.topic}_${asset.situation}_${asset.piece}${art}_final.${asset.ext}`;
 }
 

@@ -92,7 +92,7 @@
  * src/server/share.ts: read the review, comment, submit, reopen); anything else is 403. For them `reviewDir` is left
  * out of ReviewSummary and absolute paths are removed from error messages.
  */
-import type { AssetClass, AssetName, FinalPointer, MediaKind, ProjectLayout, ProjectManifest } from "./project.js";
+import type { AspectCheck, AssetClass, AssetName, FinalPointer, MediaKind, ProjectLayout, ProjectManifest } from "./project.js";
 import type { Comment, CommentRequest, Review, Script, ScriptStatus, Timeline, VideoInfo, VideoFingerprint, HumanStatus, CommentPatch, NewComment, Event, ImageArtifact, ReviewChoice } from "./schema.js";
 import type { PostBlock, PostProblem } from "./post.js";
 
@@ -214,6 +214,11 @@ export interface ReviewBundle {
   videoStatus: VideoStatus;
   /** EP-004 (BL-057): the asset under review when `review.subject` is `image-set` or `post`; null/absent for a video */
   asset?: AssetView | null;
+  /**
+   * BL-109: the video's aspect ratio as its name declares it and as measured, with readable warnings when they differ or
+   * when the declared ratio changed since the previous version. Null/absent for an asset review.
+   */
+  aspect?: AspectCheck | null;
 }
 
 // ------------------------------------------------------- publishing assets (EP-004) --

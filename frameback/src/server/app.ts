@@ -52,6 +52,8 @@ import {
   type Waveform,
   type WhoAmI,
   COVER_ARTIFACTS,
+  checkAspect,
+  stripRatio,
 } from "../core/index.js";
 import { InvalidVideoError, VideoChangedError, VIDEO_EXTENSIONS, splitVersion } from "./prepare.js";
 import { redactPaths, redactWarnings } from "./redact.js";
@@ -439,6 +441,8 @@ export function createApp(opts: AppOptions): express.Express {
       videoStatus: await checkVideo(entry.reviewDir),
       ...(asset ? { asset } : {}),
     };
+    // BL-109: name ratio vs measured ratio, and a ratio change since the previous version (warnings only)
+    if (!asset) bundle.aspect = checkAspect(bundle.videoName, review.video.width, review.video.height, (await chainLink(entry, "previous"))?.name ?? null);
     res.json(bundle);
   }));
 
@@ -804,12 +808,14 @@ async function listVersions(entry: RegistryEntry, registry: Registry): Promise<R
   const dir = path.dirname(entry.videoPath);
   const currentName = path.basename(entry.videoPath);
   const currentStem = path.basename(currentName, path.extname(currentName));
-  const base = splitVersion(currentStem)?.base ?? currentStem;
+  // BL-109: the ratio is not part of the series (`…_reel_v03` → `…_reel_9x16_v04`)
+  const baseOf = (stem: string) => { const v = splitVersion(stem); return v ? { base: stripRatio(v.base), n: v.n } : null; };
+  const base = baseOf(currentStem)?.base ?? currentStem;
   const names = await fs.readdir(dir).catch(() => [] as string[]);
   const found = names
     .map((name) => ({ name, stem: path.basename(name, path.extname(name)), ext: path.extname(name).toLowerCase() }))
     .filter((f) => (VIDEO_EXTENSIONS as readonly string[]).includes(f.ext))
-    .map((f) => ({ ...f, n: f.stem === base ? 0 : splitVersion(f.stem)?.base === base ? splitVersion(f.stem)!.n : -1 }))
+    .map((f) => ({ ...f, n: f.stem === base ? 0 : baseOf(f.stem)?.base === base ? baseOf(f.stem)!.n : -1 }))
     .filter((f) => f.n >= 0 || f.name === currentName)
     .sort((a, b) => a.n - b.n || a.name.localeCompare(b.name));
   return found.map((f) => ({

@@ -59,7 +59,7 @@ import {
 } from "../core/index.js";
 import { can } from "./capabilities.js";
 import { baseOf, pieceBaseOf } from "./piece-base.js";
-import { coverArtifactForSize, openCoverComment, readCarriedCover, readPendingState } from "./cover-state.js";
+import { coverArtifactForVideo, openCoverComment, readCarriedCover, readPendingState } from "./cover-state.js";
 import { contentDisposition, openedInside } from "./files.js";
 import { principalOf, resolveProject, sendError, type ProjectIndex } from "./projects.js";
 import type { Registry } from "./registry.js";
@@ -542,9 +542,9 @@ export async function scanPiece(projectReal: string, dp: DiscoveredProject, meta
     let pending: NonNullable<PackageElement["cover"]>["pending"] = null;
     const vdir = path.join(path.dirname(curVideo.abs), "review", curVideo.asset.stem);
     const vrev = await reviewAt(vdir);
-    // the cover that fits is decided by the video's aspect ratio (its review's probe, else ffprobe)
+    // the cover that fits is decided by the video's aspect ratio (its review's probe, else ffprobe; the name's ratio only when neither has a size, BL-109)
     const size = vrev?.video.width && vrev.video.height ? { width: vrev.video.width, height: vrev.video.height } : await probeVideo(curVideo.abs).then((i) => (i?.width && i.height ? { width: i.width, height: i.height } : null));
-    const artifact = coverArtifactForSize(size?.width, size?.height);
+    const artifact = coverArtifactForVideo(curVideo.asset.name, size?.width, size?.height); // BL-109: measured first, the name's when unknown
     if (vrev && artifact) {
       const open = openCoverComment(await listComments(vdir).catch(() => []), artifact);
       if (open) pending = { basedOn: (open.request as { basedOn: string | null }).basedOn, commentId: open.id };

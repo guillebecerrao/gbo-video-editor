@@ -759,13 +759,13 @@ piece's files into its folders by hand, or see BL-106). Producers must not write
 ### 9.3 File names
 
 ```
-<topic>_<situation>_<format>[_<artifact>][_<variant>]_<vNN|final>.<ext>
+<topic>_<situation>_<format>[_<ratio>|_<artifact>][_<variant>]_<vNN|final>.<ext>
 ```
 
 Normative regular expression (`ASSET_NAME_RE`; `P` = `[a-z0-9]+(?:-[a-z0-9]+)*`):
 
 ```
-^(?<topic>P)_(?<situation>P)_(?<format>(?:reel|yt|feed)(?:-[1-9][0-9]*-P)?)(?:_(?<artifact>cover-9x16|cover-4x5|thumb-16x9|post))?(?:_(?<variant>[a-z])(?=_v[0-9]))?_(?<version>v[0-9]{2,}|final)\.(?<ext>[a-z0-9]+(?:\.[a-z0-9]+)*)$
+^(?<topic>P)_(?<situation>P)_(?<format>(?:reel|yt|feed)(?:-[1-9][0-9]*-P)?)(?:_(?<ratio>9x16|4x5|16x9|1x1)|_(?<artifact>cover-9x16|cover-4x5|thumb-16x9|post))?(?:_(?<variant>[a-z])(?=_v[0-9]))?_(?<version>v[0-9]{2,}|final)\.(?<ext>[a-z0-9]+(?:\.[a-z0-9]+)*)$
 ```
 
 - Parts: lowercase ASCII letters and digits, `-` inside a part, `_` between parts. No upper case, accents, `ñ` or
@@ -773,25 +773,42 @@ Normative regular expression (`ASSET_NAME_RE`; `P` = `[a-z0-9]+(?:-[a-z0-9]+)*`)
 - **Piece** = `reel` | `yt` | `feed`, or, when a project has several pieces of one format, `<format>-<N>-<slug>`
   (number **and** slug: `reel-1-hook`, `reel-2-backstage`; plain `reel-2` is invalid).
 - **Artifact**: the video has no suffix; `cover-9x16`, `cover-4x5`, `thumb-16x9`, `post` (`_post_vNN.md`, EP-004).
+- **Ratio** (optional, BL-109): `9x16` | `4x5` | `16x9` | `1x1`, right after the piece, **only on a video and its
+  same-stem sidecars** (`ia_street-interviews_reel_9x16_v04.mp4`, `…_feed_4x5_final.mp4`). `reel`, `feed` and `yt` are
+  functional pieces, not formats: the ratio says the format. An artifact never carries it (its id already says its format):
+  a name with both is rejected (`ratio_with_artifact`). Without a ratio (every name before BL-109) the name stays valid and
+  readers use the **measured** ratio of the file (2 % tolerance: 540x960 and 720x1280 are 9x16, 1080x1350 is 4x5). A name
+  whose ratio differs from the measured one is valid; the review warns (`ReviewBundle.aspect.warnings`, a visible note).
+  **One counter per piece, with or without the ratio**: `…_reel_v03` → `…_reel_9x16_v04` is one series. The current
+  video, `previous`, the carry-over of comments, the versions list, `baseVideo` (§10.9) and finals compare by (piece,
+  version), never by the literal stem: they compare the **series key** (defined below; `stem` keeps the ratio). **One ratio per
+  piece**: two ratios at once are two pieces (`reel-1-vertical`, `reel-2-square`); if the ratio changes between versions it is a new
+  version and Frameback only warns. The final keeps the ratio (`finalNameOf`: `…_reel_9x16_v04.mp4` → `…_reel_9x16_final.mp4`).
 - **Variant**: one letter `a`–`z`, after the artifact; the variants of one round share the version.
 - **Version**: `v` + at least two digits (`v07`, `v100`); `final` instead of the version for approved copies. The
   video has one counter from preview to final; covers and post text have their own counter per artifact.
   A final never carries a variant letter: the final of `…_cover-9x16_b_v02.jpg` is `…_cover-9x16_final.jpg`
   (`_<variant>_final` is rejected, code `variant_on_final`).
 - **Sidecars** keep the video's stem: `<stem>.srt`, `<stem>.timeline.json` (§6), `<stem>.script.json` (§8).
-- Examples: `ia_street-interviews_reel_v07.mp4`, `ia_street-interviews_reel-2-backstage_cover-9x16_b_v02.jpg`,
+- Examples: `ia_street-interviews_reel_v07.mp4`, `ia_street-interviews_reel_9x16_v08.mp4`, `ia_street-interviews_reel-2-backstage_cover-9x16_b_v02.jpg`,
   `ia_street-interviews_yt_thumb-16x9_v03.jpg`, `ia_street-interviews_reel_post_v02.md`,
   `ia_street-interviews_reel_final.mp4`.
 - Project folders: `YYYY-MM-DD_<topic>_<situation>` (`PROJECT_FOLDER_RE`).
 
-**One base per piece.** Every file of a piece starts with the same `<topic>_<situation>` as the piece's video (the project folder's when a video of the piece uses it, else the base of its highest-version video). A file of piece `reel` with another base (`otherproj_x_reel_cover-9x16_z_v03.png`) is not that piece's: Publish and the package do not list it as a variant, the project view shows it as unclassified with the reason, it is refused as a cover `basedOn` and cannot be approved as final (`400 foreign_base`).
+**Terms.** The **base** of a file is its `<topic>_<situation>` (the one-base rule below). Its **series key** is the name
+without the ratio, the version and the extension: `<topic>_<situation>_<piece>[_<artifact>][_<variant>]` (for a video:
+`<topic>_<situation>_<piece>[_<variant>]`). Versions of one series share the series key; `ia_x_reel_v03.mp4` and
+`ia_x_reel_9x16_v04.mp4` are one series. In the code, `parseAssetName(...).base` is the series key (historical field name),
+and the base is `<topic>_<situation>`.
+
+**One base per piece.** Every file of a piece starts with the same `<topic>_<situation>` as the piece's video (the project folder's when a video of the piece uses it, else the base of its highest-version video). A file of piece `reel` with another base (`otherproj_x_reel_cover-9x16_z_v03.png`) is not that piece's: Publish and the package do not list it as a variant, the project view shows it as unclassified with the reason, it is refused as a cover `basedOn` and cannot be approved as final (`400 foreign_base`). The ratio segment (BL-109) is not part of the base: `ia_x_reel_9x16_v04.mp4` and `ia_x_reel_cover-9x16_a_v01.jpg` share the base `ia_x` and the piece `reel`.
 
 `parseAssetName(name)` returns the parts or a readable reason (`uppercase letters are not allowed`, `'reel-2' needs a
 slug after the number`, `version 'v7' needs two digits (e.g. v07)`, …). `frameback check-name <file>...` reports the same `code` and `reason` per name without touching the files (exit 0 all
 valid, 1 some invalid, 2 usage error; `--json` prints `[{name, ok, parsed?, code?, reason?}]`). Codes: `empty`,
 `uppercase`, `enye`, `accent`, `invalid_char`, `no_extension`, `bad_extension`, `too_few_parts`, `too_many_parts`,
-`bad_part`, `unknown_format`, `piece_needs_slug`, `bad_piece`, `unknown_artifact`, `bad_variant`, `variant_on_final`,
-`bad_version`.
+`bad_part`, `unknown_format`, `piece_needs_slug`, `bad_piece`, `unknown_artifact`, `ratio_with_artifact`, `bad_variant`,
+`variant_on_final`, `bad_version`.
 
 ### 9.4 Classification
 
@@ -1281,7 +1298,8 @@ unchanged).
 
 **Base video — `baseVideo`.** Frameback **freezes the base when it creates the request**: `baseVideo` = the stem of the
 video the assets start from, `<…>_vNN` — the latest delivered version of the piece's video, or the final's versioned stem
-when the video is already final (the `_final` suffix is dropped). It is written in the request file header and in the
+when the video is already final (the `_final` suffix is dropped). With a ratio in the name (BL-109, §9.3) the stem keeps
+it (`…_reel_9x16_v04`), and versions with and without the ratio are one series. It is written in the request file header and in the
 asset object; the agent **never resolves "latest" itself**: it builds on exactly that video. Absent only when the piece
 has no video yet: then the agent works from the script (`edit/guion.json`), `raw/` and `contexto/`; if that is not
 enough it answers `declined` with the reason (§11.2). The UI tells the user which version the assets come from.
@@ -1311,11 +1329,14 @@ file (§11.1) carries the same information. Consumers must ignore fields they do
 The accepted cover is part of the video that gets published. **gbo-video renders it; Frameback never renders and never
 generates anything by itself.** Additive: `schemaVersion` stays `1`.
 
-**Which asset goes into which video** (producer contract). It depends on the video's **displayed aspect ratio** (the first
+**Which asset goes into which video** (producer contract). It depends on the video's **measured, displayed aspect ratio** (BL-109: also
+when the name declares another ratio, §9.3, because the cover frame must fit the real video; the review warns about the mismatch.
+The name's ratio is used only while the size is unknown; a `1x1` video has no cover, `409 no_cover_for_ratio`). Measured: the first
 non-`attached_pic` video stream, rotation applied; 2 % tolerance), never on the piece id: **9:16 → `cover-9x16`**,
 **16:9 → `thumb-16x9`**, **4:5 → `cover-4x5`** (a feed video in 4:5 takes the 4:5 cover as its first frame). A video of any other
 ratio gets **no cover suggested** (the UI says so; `409 no_cover_for_ratio`). `cover-4x5` therefore goes into a video only when that
-video is 4:5; a cover of another ratio than the video's is refused (`400 invalid_cover`). `coverArtifactForSize` (`src/server/cover-state.ts`).
+video is 4:5; a cover of another ratio than the video's is refused (`400 invalid_cover`). `coverArtifactForVideo` / `coverArtifactForSize` (`src/server/cover-state.ts`).
+When the declared and measured ratios differ, the measured one wins for the cover and the video's review shows the mismatch.
 
 **Who decides.** A producer **never picks a cover by itself**: not from `final/`, not from a review's `choice`. A cover enters a render
 only through a `request: {kind: "cover", basedOn}` comment (below), or when the owner asks in the agent's chat. So Frameback posts that

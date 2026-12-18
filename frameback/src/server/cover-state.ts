@@ -1,7 +1,7 @@
 /** BL-105: pure helpers shared by the package scan and the cover routes (kept apart from cover.ts to avoid an import cycle). */
 import { promises as fsp } from "node:fs";
 import path from "node:path";
-import { COVER_ARTIFACTS, Timeline, type Comment } from "../core/index.js";
+import { COVER_ARTIFACTS, Timeline, parseAssetName, ratioOfSize, type AspectRatio, type Comment } from "../core/index.js";
 
 export type CoverArtifactName = (typeof COVER_ARTIFACTS)[number];
 const OPEN = new Set(["open", "reopened"]);
@@ -10,13 +10,23 @@ const OPEN = new Set(["open", "reopened"]);
  * 9:16 → cover-9x16, 16:9 → thumb-16x9, 4:5 → cover-4x5. Any other ratio (or an unknown size): null, no cover suggested.
  */
 export function coverArtifactForSize(width: number | null | undefined, height: number | null | undefined): CoverArtifactName | null {
-  if (!width || !height || width <= 0 || height <= 0) return null;
-  const r = width / height;
-  const near = (w: number, h: number) => Math.abs(r / (w / h) - 1) <= 0.02;
-  if (near(9, 16)) return "cover-9x16";
-  if (near(16, 9)) return "thumb-16x9";
-  if (near(4, 5)) return "cover-4x5";
-  return null;
+  return coverArtifactForRatio(ratioOfSize(width, height));
+}
+
+/** 9x16 → cover-9x16, 16x9 → thumb-16x9, 4x5 → cover-4x5; 1x1 (or none): no cover. */
+export function coverArtifactForRatio(ratio: AspectRatio | null): CoverArtifactName | null {
+  return ratio === "9x16" ? "cover-9x16" : ratio === "16x9" ? "thumb-16x9" : ratio === "4x5" ? "cover-4x5" : null;
+}
+
+/**
+ * BL-109: the cover of a video. The MEASURED ratio wins (the cover frame must fit the real video), also when the name
+ * declares another one (that mismatch is warned in the review, `checkAspect`). The name's ratio is used only when the size
+ * is unknown (not probed yet).
+ */
+export function coverArtifactForVideo(name: string, width: number | null | undefined, height: number | null | undefined): CoverArtifactName | null {
+  if (width && height && width > 0 && height > 0) return coverArtifactForSize(width, height);
+  const parsed = parseAssetName(name);
+  return parsed.ok && parsed.asset.ratio ? coverArtifactForRatio(parsed.asset.ratio) : null;
 }
 
 /** The open cover request of an artifact on a video review's comments (at most one: a new choice replaces it). */
