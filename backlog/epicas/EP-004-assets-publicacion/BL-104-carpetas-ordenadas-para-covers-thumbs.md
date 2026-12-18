@@ -1,0 +1,61 @@
+---
+id: BL-104
+titulo: "Carpetas ordenadas para covers, thumbs y post: una subcarpeta por tipo dentro de cada pieza, y el paquete final junto"
+tipo: historia
+via: evidencia
+acepta: "Guillermo"
+padre: EP-004
+estado: propuesto
+creado: 2026-12-17
+actualizado: 2026-12-17
+valor: {estrategico: null, urgencia: null, habilita: null}
+tamano: null          # XS | S | M | L
+riesgo: null          # bajo | medio | alto
+puntaje: null
+toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+depende_de: []
+asignacion: {carril: null, agente: null, worktree: null, rama: null}
+lote: null
+trazabilidad: {objetivo: null, origen: "pedido de Guillermo 2026-12-17: los archivos de covers y thumbs quedan desordenados", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
+retrabajos: 0
+prs: []
+release: null
+resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+historial:
+  - {estado: propuesto, fecha: 2026-12-17T23:28}
+---
+
+## Problema / intención
+Guillermo (2026-12-17): los covers y thumbs aceptados (y sus versiones) quedan desordenados en la carpeta y cuesta navegarlos. Ejemplo real: `example-project/edit/thumbnail/` mezcla 19 archivos (png de distintas versiones, json y tsx de trabajo). Hoy la plantilla (EP-006) solo tiene `entregas/<pieza>/`, `entregas/anteriores/` y `final/`, y los assets caen junto al video.
+
+## Resultado esperado (propuesta, a confirmar)
+```
+entregas/<pieza>/
+  <video>_vNN.mp4              versión vigente del video
+  publicacion/
+    cover-9x16/                variantes vigentes (vertical: Reels, TikTok, Shorts)
+    cover-4x5/                 cómo se ve en la grilla de Instagram
+    thumb-16x9/                horizontal: YouTube largo
+    post/                      texto del post
+  anteriores/                  versiones anteriores del video y de cada asset
+final/<pieza>/                 paquete listo: video final + cover/thumb/post aprobados
+```
+Los archivos de trabajo (json, tsx de Remotion) se quedan en `edit/` (taller), fuera de lo que se navega para publicar.
+
+## Criterios de aceptación (borrador)
+
+- [ ] PROTOCOL y la plantilla de proyecto definen la estructura; Frameback la reconoce en Archivos y en Publish (y sigue leyendo proyectos con la estructura anterior).
+- [ ] gbo-video (`deliver.py`) entrega y archiva los assets en esa estructura (pedido externo, como BL-064).
+- [ ] Aprobar como final un asset lo deja en `final/<pieza>/` junto al video final.
+- [ ] Proyectos existentes: el plan de adopción (BL-052/053) propone mover los assets sueltos, con dry-run.
+
+## Fuera de alcance
+Mover archivos sin confirmación (Frameback nunca mueve por su cuenta).
+
+## Preguntas abiertas
+1. ¿Te sirve la estructura propuesta (nombres en español o inglés de las subcarpetas)?
+2. ¿Ordenamos también los proyectos antiguos con el plan de adopción, o solo los nuevos?
+
+## Registro
+
+- 2026-12-17 — creado (pedido de Guillermo 2026-12-17: los archivos de covers y thumbs quedan desordenados).
