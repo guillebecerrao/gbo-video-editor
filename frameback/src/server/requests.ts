@@ -46,6 +46,7 @@ import {
 import { can, type CapabilityAction, type Principal } from "./capabilities.js";
 import { principalOf, resolveProject, sendError, type ProjectIndex } from "./projects.js";
 import { piecesOf, scanPiece } from "./package.js";
+import { resolveBaseVideo } from "./base-video.js";
 import type { Registry } from "./registry.js";
 
 /** The folder inside the project's context folder. */
@@ -511,7 +512,7 @@ export function mountRequestRoutes(app: Express, opts: RequestRoutesOptions): vo
         const pkg = await scanPiece(projectReal, found.dp, meta, { registry: opts.registry });
         const v = pkg.elements.find((e) => e.key === "video");
         const file = v?.review?.file ?? v?.file?.path ?? null;
-        if (file) baseVideo = path.posix.basename(file).replace(/\.[A-Za-z0-9]+$/, "").replace(/_final$/, "");
+        baseVideo = await resolveBaseVideo(projectReal, found.dp.manifest, meta.id, file);
       }
       const wait = limited(rateKey(req, res));
       if (wait !== null) {

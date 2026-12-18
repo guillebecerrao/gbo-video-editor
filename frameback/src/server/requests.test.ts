@@ -464,6 +464,18 @@ describe("BL-101 · asset requests (generate | variants | redo) written as files
     expect((await c.create(ask101(asset))).status).toBe(429);
   });
 
+  it("flat layout, video already final: baseVideo is the final's versioned stem (finals.<piece>.video.from)", async () => {
+    const S = "demo_taller_reel";
+    for (const f of [`entregas/${S}_v02.mp4`, `entregas/${S}_v03.mp4`, `final/reel/${S}_final.mp4`]) {
+      await fs.mkdir(path.dirname(path.join(proj, f)), { recursive: true });
+      await fs.writeFile(path.join(proj, f), "x");
+    }
+    await fs.writeFile(path.join(proj, "proyecto.json"), JSON.stringify({ schemaVersion: 1, kind: "frameback.project", name: "2026-11-01_demo_taller", finals: { reel: { video: { file: `final/reel/${S}_final.mp4`, from: `entregas/${S}_v03.mp4`, at: "2026-12-18T01:49:15.115Z" } } } }));
+    const r = await client(await local()).create(ask101({ kind: "generate", artifact: "post" }, { pieces: ["reel"] }));
+    expect(r.status).toBe(201);
+    expect(r.json.asset.baseVideo).toBe(`${S}_v03`);
+  });
+
   it("a project without a video yet: the request is still written, without baseVideo", async () => {
     await fs.mkdir(path.join(proj, "entregas", "reel"), { recursive: true });
     const c = client(await local());
