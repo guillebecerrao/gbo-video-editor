@@ -594,12 +594,12 @@ async function detail(
   });
 
   const reviewables = await listReviewables(projectAbs, dp, scan, registry, facts);
-  // BL-107: a pointer whose `from` names this version means approved even when its review was never marked (read-only)
+  // BL-107: "is the final" comes ONLY from the current pointer's `from` (the review mark is history); read-only
   const approvedFroms = new Set(pieces.flatMap((p) => p.artifacts.map((a) => a.final?.from).filter((f): f is string => !!f)));
-  for (const r of reviewables) if (r.review && approvedFroms.has(r.file)) r.review.approvedFinal = true;
+  for (const r of reviewables) if (r.review) r.review.isFinal = approvedFroms.has(r.file);
   const reviews: ProjectReviewInfo[] = reviewables
     .filter((r) => r.review && !r.missing)
-    .map((r) => ({ file: r.file, rid: r.rid, state: r.review!.state, counts: r.review!.counts, approvedFinal: !!r.review!.approvedFinal }));
+    .map((r) => ({ file: r.file, rid: r.rid, state: r.review!.state, counts: r.review!.counts, approvedFinal: !!r.review!.approvedFinal, isFinal: !!r.review!.isFinal }));
 
   return { project, layout: dp.layout ?? DEFAULT_LAYOUT, manifest: dp.manifest, pieces, unclassified, reviews, reviewables };
 }

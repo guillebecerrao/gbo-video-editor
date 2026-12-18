@@ -38,7 +38,7 @@ lock with `seq = last seq + 1` (starting at 1).
   "script": { "file": "script.json", "sourceFile": "../../final_v2.script.json", "sourceMtime": "…",
               "status": "ok", "warnings": [], "scriptId": "demo-video", "version": 2 },  // optional; or null — see §8
   "state": "reviewing",                   // reviewing | submitted | processing | delivered | closed
-  "approvedFinal": { "at": "…", "file": "final/reel/…_final.mp4" },  // optional; set when this version is approved as final (§9.9)
+  "approvedFinal": { "at": "…", "file": "final/reel/…_final.mp4" },  // optional, HISTORY only: when this version was approved as final (§9.9); never says whether it is the final now
   "round": 1,                             // incremented when a submitted review is reopened
   "previous": "final_v1",         // stem of the version this one was carried from, or null
   "nextVideo": null,                      // relative path of the next version once delivered
@@ -864,7 +864,8 @@ acknowledgeOpen?, dryRun?}` → `ApproveFinalResponse {piece, artifact, final, r
   replaced, moved}`.
 - When the version has a review (`<dir>/review/<stem>/review.json`) it is marked in the same commit: `approvedFinal {at, file}` in
   `review.json` plus one `review.final_approved` event (BL-107). If any later step fails it is put back exactly as it was.
-  A pointer whose `from` names a version counts as approved even if that review was never marked (read-only derivation).
+  That mark is history: whether a version IS the final is derived only from the current manifest pointer
+  (`finals.<piece>.<artifact>.from`), so approving a later version un-finals this one, and a pointer whose review was never marked still counts (read-only; the API exposes `isFinal` from the pointer, `approvedFinal` from the mark).
 - Atomic: the bytes go to hidden temp files in `final/<piece>/` (fsynced; a crash leftover is swept by the next approval after 24 h) before the commit; the commit (move, link, manifest,
   log) runs under the project lock `.frameback/.lock` (the store's mkdir lock), so two approvals are serialized. Free
   space is checked first and any failure (507 `no_space` on ENOSPC) rolls everything back.

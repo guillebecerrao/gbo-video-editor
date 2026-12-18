@@ -83,8 +83,8 @@ describe("approving as final records the approval on the review", () => {
     // the project detail reports it
     const d = await call(port, "GET", `/api/project?path=${PROJECT}`);
     const info = (f: string) => d.json.reviews.find((x: { file: string }) => x.file === f);
-    expect(info(V07).approvedFinal).toBe(true);
-    expect(info(V06).approvedFinal).toBe(false);
+    expect(info(V07)).toMatchObject({ approvedFinal: true, isFinal: true });
+    expect(info(V06)).toMatchObject({ approvedFinal: false, isFinal: false });
   });
 
   it("a video without review still approves (nothing to mark)", async () => {
@@ -120,8 +120,8 @@ describe("half-done project (pointer present, review never marked: the demo case
     const port = await local();
     const d = await call(port, "GET", `/api/project?path=${PROJECT}`);
     const info = (f: string) => d.json.reviews.find((x: { file: string }) => x.file === f);
-    expect(info(V07)).toMatchObject({ state: "reviewing", approvedFinal: true });
-    expect(info(V06).approvedFinal).toBe(false);
+    expect(info(V07)).toMatchObject({ state: "reviewing", isFinal: true, approvedFinal: false });
+    expect(info(V06).isFinal).toBe(false);
     expect(await snap()).toEqual(before);
   });
 });
@@ -145,5 +145,19 @@ describe("BL-107 rework", () => {
     await S.readEvents(v07Dir);
     expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
+  });
+});
+
+describe("BL-107 · only the current pointer says which version is final", () => {
+  it("approve v06 → approve v07: v06 keeps its history mark but is not final; approve v06 again flips it", async () => {
+    const port = await local();
+    const isFinal = async (f: string) => (await call(port, "GET", `/api/project?path=${PROJECT}`)).json.reviews.find((x: { file: string }) => x.file === f);
+    expect((await approve(port, V06)).status).toBe(200);
+    expect((await approve(port, V07)).status).toBe(200);
+    expect(await isFinal(V06)).toMatchObject({ isFinal: false, approvedFinal: true });
+    expect(await isFinal(V07)).toMatchObject({ isFinal: true, approvedFinal: true });
+    expect((await approve(port, V06)).status).toBe(200);
+    expect(await isFinal(V06)).toMatchObject({ isFinal: true });
+    expect(await isFinal(V07)).toMatchObject({ isFinal: false });
   });
 });
