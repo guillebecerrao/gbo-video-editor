@@ -5,7 +5,7 @@ tipo: historia
 via: apuesta
 acepta: "Guillermo"
 padre: EP-008
-estado: en-revision
+estado: en-validacion
 creado: 2026-12-19
 actualizado: 2026-12-19
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,7 @@ historial:
   - {estado: aprobado, fecha: 2026-12-19T17:54}
   - {estado: en-curso, fecha: 2026-12-19T19:49}
   - {estado: en-revision, fecha: 2026-12-19T20:02}
+  - {estado: en-validacion, fecha: 2026-12-19T20:28, por: "orquestador: verificado aparte en 2 vueltas e integrado (2114 tests, 0 fallos); falta la cuenta real, BL-131"}
 ---
 
 ## Problema / intención
