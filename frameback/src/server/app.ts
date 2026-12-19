@@ -107,6 +107,7 @@ import { mountMulticamRoutes, withoutPeakData } from "./multicam.js";
 import { mountReelUsageRoute } from "./reel-usage.js";
 import { PeakCache } from "./peaks-cache.js";
 import { AssetHttpError, assertFitsSubject, assetVersions, buildAssetView, isAssetReview, mountAssetRoutes } from "./assets.js";
+import { SEQ_HEADER, sendWritten } from "./seq.js";
 
 /**
  * BL-101: asking the agent for assets (generate, redo, any request that names an artifact or a review) is an owner /
@@ -427,12 +428,12 @@ export function createApp(opts: AppOptions): express.Express {
   app.get("/api/reviews/:rid", route(async (req, res) => {
     const entry = entryOf(req);
     const scope = scopeOf(res);
-    const [review, timeline, script, comments, seq] = await Promise.all([
+    const seq = await lastSeq(entry.reviewDir); // before the data: the bundle holds at least every change up to `lastSeq`
+    const [review, timeline, script, comments] = await Promise.all([
       readReview(entry.reviewDir),
       readTimeline(entry.reviewDir).then(withoutPeakData),
       readScript(entry.reviewDir),
       listComments(entry.reviewDir),
-      lastSeq(entry.reviewDir),
     ]);
     // EP-004 (BL-058): an image-set or post review carries its asset view (variants with URLs, choice, post blocks)
     const asset = isAssetReview(review) ? await buildAssetView(entry.rid, entry.reviewDir, review) : null;
@@ -502,18 +503,18 @@ export function createApp(opts: AppOptions): express.Express {
   }));
 
   app.post("/api/reviews/:rid/submit", route(async (req, res) => {
-    res.json(await submitReview(entryOf(req).reviewDir));
+    await sendWritten(res, entryOf(req).reviewDir, await submitReview(entryOf(req).reviewDir));
   }));
 
   app.post("/api/reviews/:rid/reopen", route(async (req, res) => {
     const entry = entryOf(req);
     const reopened = await reopenReview(entry.reviewDir);
     await applyQueuedFor(entry); // BL-105: a cover change queued while the review was sent
-    res.json(reopened);
+    await sendWritten(res, entry.reviewDir, reopened);
   }));
 
   app.post("/api/reviews/:rid/video-info", json, route(async (req, res) => {
-    res.json(await updateVideoInfo(entryOf(req).reviewDir, VideoInfoBody.parse(req.body)));
+    await sendWritten(res, entryOf(req).reviewDir, await updateVideoInfo(entryOf(req).reviewDir, VideoInfoBody.parse(req.body)));
   }));
 
   const waveformBuckets = (req: Request) => Math.min(4000, Math.max(50, parseInt(String(req.query.buckets ?? "1000"), 10) || 1000));
@@ -542,7 +543,10 @@ export function createApp(opts: AppOptions): express.Express {
   // ---------------------------------------------------------------- comments --
 
   app.get("/api/reviews/:rid/comments", route(async (req, res) => {
-    res.json(await listComments(entryOf(req).reviewDir));
+    const { reviewDir } = entryOf(req);
+    res.setHeader(SEQ_HEADER, await lastSeq(reviewDir)); // before the data, as in the bundle
+    res.setHeader("Cache-Control", "no-store"); // a 304 could pair the list with the seq of an earlier answer
+    res.json(await listComments(reviewDir));
   }));
 
   app.get("/api/reviews/:rid/comments/:id", route(async (req, res) => {
@@ -561,7 +565,7 @@ export function createApp(opts: AppOptions): express.Express {
     await assertRequestPointers(index, entry.reviewDir, review, comment.request);
     assertAnchorFits(comment.anchor, review.video.duration);
     if (comment.anchor.target && !isAssetReview(review)) await assertTargetExists(entry.reviewDir, comment.anchor.target);
-    res.status(201).json(await createComment(entry.reviewDir, comment, { snapshot }));
+    await sendWritten(res.status(201), entry.reviewDir, await createComment(entry.reviewDir, comment, { snapshot }));
   }));
 
   app.patch("/api/reviews/:rid/comments/:id", json, route(async (req, res) => {
@@ -582,38 +586,38 @@ export function createApp(opts: AppOptions): express.Express {
     await assertFitsSubject(entry.reviewDir, review, anchorChanged ? patch.anchor : undefined, patch.request);
     await assertRequestPointers(index, entry.reviewDir, review, patch.request);
     if (targetChanged && !isAssetReview(review)) await assertTargetExists(entry.reviewDir, target!);
-    res.json(await updateCommentHuman(entry.reviewDir, id, patch));
+    await sendWritten(res, entry.reviewDir, await updateCommentHuman(entry.reviewDir, id, patch));
   }));
 
   app.put("/api/reviews/:rid/comments/:id/snapshot", express.raw({ type: "image/jpeg", limit: JSON_LIMIT }), route(async (req, res) => {
     const entry = entryOf(req);
     const id = commentId(req);
     if (!Buffer.isBuffer(req.body) || req.body.length === 0) throw new HttpError(400, "expected an image/jpeg body");
-    res.json(await setSnapshot(entry.reviewDir, id, assertJpeg(req.body)));
+    await sendWritten(res, entry.reviewDir, await setSnapshot(entry.reviewDir, id, assertJpeg(req.body)));
   }));
 
   app.post("/api/reviews/:rid/comments/:id/status", json, route(async (req, res) => {
     const { status } = StatusBody.parse(req.body);
     const entry = entryOf(req);
     await assertNotCoverRequestForReviewer(res, entry.reviewDir, commentId(req));
-    res.json(await setHumanStatus(entry.reviewDir, commentId(req), status));
+    await sendWritten(res, entry.reviewDir, await setHumanStatus(entry.reviewDir, commentId(req), status));
   }));
 
   app.delete("/api/reviews/:rid/comments/:id", route(async (req, res) => {
     const entry = entryOf(req);
     await assertNotCoverRequestForReviewer(res, entry.reviewDir, commentId(req));
-    res.json(await setHumanStatus(entry.reviewDir, commentId(req), "deleted"));
+    await sendWritten(res, entry.reviewDir, await setHumanStatus(entry.reviewDir, commentId(req), "deleted"));
   }));
 
   // BL-041: the reviewer accepts the agent's script change proposal (the frozen script never changes)
   app.post("/api/reviews/:rid/comments/:id/accept-proposal", json, route(async (req, res) => {
     const { revision } = AcceptProposalBody.parse(req.body);
-    res.json(await acceptProposal(entryOf(req).reviewDir, commentId(req), revision));
+    await sendWritten(res, entryOf(req).reviewDir, await acceptProposal(entryOf(req).reviewDir, commentId(req), revision));
   }));
 
   app.post("/api/reviews/:rid/comments/:id/thread", json, route(async (req, res) => {
     const { text, about } = ThreadBody.parse(req.body);
-    res.json(await addThreadMessage(entryOf(req).reviewDir, commentId(req), "human", text, { about: about ?? null }));
+    await sendWritten(res, entryOf(req).reviewDir, await addThreadMessage(entryOf(req).reviewDir, commentId(req), "human", text, { about: about ?? null }));
   }));
 
   // ------------------------------------------------------------------- media --

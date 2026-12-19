@@ -29,6 +29,10 @@ export class ApiError extends Error {
   }
 }
 
+/** The review's event seq each answer came with (`X-Frameback-Seq`); see lib/reviewOrder.ts. */
+const seqs = new WeakMap<object, number>();
+export const seqOf = (answer: object): number | undefined => seqs.get(answer);
+
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   let res: Response;
   try {
@@ -56,7 +60,10 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
     err.body = body;
     throw err;
   }
-  return (await res.json()) as T;
+  const data = (await res.json()) as T;
+  const seq = res.headers.get("X-Frameback-Seq");
+  if (seq !== null && typeof data === "object" && data !== null) seqs.set(data, Number(seq));
+  return data;
 }
 
 const r = (rid: string) => `/api/reviews/${encodeURIComponent(rid)}`;

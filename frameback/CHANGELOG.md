@@ -39,6 +39,10 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Fixed
 
+- A comment could vanish from the screen, with Process review disabled, although the server had it: an answer asked for
+  before the comment landed after it and replaced the newer state (BL-127). Answers are now ordered by the event they
+  belong to: the comment list and every change to a review send `X-Frameback-Seq` (additive; the bundle already had
+  `lastSeq`, now read before its data), and a late one never replaces newer comments or review state.
 - A version approved as final showed "In review" in the Review list (and "Reviewing" in its top bar). The list read the
   review state, which approving never changes; it now reads the final pointer and shows "Final ✓", also for a version
   approved without a review, and the piece reads as done.
