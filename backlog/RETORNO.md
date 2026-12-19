@@ -7,7 +7,7 @@ Regla del perfil: a Guillermo se le explica con contexto, no en clave.
 2. Nada más: no hay aprobaciones pendientes para editar. El servicio, la herramienta `frameback` de las sesiones y gbo-video están en la misma versión.
 
 ## Estado
-- **Servicio:** Frameback en el puerto 4749 es un servicio del Mac (launchd dev.frameback.serve) desde ../frameback-rc25 (v0.2.0, la misma que está publicada en npm). Comprobado: desde el tailnet → 401, desde 127.0.0.1 → 200 (owner local, esperado), 2 dispositivos vinculados, sin errores.
+- **Servicio:** Frameback en el puerto 4749 es un servicio del Mac (launchd dev.frameback.serve) desde ../frameback-rc25 (main posterior a 0.2.0: arreglo del pedido, transcripción y multicámara; aún sin publicar en npm. La CLI global sigue en 0.2.0 de npm, que es compatible: estos cambios son del servidor y la pantalla). Comprobado: desde el tailnet → 401, desde 127.0.0.1 → 200 (owner local, esperado), 2 dispositivos vinculados, sin errores.
   - Para volver atrás: `node ../frameback-rc24/frameback/dist/cli/index.js service install --root …/video-creation --share tailscale --port 4749`. Puede fallar una vez con EIO de launchd; se reintenta (BL-110).
   - No borrar rc25 (en uso), rc24 (rollback) ni frameback-estable (sesiones pares).
 - **CLI global:** `/opt/homebrew/bin/frameback` = frameback@0.2.0 instalada desde npm (antes era una copia del 19 de noviembre). `watch --json` y `list --json` emiten los comentarios de pedido (generate/redo/cover, con requestId), como necesita gbo-video. Al actualizar el servicio, reinstalarla también (procedimiento en PERFIL → Entornos). Informa 0.2.0, igual que el servicio y npm.
