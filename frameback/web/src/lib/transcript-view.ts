@@ -15,11 +15,11 @@
  */
 import type { Script, Timeline, TimelineItem } from "@core/schema";
 import { sectionWords, timelineWords } from "@core/script";
+import { speakerStyles } from "./speakers";
 import { PARA_MAX_WORDS, PARA_PAUSE_S, PARA_SENTENCE_MIN_WORDS, type ScriptRow, type ScriptView } from "./script-view";
 
-/** Colours per speaker, in order of first appearance; readable on the dark theme, distinct from the accent and the
- *  comment underline. Beyond the palette, colours repeat. */
-export const SPEAKER_COLORS = ["#5cc8ff", "#ffb35c", "#7ee0a1", "#f08cd8", "#d8c75a", "#b9a2ff"] as const;
+/** Colours per speaker, in order of first appearance (shared with the multicam lanes: lib/speakers.ts). */
+export { SPEAKER_COLORS } from "./speakers";
 
 export interface Speaker {
   /** the `meta.speaker` value of the words */
@@ -41,17 +41,20 @@ export interface TranscriptView extends ScriptView {
 const SENTENCE_END = /[.?!…]["'”’)\]]*$/;
 const speakerKey = (w: TimelineItem): string | null => (typeof w.meta?.speaker === "string" && w.meta.speaker.trim() !== "" ? w.meta.speaker : null);
 
-/** Speakers of the words, in order of first appearance, with their label and colour (stable for a given transcript). */
+/**
+ * Speakers of the words, in order of first appearance, with their label and colour (stable for a given transcript).
+ * Label and colour come from the one resolver the multicam lanes use too (lib/speakers.ts, PROTOCOL §6 "Speakers").
+ */
 export function speakersOf(timeline: Timeline | null | undefined, words: TimelineItem[] = timelineWords(timeline)): Speaker[] {
+  const styles = speakerStyles(timeline, words);
   const out: Speaker[] = [];
   const seen = new Set<string>();
-  const labels = timeline?.speakers ?? {};
   for (const w of words) {
     const key = speakerKey(w);
     if (key === null || seen.has(key)) continue;
     seen.add(key);
-    const label = Object.prototype.hasOwnProperty.call(labels, key) ? labels[key].label.trim() || key : key;
-    out.push({ key, label, color: SPEAKER_COLORS[out.length % SPEAKER_COLORS.length] });
+    const st = styles.get(key)!;
+    out.push({ key, label: st.label, color: st.color });
   }
   return out;
 }

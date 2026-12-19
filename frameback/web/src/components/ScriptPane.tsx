@@ -438,7 +438,8 @@ function ScriptReader({ view, timeline, status, warnings, fps, video, onSeek, su
     }
   }
 
-  const first = Math.min(win.first, rows.length - 1);
+  // the window can be stale for a render (rows replaced, e.g. no transcript): never index outside the rows
+  const first = Math.max(0, Math.min(win.first, rows.length - 1));
   const last = Math.min(win.last, rows.length - 1);
   const top = heights.offsetOf(first);
   const bottom = Math.max(0, heights.total() - heights.offsetOf(last + 1));
@@ -446,6 +447,7 @@ function ScriptReader({ view, timeline, status, warnings, fps, video, onSeek, su
   let i = first;
   while (i <= last) {
     const row = rows[i];
+    if (!row) break;
     if (row.kind === "head") {
       groups.push(<header key="head" className="sp-group">{renderRow(row, i)}</header>);
       i++;

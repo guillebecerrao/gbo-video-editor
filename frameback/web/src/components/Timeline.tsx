@@ -7,6 +7,7 @@ import { useTime, type TimeStore } from "../hooks/useVideo";
 import { animationCommentCounts, animEnd, layoutAnimRows, animTitle, knownAnimKind, readAnimRow, saveAnimRow } from "../lib/animations";
 import { isResolved, spanOf } from "../lib/comments";
 import { AnimKindIcon } from "./icons";
+import { DesktopMulticamLanes, useMulticam } from "./MulticamLanes";
 import { clamp, formatClock, formatSpan } from "../lib/time";
 import { isCoarsePointer } from "../lib/touch";
 import {
@@ -23,6 +24,8 @@ const DENSE_MIN_ITEMS = 300;
 const DENSE_PX_PER_ITEM = 6;
 
 export interface TimelineProps {
+  /** BL-118: the review, for the multicam lanes (none without it) */
+  rid?: string;
   timeline: TimelineData | null;
   timelineInfo: Review["timeline"];
   fps: number;
@@ -84,6 +87,7 @@ export function Timeline(p: TimelineProps) {
   viewRef.current = view;
   const contentW = GUTTER + Math.max(duration, 1) * pps;
 
+  const multicam = useMulticam(p.rid, !!p.timeline?.multicam);
   const indexed = useMemo<IndexedTrack[]>(() => (p.timeline?.tracks ?? []).map(indexTrack), [p.timeline]);
 
   // ---- viewport tracking
@@ -217,6 +221,11 @@ export function Timeline(p: TimelineProps) {
             timeAt={timeAt} onSeek={p.onSeek} onRange={p.onRange} interacting={interacting}
           />
           <CommentsLane comments={p.comments} pps={pps} focusId={p.focusId} onFocus={p.onFocusComment} t0={t0} t1={t1} />
+          {multicam && p.rid && (
+            <DesktopMulticamLanes
+              rid={p.rid} view={multicam} timeline={p.timeline} pps={pps} t0={t0} t1={t1} viewLeft={view.left} viewWidth={view.width} gutter={GUTTER} timeAt={timeAt} onSeek={p.onSeek}
+            />
+          )}
           {animOn && animations.length > 0 && (
             <AnimationsLane
               animations={animations} counts={animCounts} pps={pps} t0={t0} t1={t1} fps={p.fps}

@@ -17,6 +17,7 @@ import {
 import { animationCommentCounts, animationsAt, animEnd, layoutAnimRows, animTitle, knownAnimKind, readAnimRow, saveAnimRow } from "../lib/animations";
 import { AnimKindIcon, ChevronIcon } from "./icons";
 import { ThumbCache } from "../lib/thumbs";
+import { PhoneMulticamLanes, useMulticam } from "./MulticamLanes";
 import { formatClock, formatTimecode } from "../lib/time";
 import { indexTrack, itemEnd, mergeRuns, tickStep, visibleItems } from "../lib/virtual";
 
@@ -120,6 +121,7 @@ export function MobileTimeline(p: Props) {
   const pps = userPps != null ? clampPps(userPps, width, duration) : defaultPps(width, duration);
   const ppsRef = useRef(pps);
   ppsRef.current = pps;
+  const multicam = useMulticam(p.rid, !!timeline?.multicam);
 
   useEffect(() => { if (video.playing) { setHighlight(null); setAnimSel(null); } }, [video.playing]);
 
@@ -188,6 +190,7 @@ export function MobileTimeline(p: Props) {
         setHighlight={clearHighlight} animOn={animOn && hasAnim} animSel={animSel} setAnimSel={setAnimSel} setAnimPickT={setAnimPickT} onGrow={scrollSlotDown}
         onZoom={(next) => setUserPps(next)} ppsRef={ppsRef}
       />}
+      {open && multicam && <PhoneMulticamLanes rid={p.rid} view={multicam} timeline={timeline} video={video} pps={pps} width={width} landscape={landscape} onSeek={p.onSeek} />}
       {open && animOn && hasAnim && animSel && animPickT != null && (() => {
         const present = animationsAt(animations, animPickT, 22 / Math.max(pps, 1));
         if (present.length < 2) return null;

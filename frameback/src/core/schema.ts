@@ -3,6 +3,7 @@
  * Must stay in sync with docs/PROTOCOL.md. Shared by server, CLI, MCP and (types only) the web UI.
  */
 import { z } from "zod";
+import { Multicam } from "./multicam-schema.js";
 
 export const SCHEMA_VERSION = 1 as const;
 
@@ -591,6 +592,7 @@ export const Review = z.object({
     sourceFile: z.string().nullable().optional(), // relative to review dir
     sourceMtime: Iso.nullable().optional(),
     sourceHash: Sha1.nullable().optional(),       // BL-119: sha1 of the source file's bytes when frozen
+    level: z.number().int().min(0).optional(),    // BL-118: what the freezer kept (TIMELINE_LEVEL); absent = before 2
     approximate: z.boolean().optional(),          // true when derived from EDL durations
     warnings: z.array(z.string()).optional(),
   }).nullable().optional(),
@@ -668,8 +670,14 @@ export const Timeline = z.object({
   /** BL-105: how many frames at the start of the FILE are the cover (all times of the sidecars include them); absent = 0 */
   coverFrames: z.number().int().min(0).max(600).optional(),
   /** BL-119: display names of the `meta.speaker` values of the words (PROTOCOL §6); absent = show the raw values */
-  speakers: z.record(z.string().max(200), z.object({ label: z.string().min(1).max(80) })).optional(),
+  speakers: z.record(z.string().max(200), z.object({
+    label: z.string().min(1).max(80).optional(),
+    /** BL-118: a colour key (PROTOCOL §6.1); label and colour precedence: this map, then multicam, then defaults (§6) */
+    color: z.string().regex(/^[a-z][a-z0-9-]{0,23}$/).optional(),
+  })).optional(),
   tracks: z.array(TimelineTrack),
+  /** BL-118: one lane per speaker (PROTOCOL §6.1); an invalid block is dropped with a warning when the sidecar is read */
+  multicam: Multicam.optional(),
 });
 
 // --------------------------------------------------------------- script ----

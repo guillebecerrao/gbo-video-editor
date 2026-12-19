@@ -7,12 +7,33 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Fixed
 
+- Media served with Range: a "416 range not satisfiable" reply is JSON, no longer labelled `video/mp4`.
+
+- Script pane: a review whose timeline has no words no longer blanks the whole page (the pane read a row before the
+  first one).
+
 - "Ask the agent": the "Tell the agent" box could not be typed into (on the phone and on the desktop). Dialogs now move
   the focus in only when they open and give it back only when they close; before, a re-render of the page behind the
   dialog took the focus back from the text field in a loop.
 
 ### Added
 
+- Multicam timeline (BL-118): when the timeline sidecar carries the optional `multicam` block (PROTOCOL §6.1), the
+  timeline shows a filmstrip of the deliverable and one lane per speaker, each with that person's video thumbnails at
+  deliverable time (reconnect gaps stay visible as gaps), their own waveform and a screen-share lane; lanes fold and stay
+  folded. The phone shows the speaker lanes under its strip, following the playhead. Thumbnails are JPEG strips made
+  with ffmpeg and cached on disk; waveforms come from precomputed peaks (never sent whole to the browser) or are decoded
+  from each person's audio. New read-only routes, open to reviewers: `/api/reviews/:rid/multicam`,
+  `…/multicam/:speaker/waveform`, `/media/:rid/multicam/:speaker/:source|audio` and `/media/:rid/thumbs/…`. Without
+  `multicam` the timeline is unchanged. `scripts/browser-multicam.mjs` checks it in WebKit at 104-minute scale.
+  Speaker names and colours are resolved once for the lanes and the transcript (top-level `speakers` map, which now also
+  takes a `color` key, then `multicam`, then the id and a default palette; PROTOCOL §6 "Speakers").
+  Every audio decode (these lanes and the deliverable's Audio lane) runs at most two at a time, is killed after a
+  timeout scaled to the media's duration, and happens once per file: the 10 ms peaks are cached in memory (bounded) and
+  on disk under `FRAMEBACK_HOME/cache/peaks`, and any waveform size is derived from them. The cuts are read from every
+  item of the `cuts` track that carries `source` (`range` or `cut`); a take with no cut times on its clock is not
+  guessed: its lane says "Can't place this take: the producer gave no cut times". Reviews frozen by 0.2.0, which
+  dropped `multicam`, offer "Load it" for the same sidecar (`review.timeline.level`, PROTOCOL §8.10).
 - "Ask the agent": when files to read first are picked, "Everything is in the attached context" saves the request
   without text (it gets a short default text pointing to those files). When "Save request" is disabled, the sheet says
   why.

@@ -679,6 +679,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
           />
           <div className="tl-wrap" hidden={mode === "script"}>
           <Timeline
+            rid={rid}
             timeline={bundle.timeline}
             timelineInfo={review.timeline}
             fps={fps}

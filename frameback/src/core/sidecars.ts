@@ -17,7 +17,7 @@ import type { Anchor, Review, Script, ScriptTarget, Timeline } from "./schema.js
 import { deriveAutoScript, findTarget, sectionAt, timelineWords } from "./script.js";
 import { resolveScript } from "./script-source.js";
 import { resolveTimeline } from "./timeline.js";
-import { fromReview, readReview, readTimeline, refreezeSidecars, type ReanchorOutcome, type FrozenScript, type FrozenTimeline } from "./store.js";
+import { fromReview, readReview, readTimeline, refreezeSidecars, TIMELINE_KEYS_BY_LEVEL, type ReanchorOutcome, type FrozenScript, type FrozenTimeline } from "./store.js";
 
 const pending = (s: SidecarState) => s === "new" || s === "changed";
 
@@ -32,10 +32,30 @@ async function regularFile(file: string): Promise<Stats | null> {
   return st?.isFile() ? st : null;
 }
 
-interface Frozen { sourceFile?: string | null; sourceMtime?: string | null; sourceHash?: string | null; origin?: string }
+interface Frozen { sourceFile?: string | null; sourceMtime?: string | null; sourceHash?: string | null; origin?: string; level?: number }
+
+/**
+ * BL-118: a timeline frozen by an older freezer (`level` below the current one) may lack keys its sidecar has (0.2.0
+ * dropped `multicam` and `speakers`). The sidecar then counts as changed even when its bytes are the same, so the owner
+ * gets "Load it". Keys the frozen copy already has, or the sidecar lacks, change nothing.
+ */
+async function olderFreezerMissed(reviewDir: string, file: string, level: number | undefined): Promise<boolean> {
+  const missing = Object.entries(TIMELINE_KEYS_BY_LEVEL).filter(([l]) => (level ?? 1) < Number(l)).flatMap(([, keys]) => keys);
+  if (!missing.length) return false;
+  let raw: Record<string, unknown>;
+  try {
+    raw = JSON.parse(await fs.readFile(file, "utf8")) as Record<string, unknown>;
+  } catch {
+    return false;
+  }
+  const inSidecar = missing.filter((k) => raw?.[k] != null);
+  if (!inSidecar.length) return false;
+  const frozen = (await readTimeline(reviewDir).catch(() => null)) as Record<string, unknown> | null;
+  return inSidecar.some((k) => frozen?.[k] == null);
+}
 
 /** Compare one sidecar on disk with the reference the review froze. */
-async function compare(reviewDir: string, file: string, frozen: Frozen | null | undefined): Promise<SidecarInfo> {
+async function compare(reviewDir: string, file: string, frozen: Frozen | null | undefined, kind: "timeline" | "script"): Promise<SidecarInfo> {
   const name = path.basename(file);
   const st = await regularFile(file);
   if (!st) return { state: "none", file: name };
@@ -47,12 +67,11 @@ async function compare(reviewDir: string, file: string, frozen: Frozen | null | 
     // chosen elsewhere (--timeline / --script) is the owner's choice and is left alone
     return frozen.origin === "edl" || from === null ? { state: "new", file: name, mtime } : { state: "none", file: name };
   }
-  if (frozen.sourceHash) {
-    if (frozen.sourceMtime === mtime) return { state: "same", file: name, mtime };
-    return { state: (await sha1File(file)) === frozen.sourceHash ? "same" : "changed", file: name, mtime };
-  }
-  // frozen before BL-119 (no hash): the mtime is all there is
-  return { state: frozen.sourceMtime === mtime ? "same" : "changed", file: name, mtime };
+  let same: boolean;
+  if (frozen.sourceHash) same = frozen.sourceMtime === mtime || (await sha1File(file)) === frozen.sourceHash;
+  else same = frozen.sourceMtime === mtime; // frozen before BL-119 (no hash): the mtime is all there is
+  if (same && kind === "timeline" && (await olderFreezerMissed(reviewDir, file, frozen.level))) same = false;
+  return { state: same ? "same" : "changed", file: name, mtime };
 }
 
 function sidecarPaths(reviewDir: string, review: Review) {
@@ -69,8 +88,8 @@ export async function sidecarsStatus(reviewDir: string): Promise<SidecarsStatus>
   }
   const paths = sidecarPaths(reviewDir, review);
   const [timeline, script] = await Promise.all([
-    compare(reviewDir, paths.timeline, review.timeline),
-    compare(reviewDir, paths.script, review.script),
+    compare(reviewDir, paths.timeline, review.timeline, "timeline"),
+    compare(reviewDir, paths.script, review.script, "script"),
   ]);
   return { timeline, script, available: pending(timeline.state) || pending(script.state) };
 }

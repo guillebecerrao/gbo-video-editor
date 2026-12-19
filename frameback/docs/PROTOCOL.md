@@ -35,7 +35,7 @@ lock with `seq = last seq + 1` (starting at 1).
              "duration": 2412.48, "fps": 24, "width": 1920, "height": 1080,   // filled when known
              "fingerprint": { "size": 81920000, "mtimeMs": 1794200000000, "hash": "<sha1 of first+last 64 KB>" } },  // optional; set on open
   "timeline": { "file": "timeline.json", "origin": "sidecar", "sourceFile": "../../final_v2.timeline.json",
-                "sourceMtime": "…", "sourceHash": "<sha1 of the sidecar>" },   // optional; or null (sourceHash: BL-119, §8.10)
+                "sourceMtime": "…", "sourceHash": "<sha1 of the sidecar>", "level": 2 },   // optional; or null (sourceHash: BL-119, §8.10; level: BL-118)
   "script": { "file": "script.json", "sourceFile": "../../final_v2.script.json", "sourceMtime": "…",
               "status": "ok", "warnings": [], "scriptId": "demo-video", "version": 2 },  // optional; or null — see §8
   "state": "reviewing",                   // reviewing | submitted | processing | delivered | closed
@@ -299,10 +299,108 @@ If no sidecar exists, Frameback looks for `edl.json` next to the video and conve
 transcripts in `transcripts/<source>.json` with `words[{type:"word",text,start,end}]`). Range output times are the
 cumulative sum of range durations in order.
 
-**Speakers (BL-119, optional, additive).** Word items may carry `meta.speaker` (any string, e.g. `"host"`, `"S0"`); the
-script pane's Transcript view (§8.3) groups the words into turns by it. A top-level `"speakers": { "<meta.speaker
-value>": { "label": "Host" } }` gives display names (label 1–80 characters, plain text); a value without an entry is
-shown as is. Colours are Frameback's, one per speaker in order of first appearance. Readers that predate it ignore it.
+**Speakers (BL-119/BL-118, optional, additive).** A speaker has one **id**, used everywhere: the `meta.speaker` of its
+words, its `multicam.speakers[].id` (§6.1) and the `<id>` of its `speaker-<id>` track (use a slug such as `"host"`; any
+string is accepted in `meta.speaker`). The script pane's Transcript view (§8.3) groups the words into turns by it. A
+top-level `"speakers": { "<id>": { "label": "Host Full Name", "color": "blue" } }` gives display names (label 1–80
+characters, plain text) and colour keys (§6.1 keys; optional). **One name and one colour per speaker, everywhere** (the
+transcript and the multicam lanes): label and colour are each resolved in this order — the top-level `speakers` entry,
+then the matching `multicam.speakers[i]` (`label`, `color`), then the raw id as the label and Frameback's palette in order
+of first appearance (in the words, then the multicam speakers no word names) as the colour. A sidecar that put display
+names in `meta.speaker` still matches its multicam speaker when that speaker's `label` equals it. Readers that predate
+these fields ignore them.
+
+### 6.1 Multicam — one lane per speaker (BL-118, optional, additive)
+
+A conversation or interview is recorded with one camera (and one microphone) per person, often in several files per
+person (a reconnect starts a new file) plus a screen share. The deliverable shows one of them at a time. The optional
+top-level `multicam` field tells Frameback, per speaker, which files hold that person's video and audio and where each
+file sits in the time of the deliverable, so the timeline can show one lane per speaker (their thumbnails, with the gaps
+where they were not recorded, and their own waveform) under a filmstrip of the deliverable.
+
+```jsonc
+{
+  "schemaVersion": 1,
+  "duration": 5990.4,
+  "tracks": [ /* cuts with source {name: "session", start, end}, speaker-host, speaker-guest, layout, words … */ ],
+  "multicam": {
+    "clock": "session",                       // the cuts' source name that `at` refers to (optional, see below)
+    "speakers": [
+      { "id": "host", "label": "Host", "color": "blue", "track": "speaker-host",
+        "video": [ { "file": "raw/host_take-1.mp4", "at": 0 },
+                   { "file": "raw/host_take-2.mp4", "at": 1838.2, "duration": 4152.0 } ],
+        "audio": { "file": "edit/audio/host_master.wav", "at": 0 } },
+      { "id": "guest", "label": "Guest", "color": "orange", "track": "speaker-guest",
+        "video": [ { "file": "raw/guest_take-1.mp4", "at": -2.4 } ],
+        "audio": { "file": "edit/audio/guest_master.wav", "at": 0,
+                   "peaks": { "rate": 20, "data": [0.02, 0.4, 0.8 /* … per second of FILE time */] } } },
+      { "id": "screen", "label": "Screen share", "kind": "screen", "owner": "guest",
+        "video": [ { "file": "raw/screen-share.mp4", "at": 795.0 } ] }
+    ]
+  }
+}
+```
+
+**Speaker.** `id` (slug `[a-z0-9][a-z0-9_-]*`, ≤ 40, unique), `label` (≤ 80), optional `color` (a colour key: `blue`,
+`orange`, `green`, `purple`, `pink`, `teal`, `yellow`, `red`; any other slug is ignored; precedence under "Speakers" above), optional
+`track` (the id of this person's speaker track; absent = `speaker-<id>` when such a track exists, so the lane and the
+speaker spans share the colour; producers reuse the slug of their existing `speaker-<id>` tracks as `id`), optional
+`kind` (`person` by default, or `screen`: a lane of its own with video only, no waveform unless it has `audio`), optional `owner` (`screen` lanes: the id of
+the speaker who shared it; informative only, lanes are never grouped by it), `video` (0–32 media refs) and `audio` (one
+media ref, optional). At most 8 speakers. `label` is a full name; the UI truncates it where space is short.
+
+**Media ref** — where a file sits in the time of the deliverable. Exactly one of:
+- `at` (seconds, may be negative): the file's time 0 sits at `at` on the **recording clock**, the clock of the cuts'
+  `source` times. Frameback maps it through the cuts (§7 "Carry-over remap" uses the same primary cuts): a cut whose
+  source is `clock` and whose source range overlaps `[at, at + duration)` shows this file there. Everything else is a gap
+  (another file of the same person, a reconnect, or a cut from another clock). This is the one to use when the producer
+  already writes `cuts` with `source` on one session clock: nothing else needs to be computed. A take may cover only part
+  of the clock (it starts late or ends early); the stretch between two takes of a person is an empty gap in their video
+  lane, never an error, while their audio keeps coming from their own `audio` ref. A take that no cut uses is harmless:
+  it maps to nothing and is listed with no segments.
+- `segments`: an explicit list of `{ "outStart", "outEnd", "srcStart" }` (deliverable seconds → file seconds,
+  `outEnd > outStart`, ≤ 5000 per ref): output time `t` in `[outStart, outEnd)` shows file time `srcStart + (t − outStart)`.
+  For media that is not on the cuts' clock, or a per-person stem already rendered in deliverable time
+  (`[{ "outStart": 0, "outEnd": <duration>, "srcStart": 0 }]`).
+
+`file` is a path **relative to the project folder** (the folder with `proyecto.json` / `frameback.project.json` or the
+template parent of the deliveries folder; without a project, the video's folder) — the same root and rules as files in
+agent replies (§3.2): no absolute paths, no `..`, never hidden files, symlinks that leave the root are refused. A ref whose
+file is refused or missing is shown as a gap and reported in `warnings`; it never invalidates the sidecar. Optional
+`duration` (file seconds) saves a probe; without it Frameback asks ffprobe, and without ffprobe the file runs until the
+next ref of the same speaker starts.
+
+**Cut times are required for `at`.** The cuts are every item of the `cuts` track that carries `source` (any `type`:
+`range`, `cut`…; §7 "Carry-over remap"). When no cut carries `source` on a ref's clock, an `at` ref **cannot be placed**:
+Frameback never guesses (it would show the wrong moment), lists it with `placed: false` and no segments, adds a warning
+(`<speaker> video <i>: can't place this take…`), and the lane says "Can't place this take: the producer gave no cut
+times". Fix it on the producer side by writing `source` on the cuts, or `segments` on the ref. `at: 0` is legitimate (a
+take that starts at second 0 of the recording); it is the cuts' `source` that places it.
+`clock` names the recording clock (a cuts `source.name`). It may be left out when every cut with `source` uses the same
+name. A ref may carry its own `clock` when one person's files live on another clock.
+
+**Audio.** `audio` is a media ref with a `file` (Frameback computes the waveform the same way as the deliverable's
+Audio lane, ffmpeg needed) and/or `peaks`: a precomputed waveform of that file. `rate` is peaks per second of **FILE
+time** (not deliverable time): `data[i]` is the peak (0..1; larger values are clamped) of file seconds
+`[i / rate, (i + 1) / rate)`, starting at file time 0, and is placed in the deliverable through the same `at` /
+`segments` as the file. `rate` 1–100 (20 is plenty; 104 min at 20/s is ~125 000 values), at most 600 000 values. Instead
+of inline `data`, `peaks.file` may name a JSON file (relative to the project, same rules as `file`, ≤ 16 MB) holding the
+array, or `{ "data": [...] }`; exactly one of `data` / `file`. Either way the browser never receives the arrays: the
+timeline and the review bundle carry `peaks: { rate }` only, and the waveform route sends them reduced to the zoom. When `peaks` is given Frameback never decodes the file;
+`file` may still be present so the isolated audio can be played (`/media/:rid/multicam/:speaker/audio`). Without `audio`,
+the waveform comes from the person's `video` files (their audio track).
+
+**Compatibility.** A sidecar without `multicam` (or with one Frameback cannot use) shows the timeline as before; an
+invalid `multicam` is dropped with a warning in `review.timeline.warnings`, the rest of the sidecar still loads. Readers
+that do not know the field ignore it. The field is frozen with the timeline (§7), file paths included; the files
+themselves are read when served.
+
+**HTTP (read-only, reviewers included).** `GET /api/reviews/:rid/multicam` → the resolved lanes (`speakers[].sources[]`
+with their `segments` in deliverable time, sizes, a waveform flag, and the thumbnail grid), 404 without `multicam`;
+`GET /api/reviews/:rid/multicam/:speaker/waveform?buckets=N` → a Waveform in deliverable time;
+`GET /media/:rid/multicam/:speaker/:source` and `/media/:rid/multicam/:speaker/audio` → the file (Range requests);
+`GET /media/:rid/thumbs/:who/:step/:n` → a JPEG strip of 10 thumbnails (160×90) of file time `[n·10·step, (n+1)·10·step)`,
+where `who` is `video` (the deliverable) or `<speaker>.<source>`; made with ffmpeg, cached on disk.
 
 ## 7. Normative rules (v0.1)
 
@@ -384,8 +482,8 @@ The UI shows them as "verify" (`carriedFrom != null`, human.status `open`) until
 - Use `needs_info` + a thread question instead of guessing.
 
 **Carry-over remap** (`src/core/remap.ts`): a re-cut moves content in output time, so carried anchors are remapped through
-source time using the two frozen timelines. The primary track is the `cuts` track (else the first track with `range`
-items that carry `source`). Output time `t` → the old cut containing `t` → `(source, srcT)` (or `anchor.source` when
+source time using the two frozen timelines. The primary track is the `cuts` track (every item of it that carries `source`, whatever its
+`type`: `range`, `cut`…; else the first track with `range` items that carry `source`). Output time `t` → the old cut containing `t` → `(source, srcT)` (or `anchor.source` when
 stored) → the new cut with the same source name whose source range contains `srcT` (nearest in cut order if several)
 → new output time. Spans map both ends; a partly surviving span is clamped to the surviving part.
 `carriedFrom.remap.method` is `source`, or `identity` (times kept as-is) when either timeline has no cuts with source info
@@ -672,8 +770,10 @@ an old one. Frameback compares the sidecars next to the video with what the revi
 - `GET /api/reviews/:rid/sidecars` → `{ timeline, script, available }`, each `{ state, file, mtime? }` with `state`
   `none` (no sidecar, or the review uses an explicit `--timeline`/`--script` file chosen elsewhere: never replaced),
   `same`, `new` (nothing frozen, or the timeline was built from `edl.json`) or `changed` (the bytes differ from
-  `sourceHash`; reviews frozen before BL-119 have no hash, so a different mtime counts as changed). `file` is a name,
-  never a path. `frameback open` on an existing review prints a warning when one is new or changed.
+  `sourceHash`; reviews frozen before BL-119 have no hash, so a different mtime counts as changed). The timeline is
+  also `changed` when an older freezer dropped part of it: `review.timeline.level` records what the freezer kept (2 =
+  keeps `multicam` and `speakers`; absent = older), and a sidecar with either key whose frozen copy lacks it counts as
+  changed even with the same bytes, so "Load it" brings it in. `file` is a name, never a path. `frameback open` on an existing review prints a warning when one is new or changed.
 - `POST /api/reviews/:rid/sidecars/reload` re-freezes the new/changed ones **for this review** (same resolution and
   limits as 8.1 and §6; an invalid sidecar is reported and nothing changes). The script is also re-resolved when only
   the timeline changed and the frozen script came from the sidecar (its `beats` may place differently). The video did
