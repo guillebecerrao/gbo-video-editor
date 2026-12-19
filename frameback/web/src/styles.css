@@ -1996,3 +1996,48 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .return-long a { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; color: var(--accent-2); text-decoration: none; }
 .return-long a:hover { text-decoration: underline; }
 .is-mobile .return-long a { min-height: 44px; }
+
+/* ---- BL-120 phone: the picture and the transport always keep their room ----
+   Around the player sit notices, the timeline with its lanes, the panels and the buttons, and any of them can grow. The
+   player has a minimum height (--pic-min plus its controls) and the rest gives way, in this order: the lanes scroll
+   inside themselves under the mini-map, then the notices scroll and the half-open sheet gets shorter. Nothing here knows
+   which notice or lane it is. The numbers are asserted by scripts/browser-reel-usage.mjs. */
+.notices { display: contents; }
+.notices > * { flex: none; } /* what `.app > *` gave them */
+.app.is-mobile {
+  --pic-min: clamp(120px, 21dvh, 180px);
+  --controls-h: 57px;
+  --minimap-h: 45px;
+  --lanes-min: 0px;
+  --main-min: calc(var(--pic-min) + var(--controls-h) + var(--minimap-h) + var(--lanes-min));
+}
+.app.is-mobile:has(.mt:not(.collapsed)) { --lanes-min: 60px; }
+.app.is-mobile:has(.sheet[data-snap="half"]) { --pic-min: 100px; --lanes-min: 0px; }
+.app.is-mobile.is-landscape { --pic-min: 100px; --controls-h: 48px; --minimap-h: 37px; --lanes-min: 0px; }
+@media (max-height: 600px) { .app.is-mobile:has(> .banner) { --lanes-min: 0px; } } /* a second notice, next to the buttons */
+
+.app.is-mobile > .notices { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.app.is-mobile .notices > .banner { align-items: flex-start; } /* cut short, the first line and the button still show */
+.app.is-mobile .m-main { min-height: var(--main-min); }
+.app.is-mobile .m-main > .player { min-height: calc(var(--pic-min) + var(--controls-h)); }
+.app.is-mobile .m-main .controls { flex: none; }
+.app.is-mobile .m-timeline-slot { flex: 0 1 auto; min-height: var(--minimap-h); }
+.app.is-mobile .m-timeline-slot .ms-view { touch-action: pan-y; } /* sideways drag moves time, up and down scrolls the lanes */
+.app.is-mobile .m-main ~ .sheet { flex-shrink: 1; min-height: var(--sheet-peek); }
+.app.is-mobile .m-main ~ .sheet[data-snap="half"] { min-height: 140px; }
+
+.app.is-mobile:not(.is-landscape) .m-timeline-slot { display: flex; flex-direction: column; }
+.app.is-mobile:not(.is-landscape) .m-timeline-slot > .mt { flex: 0 1 auto; min-height: 0; }
+.app.is-mobile:not(.is-landscape) .mt-top { flex: none; }
+.app.is-mobile:not(.is-landscape) .mt-lanes { flex: 0 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+/* Range stays in reach while it has something to do; on a tall phone, whenever it can be used. */
+.app.is-mobile:not(.is-landscape) .mt-bar:has(.mt-rangebar, .mt-range.has-target:not(:disabled)) { position: sticky; bottom: 0; z-index: 9; background: var(--bg-2); }
+@media (min-height: 600px) { .app.is-mobile:not(.is-landscape) .mt-bar:has(.mt-range:not(:disabled)) { position: sticky; bottom: 0; z-index: 9; background: var(--bg-2); } }
+.app.is-landscape .mt-lanes { display: contents; }
+.app.is-landscape.is-mobile > .m-body { min-height: var(--main-min); }
+
+/* Nobody is looking at the picture: the panel covers it, is being dragged, or the keyboard took half of the window. */
+.app.is-mobile.sheet-full, .app.is-mobile:has(.sheet[data-dragging]) { --main-min: 0px; }
+.app.is-mobile.sheet-full > .notices { flex-shrink: 0; max-height: 30%; }
+@media (max-height: 460px) { .app.is-mobile.kb-open:not(.is-landscape) { --main-min: 0px; --pic-min: 0px; } }
+@media (max-height: 260px) { .app.is-mobile.is-landscape { --main-min: 0px; --pic-min: 0px; } }

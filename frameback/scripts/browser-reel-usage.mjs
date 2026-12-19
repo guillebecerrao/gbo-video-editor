@@ -10,7 +10,9 @@
  *
  * Checks: a block per stretch at the right time; overlapping reels are stacked; name, version and status on hover
  * (desktop) and tap (phone); opening a reel and coming back to the same moment (link and browser Back); no lane on a
- * reel nor on a video nobody reuses. Screenshots: $TMPDIR/frameback-reels-*.png. Exits 0 on PASS, 1 on FAIL.
+ * reel nor on a video nobody reuses. Then the phone layout at its worst (iPhone 13, iPhone SE, both also sideways): a sent
+ * review with its banner, the Reels lane and two speaker lanes, on a long video and on a vertical reel. The picture keeps
+ * its minimum height, Play receives the tap and every lane can be scrolled to. Screenshots: $TMPDIR/frameback-reels-*.png. Exits 0 on PASS, 1 on FAIL.
  */
 import { spawn, execFile } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -44,16 +46,24 @@ const PROJECT = "2026-12-01_demo_talk";
 const proj = path.join(tmp, PROJECT);
 
 /** A piece: cuts are [source start, source end], played back to back; `type` as each producer writes it. */
-async function piece(id, version, size, cuts, type = "cut") {
+async function piece(id, version, size, cuts, type = "cut", extra = {}) {
   const stem = `demo_talk_${id}_v0${version}`;
   const dir = path.join(proj, "entregas", id);
   await mkdir(dir, { recursive: true });
   let at = 0;
   const items = cuts.map(([s, e], i) => ({ id: `${type}:${i}`, type, start: at, end: (at += e - s), label: `Cut ${i + 1}`, source: { name: "session", start: s, end: e } }));
   await run(ffmpeg, ["-v", "error", "-y", "-f", "lavfi", "-i", `testsrc2=size=${size}:rate=2:duration=${at}`, "-pix_fmt", "yuv420p", "-c:v", "libx264", "-preset", "ultrafast", "-g", "20", path.join(dir, `${stem}.mp4`)]);
-  await writeFile(path.join(dir, `${stem}.timeline.json`), JSON.stringify({ schemaVersion: 1, duration: at, tracks: [{ id: "cuts", label: "Cuts", kind: "segments", items }] }));
+  await writeFile(path.join(dir, `${stem}.timeline.json`), JSON.stringify({ schemaVersion: 1, duration: at, tracks: [{ id: "cuts", label: "Cuts", kind: "segments", items }], ...extra }));
   return `entregas/${id}/${stem}.mp4`;
 }
+/** Two people on their own cameras, recorded from second 12000 of the session. */
+const speakers = ["host", "guest"].map((id, i) => ({
+  id, label: i ? "Guest" : "Host", color: i ? "orange" : "blue", video: [{ file: `raw/${id}.mp4`, at: 12000, duration: 2400 }],
+  audio: { at: 12000, peaks: { rate: 5, data: Array.from({ length: 12000 }, (_, n) => +Math.abs(Math.sin(n / (7 + i))).toFixed(2)) } },
+}));
+const multicam = { multicam: { clock: "session", speakers } };
+await mkdir(path.join(proj, "raw"), { recursive: true });
+const take = (id) => run(ffmpeg, ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=2:duration=2400", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-preset", "ultrafast", "-g", "20", path.join(proj, "raw", `${id}.mp4`)]);
 // the long video drops 1000–1200 of the recording: what comes later plays 200 s earlier
 const [yt, , , r3] = await Promise.all([
   piece("yt", 1, "320x180", [[0, 1000], [1200, 6200]], "range"),
@@ -61,6 +71,9 @@ const [yt, , , r3] = await Promise.all([
   piece("reel-2-idea", 1, "180x320", [[320, 370]]), // shares 320–330 with reel 1
   piece("reel-12-close", 1, "180x320", [[4200, 4260], [1100, 1105]]), // its second cut is not in the long video
   piece("yt-2-other", 1, "320x180", [[9000, 9100]], "range"), // nobody reuses it
+  piece("yt-3-cameras", 1, "320x180", [[12000, 14400]], "range", multicam),
+  piece("reel-30-cameras", 1, "180x320", [[12010, 12040], [12100, 12130]], "cut", multicam),
+  take("host"), take("guest"),
 ]);
 await writeFile(path.join(proj, "proyecto.json"), JSON.stringify({
   schemaVersion: 1, kind: "frameback.project", name: "Demo talk",
@@ -192,6 +205,126 @@ try {
     await page.waitForURL(/review\/yt\?/);
     check("phone: back on the long video at the same moment", await waitPlayhead(page, 300), String(await playhead(page)));
     await page.context().close();
+  }
+  // ------------------------------------------------ phone, everything stacked --
+  /** What the phone layout promises whatever is stacked around the picture (--pic-min in styles.css). */
+  const PIC_MIN = 120, PIC_MIN_PANEL = 100; // with the comments sheet half open, or the phone held sideways
+  const layout = (page) => page.evaluate(() => {
+    const box = (q) => { const e = document.querySelector(q); if (!e) return null; const r = e.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), h: Math.round(r.height) }; };
+    const play = document.querySelector(".controls .play"), r = play.getBoundingClientRect();
+    // the middle and four points near the edge: none may belong to something drawn on top
+    const covered = [[0.5, 0.5], [0.5, 0.12], [0.5, 0.88], [0.12, 0.5], [0.88, 0.5]].map(([x, y]) => document.elementFromPoint(r.left + r.width * x, r.top + r.height * y)).filter((e) => !e || !play.contains(e)).map((e) => e?.className || "off screen");
+    const toggle = document.querySelector(".mt-toggle"), t = toggle.getBoundingClientRect();
+    return { vh: innerHeight, stage: box(".stage"), top: box(".mt-top"), lanes: box(".mt-lanes"), sheet: box(".sheet"), bar: box(".action-bar"), covered, toggleOk: toggle.contains(document.elementFromPoint(t.left + t.width / 2, t.top + t.height / 2)) };
+  });
+  const room = async (page, name, min) => {
+    const l = await layout(page);
+    check(`${name}: the picture keeps at least ${min}px`, l.stage.h >= min, `${l.stage.h}px`);
+    check(`${name}: nothing covers Play, and the timeline toggle is reachable`, l.covered.length === 0 && l.toggleOk, JSON.stringify(l.covered));
+    const c = await page.locator(".controls .play").boundingBox();
+    await page.touchscreen.tap(c.x + c.width / 2, c.y + c.height / 2);
+    const plays = await page.waitForFunction(() => !document.querySelector("video").paused, null, { timeout: 4000 }).then(() => true, () => false);
+    check(`${name}: a tap on Play plays`, plays);
+    await page.evaluate(() => document.querySelector("video").pause());
+    return l;
+  };
+  /** The last row can be scrolled into view inside the lanes area, and a vertical pan over the strip is left to the browser. */
+  const reach = async (page, name) => {
+    const r = await page.evaluate(() => {
+      const last = document.querySelector(".mt-bar"), strip = document.querySelector(".ms-view");
+      let sc = last.parentElement;
+      while (sc && !(/auto|scroll/.test(getComputedStyle(sc).overflowY))) sc = sc.parentElement;
+      if (!sc) return { scroller: null };
+      sc.scrollTop = sc.scrollHeight;
+      const a = last.getBoundingClientRect(), b = sc.getBoundingClientRect();
+      const out = { scroller: sc.className, h: Math.round(b.height), all: sc.scrollHeight, end: a.bottom <= b.bottom + 1 && a.top >= b.top - 1, pan: getComputedStyle(strip).touchAction };
+      sc.scrollTop = 0;
+      return out;
+    });
+    check(`${name}: the lanes scroll inside themselves down to the last row`, !!r.scroller && r.end && r.pan === "pan-y" && r.h >= 60, JSON.stringify(r));
+  };
+  const sent = {};
+  for (const id of ["yt-3-cameras", "reel-30-cameras"]) {
+    const r = await ridOf(`entregas/${id}/demo_talk_${id}_v01.mp4`);
+    const post = (what, body) => fetch(`${base}/api/reviews/${r}/${what}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) });
+    for (const start of [4, 20, 41]) {
+      const res = await post("comments", { comment: { anchor: { time: { start, end: start } }, category: "cut", action: "change", priority: "should", body: "Tighten this" } });
+      if (!res.ok) throw new Error(`comment: ${res.status} ${await res.text()}`);
+    }
+    const res = await post("submit");
+    if (!res.ok) throw new Error(`submit: ${res.status} ${await res.text()}`);
+    sent[id] = { url: `${base}/p/${PROJECT}/review/${id}?r=${r}`, post };
+  }
+  const openLanes = async (page, url) => {
+    await page.goto(url);
+    await page.locator(".mt-toggle").waitFor({ timeout: 20000 });
+    if (!(await page.locator(".mt-toggle.open").count())) await page.locator(".mt-toggle").evaluate((e) => e.click());
+    await page.locator(".mc-plane").nth(1).waitFor({ timeout: 15000 });
+    await page.locator(".banner").first().waitFor();
+  };
+  const phones = { "iphone-13": devices["iPhone 13"], "iphone-se": devices["iPhone SE"] };
+  for (const [phone, device] of Object.entries(phones)) {
+    const { width, height } = device.viewport;
+    const context = await browser.newContext({ ...device });
+    const page = await context.newPage();
+    page.on("pageerror", (e) => check(`${phone}: no page errors`, false, e.message));
+    const long = `${phone} ${width}x${height}, long video`;
+    await openLanes(page, sent["yt-3-cameras"].url);
+    await page.locator("[data-reels]").first().waitFor({ timeout: 15000 });
+    await room(page, long, PIC_MIN);
+    await reach(page, long);
+    await page.screenshot({ path: shot(`${phone}-worst`) });
+
+    // more banners than there is room for, whichever they are: the rule must not know them by name
+    await page.evaluate(() => { const b = document.querySelector(".banner"); for (let i = 0; i < 3; i++) b.after(b.cloneNode(true)); });
+    const many = await room(page, `${long}, four banners`, PIC_MIN);
+    check(`${long}, four banners: the sheet and the buttons stay on screen`, many.sheet.h >= 60 && many.bar.bottom <= many.vh, JSON.stringify([many.sheet, many.bar]));
+    await page.screenshot({ path: shot(`${phone}-banners`) });
+
+    await openLanes(page, sent["yt-3-cameras"].url);
+    await page.locator(".sheet-tabs button").first().tap();
+    await page.waitForFunction(() => { const e = document.querySelector('.sheet[data-snap="half"]'); return e && !e.getAnimations().length; });
+    const half = await room(page, `${long}, comments half open`, PIC_MIN_PANEL);
+    check(`${long}, comments half open: the comments are readable`, half.sheet.h >= 130 && half.bar.bottom <= half.vh, JSON.stringify([half.sheet, half.bar]));
+    await page.screenshot({ path: shot(`${phone}-half`) });
+    await page.locator(".sheet-handle").tap();
+    await page.waitForFunction(() => document.querySelector(".app.sheet-full"));
+    await page.waitForFunction(() => !document.querySelector(".sheet").getAnimations().length);
+    const full = await layout(page);
+    check(`${long}, comments full: the sheet takes the screen`, full.sheet.h >= 0.5 * full.vh, JSON.stringify(full.sheet));
+
+    const reel = `${phone} ${width}x${height}, vertical reel`;
+    await openLanes(page, sent["reel-30-cameras"].url);
+    await room(page, reel, PIC_MIN);
+    await reach(page, reel);
+    await page.screenshot({ path: shot(`${phone}-reel`) });
+
+    // the composer, with the lanes open and then with a screen cut by the keyboard
+    await sent["reel-30-cameras"].post("reopen");
+    await page.reload();
+    await page.locator(".mc-plane").nth(1).waitFor({ timeout: 15000 });
+    await page.locator(".action-bar .btn.primary").tap();
+    const field = page.locator(".composer textarea").first();
+    await field.waitFor();
+    await field.tap();
+    await field.fill("Shorter here");
+    for (const h of [height, 330]) {
+      await page.setViewportSize({ width, height: h });
+      await page.waitForTimeout(400); // the surface follows the visible area with a short poll
+      const ok = await page.evaluate(() => ["textarea", ".composer-actions .btn.primary"].map((q) => document.querySelector(`.composer ${q}`)).every((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }));
+      check(`${phone}: the composer shows its field and its button (${h}px high)`, ok);
+    }
+    await page.setViewportSize({ width, height });
+    await page.locator(".composer-actions .btn.primary").tap();
+    await page.locator(".composer").waitFor({ state: "detached" });
+    await sent["reel-30-cameras"].post("submit");
+    await context.close();
+
+    const side = await (await browser.newContext({ ...(devices[`${phone === "iphone-se" ? "iPhone SE" : "iPhone 13"} landscape`]) })).newPage();
+    await openLanes(side, sent["yt-3-cameras"].url);
+    await room(side, `${phone} sideways, long video`, PIC_MIN_PANEL);
+    await side.screenshot({ path: shot(`${phone}-sideways`) });
+    await side.context().close();
   }
 } catch (e) {
   failed++;

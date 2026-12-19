@@ -616,6 +616,8 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   return (
     <div className={`app${mobile ? " is-mobile" : ""}${landscape ? " is-landscape" : ""}${landscape && sheetSnap !== "peek" ? " panel-open" : ""}${keyboardOpen ? " kb-open" : ""}${mobile && !landscape && sheetSnap === "full" ? " sheet-full" : ""}`} style={landscape ? ({ "--ls-panel-w": `${Math.round(Math.min(vpW * LS_PANEL_RATIO, LS_PANEL_MAX))}px`, "--ls-tl-max": `${Math.floor(vpH * LS_TIMELINE_MAX_RATIO)}px` } as React.CSSProperties) : undefined}>
       <TopBar bundle={bundle} review={review} comments={comments} live={live} compact={mobile} presence={presence} onProcess={() => setShowProcess(true)} onHelp={() => setShowHelp(true)} />
+      {/* Every notice goes in here: on the phone they share one area that scrolls when there is no room (BL-120, styles.css). */}
+      <div className="notices">
       <ReturnToLong rid={rid} />
       <CoverBanner carries={bundle.timeline?.cover ?? null} reviewState={review.state} comments={comments} canProcess={proc.enabled} onProcess={() => setShowProcess(true)} />
       {bundle.videoStatus?.changed && (
@@ -634,6 +636,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
         </div>
       )}
       <Banner rid={rid} review={review} bundle={bundle} onReopen={reopen} />
+      </div>
       {mobile ? (
         <>
           <div className="m-body">

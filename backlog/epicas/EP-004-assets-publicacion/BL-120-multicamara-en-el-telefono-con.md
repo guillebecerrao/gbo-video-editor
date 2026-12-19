@@ -40,5 +40,6 @@ historial:
 ## Registro
 
 - 2026-12-18 — creado (verificación BL-118, 2026-12-18).
+- 2026-12-19 — resuelto junto con el retrabajo de BL-126 (feat/bl126-reel-usage): alto mínimo de la imagen y carriles que se desplazan dentro de su área. Falta la validación de quien acepta.
 
 Con los carriles abiertos en el iPhone, el reel vertical se achica a una franja delgada. Opciones: limitar la altura de los carriles, que el video tenga una altura mínima, o desplazarse dentro de los carriles.
