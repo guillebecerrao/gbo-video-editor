@@ -28,6 +28,7 @@ import {
   imageTypeOfExt,
   parseAssetName,
   parsePost,
+  readOwnerEdit,
   readReview,
   relToReview,
   reviewDirForVideo,
@@ -366,6 +367,7 @@ export async function buildAssetView(rid: string, reviewDir: string, review: Rev
     url: `${base}/post`,
     blocks: "blocks" in post ? post.blocks : [],
     warnings: "blocks" in post ? post.warnings : [],
+    edited: await readOwnerEdit(reviewDir),
     error: "error" in post ? post.error : null,
   };
 }
@@ -395,9 +397,16 @@ export async function assetVersions(entry: RegistryEntry, registry: Registry): P
     }
   }
   const currentDir = entry.reviewDir;
-  return [...byVersion.entries()]
-    .sort((a, b) => a[0] - b[0])
-    .map(([, abs]) => ({ name: path.basename(abs), rid: registry.byVideo(abs)?.rid ?? null, isCurrent: reviewDirForVideo(abs) === currentDir }));
+  return Promise.all(
+    [...byVersion.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(async ([, abs]) => ({
+        name: path.basename(abs),
+        rid: registry.byVideo(abs)?.rid ?? null,
+        isCurrent: reviewDirForVideo(abs) === currentDir,
+        ...(cur.artifact === "post" && (await readOwnerEdit(reviewDirForVideo(abs))) ? { edited: true } : {}),
+      })),
+  );
 }
 
 // ------------------------------------------------------------------- validation --

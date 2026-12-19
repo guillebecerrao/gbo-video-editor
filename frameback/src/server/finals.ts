@@ -103,7 +103,7 @@ export interface FinalOptions {
   };
 }
 
-const NO_LINK = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EXDEV", "EMLINK"]);
+export const NO_LINK = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EXDEV", "EMLINK"]);
 const errno = (e: unknown) => (e as NodeJS.ErrnoException)?.code ?? "";
 
 async function statfsFree(dir: string): Promise<number> {
@@ -133,7 +133,7 @@ async function lstatOrNull(p: string) {
 }
 
 /** `rel` (inside the project) as a plain directory: no symlink on any segment. Creates missing segments if asked. */
-async function plainDir(projectReal: string, rel: string, create: boolean): Promise<string | null> {
+export async function plainDir(projectReal: string, rel: string, create: boolean): Promise<string | null> {
   let cur = projectReal;
   for (const seg of rel.split("/")) {
     cur = path.join(cur, seg);

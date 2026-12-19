@@ -84,6 +84,8 @@ const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
   // late or changed sidecars of a review (BL-119): see them and load them (re-freeze + re-anchor), owner and local only
   [["GET"], new RegExp(`^/api/reviews/${SEG}/sidecars/?$`), "review.sidecars"],
   [["POST"], new RegExp(`^/api/reviews/${SEG}/sidecars/reload/?$`), "review.sidecars"],
+  // BL-137: edit the post text (creates its next version); owner and local only
+  [["GET", "POST"], new RegExp(`^/api/reviews/${SEG}/post-text/?$`), "post.edit"],
   // BL-123: the owner's first open of a review (seenAt); owner and local only, never a reviewer
   [["POST"], new RegExp(`^/api/reviews/${SEG}/seen/?$`), "review.open"],
   // BL-126: stretches of a long video used by other pieces; it names other pieces, so never a reviewer

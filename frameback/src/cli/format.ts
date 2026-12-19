@@ -32,6 +32,12 @@ function commentSummary(d: Data, reviewDir: string): string {
   return parts.join(" ");
 }
 
+/** BL-137: the owner wrote this version of the post text. */
+function editedBy(d: Record<string, unknown>): string {
+  const e = d.edited as { by?: unknown; from?: unknown } | undefined;
+  return e?.by ? ` edited by the ${e.by} from ${e.from}` : "";
+}
+
 /** e.g. `#12 comment.created c-0007 [must/framing] 00:12.48–00:15.20 region(rect) "Center the speaker…" snapshot=/…/c-0007.jpg` */
 export function formatEventText(ev: Event, reviewDir: string): string {
   const d: Data = ev.data ?? {};
@@ -73,7 +79,7 @@ export function formatEventText(ev: Event, reviewDir: string): string {
       ].filter(Boolean).join(" ");
       break;
     case "review.opened":
-      detail = `video=${d.video}${d.subject && d.subject !== "video" ? ` subject=${d.subject}` : ""}`;
+      detail = `video=${d.video}${d.subject && d.subject !== "video" ? ` subject=${d.subject}` : ""}${editedBy(d)}`;
       break;
     case "choice.set":
       // EP-004 (BL-058): the reviewer chose a variant ("go with B"), not an approval
@@ -92,7 +98,7 @@ export function formatEventText(ev: Event, reviewDir: string): string {
       detail = `kept as final (${d.file}); ${d.openComments ?? 0} open comment(s) are not to be worked on`;
       break;
     case "review.state":
-      detail = [`state=${d.state}`, d.nextVideo ? `next=${d.nextVideo}` : "", d.reopened ? `reopened round=${d.round}` : ""].filter(Boolean).join(" ");
+      detail = [`state=${d.state}`, d.nextVideo ? `next=${d.nextVideo}` : "", d.reopened ? `reopened round=${d.round}` : ""].filter(Boolean).join(" ") + editedBy(d);
       break;
   }
   return terminalSafe([...head, detail].filter(Boolean).join(" ")); // BL-063: reviewer text never drives the terminal

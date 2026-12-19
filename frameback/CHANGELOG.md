@@ -7,6 +7,14 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- Edit the post text by hand (BL-137), from the text's review and from Publish, on the desktop and on the phone: one plain
+  field per platform with its counter and limit. Save creates the next version and never changes an existing file; each
+  version says whether the agent or you wrote it. "Save and approve as final" does both; with "Save" the final stays as it
+  is and Publish says a newer version exists. If a version arrives while you edit, nothing is saved or lost: you choose.
+  What you typed survives a reload on that device. Open comments stay, and say so when their text is gone. Owner and local
+  only. Agents learn of it through the existing `review.state` and `review.opened` events with a new `edited` field, and must
+  build on the newest version (PROTOCOL §10.11). Until now Frameback never wrote an asset; post text is the only exception.
+  `scripts/browser-edit-post.mjs` checks it in WebKit.
 - Audio options in a thread: audio files the agent attaches are played in place, one row per option with play/pause,
   waveform, duration and label, instead of a card that opened the picture viewer. Only one plays at a time (starting one
   pauses the review video, and the reverse), switching option continues from the same second to compare A and B, and
