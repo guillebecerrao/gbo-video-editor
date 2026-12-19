@@ -6,7 +6,7 @@
  */
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import type { AgentListener, PresenceAttention, PresenceStatus, ReviewPresence } from "./api.js";
+import type { AgentListener, PresenceAttention, PresenceStatus, ReviewAttendance, ReviewPresence } from "./api.js";
 import type { Event } from "./schema.js";
 import { lastSeq, p, readEvents, readReview } from "./store.js";
 
@@ -163,4 +163,23 @@ export async function readPresence(reviewDir: string, opts: PresenceOptions = {}
     attention,
     at: new Date(now).toISOString(),
   };
+}
+
+/**
+ * BL-122: who attends a review (the listeners alive now; else the ones of unknown liveness, marked `?`) and whether its
+ * Process review is still waiting for an agent: the review is `submitted` and no agent event followed the last
+ * `review.submitted`. Read-only, from the same files as `readPresence`.
+ */
+export async function readAttendance(reviewDir: string, state: string, now: number = Date.now()): Promise<ReviewAttendance> {
+  // readPresence also retires old (0.1.2) watchers that left human events unread; the events come from its cache
+  const [{ listeners }, events] = await Promise.all([readPresence(reviewDir, { now }), cachedEvents(reviewDir)]);
+  const live = listeners.filter((l) => l.alive === true).map((l) => l.name);
+  const maybe = listeners.filter((l) => l.alive === null).map((l) => `${l.name}?`);
+  let notTakenSince: string | null = null;
+  if (state === "submitted") {
+    let submit: Event | undefined;
+    for (let i = events.length - 1; i >= 0; i--) if (events[i].type === "review.submitted") { submit = events[i]; break; }
+    if (submit && !events.some((e) => e.seq > submit!.seq && e.actor === "agent")) notTakenSince = submit.at;
+  }
+  return { presence: live.length ? "listening" : maybe.length ? "unknown" : "none", listeners: live.length ? live : maybe, notTakenSince };
 }

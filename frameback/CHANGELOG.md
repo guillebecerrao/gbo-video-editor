@@ -5,7 +5,24 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Review list of a project, one block per piece: the version to act on is on top and the archived or delivered ones
+  are folded under it. Each version says whether you opened it (versions you never opened stand out), how many comments
+  it has, how many are resolved and how many need you (verify what was applied, answer a question, press Process
+  review). Each piece shows which agent session attends it and flags a Process review no agent has taken, with its age
+  (a warning after 10 minutes). A summary line on top counts what needs you, what you have not opened and how many
+  pieces are final.
+- `POST /api/reviews/:rid/seen` (owner and local only) records your first open of a review in `.owner.json` next to it;
+  the project detail's review rows carry `seenAt`, `firstHumanAt`, the comment tallies and `agent` (presence and a
+  Process review nobody took). All additive (PROTOCOL §9.7).
+- "← Reviews" in the review's top bar, on the desktop and on the phone, back to the list the video was opened from.
+
 ### Fixed
+
+- A version approved as final showed "In review" in the Review list (and "Reviewing" in its top bar). The list read the
+  review state, which approving never changes; it now reads the final pointer and shows "Final ✓", also for a version
+  approved without a review, and the piece reads as done.
 
 - Media served with Range: a "416 range not satisfiable" reply is JSON, no longer labelled `video/mp4`.
 

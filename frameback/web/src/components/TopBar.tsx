@@ -58,17 +58,20 @@ export function useApprovedAsFinal(bundle: ReviewBundle): boolean {
 
 export function TopBar({ bundle, review, comments, live, onProcess, onHelp, compact, presence = null }: TopBarProps) {
   const counts = filterCounts(comments);
-  const proc = processState(review.state, useApprovedAsFinal(bundle), !!pendingCover(comments), hasSomethingToProcess(comments));
+  const approvedAsFinal = useApprovedAsFinal(bundle);
+  const proc = processState(review.state, approvedAsFinal, !!pendingCover(comments), hasSomethingToProcess(comments));
+  const inFrame = !!useFrame()?.project;
   if (compact) return <CompactTopBar bundle={bundle} review={review} counts={counts} live={live} onHelp={onHelp} presence={presence} />;
   return (
-    <header className="topbar">
+    <header className={`topbar${inFrame ? " in-frame" : ""}`}>
       <div className="brand" aria-label="Frameback">
         <span className="brand-mark" aria-hidden />
         <span className="brand-name">Frameback</span>
       </div>
+      <BackToList />
       <Crumb />
       <VersionSwitcher bundle={bundle} />
-      <span className={`state state-${review.state}`}>{STATE_LABEL[review.state]}</span>
+      <ReviewStateChip state={review.state} final={approvedAsFinal} />
       {review.round > 1 && <span className="round" title="Feedback rounds on this version: it went up because the review was reopened">Round {review.round}</span>}
       <div className="counts" aria-label="Comment counts">
         <span title="All comments"><b>{counts.all}</b> {counts.all === 1 ? "comment" : "comments"}</span>
@@ -88,6 +91,33 @@ export function TopBar({ bundle, review, comments, live, onProcess, onHelp, comp
         <SendIcon /> Process review
       </button>
     </header>
+  );
+}
+
+/** BL-123: the version that is the piece's approved final reads "Final ✓", never its review state ("Reviewing"). */
+function ReviewStateChip({ state, final }: { state: Review["state"]; final: boolean }) {
+  if (final) return <span className="state state-final" title={APPROVED_AS_FINAL}>Final ✓</span>;
+  return <span className={`state state-${state}`}>{STATE_LABEL[state]}</span>;
+}
+
+/**
+ * BL-123: back to the list the review was opened from: "← Reviews" (the Review section's list) or the section the review
+ * lives in (Publish for a cover). Only inside the project frame.
+ */
+export function backTarget(frame: ReturnType<typeof useFrame>): { href: string; label: string } | null {
+  if (!frame?.project) return null;
+  const item = frame.items.find((i) => i.current && i.id !== "home");
+  if (!item) return null;
+  return { href: item.href, label: item.id === "review" ? "Reviews" : item.label };
+}
+
+function BackToList({ compact = false }: { compact?: boolean }) {
+  const back = backTarget(useFrame());
+  if (!back) return null;
+  return (
+    <a className={`back-to-list${compact ? " compact" : ""}`} href={back.href} onClick={(e) => onLinkClick(e, back.href)} title={`Back to ${back.label}`} aria-label={`Back to ${back.label}`}>
+      <span aria-hidden>←</span> {back.label}
+    </a>
   );
 }
 
@@ -231,9 +261,9 @@ function CompactTopBar({ bundle, review, counts, live, onHelp, presence }: {
 
   return (
     <header className={`topbar compact${frame ? " in-frame" : ""}`}>
-      {frame && (
+      {frame && (backTarget(frame) ? <BackToList compact /> : (
         <a className="icon-btn back-home" href={frame.homeHref} onClick={(e) => onLinkClick(e, frame.homeHref)} aria-label="Projects" title="Projects"><BackToIcon /></a>
-      )}
+      ))}
       <span className="brand-mark" aria-label="Frameback" role="img" />
       <VersionSwitcher bundle={bundle} />
       <span className="spacer" />
@@ -246,7 +276,7 @@ function CompactTopBar({ bundle, review, counts, live, onHelp, presence }: {
         {open && (
           <div className="menu overflow-menu" role="menu" aria-label="More">
             <div className="overflow-status">
-              <span className={`state state-${review.state}`}>{STATE_LABEL[review.state]}</span>
+              <ReviewStateChip state={review.state} final={approvedAsFinal} />
               {review.round > 1 && <span className="round">Round {review.round}</span>}
             </div>
             {presence && <div className="overflow-presence"><AgentPresence presence={presence} inline /></div>}
