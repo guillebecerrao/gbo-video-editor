@@ -164,7 +164,7 @@ describe("comments and requests are counted once", () => {
   it("a request for a cover or a text is never work on the video", () => {
     const notice = { ...comment({ request: { kind: "generate", artifact: "post", requestId: "2026-12-01T100000_generate" } }) };
     const cover = { ...comment({ request: { kind: "cover", artifact: "cover-9x16", basedOn: stem(1, "b") } }) };
-    expect(tallyComments([notice], "reviewing")).toEqual({ total: 0, open: 0, resolved: 0, toVerify: 0, toAnswer: 0, toProcess: 0 });
+    expect(tallyComments([notice], "reviewing")).toEqual({ total: 0, open: 0, resolved: 0, toVerify: 0, toAnswer: 0, toProcess: 0, needsSince: null });
     expect(tallyComments([notice, cover], "reviewing")).toMatchObject({ total: 1, toProcess: 1 }); // the video is re-rendered
     expect(tallyComments([{ ...notice, agent: { status: "needs_info" } }], "reviewing")).toMatchObject({ toAnswer: 1 });
   });

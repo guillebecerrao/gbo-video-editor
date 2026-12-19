@@ -1062,6 +1062,10 @@ Served only when a root is configured (`frameback serve --root <dir>` or `FRAMEB
     `answered` (`done` without a new version), `unreadable` (the state of a request cannot be read), `toVerify`,
     `toAnswer`. A request counts once, also when its notice comment is in the video review (§10.9).
   - `inVideo` (covers): `carried`, `next` (it goes in the next version), `not-yet`, `without` or `unknown`.
+  - (BL-139) `final` (`{version, variant}`): another cover was chosen after this one was approved; it stays the final until
+    the new one is approved. The package says the same in `chosenAfter` (`{variant, version, file}`). `since`: the oldest
+    known time of what waits on the owner; `null` when nobody knows, and then the UI shows no time. The video's comments
+    say it in `review.counts.needsSince`.
   - `thumb` (`{file, mtimeMs, option}`; `option: true` = one of several, not chosen), `open` (`{file, rid}`, the round to
     open; `null` = the piece's package) and `needs` (how many things wait on the owner; they count in the piece's
     "needs you", also when its video is final).
@@ -1073,8 +1077,8 @@ Served only when a root is configured (`frameback serve --root <dir>` or `FRAMEB
   answers to its asset requests were seen) and `keep` (`{piece, artifact, version}`: that round was looked at and the
   earlier decision stands). Kept in `.frameback/owner-seen.json` (atomic, never through a symlink); agents ignore it and
   no event is written.
-- `GET /media/project/thumb?path=&file=` → a JPEG of at most 240 px of a cover of the showcase (BL-136), made with ffmpeg
-  and cached in Frameback's home, never in the project. Capability `files.read` (a reviewer link gets 403); 404 when the
+- `GET /media/project/thumb?path=&file=[&size=240|480]` → a JPEG of at most that size (default 240 px) of a cover of the
+  showcase, or one frame of a video that can be reviewed (BL-136, BL-139), made with ffmpeg and cached in Frameback's home, never in the project. Capability `files.read` (a reviewer link gets 403); 404 when the
   file is not a cover or a picture, or there is no ffmpeg.
 - `POST /api/project/open-review { path, file }` → `OpenReviewResponse` (the review summary without `reviewDir`).
   Registers only videos classified `current` or `previous` (not sidecars, covers, `_final`, raw, workshop), a video with

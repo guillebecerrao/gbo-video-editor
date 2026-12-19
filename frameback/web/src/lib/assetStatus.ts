@@ -3,6 +3,7 @@
  * (src/core/asset-status.ts); here only what each state says. Pure.
  */
 import type { AssetStatus } from "@core/api";
+import { chosenAfterText } from "./publishPackage";
 import { formatRoute } from "./routes";
 import { NOT_TAKEN_FLAG_MS, formatAge } from "./reviewList";
 
@@ -26,46 +27,47 @@ export function assetLabel(a: AssetStatus, several = false): string {
   return several ? (a.artifact === "cover-4x5" ? "Cover 4:5" : "Cover 9:16") : "Cover";
 }
 
-/** What the owner decided. Never says "final" or "chosen" for something that could not be read. */
+/** What the owner decided, in as few words as a table cell takes. Never "final" or "chosen" for something unreadable. */
 export function decisionText(a: AssetStatus): string {
-  const which = [a.variant?.toUpperCase(), vv(a.version)].filter(Boolean).join(" · ");
+  const named = (word: string, d: { variant: string | null; version: number | null }) => [word, d.variant?.toUpperCase(), vv(d.version)].filter(Boolean).join(" ");
+  if (a.final) return named("Final", a.final); // it stands until the one chosen after it is approved
   switch (a.decision) {
     case "none": return a.artifact === "post" ? "No text" : isThumb(a) ? "No thumbnail" : "No cover";
-    case "options": return `Choose a ${isThumb(a) ? "thumbnail" : "cover"} · ${a.options} option${a.options === 1 ? "" : "s"}`;
-    case "review": return `To review${which ? ` · ${which}` : ""}`;
-    case "chosen": return `Chosen${which ? ` · ${which}` : ""}`;
-    case "final": return `Final ✓${which ? ` · ${which}` : ""}`;
-    case "unknown": return `Unknown: ${(a.why ?? "it could not be read").toLowerCase()}`;
+    case "options": return `Choose a ${isThumb(a) ? "thumbnail" : "cover"}`;
+    case "review": return named("To review", a);
+    case "chosen": return named("Chosen", a);
+    case "final": return named("Final", a);
+    case "unknown": return "Unknown";
   }
 }
 
-/** The work on it, what waits on the owner first. */
+/** What is pending on it, what waits on the owner first. `title`: the whole sentence. */
 export function workChips(a: AssetStatus, now: number): StatusChip[] {
   const out: StatusChip[] = [];
   const add = (key: string, tone: ChipTone, text: string, title?: string) => out.push({ key, tone, text, ...(title ? { title } : {}) });
-  const decided = a.decision === "chosen" || a.decision === "final";
-  if (a.news) {
-    const what = a.artifact === "post" ? `New version ${vv(a.news.version)}` : `New options · ${a.news.count}`;
-    if (!decided) add("news", "needs", "New");
-    else if (a.news.seen) add("news", "needs", `${what} · not decided`, "You opened them. Choose one of them, or keep the one you had");
-    else add("news", "needs", what);
+  const options = (n: number, word = "") => `${n} ${word}option${n === 1 ? "" : "s"}`;
+  if (a.decision === "options") add("options", "needs", options(a.options));
+  else if (a.news && (a.decision === "chosen" || a.decision === "final")) {
+    const what = a.artifact === "post" ? `New version ${vv(a.news.version)}` : options(a.news.count, "new ");
+    add("news", "needs", a.news.seen ? `${what}, not decided` : what, a.news.seen ? "You opened them. Choose one of them, or keep the one you had" : undefined);
   }
-  if (a.declined) add("declined", "needs", `Declined: ${a.declined.note ?? "no reason given"}`, a.declined.note ?? undefined);
-  if (a.answered) add("answered", "needs", `Agent answered: ${a.answered.note ?? "done, no new version"}`, a.answered.note ?? undefined);
+  if (a.declined) add("declined", "needs", `Declined${a.declined.note ? `: ${a.declined.note}` : ""}`);
+  if (a.answered) add("answered", "needs", `Answered: ${a.answered.note ?? "done, no new version"}`);
   if (a.toAnswer) add("answer", "needs", `${a.toAnswer} to answer`);
   if (a.toVerify) add("verify", "needs", `${a.toVerify} to verify`);
   if (a.waiting) {
     const ageMs = a.waiting.since ? Math.max(0, now - Date.parse(a.waiting.since)) : null;
-    const age = ageMs === null ? "" : ` · ${formatAge(ageMs)}`;
     const what = a.waiting.change ? "Change requested" : "Requested";
-    if (ageMs !== null && ageMs >= NOT_TAKEN_FLAG_MS) add("waiting", "late", `⚠ ${what}, not taken${age}`, "No agent has picked it up yet");
-    else add("waiting", "waiting", `${what}${age}`, "No agent has picked it up yet");
+    if (ageMs !== null && ageMs >= NOT_TAKEN_FLAG_MS) add("waiting", "late", `Not taken ${formatAge(ageMs)}`, `${what} ${formatAge(ageMs)} ago. No agent has taken it yet`);
+    else add("waiting", "waiting", what, "No agent has taken it yet");
   }
-  if (a.working) add("working", "working", a.working.change ? "Agent working on your change" : "Agent working");
+  if (a.working) add("working", "working", a.working.change ? "Agent on your change" : "Agent working");
+  if (a.final) add("chosen", "muted", chosenAfterText(a), "Chosen after the final was approved. The final stays until you approve this one");
+  if (a.decision === "unknown") add("why", "muted", a.why ?? "It could not be read");
   if (a.unreadable) add("unreadable", "muted", "Request status unknown", "The state the agent wrote cannot be read");
-  if (a.inVideo === "next") add("video", "muted", "Goes in the next version", "The current video still carries another cover, or none");
-  if (a.inVideo === "not-yet") add("video", "muted", "Not in the current video");
-  if (a.inVideo === "without") add("video", "muted", "Next version without a cover");
+  if (a.inVideo === "next") add("video", "muted", "In next version", "The current video still carries another cover, or none");
+  if (a.inVideo === "not-yet") add("video", "muted", "Not in the video", "The current video carries another cover, or none");
+  if (a.inVideo === "without") add("video", "muted", "Next version without it", "You asked for the next version without a cover");
   if (a.inVideo === "unknown") add("video", "muted", "In the video: unknown", "The current video does not say which cover it carries");
   return out;
 }
@@ -79,6 +81,6 @@ export function assetHref(project: string, piece: string, a: AssetStatus, rid: s
   return `${formatRoute(project, "publish", isCover(a) ? [piece, "covers"] : [piece])}?r=${encodeURIComponent(rid)}`;
 }
 
-/** The small picture; the file's time is in the address so a replaced file shows at once. */
-export const thumbUrl = (project: string, t: NonNullable<AssetStatus["thumb"]>): string =>
-  `/media/project/thumb?${new URLSearchParams({ path: project, file: t.file, v: String(Math.floor(t.mtimeMs)) })}`;
+/** A small picture of a cover, or a frame of a video. `size`: the server's 240 or 480 px. The file's time is in the address so a replaced file shows at once. */
+export const thumbUrl = (project: string, t: { file: string; at: string | number }, size: 240 | 480 = 240): string =>
+  `/media/project/thumb?${new URLSearchParams({ path: project, file: t.file, size: String(size), v: String(t.at) })}`;

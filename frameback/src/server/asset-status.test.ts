@@ -136,6 +136,18 @@ describe("pieces[].assets", () => {
     expect(await coverOf()).toMatchObject({ decision: "final", version: 1, inVideo: "next", thumb: { file: "final/reel/demo_charla_reel_cover-9x16_final.png" } });
     await write(VIDEO.replace(".mp4", ".timeline.json"), JSON.stringify({ schemaVersion: 1, tracks: [], cover: "demo_charla_reel_cover-9x16_a_v01", coverFrames: 1 }));
     expect((await coverOf()).inVideo).toBe("carried");
+    // BL-139: another one chosen after it: the list and Publish both say there is a final, and which one was chosen
+    await write(cover("b", 1));
+    const packaged = async () => ((await call("GET", `/api/project/package?path=${PROJECT}&piece=reel`)).json.pieces[0].elements as { key: string; status: string; chosenAfter?: unknown }[]).find((e) => e.key === "cover-9x16");
+    expect((await packaged())!.chosenAfter).toBeNull();
+    await choose(await open(cover("b", 1)), "b");
+    expect(await coverOf()).toMatchObject({ decision: "chosen", version: 1, variant: "b", final: { version: 1, variant: "a" } });
+    expect(await packaged()).toMatchObject({ status: "final", chosenAfter: { variant: "b", version: 1, file: cover("b", 1) } });
+    await archiveCovers(1, ["a", "b"]); // also once that round is in anteriores/
+    await write(cover("c", 2));
+    expect(await coverOf()).toMatchObject({ decision: "chosen", final: { variant: "a" }, news: { version: 2 } });
+    expect(await packaged()).toMatchObject({ status: "final", chosenAfter: { variant: "b", version: 1, file: null } });
+    expect((await call("POST", "/api/project/final", { path: PROJECT, file: cover("c", 2), acknowledgeOpen: true })).status).toBe(200);
     await fs.rm(P("final/reel/demo_charla_reel_cover-9x16_final.png"));
     expect(await coverOf()).toMatchObject({ decision: "unknown", why: "The final file is missing" });
   });
@@ -151,7 +163,7 @@ describe("pieces[].assets", () => {
     const [c, p] = d.pieces.find((x) => x.id === "reel")!.assets!;
     expect(c).toMatchObject({ artifact: "cover-9x16", waiting: null });
     expect(p).toMatchObject({ artifact: "post", decision: "none", waiting: { change: false } });
-    expect(d.reviewables.find((r) => r.file === VIDEO)!.review!.counts).toEqual({ total: 0, open: 0, resolved: 0, toVerify: 0, toAnswer: 0, toProcess: 0 });
+    expect(d.reviewables.find((r) => r.file === VIDEO)!.review!.counts).toEqual({ total: 0, open: 0, resolved: 0, toVerify: 0, toAnswer: 0, toProcess: 0, needsSince: null });
     await answer(id, "picked");
     expect(await postOf()).toMatchObject({ waiting: null, working: { change: false } });
     await write(post(1), "## instagram\nHello\n");
@@ -224,6 +236,14 @@ describe("GET /media/project/thumb", () => {
       expect((await fs.readdir(path.join(tmp, "cache"))).length).toBe(1);
       expect((await thumb(cover("a", 1))).body.equals(r.body)).toBe(true);
     }
+    if (ffmpeg) {
+      // BL-139: a larger one for large rows, and a frame of a video, also of one shorter than the second it is taken at
+      expect((await raw(port, "GET", `/media/project/thumb?path=${PROJECT}&size=480&file=${encodeURIComponent(cover("a", 1))}`)).status).toBe(200);
+      const short = VIDEO.replace("v01", "v02");
+      await promisify(execFile)(ffmpeg, ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=180x320:d=1", "-pix_fmt", "yuv420p", P(short)]);
+      expect(await thumb(short)).toMatchObject({ status: 200, type: "image/jpeg" });
+    }
+    expect((await raw(port, "GET", `/media/project/thumb?path=${PROJECT}&size=4000&file=${encodeURIComponent(cover("a", 1))}`)).status).toBe(400);
     await write(cover("b", 1), "<svg/>"); // not a real image
     await write("raw/photo.png");
     await fs.symlink(path.join(tmp, "outside.png"), P(cover("c", 1)));

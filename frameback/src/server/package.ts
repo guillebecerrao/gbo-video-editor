@@ -37,7 +37,9 @@ import {
   classify,
   listShowcaseDirs,
   flatDirs,
+  REVIEW_DIR_NAME,
   parseAssetName,
+  type AssetArtifact,
   mediaKindOf,
   parsePost,
   parseProjectFolderName,
@@ -491,6 +493,33 @@ export async function videoCoverOf(v: {
   };
 }
 
+/**
+ * BL-139: the cover the owner chose after approving another one as final, so Publish and the Review list say the same
+ * (there: `AssetStatus.final`, core/asset-status.ts). The choice may be in a round already in `anteriores/`.
+ */
+async function chosenAfterFinal(projectReal: string, dp: DiscoveredProject, piece: string, artifact: AssetArtifact, current: Found[]): Promise<PackageElement["chosenAfter"]> {
+  const pointer = (dp.manifest?.finals?.[piece] as Record<string, { from?: string; at?: string } | undefined> | undefined)?.[artifact];
+  if (!pointer?.at) return null;
+  const pub = publicationDirs(dp.layout, piece);
+  const old = pieceDirs(dp.layout, piece);
+  let last: { at: number; variant: string; stem: string } | null = null;
+  for (const dir of [pub.current[artifact], pub.previous[artifact], old.deliveries, old.previous]) {
+    const reviews = path.join(projectReal, ...dir.split("/"), REVIEW_DIR_NAME);
+    for (const stem of await fsp.readdir(reviews).catch(() => [] as string[])) {
+      if (!stem.includes(`_${piece}_${artifact}_v`)) continue;
+      const review = await reviewAt(path.join(reviews, stem));
+      const choice = review?.subject?.kind === "image-set" ? review.choice : null;
+      const at = choice ? Date.parse(choice.at) : NaN;
+      if (choice && at > Date.parse(pointer.at) && (!last || at > last.at)) last = { at, variant: choice.variant, stem };
+    }
+  }
+  if (!last) return null;
+  const version = legacyVersionOf(`${last.stem}.x`);
+  const from = pointer.from ? parseAssetName(path.posix.basename(pointer.from)) : null;
+  if (version === null || (from?.ok && from.asset.version === version && (from.asset.variant ?? "a") === last.variant)) return null;
+  return { variant: last.variant, version, file: current.find((x) => x.asset.version === version && variantIdOf(x.asset) === last.variant)?.rel ?? null };
+}
+
 export interface ScanOptions {
   registry: Registry;
   /** include the post blocks (one piece asked for) */
@@ -578,6 +607,7 @@ export async function scanPiece(projectReal: string, dp: DiscoveredProject, meta
       el.chosen = chosen;
       el.chosenStem = chosenFile ? chosenFile.asset.stem : null;
     }
+    if (key !== "video" && key !== "post" && f) el.chosenAfter = await chosenAfterFinal(projectReal, dp, piece, key, c);
     if (key === "post" && c[0]) {
       // BL-137: who wrote the current version, and whether it is newer than the final (which stays until another is approved)
       el.edited = await readOwnerEdit(path.join(path.dirname(c[0].abs), "review", c[0].asset.stem));

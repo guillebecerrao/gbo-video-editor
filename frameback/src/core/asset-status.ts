@@ -24,6 +24,8 @@ export interface AssetStatus {
   /** the round and variant decided on; with no decision, the newest round (variant null) */
   version: number | null;
   variant: string | null;
+  /** BL-139: another one was chosen after this one was approved: it stays the valid final until the new one is */
+  final: { version: number | null; variant: string | null } | null;
   /** files (variants) in the newest round */
   options: number;
   /** why the decision is unknown */
@@ -49,6 +51,8 @@ export interface AssetStatus {
   open: { file: string; rid: string | null } | null;
   /** things that wait on the owner (to see, to decide, to answer) */
   needs: number;
+  /** BL-139: since when they wait (the oldest with a known time); null = nothing waits, or nobody knows since when */
+  since: string | null;
 }
 
 export type AssetComment = Pick<Comment, "id" | "createdAt" | "human" | "agent" | "thread" | "carriedFrom" | "request" | "openedBy">;
@@ -178,6 +182,10 @@ export function assetStatus(f: AssetFacts): AssetStatus {
   let unreadable = f.requests === null;
   let toVerify = 0;
   let toAnswer = 0;
+  let since = Infinity;
+  const owed = (at: number) => {
+    if (Number.isFinite(at)) since = Math.min(since, at);
+  };
   const wait = (since: string | null, change: boolean) => {
     waiting = { since: waiting && ms(waiting.since) <= ms(since) ? waiting.since : since, change: change || !!waiting?.change };
   };
@@ -195,10 +203,16 @@ export function assetStatus(f: AssetFacts): AssetStatus {
     const at = newest ? arrival(newest) : -Infinity;
     if (answer.state === "declined") declined = at > ms(answer.changedAt) ? null : { note: answer.note, file: true };
     else if (!news && at < ms(answer.created)) answered = { note: answer.note };
+    if (declined || answered) owed(ms(answer.changedAt));
   }
   for (const c of liveComments(f)) {
-    if (awaitsVerification(c)) toVerify++;
-    else if (awaitsAnswer(c)) toAnswer++;
+    if (awaitsVerification(c)) {
+      toVerify++;
+      owed(arrival(newest!));
+    } else if (awaitsAnswer(c)) {
+      toAnswer++;
+      owed(ms(c.thread[c.thread.length - 1]?.at));
+    }
     else if (c.openedBy === "agent") continue; // a message of the agent, not work for it
     else if (c.agent.status === "pending" || editedSince(c)) wait(c.createdAt, true);
     else if (c.agent.status === "declined") {
@@ -223,12 +237,14 @@ export function assetStatus(f: AssetFacts): AssetStatus {
 
   // a text with a change on its way waits on the agent, not on the owner; covers still have to be chosen
   const undecided = decision === "options" || (decision === "review" && (!!news || (!waiting && !working)));
+  if (newest && (undecided || news)) owed(arrival(newest));
   const needs = (undecided || news ? 1 : 0) + (declined ? 1 : 0) + (answered ? 1 : 0) + toVerify + toAnswer;
   return {
     artifact: f.artifact,
     decision,
     version: pick ? pick.version : newest?.version ?? null,
     variant: pick?.variant ?? null,
+    final: pick?.kind === "chosen" && f.final?.file ? { version: f.final.version, variant: f.final.variant } : null,
     options: newest?.files.length ?? 0,
     why,
     news,
@@ -243,5 +259,6 @@ export function assetStatus(f: AssetFacts): AssetStatus {
     thumb,
     open: target ? { file: target.files[0].file, rid: target.rid } : null,
     needs,
+    since: Number.isFinite(since) ? new Date(since).toISOString() : null,
   };
 }

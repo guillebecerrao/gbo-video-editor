@@ -40,20 +40,23 @@ export function statusGlyph(status: PackageStatus, reopened = false): "✓" | "�
 
 const vv = (n: number | null | undefined) => (n == null ? "" : `v${String(n).padStart(2, "0")}`);
 
+/** BL-139: the same words in the Review list: "B v02 chosen", next to the final that still stands. */
+export const chosenAfterText = (c: { variant: string | null; version: number | null }): string => [c.variant?.toUpperCase(), vv(c.version), "chosen"].filter(Boolean).join(" ");
+
 /** The short state next to the label: `final`, `v03`, `★ b · v02`, `not produced`. */
-export function statusText(e: Pick<PackageElement, "status" | "version" | "chosen" | "finalState">): string {
+export function statusText(e: Pick<PackageElement, "status" | "version" | "chosen" | "chosenAfter" | "finalState">): string {
   if (isReopened(e)) return "reopened";
-  if (e.status === "final") return "final";
+  if (e.status === "final") return e.chosenAfter ? `final · ${chosenAfterText(e.chosenAfter)}` : "final";
   if (e.status === "missing") return "not produced";
   if (e.status === "chosen") return `★ ${e.chosen ?? "?"}${e.version != null ? ` · ${vv(e.version)}` : ""}`;
   return e.version != null ? vv(e.version) : "in review";
 }
 
 /** Accessible, readable status: "Cover 9:16: variant b chosen (v02), not final yet". */
-export function statusLong(e: Pick<PackageElement, "key" | "status" | "version" | "chosen" | "finalState">): string {
+export function statusLong(e: Pick<PackageElement, "key" | "status" | "version" | "chosen" | "chosenAfter" | "finalState">): string {
   const label = ELEMENT_LABELS[e.key];
   if (isReopened(e)) return `${label}: reopened, ${stillFinal(e.finalState!.version)}`;
-  if (e.status === "final") return `${label}: final`;
+  if (e.status === "final") return `${label}: final${e.chosenAfter ? `; ${chosenAfterText(e.chosenAfter)} after it, not final yet` : ""}`;
   if (e.status === "missing") return `${label}: not produced yet`;
   if (e.status === "chosen") return `${label}: variant ${e.chosen} chosen (${vv(e.version)}), not final yet`;
   return `${label}: in review${e.version != null ? ` (${vv(e.version)})` : ""}`;

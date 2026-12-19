@@ -558,7 +558,7 @@ async function listReviewables(
         ? {
             state: info.state,
             round: info.round,
-            counts: { total: info.total, open: info.open, resolved: info.tally.resolved, toVerify: info.tally.toVerify, toAnswer: info.tally.toAnswer, toProcess: info.tally.toProcess },
+            counts: { total: info.total, open: info.open, resolved: info.tally.resolved, toVerify: info.tally.toVerify, toAnswer: info.tally.toAnswer, toProcess: info.tally.toProcess, needsSince: info.tally.needsSince },
             approvedFinal: info.approvedFinal,
             seenAt: info.seenAt,
             firstHumanAt: info.firstHumanAt,

@@ -7,6 +7,15 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- Review list redesigned to go through many pieces with little scrolling (BL-139): one row per piece with its picture,
+  its number and its name without the words every piece shares, and what its video, cover and text say. Grouped by whose
+  turn it is (yours first, the longest wait on top) or by number, with filters that always show their count, a search, a
+  mark for what the agent just delivered, and previous / next inside an open piece, in the order of the list. Coming
+  back keeps the place, the filter, the order and the search. A slider makes the rows, and the pictures, taller; each
+  device remembers it. The arrow of a row unfolds its earlier versions, "Keep" and the agent that attends it. Without a
+  cover, the picture is a greyed frame of the video. `scripts/browser-review-list.mjs` checks it in WebKit.
+- Choosing another cover after approving one as final is now said in the list and in Publish with the same words: the
+  final that stands, and the one chosen after it, with a button to approve it (BL-139).
 - Cover and post text in the Review list (BL-136): under each piece's video, the small picture of its cover (or
   thumbnail) and the state of its text. The decision (no cover, choose a cover, chosen, final) and the work in progress
   (requested and for how long, agent working, new options, declined with its reason) are shown apart, so a chosen cover
@@ -14,7 +23,7 @@ versioning follows [SemVer](https://semver.org/).
   After a new round the earlier choice stays until you choose again or press "Keep". Pressing a state opens that
   element in Publish. Filters with counts: needs you, with the agent, no cover, choose a cover, no text. A piece with a
   cover or a text but no video is listed too. New, owner and local only: `pieces[].assets`, `POST /api/project/seen`
-  and `GET /media/project/thumb` (PROTOCOL §9.7). `scripts/browser-review-assets.mjs` checks it in WebKit.
+  and `GET /media/project/thumb` (PROTOCOL §9.7).
 - Edit the post text by hand (BL-137), from the text's review and from Publish, on the desktop and on the phone: one plain
   field per platform with its counter and limit. Save creates the next version and never changes an existing file; each
   version says whether the agent or you wrote it. "Save and approve as final" does both; with "Save" the final stays as it

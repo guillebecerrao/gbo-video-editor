@@ -25,11 +25,6 @@ export function groupByPiece(rows: ReviewableVideo[], pieceOrder: string[] = [],
     .map(([piece, rows]) => ({ piece, rows }));
 }
 
-/** Headings are shown only when they say something: some row has a piece. */
-export function showGroupHeadings(groups: ReviewGroup[]): boolean {
-  return groups.some((g) => g.piece !== null);
-}
-
 // ------------------------------------------------------------ BL-123 / BL-122 ----
 
 /** A Process review waiting longer than this for an agent gets a warning flag on its piece (BL-122). */
@@ -48,7 +43,7 @@ export const isFinalRow = (r: ReviewableVideo): boolean => !!(r.isFinal ?? r.rev
 /** BL-127: the final the owner reopened for changes: still the valid final, but its piece is not done. */
 export const isReopenedRow = (r: ReviewableVideo): boolean => isFinalRow(r) && !!r.finalReopened;
 
-const isDoneRow = (r: ReviewableVideo): boolean => isFinalRow(r) && !r.finalReopened;
+export const isDoneRow = (r: ReviewableVideo): boolean => isFinalRow(r) && !r.finalReopened;
 
 export type VersionStatus = "final" | "reopened" | "missing" | "unreviewed" | NonNullable<ReviewableVideo["review"]>["state"];
 
@@ -183,16 +178,23 @@ export function piecesWithAssets(pieces: readonly PieceSummary[]): string[] {
   return pieces.filter((p) => p.assets?.some((a) => a.decision !== "none" || a.waiting || a.working || a.declined || a.answered)).map((p) => p.id);
 }
 
-export const LIST_FILTERS = ["needs", "agent", "no-cover", "choose-cover", "no-text"] as const;
+export const LIST_FILTERS = ["needs", "new", "agent", "no-cover", "choose-cover", "no-text"] as const;
 export type ListFilter = (typeof LIST_FILTERS)[number];
 export const FILTER_LABEL: Record<ListFilter, string> = {
   needs: "Needs you",
+  new: "New",
   agent: "With the agent",
   "no-cover": "No cover",
   "choose-cover": "Choose a cover",
   "no-text": "No text",
 };
-export const isListFilter = (v: string | null): v is ListFilter => (LIST_FILTERS as readonly (string | null)[]).includes(v);
+export const isListFilter = (v: unknown): v is ListFilter => (LIST_FILTERS as readonly unknown[]).includes(v);
+
+/** The agent delivered something the owner has not opened yet: a version of the video, covers or a text. */
+export function isNew(v: PieceView): boolean {
+  const videos = v.current ? [v.current] : v.shown;
+  return videos.some((r) => isUnseen(r) && !isDoneRow(r) && !isSuperseded(r)) || v.assets.some((a) => a.news && !a.news.seen);
+}
 
 /** Does the piece belong to a filter? Rows without a piece ("Other videos") only have a video to look at. */
 export function inFilter(v: PieceView, f: ListFilter): boolean {
@@ -202,6 +204,8 @@ export function inFilter(v: PieceView, f: ListFilter): boolean {
     case "needs":
       // a delivered version nobody opened has no comments yet, and still waits on the owner
       return v.needsYou > 0 || videos.some((r) => isUnseen(r) && !isDoneRow(r) && !isSuperseded(r));
+    case "new":
+      return isNew(v);
     case "agent":
       return videos.some((r) => !r.missing && (r.review?.state === "submitted" || r.review?.state === "processing")) || v.assets.some((a) => a.waiting || a.working);
     case "no-cover":

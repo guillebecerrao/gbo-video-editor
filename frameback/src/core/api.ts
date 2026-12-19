@@ -778,9 +778,10 @@ export interface ReviewableVideo {
     round: number;
     /**
      * `total` / `open` as always; BL-123 adds (optional, additive) what the comments ask of the owner, from the existing
-     * comment states only (`tallyComments`, src/core/review-tally.ts): `resolved`, `toVerify`, `toAnswer`, `toProcess`.
+     * comment states only (`tallyComments`, src/core/review-tally.ts): `resolved`, `toVerify`, `toAnswer`, `toProcess`;
+     * BL-139: `needsSince`, since when the last two wait.
      */
-    counts: { total: number; open: number; resolved?: number; toVerify?: number; toAnswer?: number; toProcess?: number };
+    counts: { total: number; open: number; resolved?: number; toVerify?: number; toAnswer?: number; toProcess?: number; needsSince?: string | null };
     approvedFinal?: boolean;
     isFinal?: boolean;
     /** BL-123: when the OWNER first opened this review (`<reviewDir>/.owner.json`); null = never recorded. Owner / local only */
@@ -953,6 +954,8 @@ export interface PackageElement {
   };
   /** versioned file "Approve as final" (POST /api/project/final) would take: the chosen variant, a lone variant, the current post/video */
   approve?: string | null;
+  /** BL-139, covers with a final: another one chosen after it. The final stays until that one is approved; `file` = what to approve (null: archived) */
+  chosenAfter?: { variant: string; version: number; file: string | null } | null;
   /** the viewer of this element: the current version's file (open-review accepts it) and its registered review, if any */
   review?: { file: string; rid: string | null; state: Review["state"] | null } | null;
   /** BL-127: video only, with a final: whether the owner reopened it (its `status` stays `final`: the file is still valid) */
