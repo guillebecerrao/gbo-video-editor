@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Guillermo"
 padre: EP-007
-estado: propuesto
+estado: en-curso
 creado: 2026-12-19
 actualizado: 2026-12-19
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -14,7 +14,7 @@ riesgo: null          # bajo | medio | alto
 puntaje: null
 toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: []
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "pendiente", worktree: "../gbo-video-editor-bl123", rama: "feat/bl123-review-list"}
 lote: null
 trazabilidad: {objetivo: null, origen: "Guillermo vía sesión gbo-video, 2026-12-19: proyecto con 8 piezas", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -23,6 +23,8 @@ release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: propuesto, fecha: 2026-12-19T00:36}
+  - {estado: aprobado, fecha: 2026-12-19T00:57, por: "Guillermo"}
+  - {estado: en-curso, fecha: 2026-12-19T00:57}
 ---
 
 ## Problema / intención
@@ -52,3 +54,4 @@ Un proyecto real con 8 piezas (yt, 7 reels y portadas) atendido por una sola ses
 - `frameback watch --project <dir>`: un solo watch para todas las revisiones del proyecto, con cursor durable por revisión, para que un orquestador reparta a los agentes de pieza.
 - Aviso visible cuando un «Procesar» lleva más de N minutos sin que nadie lo tome.
 - 2026-12-19 — gbo-video confirmó que nunca usó `--tail`. El submit del reel-2 v02 (seq 13) no se perdió: llegó varios minutos tarde porque la sesión acumula notificaciones mientras trabaja. La causa está en una sola sesión atendiendo muchas piezas, no en el watch de Frameback. Eso refuerza el valor de la vista por pieza y del aviso de «Procesar» sin atender.
+- 2026-12-19 — Guillermo lo aprueba junto con BL-123, en la misma vista. Alcance ahora: estado por pieza y «Procesar sin atender». `watch --project` queda fuera salvo que salga simple.

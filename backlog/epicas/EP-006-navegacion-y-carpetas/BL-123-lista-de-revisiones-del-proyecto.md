@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Guillermo"
 padre: EP-006
-estado: propuesto
+estado: en-curso
 creado: 2026-12-19
 actualizado: 2026-12-19
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -14,7 +14,7 @@ riesgo: null          # bajo | medio | alto
 puntaje: null
 toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: []
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "pendiente", worktree: "../gbo-video-editor-bl123", rama: "feat/bl123-review-list"}
 lote: null
 trazabilidad: {objetivo: null, origen: "Guillermo vía sesión gbo-video, 2026-12-19: 8 piezas y 4 rondas de portadas en paralelo", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -23,6 +23,8 @@ release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: propuesto, fecha: 2026-12-19T00:54}
+  - {estado: aprobado, fecha: 2026-12-19T00:57, por: "Guillermo"}
+  - {estado: en-curso, fecha: 2026-12-19T00:57}
 ---
 
 ## Problema / intención
@@ -51,3 +53,13 @@ Con muchas piezas y versiones, Guillermo pierde la cuenta de qué versiones ya m
 4. Volver al listado: un «← Revisiones» visible, o un breadcrumb, también en el teléfono.
 
 Se relaciona con BL-122: la misma vista podría mostrar «Procesar sin atender» y quién atiende cada pieza. Conviene diseñarlas juntas.
+5. (Guillermo, 2026-12-19) Marcar las versiones aprobadas como final. Hoy un reel aprobado como final sigue apareciendo «en revisión» en la lista. La final sale del puntero (BL-107).
+
+## Criterios de aceptación
+- [ ] La lista por pieza muestra la versión vigente arriba y las anteriores plegadas debajo.
+- [ ] Cada versión dice si la abrió el dueño (`seenAt` por revisión, solo el dueño); las nunca abiertas se destacan.
+- [ ] Contadores por versión: total, resueltos y «requieren tu acción» (verificar lo aplicado, responder ask/needs_info, Procesar pendiente).
+- [ ] La versión aprobada como final se marca «Final ✓», nunca «en revisión»; la pieza muestra que está terminada.
+- [ ] Desde un video abierto de la lista hay un «← Revisiones» visible, en el escritorio y en el teléfono.
+- [ ] BL-122 en la misma vista: quién atiende cada pieza (presencia) y «Procesar sin atender» con su antigüedad.
+- [ ] Fluida con 8 piezas y muchas versiones; typecheck, tests, build, smoke y un check en Playwright en verde.
