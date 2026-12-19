@@ -148,3 +148,7 @@ aún (ver Conexiones). 4, sí: Instagram, TikTok y YouTube primero; X y LinkedIn
 - 2026-12-19 — creada a pedido de Guillermo. Pidió diseñar primero, opcional, sin nada suyo en el código y con un solo
   proveedor construido (Zernio). EP-007 dejaba fuera publicar en redes; esta épica lo retoma.
 - 2026-12-19 — Guillermo aprobó todas las recomendaciones. Se agregan las conexiones con nombre.
+- 2026-12-19 — Guillermo: al publicar basta con un OK en la interfaz, también desde el Mac; no se pide Touch ID ni otra
+  confirmación especial («son solo redes sociales»). Se mantienen las buenas prácticas: publicar no existe por MCP ni por
+  CLI, la clave vive en un archivo 0600 y nunca llega al navegador. Límite aceptado y escrito en SECURITY: un programa que
+  corra en el Mac con su usuario podría publicar o leer la clave. Aceptó también las otras tres recomendaciones.

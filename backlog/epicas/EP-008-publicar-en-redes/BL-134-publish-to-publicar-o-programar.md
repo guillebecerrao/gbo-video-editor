@@ -35,6 +35,7 @@ La pantalla, en escritorio y teléfono. Diseño: EP-008 (EPICA.md).
 
 - [ ] «Publish to…» aparece solo al dueño, en una final y con una conexión configurada.
 - [ ] Se eligen cuentas, texto por red, opciones, y ahora o fecha con zona horaria visible.
+- [ ] Se publica con un solo OK sobre el resumen, sin Touch ID ni contraseña.
 - [ ] El resumen muestra video, conexión, cuentas y hora, y avisa que el video queda en una URL pública y que puede no poder borrarse.
 - [ ] Estado por red con enlace o motivo, y reintento solo de la red que falló.
 - [ ] La pieza muestra qué versión está publicada y dónde, también tras reabrir la final.
