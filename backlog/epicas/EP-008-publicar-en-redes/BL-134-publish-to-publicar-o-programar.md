@@ -5,7 +5,7 @@ tipo: historia
 via: apuesta
 acepta: "Guillermo"
 padre: EP-008
-estado: en-curso
+estado: en-revision
 creado: 2026-12-19
 actualizado: 2026-12-19
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -24,6 +24,7 @@ resultado: {senal: "Guillermo publica una final sin salir de Frameback", revisar
 historial:
   - {estado: aprobado, fecha: 2026-12-19T17:54}
   - {estado: en-curso, fecha: 2026-12-19T20:16}
+  - {estado: en-revision, fecha: 2026-12-19T20:37}
 ---
 
 ## Problema / intención
@@ -55,3 +56,5 @@ Métricas, cola de horarios, varias piezas a la vez.
 ## Registro
 
 - 2026-12-19 — creado (EP-008, aprobado por Guillermo, 2026-12-19).
+- 2026-12-19 — construido (4a080c3) con el adaptador falso: 2139 tests pasados, 0 fallos. Capturas miradas. En verificación independiente.
+- 2026-12-19 — orquestador: si el texto aún no está aprobado como final, el resumen también debe avisarlo, no solo el primer paso. Se agrega tras la verificación.
