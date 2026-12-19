@@ -48,6 +48,8 @@ versioning follows [SemVer](https://semver.org/).
   with the comments half open or the phone sideways) and the controls stay clear. When there is no room, the lanes scroll
   inside themselves under the mini-map, then the notices scroll and the half-open panel gets shorter (BL-126, BL-120).
 
+  When a refresh fails, the page keeps asking while it is behind (every 30 s at most), and at once when you come back to
+  the tab or the network returns.
 - A version approved as final showed "In review" in the Review list (and "Reviewing" in its top bar). The list read the
   review state, which approving never changes; it now reads the final pointer and shows "Final ✓", also for a version
   approved without a review, and the piece reads as done.

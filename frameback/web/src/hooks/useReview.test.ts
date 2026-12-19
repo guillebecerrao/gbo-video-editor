@@ -84,6 +84,7 @@ beforeEach(async () => {
   pending = [];
   sent = [];
   vi.stubGlobal("window", new EventTarget());
+  vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }));
   vi.stubGlobal("EventSource", class { constructor() { source = this as never; } close() {} });
   vi.stubGlobal("fetch", (url: string, init: { method: string; body?: string }) => {
     const r = respond(url, init.method, init.body);
@@ -242,16 +243,102 @@ describe("useReview: a dropped or failed answer does not leave the screen behind
     expect(sent).toEqual(["GET /api/reviews/r/comments"]);
   });
 
-  it("a failed refetch is retried, at most three times, and again when the stream reconnects", async () => {
-    seq++; comments = [{ id: "c-1", body: "one", updatedAt: T(6), human: { status: "open" } }];
+  /** a comment of the agent whose refetch fails, like every later one until `ms` have passed */
+  async function outage(ms: number): Promise<void> {
+    seq++; comments = [{ id: "c-1", body: "missed", updatedAt: T(6), human: { status: "open" } }];
     event("comment.created");
     sent = [];
-    for (let i = 0; i < 10; i++) { await tick(1000); while (pending.length) await pending.shift()!.fail(); }
-    expect(sent).toHaveLength(4);
-    source.onopen();
-    await settle();
-    expect(bodies()).toEqual(["one"]);
-    expect(sent).toHaveLength(5);
+    for (let t = 0; t < ms; t += 100) { await tick(100); while (pending.length) await pending.shift()!.fail(); }
+    expect(bodies()).toEqual([]);
+  }
+
+  it("the GETs fail for minutes with the stream up: retries slow down to one every 30 s, and the comment comes without a new event", async () => {
+    await outage(5 * 60_000);
+    expect(sent.length).toBeGreaterThan(8); // 1 + 3 quick + 5, 10, 20 s + one every 30 s
+    expect(sent.length).toBeLessThanOrEqual(16);
+    await tick(30_000);
+    await listReq().answer();
+    expect(bodies()).toEqual(["missed"]);
+    sent = [];
+    await tick(10 * 60_000);
+    expect(sent).toEqual([]); // caught up: nothing more is asked for
+  });
+
+  it("the same for the bundle", async () => {
+    seq++; review = { ...review, state: "submitted", updatedAt: T(6) };
+    event("review.submitted");
+    for (let i = 0; i < 600; i++) { await tick(100); while (pending.length) await pending.shift()!.fail(); }
+    expect(ready().review.state).toBe("reviewing");
+    await tick(30_000);
+    await bundleReq().answer();
+    expect(ready().review.state).toBe("submitted");
+  });
+
+  it.each([
+    ["the page becomes visible", () => document.dispatchEvent(new Event("visibilitychange"))],
+    ["the browser is back online", () => window.dispatchEvent(new Event("online"))],
+    ["the stream reconnects", () => source.onopen()],
+  ])("%s: it asks at once, and only when it is behind", async (_name, back) => {
+    back();
+    await tick(1000);
+    expect(pending).toEqual([]);
+    await outage(60_000);
+    back(); back();
+    await tick(1);
+    expect(pending).toHaveLength(1);
+    back(); // one is on its way already
+    await tick(1);
+    expect(pending).toHaveLength(1);
+    await listReq().answer();
+    expect(bodies()).toEqual(["missed"]);
+  });
+
+  it("a hidden page does not count as back; a request lost while away does not block the next one", async () => {
+    seq++; comments = [{ id: "c-1", body: "missed", updatedAt: T(6), human: { status: "open" } }];
+    event("comment.created");
+    await tick(80);
+    expect(pending).toHaveLength(1); // never answers
+    await tick(60_000);
+    Object.assign(document, { visibilityState: "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await tick(1);
+    expect(pending).toHaveLength(1);
+    Object.assign(document, { visibilityState: "visible" });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await tick(1);
+    await pending.pop()!.answer();
+    expect(bodies()).toEqual(["missed"]);
+  });
+
+  it("the bundle brings what was missing: the slow retry of the list asks for nothing", async () => {
+    await outage(20_000);
+    seq++; event("review.state");
+    await tick(80);
+    await bundleReq().answer();
+    expect(bodies()).toEqual(["missed"]);
+    sent = [];
+    await tick(120_000);
+    expect(sent).toEqual([]);
+  });
+
+  it("leaving the review while behind leaves no timer and no request, also with one in flight", async () => {
+    await outage(20_000);
+    cell.cleanup!();
+    expect(vi.getTimerCount()).toBe(0);
+    sent = [];
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("online"));
+    await tick(120_000);
+    expect(sent).toEqual([]);
+
+    store = useReview("r");
+    await bundleReq().answer();
+    seq++; event("comment.created");
+    await tick(80);
+    const late = listReq();
+    cell.cleanup!();
+    await late.fail();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("a log that went back (recreated review) ends in the server's state, not in a loop", async () => {

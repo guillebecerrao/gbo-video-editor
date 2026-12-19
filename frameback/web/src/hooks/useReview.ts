@@ -24,6 +24,7 @@ const REFRESH_DEBOUNCE_MS = 80;
 /** Keep the script object stable across bundle refreshes, so the script pane keeps its view and scroll. */
 const sameJson = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 const VIDEO_CHECK_MS = 10_000;
+const LOST_REQUEST_MS = 10_000;
 
 type Ready = Extract<ReviewData, { status: "ready" }>;
 
@@ -56,30 +57,36 @@ export function useReview(rid: string): ReviewApi {
       (commentsGate.judge(seq, request) === "take" ? { ...d, comments } : d);
 
     /**
-     * Debounced refetch. When the screen is still behind after an answer (dropped, failed or short of an event) and no
-     * newer request is on its way, it asks again: three times at most, with growing delays.
+     * Debounced refetch. While the screen is behind after an answer (dropped, failed or short of an event) and no newer
+     * request is on its way, it asks again: quickly at first, then every 30 s at most, until it has caught up.
      */
     const fetcher = (gate: SeqGate, load: (request: number) => Promise<void>) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       let latest = 0;
-      let busy = false; // the latest request has not answered
-      const schedule = (delay = REFRESH_DEBOUNCE_MS) => {
+      let busySince: number | null = null; // the latest request has not answered
+      const schedule = (delay = REFRESH_DEBOUNCE_MS, onlyIfBehind = false) => {
         clearTimeout(timer);
         timer = setTimeout(async () => {
           timer = undefined;
+          if (onlyIfBehind && !gate.behind) return; // the other endpoint brought it meanwhile
           const request = latest = ++requests;
-          busy = true;
+          busySince = Date.now();
           const failed = await load(request).then(() => false, () => true);
-          if (request === latest) busy = false;
-          catchUp(failed && request === latest);
+          if (request === latest) busySince = null;
+          catchUp(failed);
         }, delay);
       };
-      const catchUp = (force = false) => {
-        if (cancelled || timer !== undefined || busy || !(force || gate.behind)) return;
-        const n = gate.nextTry(requests + 1);
-        if (n !== null) schedule(REFRESH_DEBOUNCE_MS * 2 ** n);
+      const catchUp = (failed = false) => {
+        if (cancelled || timer !== undefined || busySince !== null || !gate.behind) return;
+        schedule(gate.nextRetry(requests + 1, failed), true);
       };
-      return { schedule, catchUp, stop: () => clearTimeout(timer) };
+      /** The page or the network is back: do not sit out a slow wait, nor a request lost while it was away. */
+      const wake = () => {
+        if (cancelled || !gate.behind || (busySince !== null && Date.now() - busySince < LOST_REQUEST_MS)) return;
+        gate.allowRetries();
+        schedule(0, true);
+      };
+      return { schedule, catchUp, wake, stop: () => clearTimeout(timer) };
     };
 
     const commentsFetch = fetcher(commentsGate, async (request) => {
@@ -110,6 +117,14 @@ export function useReview(rid: string): ReviewApi {
       commentsFetch.catchUp();
     });
 
+    const wake = () => {
+      if (document.visibilityState === "hidden") return;
+      commentsFetch.wake();
+      bundleFetch.wake();
+    };
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("online", wake);
+
     live.current = {
       applyComment: (c) => {
         if (!now) return;
@@ -136,12 +151,7 @@ export function useReview(rid: string): ReviewApi {
         stopStream = openEventStream(rid, bundle.lastSeq, {
           onConnection: (on) => {
             if (now) put({ ...now, live: on });
-            if (!on) return;
-            // back online: what failed meanwhile is asked for again (the stream replays the events it missed)
-            for (const [gate, fetch] of [[commentsGate, commentsFetch], [bundleGate, bundleFetch]] as const) {
-              gate.allowRetries();
-              fetch.catchUp();
-            }
+            if (on) wake(); // what failed meanwhile (the stream itself replays the events it missed)
           },
           onEvent: (e) => {
             // BL-127: approved, reopened or kept elsewhere: the project frame re-reads its facts
@@ -174,6 +184,8 @@ export function useReview(rid: string): ReviewApi {
     return () => {
       clearInterval(videoTimer);
       window.removeEventListener("focus", checkVideo);
+      document.removeEventListener("visibilitychange", wake);
+      window.removeEventListener("online", wake);
       cancelled = true;
       live.current = null;
       commentsFetch.stop();
