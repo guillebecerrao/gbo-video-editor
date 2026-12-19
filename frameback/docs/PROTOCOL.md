@@ -1741,6 +1741,8 @@ lock. A record that cannot be read stops new publications (409 `unreadable_recor
 - One network failing does not touch the others. A retry asks for the status first.
 - What decides a send (the network is still `failed`, duplicates, final, date, connection) is checked again under the project
   lock just before committing it: of two retries of one network, whatever their dates, one goes out.
+- Answers of the provider are applied network by network, to the send they were asked about. "It went out" or "it is scheduled"
+  is never dropped because the record changed meanwhile; an old "it did not" never undoes something learnt later.
 
 **"I looked, it did not go out."** `POST /api/project/publish/close {path, id, account, confirm: true}` lets the owner settle one
 network in `checking` (a target with `canClose: true`). The provider is asked first, and its answer wins. Otherwise the network

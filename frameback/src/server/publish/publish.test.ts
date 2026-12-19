@@ -1083,6 +1083,102 @@ describe("what changes while something slow is awaited (BL-138)", () => {
       expect(fake.count("retry")).toBe(0);
     });
 
+  /** IG in doubt and TT on its way, in one publication; `say` is what the provider answers from now on. */
+  async function doubt() {
+    const sent: string[] = [];
+    const say = (...t: [string, ProviderResult["targets"][number]["state"]][]) => {
+      fake.status = async () => ({ ref: "r1", targets: t.map(([account, state]) => ({ account, state })) });
+    };
+    fake.publish = async () => (sent.push("publish"), { ref: "r1", targets: [{ account: "a-tt", state: "publishing" }] });
+    fake.retry = async () => (sent.push("retry"), { ref: "r1", targets: [{ account: "a-ig", state: "publishing" }] });
+    const { id } = await settledPublication((await publish({ targets: [IG, TT] })).json.id);
+    sent.length = 0;
+    const close = () => act("close", id, { confirm: true });
+    return { id, sent, say, close };
+  }
+  /** Asks the provider now with `fn` and holds its answer until `release`, which waits for `fn` to end. */
+  async function held(fn: () => Promise<Reply>) {
+    const p = pause("status", true);
+    const r = fn();
+    await p.at;
+    return () => (p.release(), r);
+  }
+  const ask = () => call("POST", "/api/project/publish/refresh", { path: PROJECT });
+  const ig = async (id: string) => (await list()).publications.find((p) => p.id === id)!.targets[0]!;
+
+  for (const servers of [1, 2])
+    for (const [kind, extra] of [["in place", () => ({})], ["new date", () => ({ when: hour(9) })]] as const)
+      for (const [what, stale] of [["says it is not there", [["a-ig", "failed"], ["a-tt", "publishing"]]], ["only knows about another network", [["a-tt", "published"]]]] as const)
+        it(`a retry (${kind}) that is told it went out believes it, though a refresh that ${what} was saved first (${servers} server)`, async () => {
+          const { id, sent, say, close } = await doubt();
+          say(["a-ig", "failed"]);
+          expect((await close()).json.targets[0].state).toBe("failed");
+          clock += 61_000;
+          const first = s;
+          say(...(stale as unknown as Parameters<typeof say>));
+          const refreshed = await held(ask);
+          if (servers === 2) await start();
+          try {
+            say(["a-ig", "published"], ["a-tt", "published"]);
+            const retried = await held(() => act("retry", id, extra()));
+            await refreshed();
+            expect((await ig(id)).state).toBe("failed");
+            const r = await retried();
+            expect([r.status, r.json.targets[0].state, r.json.targets[0].canRetry]).toEqual([200, "published", false]);
+            expect(sent).toEqual([]);
+          } finally {
+            if (servers === 2) await first.close();
+          }
+        });
+
+  it("closing one that went out shows it, though another network changed meanwhile", async () => {
+    const { id, say, close } = await doubt();
+    say(["a-ig", "published"], ["a-tt", "publishing"]);
+    const closed = await held(close);
+    say(["a-tt", "published"]);
+    await ask();
+    expect((await closed()).json.targets).toMatchObject([{ state: "published", closedByOwner: null }, { state: "published" }]);
+  });
+
+  it("an old 'failed', 'not there' or 'on its way' does not undo what was learnt later", async () => {
+    const { id, say } = await doubt();
+    say(["a-ig", "failed"]);
+    await ask();
+    clock += 61_000;
+    const no = await held(ask);
+    say(["a-ig", "publishing"]);
+    const going = await held(ask);
+    say(["a-ig", "published"]);
+    await ask();
+    await no();
+    await going();
+    expect((await ig(id)).state).toBe("published");
+  });
+
+  for (const old of ["published", "failed"] as const)
+    it(`an answer about the previous send ('${old}') is not taken for the new one, and a retry based on it is refused`, async () => {
+      const { id, sent, say } = await doubt();
+      say(["a-ig", "failed"]);
+      await ask();
+      clock += 61_000;
+      await ask();
+      expect((await ig(id)).state).toBe("failed");
+      say(["a-ig", old]);
+      const stale = await held(ask);
+      const staleRetry = await held(() => act("retry", id));
+      say(["a-ig", "failed"]);
+      fake.retry = async () => { sent.push("retry"); throw new Error("cut"); };
+      expect((await act("retry", id)).json.targets[0].state).toBe("checking");
+      await stale();
+      expect((await ig(id)).state).toBe("checking");
+      await ask();
+      clock += 61_000;
+      await ask();
+      expect((await ig(id)).state).toBe("failed"); // the second send, for certain
+      expect((await staleRetry()).json.code).toBe("not_failed");
+      expect(sent).toEqual(["retry"]);
+    });
+
   it("an answer to a cancel older than a retry does not bring the old failure back", async () => {
     const id = await failedIG([YT]);
     const p = pause("cancel", true);

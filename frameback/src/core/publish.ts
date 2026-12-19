@@ -239,6 +239,8 @@ export const Publication = z.object({
     /** visible name of the account when it was published */
     accountName: z.string(),
     state: z.enum(TARGET_STATES),
+    /** times it was sent from this record: tells an answer about an earlier send from one about the last */
+    sends: z.number().int().min(1).default(1),
     url: z.string().nullable(),
     error: TargetError.extend({ code: z.enum([...TARGET_ERRORS, "closed_by_owner"]) }).nullable(),
     /** the owner looked at the network and said it had not gone out; kept even if the provider says otherwise later */
@@ -249,7 +251,7 @@ export type Publication = z.infer<typeof Publication>;
 export type PublicationTarget = Publication["targets"][number];
 
 export interface PublicationView extends Omit<Publication, "targets" | "sender" | "idempotencyKey" | "requestId" | "rev" | "missingSince"> {
-  targets: (Omit<PublicationTarget, "state"> & { state: TargetState | "sending"; canRetry: boolean; /** in doubt, and nobody can be sending it: the owner may say it did not go out */ canClose: boolean })[];
+  targets: (Omit<PublicationTarget, "state" | "sends"> & { state: TargetState | "sending"; canRetry: boolean; /** in doubt, and nobody can be sending it: the owner may say it did not go out */ canClose: boolean })[];
   canCancel: boolean;
   /** the connection is gone, was made again with another key, cannot be read or has no adapter: what is in progress cannot be checked */
   connectionMissing: boolean;
