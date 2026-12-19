@@ -65,6 +65,7 @@ import {
   type DiscoveredProject,
   type FinalPointer,
   type FinalReopenResponse,
+  type ScheduledOfPiece,
   type FinalState,
 } from "../core/index.js";
 import { newestVersion, readFinalState, reviewDirOf } from "./final-state.js";
@@ -676,6 +677,8 @@ export interface FinalRoutesOptions extends FinalOptions {
   afterApprove?: (info: { abs: string; dp: DiscoveredProject; piece: string; artifact: string; from: string }) => Promise<void>;
   /** BL-127: the review of this video (absolute) is `reviewing` again (a cover change queued meanwhile is applied, BL-105) */
   afterReopen?: (videoAbs: string) => Promise<void>;
+  /** BL-138: what the piece has scheduled on social networks, told when its final is reopened. Never throws */
+  scheduledOf?: (project: { abs: string; dp: DiscoveredProject }, piece: string) => Promise<ScheduledOfPiece>;
 }
 
 const Body = z.object({
@@ -735,7 +738,7 @@ export function mountFinalRoutes(app: Express, opts: FinalRoutesOptions): void {
         if (!found) return;
         const out = await (action === "reopen" ? reopenFinal : keepFinal)(found.abs, found.dp, { file: body.data.file, principal });
         if (out.changed) await opts.afterReopen?.(path.join(found.abs, ...out.final.source.split("/"))).catch(() => undefined);
-        res.json(out);
+        res.json(action === "reopen" && opts.scheduledOf ? { ...out, scheduled: await opts.scheduledOf(found, out.piece) } : out);
       })().catch((e) => fail(e, res, next));
     });
   }

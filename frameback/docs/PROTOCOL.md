@@ -1671,7 +1671,7 @@ fake provider for tests and demos (`FRAMEBACK_FAKE_PROVIDER=1`; it publishes not
 **Connections.** A connection = a name (`^[a-z0-9][a-z0-9-]{0,39}$`), a provider and its key; several may use one provider.
 `frameback publish connect <provider> --name <connection> [--replace] | list [--json] | disconnect <connection>` edits
 `$FRAMEBACK_HOME/publish.json` (0600). The key is typed without echo or read from stdin. Also
-`FRAMEBACK_PUBLISH_CONNECTION_<NAME>=<provider>:<key>` (`MY_BRAND` → `my-brand`), which wins over a saved one. No route
+`FRAMEBACK_PUBLISH_CONNECTION_<NAME>=<provider>:<key>` (`MY_BRAND` → `my-brand`), which wins over a saved one; two variables that give one name are an error. No route
 creates a connection or answers a key.
 
 Each connection has a random `id` (`con-` + 24 hex), not derived from the key; records and settings keep it as `connectionId`.
@@ -1690,11 +1690,11 @@ gives new ids. So that folder must be writable and kept.
 | `GET /api/publish/accounts?connection=` | `{profiles, accounts: [{id, network, name, profile, status: connected\|reconnect}]}`; asks the provider |
 | `GET /api/project/publish?path=[&piece=]` | `{settings, publications, unreadable, refreshAfter}` from the disk. No network |
 | `PUT /api/project/publish/settings {path, connection, profile, accounts, confirmChange?}` | what the project remembers; another connection or profile than the saved one → 409 `confirm_change` unless confirmed |
-| `POST /api/project/publish/validate {path, piece, connection, cover, when, targets: [{account, text, title?, options}]}` | `{ok, problems: [{account, code, message, blocking}], video: {file, from, sha256, …}, cover, accounts, publicUpload, when}`; sends nothing |
-| `POST /api/project/publish` the same plus `{sha256, requestId, confirm: true}` | 202 and the publication; the upload goes on in the background. The same `requestId` again → 200 and the same publication; with anything else changed, cover included, 409 `request_reused` |
+| `POST /api/project/publish/validate {path, piece, connection, cover, when, targets: [{account, text, title?, options}]}` | `{ok, problems: [{account, code, message, blocking}], duplicates, video: {file, from, sha256, …}, cover, accounts, publicUpload, when}`; sends nothing |
+| `POST /api/project/publish` the same plus `{sha256, requestId, confirm: true, allowDuplicates?}` | 202 and the publication; the upload goes on in the background. The same `requestId` again → 200 and the same publication; with anything else changed, cover included, 409 `request_reused` |
 | `POST /api/project/publish/refresh {path}` | asks the provider about what is in progress; the same answer as the `GET` |
-| `POST /api/project/publish/cancel {path, id}` | cancels what is still scheduled (409 `not_supported` when the provider cannot) |
-| `POST /api/project/publish/retry {path, id, account, when?}` | sends again that failed network only: in place, or as a new publication (`retryOf`) when the provider cannot or the date is another. Without `when` it keeps the original date; if that has passed, 409 `choose_date`: send null (now) or a new date |
+| `POST /api/project/publish/cancel {path, id}` | cancels what is still scheduled (409 `not_supported` when the provider cannot; `not_scheduled`; `still_sending` with `retryAfter` seconds while a server is, or may be, sending part of it) |
+| `POST /api/project/publish/retry {path, id, account, when?, allowDuplicates?}` | sends again that failed network only: in place, or as a new publication (`retryOf`) when the provider cannot or the date is another. Without `when` it keeps the original date; if that has passed, 409 `choose_date`: send null (now) or a new date |
 
 - `when`: ISO date with offset, or null = now. The provider does the scheduling, so this computer may be off by then.
 - `cover`: `{kind: "image", artifact, sha256}` (the approved final of that artifact), `{kind: "frame", at}` (seconds) or null.
@@ -1719,7 +1719,7 @@ lock. A record that cannot be read stops new publications (409 `unreadable_recor
 | `sending` | being uploaded now by the server that answers (on disk, and for another server, it is `checking`) |
 | `checking` | the intent was saved and the result is not known: it may be published |
 | `scheduled`, `publishing`, `published`, `cancelled` | as the provider says |
-| `failed` | certain, with `error.code`: `rejected`, `reconnect`, `not_sent`, `file_changed` |
+| `failed` | certain, with `error.code`: `rejected`, `reconnect`, `not_sent`, `file_changed`; or the owner's word: `closed_by_owner` |
 
 **Never twice by mistake.**
 - The record, with its idempotency key, is on disk before the provider is called, and `publish` is called once per record.
@@ -1727,14 +1727,35 @@ lock. A record that cannot be read stops new publications (409 `unreadable_recor
   on its own. "It is not here" is believed the second time, at least 60 s after the first; then it is `failed` / `not_sent`
   and the person may retry. A provider that cannot be asked by key leaves it in `checking`, with `unverifiable: true`.
 - The record names the server process that sends it (a random id; a PID repeats between containers). Another server cannot know
-  whether that one died, so it does not conclude `not_sent` nor offer a retry until the upload deadline has passed.
-- `failed` is written only when the provider says so or the adapter is certain. A file that changed during the upload stays in
+  whether that one died, so it does not conclude `not_sent` nor offer a retry until the deadline has passed (an hour for an upload, 30 s for a retry
+  in place, plus a minute).
+- `failed` is written only when the provider says so, the adapter is certain or the owner closes it. A file that changed during the upload stays in
   `checking` unless the adapter is certain it stopped in time. A refused retry says nothing about the other networks, and
   after a retry or a cancel a "failed" or "cancelled" about something in doubt is confirmed like "it is not here".
 - `validate` warns (`other_version_in_progress`) when another version of the piece is scheduled, on its way or in doubt on
   the same account, and (`earlier_version`) when one is already published there.
-- The same bytes are refused for an account where they are, or may be, published or scheduled (409 `already_published`).
+- The same bytes are refused for an account where they are, or may be, published, scheduled or in doubt: 409 `already_published`
+  with `duplicates: [{account, publication, accountName, connection, state, when, url, certain}]`. `validate` answers the same
+  list (and a `duplicate` warning; `ok` stays true). `certain: false` = it may be another account: ids belong to a connection
+  and visible names change or repeat, so the same network under another connection, or the same name, counts.
+- **Publishing it again on purpose** needs, apart from `confirm`, `allowDuplicates: [{account, publication}]` naming each
+  duplicate the person was shown and accepted. A second click cannot use it by accident: the publication the first one
+  made is not in its list. The record keeps the list, and a retry of that network inherits it.
 - One network failing does not touch the others. A retry asks for the status first.
+- What decides a send (the network is still `failed`, duplicates, final, date, connection) is checked again under the project
+  lock just before committing it: of two retries of one network, whatever their dates, one goes out.
+- Answers of the provider are applied network by network, to the send they were asked about. "It went out" or "it is scheduled"
+  is never dropped because the record changed meanwhile; an old "it did not" never undoes something learnt later.
+
+**"I looked, it did not go out."** `POST /api/project/publish/close {path, id, account, confirm: true}` lets the owner settle one
+network in `checking` (a target with `canClose: true`). The provider is asked first, and its answer wins. Otherwise the network
+becomes `failed` / `closed_by_owner`, with `closedByOwner: {at, by}`, and may be retried. 409 `still_sending` (with
+`retryAfter`) while a server may be sending it; 409 `not_in_doubt`. Where the provider can be asked, `refresh` keeps
+asking: if it did go out, the network becomes `published` (no retry) and `closedByOwner` stays as history.
+
+**Reopening a final** (§9.9.1) cancels nothing. The answer carries `scheduled: {publications, complete}`: the publications of that
+piece with something scheduled, or dated and in doubt, so the page can offer to cancel them. `complete: false` = some record
+could not be read: there may be more. It comes from the records alone; when the connections cannot be read, `canCancel` is false.
 
 **Status by polling.** No webhooks and no timers: ask `refresh` every `refreshAfter` seconds while a page is open (null = nothing
 in progress). A date far away is asked about every 10 minutes at most.

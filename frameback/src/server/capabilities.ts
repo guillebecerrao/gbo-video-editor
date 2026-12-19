@@ -72,7 +72,7 @@ const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
   [["GET"], /^\/api\/publish(\/accounts)?\/?$/, "publish.social"],
   [["GET", "POST"], /^\/api\/project\/publish\/?$/, "publish.social"],
   [["PUT"], /^\/api\/project\/publish\/settings\/?$/, "publish.social"],
-  [["POST"], /^\/api\/project\/publish\/(validate|refresh|cancel|retry)\/?$/, "publish.social"],
+  [["POST"], /^\/api\/project\/publish\/(validate|refresh|cancel|retry|close)\/?$/, "publish.social"],
   // adopt the template (N10/N11): plan for owner and local, apply/undo local only
   [["POST"], /^\/api\/project\/adopt\/plan\/?$/, "adopt.plan"],
   [["POST"], /^\/api\/project\/adopt\/apply\/?$/, "adopt.apply"],

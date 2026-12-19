@@ -80,7 +80,7 @@ allowlist and scope when it carries only a reviewer key.
 | `GET /api/reviews/:rid/post-text`, `POST /api/reviews/:rid/post-text` (BL-137: edit the post text, PROTOCOL §10.12) | `post.edit` (not in the reviewer allowlist) | yes | yes | no |
 | `POST /api/project/final`, `POST /api/project/final/reopen`, `POST /api/project/final/keep` | `final.approve` | yes | yes | no |
 | `GET /api/project/package`, `GET /media/project/package` (zip of `final/<piece>/`, sanitized names, no symlinks) | `publish.package` | yes | yes | no |
-| `GET /api/publish`, `GET /api/publish/accounts`, `GET/POST /api/project/publish`, `PUT /api/project/publish/settings`, `POST /api/project/publish/{validate,refresh,cancel,retry}` | `publish.social` | yes | yes | no |
+| `GET /api/publish`, `GET /api/publish/accounts`, `GET/POST /api/project/publish`, `PUT /api/project/publish/settings`, `POST /api/project/publish/{validate,refresh,cancel,retry,close}` | `publish.social` | yes | yes | no |
 | `POST /api/project/context` (notes, links) | `context.write` | yes | yes | no |
 | `POST /api/project/requests` / `GET /api/project/requests` | `request.create` / `projects.read` | yes | yes | no |
 | `POST /api/project/adopt/plan` | `adopt.plan` | yes | yes | no |
@@ -152,15 +152,18 @@ Limits you should know:
 
 - **A local process counts as you.** Any program running on this computer, an AI agent included, can call `127.0.0.1` and is the
   trusted local client. Once a connection exists it could therefore publish, as it can already approve a final. Frameback asks
-  for an explicit `confirm` and tells agents not to do it, but neither is a barrier. If you do not trust what runs on this
-  computer, do not add a connection.
+  for an explicit `confirm` and tells agents not to do it, but neither is a barrier: one OK in the page is enough, and there is
+  no system confirmation. A process of your user can also read the key from its file, or from the server's environment. This is
+  an accepted limit (decided by the product owner, 2026-12-19). If you do not trust what runs on this computer, do not add a
+  connection.
 - **A stolen paired device or owner link can publish** until it is revoked or expires, with the connections that already exist.
 - **Someone who can write in the project** can edit its records: hide that something was published, or choose another of your
   connections. The confirmation always names the connection and the accounts: read it.
 - **A copied project** carries its publication records (account names, texts, links), but never a key. The check against
   publishing twice looks at one project: the same video in two projects can be published twice.
 - **In doubt, it waits.** When it cannot be known whether something went out (a cut answer, another server on the same folder,
-  a replaced key), the network stays in `checking` with no retry: look at the provider.
+  a replaced key), the network stays in `checking` with no retry. Only the owner can say "I looked, it did not go out", and the
+  record keeps that it was their decision. If they are wrong, a retry publishes it twice.
 - **What left is not under Frameback's control.** A provider may keep the file at a public address, and many posts can only be
   deleted in the network's own app. Disconnecting does not cancel what is already scheduled.
 

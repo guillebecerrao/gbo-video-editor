@@ -804,6 +804,447 @@ describe("connections of a project", () => {
   });
 });
 
+describe("the same file again (BL-138)", () => {
+  const OTHER = "other-key-0123456789";
+  const validate = async (extra = {}) => (await call("POST", "/api/project/publish/validate", draft(extra))).json;
+  /** `brand` made again with a key that gives the same accounts, with other ids and the names `rename` says. */
+  async function reconnected(rename = (n: string) => n) {
+    const keyed = new KeyedProvider();
+    const other = keyed.of(OTHER);
+    other.listAccounts = async () => {
+      const l = await new FakeProvider().listAccounts({ key: OTHER } as ProviderContext);
+      return { ...l, accounts: l.accounts.map((a) => ({ ...a, id: `n-${a.id}`, name: rename(a.name) })) };
+    };
+    await restart(keyed as PublishProvider);
+    const replace = async () => {
+      await new ConnectionStore(home).add({ name: "brand", provider: "fake", key: OTHER }, { replace: true });
+      expect((await settings({ confirmChange: true })).status).toBe(200);
+    };
+    return { mine: keyed.of(KEY), other, replace };
+  }
+
+  it("another connection with another id for the account: warned, and sent only if that duplicate is accepted", async () => {
+    const { mine, other, replace } = await reconnected((n) => n.toUpperCase());
+    const real = mine.publish.bind(mine);
+    mine.publish = async (c, p, key) => { await real(c, p, key); throw new Error("cut"); };
+    const lost = await settledPublication((await publish()).json.id);
+    await replace();
+    const targets = [{ ...IG, account: "n-a-ig" }];
+    const v = await validate({ targets });
+    expect(v).toMatchObject({ ok: true, duplicates: [{ account: "n-a-ig", publication: lost.id, accountName: "@brand.a", connection: "brand", state: "checking", certain: false }] });
+    expect(v.problems).toContainEqual(expect.objectContaining({ account: "n-a-ig", code: "duplicate", blocking: false }));
+    const r = await publish({ targets });
+    expect([r.status, r.json.code, r.json.duplicates]).toEqual([409, "already_published", v.duplicates]);
+    expect(other.count("publish")).toBe(0);
+    expect((await publish({ targets, allowDuplicates: [{ account: "n-a-ig", publication: lost.id }] })).status).toBe(202);
+  });
+
+  it("the visible name changed: the same network under another connection still asks; another network does not", async () => {
+    const { replace } = await reconnected(() => "@renamed");
+    const first = await settledPublication((await publish()).json.id);
+    await replace();
+    expect((await validate({ targets: [{ ...IG, account: "n-a-ig" }] })).duplicates).toMatchObject([{ publication: first.id }]);
+    expect((await validate({ targets: [{ ...TT, account: "n-a-tt" }] })).duplicates).toEqual([]);
+    expect((await publish({ targets: [{ ...TT, account: "n-a-tt" }] })).status).toBe(202);
+  });
+
+  it("another account of the same connection is not a duplicate", async () => {
+    await settledPublication((await publish()).json.id);
+    expect((await settings({ profile: "brand-b", confirmChange: true })).status).toBe(200);
+    expect((await validate({ targets: [{ ...IG, account: "b-ig" }] })).duplicates).toEqual([]);
+  });
+
+  it("on the same account: only naming the publication it repeats, and never twice by a second click", async () => {
+    const first = await settledPublication((await publish({ targets: [IG, TT] })).json.id);
+    await refresh();
+    const allow = (account: string, publication = first.id) => ({ account, publication });
+    for (const allowDuplicates of [undefined, [], [allow("a-tt")], [allow("a-ig", "pub-000000000000000000000000")]]) {
+      const r = await publish({ allowDuplicates });
+      expect(r.json).toMatchObject({ code: "already_published", duplicates: [{ account: "a-ig", publication: first.id, state: "published", certain: true, url: expect.stringMatching(/^https/) }] });
+    }
+    expect((await publish({ allowDuplicates: true })).status).toBe(400);
+    const body = request({ allowDuplicates: [allow("a-ig")] });
+    const rs = await Promise.all([body, body, { ...body, requestId: randomUUID() }].map((b) => call("POST", "/api/project/publish", b)));
+    const out = rs.filter((r) => r.status < 300);
+    expect(new Set(out.map((r) => r.json.id)).size).toBe(1);
+    await settledPublication(out[0]!.json.id);
+    expect(fake.count("publish")).toBe(2);
+    expect((await publish({ allowDuplicates: [allow("a-ig")] })).json.duplicates).toMatchObject([{ publication: out[0]!.json.id }]);
+  });
+
+  it("a confirmation already used without the duplicate is not taken for the second one", async () => {
+    const body = request();
+    const first = (await call("POST", "/api/project/publish", body)).json;
+    expect((await call("POST", "/api/project/publish", { ...body, allowDuplicates: [{ account: "a-ig", publication: first.id }] })).json.code).toBe("request_reused");
+  });
+
+  for (const inPlace of [true, false])
+    it(`the second one failed: its retry keeps what was accepted, nothing more (${inPlace ? "in place" : "new publication"})`, async () => {
+      if (!inPlace) await restart(without(fake, "retry"));
+      const first = await settledPublication((await publish()).json.id);
+      const second = await settledPublication((await publish({ targets: [{ ...IG, text: "#fail" }], allowDuplicates: [{ account: "a-ig", publication: first.id }] })).json.id);
+      const third = await settledPublication((await publish({ allowDuplicates: [{ account: "a-ig", publication: first.id }] })).json.id);
+      const retry = (extra = {}) => call("POST", "/api/project/publish/retry", { path: PROJECT, id: second.id, account: "a-ig", ...extra });
+      expect((await retry()).json).toMatchObject({ code: "already_published", duplicates: [{ publication: third.id }] });
+      expect((await retry({ allowDuplicates: [{ account: "a-ig", publication: third.id }] })).status).toBe(200);
+    });
+});
+
+describe("'I looked, it did not go out' (BL-138)", () => {
+  const act = (a: string, id: string, extra = {}, headers = {}) => call("POST", `/api/project/publish/${a}`, { path: PROJECT, id, account: "a-ig", ...extra }, headers);
+  const close = (id: string, headers = {}) => act("close", id, { confirm: true }, headers);
+  /** IG in doubt, with a provider that cannot say whether it arrived. */
+  async function inDoubt() {
+    await restart(without(fake, "find"));
+    const real = fake.publish.bind(fake);
+    fake.publish = async () => { throw new Error("cut"); };
+    const p = await settledPublication((await publish()).json.id);
+    fake.publish = real;
+    expect(p.targets[0]).toMatchObject({ state: "checking", canClose: true, canRetry: false, closedByOwner: null });
+    return p.id;
+  }
+
+  it("closes that network as the owner's decision, with who and when; then it may be sent again", async () => {
+    const id = await inDoubt();
+    expect((await act("close", id)).status).toBe(400); // without confirm
+    const r = await close(id);
+    expect(r.status).toBe(200);
+    expect(r.json.targets[0]).toMatchObject({ state: "failed", error: { code: "closed_by_owner" }, closedByOwner: { at: new Date(clock).toISOString(), by: "local" }, canClose: false, canRetry: true });
+    expect((await close(id)).json.code).toBe("not_in_doubt");
+    const again = await act("retry", id);
+    expect(again.json).toMatchObject({ retryOf: id });
+    expect((await act("retry", id)).json.code).toBe("already_published");
+  });
+
+  it("only that network, and only the ones in doubt", async () => {
+    fake.publish = async () => ({ ref: "r1", targets: [{ account: "a-yt", state: "published" }] });
+    const id = (await publish({ targets: [IG, TT, YT] })).json.id;
+    await settledPublication(id);
+    fake.status = async () => { throw new Error("down"); }; // the provider does not answer: the owner still may
+    expect(states((await close(id)).json)).toEqual({ "a-ig": "failed", "a-tt": "checking", "a-yt": "published" });
+    expect((await act("close", id, { account: "a-yt", confirm: true })).json.code).toBe("not_in_doubt");
+  });
+
+  it("the provider is asked first: if it did go out, there is nothing to close", async () => {
+    const real = fake.publish.bind(fake);
+    fake.publish = async (c, p, key) => { await real(c, p, key); throw new Error("cut"); };
+    const id = (await publish()).json.id;
+    await settledPublication(id);
+    expect((await close(id)).json.targets[0]).toMatchObject({ state: "published", closedByOwner: null });
+  });
+
+  it("the provider says later that it did go out: the record shows it and nothing more can be sent", async () => {
+    const answer = { found: null as ProviderResult | null };
+    fake.publish = async () => { throw new Error("cut"); };
+    fake.find = async () => answer.found;
+    const id = (await publish()).json.id;
+    await settledPublication(id);
+    expect((await close(id)).json.targets[0].state).toBe("failed");
+    expect((await list()).refreshAfter).toBe(600); // still asked about, without hurry
+    answer.found = { ref: "r9", targets: [{ account: "a-ig", state: "published", url: "https://example.com/p/9" }] };
+    clock += 601_000;
+    expect((await refresh()).publications[0].targets[0]).toMatchObject({ state: "published", url: "https://example.com/p/9", error: null, canRetry: false, closedByOwner: { by: "local" } });
+    expect((await act("retry", id)).json.code).toBe("not_failed");
+    expect((await publish()).json.code).toBe("already_published");
+  });
+
+  it("the provider confirms that it is not there: certain, and no longer asked", async () => {
+    fake.publish = async () => { throw new Error("cut"); };
+    const id = (await publish()).json.id;
+    await settledPublication(id);
+    await close(id);
+    clock += 61_000;
+    const l = await refresh();
+    expect(l.publications[0].targets[0]).toMatchObject({ state: "failed", error: { code: "not_sent" }, closedByOwner: { by: "local" } });
+    expect(l.refreshAfter).toBeNull();
+  });
+
+  it("not while some server may still be sending it", async () => {
+    fake.publish = () => new Promise(() => undefined);
+    const id = (await publish()).json.id;
+    expect((await close(id)).json.code).toBe("still_sending");
+    await restart();
+    expect((await list()).publications[0]!.targets[0]).toMatchObject({ state: "checking", canClose: false });
+    expect((await close(id)).json).toMatchObject({ code: "still_sending", retryAfter: expect.any(Number) });
+    clock += 62 * 60_000;
+    expect((await close(id)).json.targets[0].state).toBe("failed");
+  });
+});
+
+describe("what changes while something slow is awaited (BL-138)", () => {
+  type Op = "status" | "listAccounts" | "publish" | "retry" | "cancel";
+  /** The next call to `op` stops, before or after the provider did it, until `release`. */
+  function pause(op: Op, after = false) {
+    let release = () => {};
+    let reached = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const at = new Promise<void>((r) => (reached = r));
+    const target = fake as unknown as Record<Op, (...a: unknown[]) => Promise<unknown>>;
+    const real = target[op].bind(fake);
+    target[op] = async (...a) => {
+      target[op] = real;
+      const early = after ? await real(...a) : null;
+      reached();
+      await gate;
+      return after ? early : real(...a);
+    };
+    return { release, at };
+  }
+  const hour = (n: number) => new Date(clock + n * 3_600_000).toISOString();
+  const act = (a: string, id: string, extra = {}) => call("POST", `/api/project/publish/${a}`, { path: PROJECT, id, account: "a-ig", ...extra });
+  async function failedIG(others: object[] = []) {
+    const { id } = await settledPublication((await publish({ targets: [{ ...IG, text: "#fail" }, ...others], when: hour(5) })).json.id);
+    const real = fake.publish.bind(fake);
+    fake.publish = (c, p, key) => real(c, { ...p, targets: p.targets.map((t) => ({ ...t, text: "ok" })) }, key); // it fails only once
+    return id;
+  }
+
+  const kinds = { "in place": () => ({}), "new date": () => ({ when: hour(9) }), now: () => ({ when: null }) };
+  for (const [first, a] of Object.entries(kinds))
+    for (const [second, b] of Object.entries(kinds))
+      for (const op of ["status", "listAccounts", "publish", "retry"] as const) {
+        if (op === (first === "in place" ? "publish" : "retry") || (op === "listAccounts" && first === "in place")) continue; // it never calls it
+        it(`two retries of one network: '${first}' stopped in ${op}, then '${second}' → one goes out`, async () => {
+          const id = await failedIG();
+          const sent = () => fake.count("publish") - 1 + fake.count("retry");
+          const p = pause(op);
+          const one = act("retry", id, a());
+          await p.at;
+          const two = await act("retry", id, b());
+          p.release();
+          // (a retry that finds it already went out answers its state, 200, and sends nothing)
+          const codes = [(await one).status, two.status].sort();
+          expect(op === "status" ? codes[0] : codes).toEqual(op === "status" ? 200 : [200, 409]);
+          for (const r of (await list()).publications) await settledPublication(r.id);
+          expect(sent()).toBe(1);
+        });
+      }
+
+  it("closed by the owner, retried, and meanwhile the provider says it did go out: not sent", async () => {
+    let found: ProviderResult | null = null;
+    const real = fake.publish.bind(fake);
+    fake.publish = async () => { throw new Error("cut"); };
+    fake.find = async () => found;
+    const id = (await settledPublication((await publish()).json.id)).id;
+    expect((await act("close", id, { confirm: true })).status).toBe(200);
+    fake.publish = real;
+    const p = pause("listAccounts");
+    const retry = act("retry", id);
+    await p.at;
+    found = { ref: "r9", targets: [{ account: "a-ig", state: "published" }] };
+    clock += 601_000;
+    expect(states((await refresh()).publications[0])).toEqual({ "a-ig": "published" });
+    p.release();
+    expect((await retry).json.code).toBe("not_failed");
+    expect(fake.count("publish")).toBe(0);
+  });
+
+  it("the date passes, or the connection is replaced, while the accounts are read: not sent", async () => {
+    let p = pause("listAccounts");
+    const late = publish({ when: hour(1) });
+    await p.at;
+    clock += 2 * 3_600_000;
+    p.release();
+    expect((await late).json).toMatchObject({ code: "problems", problems: expect.arrayContaining([expect.objectContaining({ code: "past_date" })]) });
+
+    // after the first check of the date, with the connection
+    p = pause("listAccounts");
+    const other = publish();
+    await p.at;
+    await new ConnectionStore(home).add({ name: "brand", provider: "fake", key: "other-key-0123456789" }, { replace: true });
+    p.release();
+    expect((await other).json.code).toBe("no_connection");
+    expect(fake.count("publish")).toBe(0);
+  });
+
+  it("the date passes between the checks and the lock: not sent", async () => {
+    const real = fake.validate.bind(fake);
+    fake.validate = async (c, o) => { clock += 2 * 3_600_000; return real(c, o); };
+    expect((await publish({ when: hour(1) })).json).toMatchObject({ code: "problems", problems: [{ code: "past_date" }] });
+    expect(fake.count("publish")).toBe(0);
+  });
+
+  for (const [what, change, code] of [
+    ["the final is reopened", () => call("POST", "/api/project/final/reopen", { path: PROJECT, file: V01 }), "final_reopened"],
+    ["its date passes", async () => void (clock += 6 * 3_600_000), "choose_date"],
+    ["a record becomes unreadable", () => fs.writeFile(P(".frameback/publications/pub-bad.json"), "{"), "unreadable_record"],
+    ["the connection goes", () => new ConnectionStore(home).remove("brand"), "no_connection"],
+  ] as const)
+    it(`a retry in place, and ${what} just before it is committed: not sent`, async () => {
+      const id = await failedIG();
+      const proto = Publisher.prototype as unknown as { update: (...a: unknown[]) => Promise<unknown> };
+      const real = proto.update;
+      let n = 0;
+      vi.spyOn(proto, "update").mockImplementation(async function (this: unknown, ...a: unknown[]) {
+        if (++n === 2) await change(); // 1: what the provider said; 2: the retry
+        return real.apply(this, a);
+      });
+      expect((await act("retry", id)).json.code).toBe(code);
+      expect(fake.count("retry")).toBe(0);
+    });
+
+  /** IG in doubt and TT on its way, in one publication; `say` is what the provider answers from now on. */
+  async function doubt() {
+    const sent: string[] = [];
+    const say = (...t: [string, ProviderResult["targets"][number]["state"]][]) => {
+      fake.status = async () => ({ ref: "r1", targets: t.map(([account, state]) => ({ account, state })) });
+    };
+    fake.publish = async () => (sent.push("publish"), { ref: "r1", targets: [{ account: "a-tt", state: "publishing" }] });
+    fake.retry = async () => (sent.push("retry"), { ref: "r1", targets: [{ account: "a-ig", state: "publishing" }] });
+    const { id } = await settledPublication((await publish({ targets: [IG, TT] })).json.id);
+    sent.length = 0;
+    const close = () => act("close", id, { confirm: true });
+    return { id, sent, say, close };
+  }
+  /** Asks the provider now with `fn` and holds its answer until `release`, which waits for `fn` to end. */
+  async function held(fn: () => Promise<Reply>) {
+    const p = pause("status", true);
+    const r = fn();
+    await p.at;
+    return () => (p.release(), r);
+  }
+  const ask = () => call("POST", "/api/project/publish/refresh", { path: PROJECT });
+  const ig = async (id: string) => (await list()).publications.find((p) => p.id === id)!.targets[0]!;
+
+  for (const servers of [1, 2])
+    for (const [kind, extra] of [["in place", () => ({})], ["new date", () => ({ when: hour(9) })]] as const)
+      for (const [what, stale] of [["says it is not there", [["a-ig", "failed"], ["a-tt", "publishing"]]], ["only knows about another network", [["a-tt", "published"]]]] as const)
+        it(`a retry (${kind}) that is told it went out believes it, though a refresh that ${what} was saved first (${servers} server)`, async () => {
+          const { id, sent, say, close } = await doubt();
+          say(["a-ig", "failed"]);
+          expect((await close()).json.targets[0].state).toBe("failed");
+          clock += 61_000;
+          const first = s;
+          say(...(stale as unknown as Parameters<typeof say>));
+          const refreshed = await held(ask);
+          if (servers === 2) await start();
+          try {
+            say(["a-ig", "published"], ["a-tt", "published"]);
+            const retried = await held(() => act("retry", id, extra()));
+            await refreshed();
+            expect((await ig(id)).state).toBe("failed");
+            const r = await retried();
+            expect([r.status, r.json.targets[0].state, r.json.targets[0].canRetry]).toEqual([200, "published", false]);
+            expect(sent).toEqual([]);
+          } finally {
+            if (servers === 2) await first.close();
+          }
+        });
+
+  it("closing one that went out shows it, though another network changed meanwhile", async () => {
+    const { id, say, close } = await doubt();
+    say(["a-ig", "published"], ["a-tt", "publishing"]);
+    const closed = await held(close);
+    say(["a-tt", "published"]);
+    await ask();
+    expect((await closed()).json.targets).toMatchObject([{ state: "published", closedByOwner: null }, { state: "published" }]);
+  });
+
+  it("an old 'failed', 'not there' or 'on its way' does not undo what was learnt later", async () => {
+    const { id, say } = await doubt();
+    say(["a-ig", "failed"]);
+    await ask();
+    clock += 61_000;
+    const no = await held(ask);
+    say(["a-ig", "publishing"]);
+    const going = await held(ask);
+    say(["a-ig", "published"]);
+    await ask();
+    await no();
+    await going();
+    expect((await ig(id)).state).toBe("published");
+  });
+
+  for (const old of ["published", "failed"] as const)
+    it(`an answer about the previous send ('${old}') is not taken for the new one, and a retry based on it is refused`, async () => {
+      const { id, sent, say } = await doubt();
+      say(["a-ig", "failed"]);
+      await ask();
+      clock += 61_000;
+      await ask();
+      expect((await ig(id)).state).toBe("failed");
+      say(["a-ig", old]);
+      const stale = await held(ask);
+      const staleRetry = await held(() => act("retry", id));
+      say(["a-ig", "failed"]);
+      fake.retry = async () => { sent.push("retry"); throw new Error("cut"); };
+      expect((await act("retry", id)).json.targets[0].state).toBe("checking");
+      await stale();
+      expect((await ig(id)).state).toBe("checking");
+      await ask();
+      clock += 61_000;
+      await ask();
+      expect((await ig(id)).state).toBe("failed"); // the second send, for certain
+      expect((await staleRetry()).json.code).toBe("not_failed");
+      expect(sent).toEqual(["retry"]);
+    });
+
+  it("an answer to a cancel older than a retry does not bring the old failure back", async () => {
+    const id = await failedIG([YT]);
+    const p = pause("cancel", true);
+    const cancel = call("POST", "/api/project/publish/cancel", { path: PROJECT, id });
+    await p.at;
+    expect((await act("retry", id)).status).toBe(200);
+    p.release();
+    const r = (await cancel).json;
+    expect(r.targets[0].state).not.toBe("failed");
+    expect(r.targets[1].state).toBe("cancelled");
+  });
+});
+
+describe("what is scheduled (BL-138)", () => {
+  it("a server that died while retrying one network blocks cancelling another for a moment, not an hour, and says why", async () => {
+    const when = new Date(clock + 24 * 3_600_000).toISOString();
+    const id = (await publish({ targets: [{ ...IG, text: "#fail" }, YT], when })).json.id;
+    await settledPublication(id);
+    fake.retry = () => new Promise(() => undefined);
+    void call("POST", "/api/project/publish/retry", { path: PROJECT, id, account: "a-ig" }).catch(() => undefined);
+    await vi.waitFor(async () => expect(states((await list()).publications[0]!)["a-ig"]).toBe("sending"));
+    await restart();
+    const cancel = () => call("POST", "/api/project/publish/cancel", { path: PROJECT, id });
+    const r = await cancel();
+    expect(r.json).toMatchObject({ code: "still_sending", retryAfter: 90 });
+    clock += 91_000;
+    expect(states((await cancel()).json)).toEqual({ "a-ig": "checking", "a-yt": "cancelled" });
+  });
+
+  it("reopening a final says what that piece has scheduled, and cancels nothing", async () => {
+    const reopen = async () => (await call("POST", "/api/project/final/reopen", { path: PROJECT, file: V01 })).json;
+    const keep = () => call("POST", "/api/project/final/keep", { path: PROJECT, file: V01 });
+    expect(await reopen()).toMatchObject({ changed: true, scheduled: { publications: [], complete: true } });
+    expect((await keep()).json.scheduled).toBeUndefined();
+    await settledPublication((await publish({ targets: [TT] })).json.id); // not scheduled
+    const when = new Date(clock + 3_600_000).toISOString();
+    const id = (await publish({ when })).json.id;
+    await settledPublication(id);
+    for (const changed of [true, false])
+      expect(await reopen()).toMatchObject({ changed, scheduled: { complete: true, publications: [{ id, when, canCancel: true, targets: [{ account: "a-ig", state: "scheduled" }] }] } });
+    expect(states((await list()).publications.find((p) => p.id === id)!)).toEqual({ "a-ig": "scheduled" });
+    await keep();
+    await fs.writeFile(P(".frameback/publications/pub-bad.json"), "{");
+    expect((await reopen())).toMatchObject({ changed: true, scheduled: { complete: false, publications: [{ id }] } });
+    await fs.rm(P(".frameback/publications/pub-bad.json"));
+    await fs.writeFile(path.join(home, "publish.json"), "{");
+    expect(await reopen()).toMatchObject({ changed: false, scheduled: { complete: true, publications: [{ id, when, canCancel: false, targets: [{ state: "scheduled" }] }] } });
+  });
+
+  it("reopening does not wait for a busy connections folder", async () => {
+    const id = (await settledPublication((await publish({ when: new Date(clock + 3_600_000).toISOString() })).json.id)).id;
+    vi.stubEnv("FRAMEBACK_PUBLISH_CONNECTION_NEW", "fake:new-key-0123456");
+    try {
+      const lock = path.join(home, "publish-env.json.lock");
+      await fs.writeFile(lock, "");
+      const t = performance.now();
+      const r = await call("POST", "/api/project/final/reopen", { path: PROJECT, file: V01 });
+      expect(performance.now() - t).toBeLessThan(2500); // waiting for that lock takes 3 s
+      expect(r.json.scheduled).toMatchObject({ complete: true, publications: [{ id, canCancel: true }] });
+      await fs.rm(lock);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
 describe("who may publish", () => {
   const ROUTES: [string, string, unknown?][] = [
     ["GET", "/api/publish"],
@@ -811,7 +1252,7 @@ describe("who may publish", () => {
     ["GET", `/api/project/publish?${q}`],
     ["PUT", "/api/project/publish/settings", {}],
     ["POST", "/api/project/publish", {}],
-    ...["validate", "refresh", "cancel", "retry"].map((a): [string, string, unknown] => ["POST", `/api/project/publish/${a}`, {}]),
+    ...["validate", "refresh", "cancel", "retry", "close"].map((a): [string, string, unknown] => ["POST", `/api/project/publish/${a}`, {}]),
   ];
 
   it("a reviewer gets 403 everywhere and learns nothing", async () => {

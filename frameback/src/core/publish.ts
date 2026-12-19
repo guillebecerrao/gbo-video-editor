@@ -152,6 +152,16 @@ const DraftTarget = z.object({
   options: z.record(z.string().max(40), z.union([z.boolean(), z.string().max(40)])).default({}),
 }).strict();
 
+export const PUBLICATION_ID = /^pub-[0-9a-f]{24}$/;
+const PublicationId = z.string().regex(PUBLICATION_ID);
+
+/**
+ * "Publish this file there again": for each account, the very publication the person was shown and accepts repeating. Naming
+ * it is what keeps a second click out: the publication that the first one made is not in the list.
+ */
+export const AllowDuplicates = z.array(z.object({ account: Ref, publication: PublicationId }).strict()).max(500);
+export type AllowDuplicates = z.infer<typeof AllowDuplicates>;
+
 /** POST /api/project/publish/validate */
 export const PublishDraft = z.object({
   path: PATH,
@@ -172,6 +182,7 @@ export const PublishRequest = PublishDraft.extend({
   sha256: Sha,
   requestId: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/),
   confirm: z.literal(true),
+  allowDuplicates: AllowDuplicates.default([]),
 }).strict();
 export type PublishRequest = z.infer<typeof PublishRequest>;
 
@@ -196,7 +207,7 @@ const MediaRecord = z.object({ file: z.string().max(4096), sha256: Sha, size: z.
 /** `.frameback/publications/<id>.json` — one per publication, saved before anything is sent. */
 export const Publication = z.object({
   schemaVersion: z.literal(1),
-  id: z.string().regex(/^pub-[0-9a-f]{24}$/),
+  id: PublicationId,
   requestId: z.string(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -215,28 +226,34 @@ export const Publication = z.object({
   ref: Ref.nullable(),
   /** changes on every write */
   rev: z.number().int(),
-  /** the server process sending it (a random id per process) and since when; null = nobody is */
-  sender: z.object({ id: z.string(), at: z.string() }).nullable(),
+  /** the server process sending it (a random id per process), since when and until when it may be; null = nobody is */
+  sender: z.object({ id: z.string(), at: z.string(), until: z.string() }).nullable(),
   /** first time the provider answered that what is being checked is not there (or failed); believed the second time */
   missingSince: z.string().nullable(),
   /** this one sends again the failed network of another publication */
   retryOf: z.string().nullable(),
+  /** the publications of the same file that the person accepted repeating */
+  allowDuplicates: AllowDuplicates.default([]),
   targets: z.array(DraftTarget.extend({
     network: z.enum(PUBLISH_NETWORKS),
     /** visible name of the account when it was published */
     accountName: z.string(),
     state: z.enum(TARGET_STATES),
+    /** times it was sent from this record: tells an answer about an earlier send from one about the last */
+    sends: z.number().int().min(1).default(1),
     url: z.string().nullable(),
-    error: TargetError.nullable(),
+    error: TargetError.extend({ code: z.enum([...TARGET_ERRORS, "closed_by_owner"]) }).nullable(),
+    /** the owner looked at the network and said it had not gone out; kept even if the provider says otherwise later */
+    closedByOwner: z.object({ at: z.string(), by: z.enum(["local", "owner"]) }).nullable().default(null),
   })).min(1),
 });
 export type Publication = z.infer<typeof Publication>;
 export type PublicationTarget = Publication["targets"][number];
 
 export interface PublicationView extends Omit<Publication, "targets" | "sender" | "idempotencyKey" | "requestId" | "rev" | "missingSince"> {
-  targets: (Omit<PublicationTarget, "state"> & { state: TargetState | "sending"; canRetry: boolean })[];
+  targets: (Omit<PublicationTarget, "state" | "sends"> & { state: TargetState | "sending"; canRetry: boolean; /** in doubt, and nobody can be sending it: the owner may say it did not go out */ canClose: boolean })[];
   canCancel: boolean;
-  /** the connection is gone, was made again with another key, or has no adapter: what is in progress cannot be checked */
+  /** the connection is gone, was made again with another key, cannot be read or has no adapter: what is in progress cannot be checked */
   connectionMissing: boolean;
   /** `checking` and the provider cannot be asked: look at the network itself */
   unverifiable: boolean;
@@ -257,10 +274,35 @@ export interface ProjectPublishResponse {
   refreshAfter: number | null;
 }
 
+/** The same file, already published, on its way or in doubt on what is, or may be, the same account. */
+export interface PublishDuplicate {
+  /** the account asked for */
+  account: string;
+  /** what `allowDuplicates` has to name */
+  publication: string;
+  /** name and connection it had in that publication */
+  accountName: string;
+  connection: string;
+  state: TargetState;
+  when: string | null;
+  url: string | null;
+  /** false: it may be another account (another connection, or the same visible name) */
+  certain: boolean;
+}
+
+/** In the answer of POST /api/project/final/reopen: what that piece still has scheduled, or may have. Nothing was cancelled. */
+export interface ScheduledOfPiece {
+  publications: PublicationView[];
+  /** false: some record could not be read, so there may be more */
+  complete: boolean;
+}
+
 /** POST …/validate */
 export interface PublishCheck {
   ok: boolean;
   problems: PublishProblem[];
+  /** they do not make `ok` false, but publishing needs each one in `allowDuplicates` */
+  duplicates: PublishDuplicate[];
   connection: string;
   provider: string;
   publicUpload: boolean;
@@ -274,4 +316,4 @@ export type PublishErrorCode =
   | "no_final" | "final_reopened" | "final_changed" | "final_unverifiable"
   | "no_connection" | "confirm_change" | "provider_unavailable" | "provider_error" | "reconnect"
   | "problems" | "already_published" | "request_reused" | "unreadable_record"
-  | "choose_date" | "not_supported" | "not_failed" | "not_scheduled";
+  | "choose_date" | "not_supported" | "not_failed" | "not_scheduled" | "not_in_doubt" | "still_sending";

@@ -97,7 +97,8 @@
  *  POST   /api/project/publish PublishRequest      -> 202 PublicationView        (200 for a repeated requestId)
  *  POST   /api/project/publish/refresh {path}      -> ProjectPublishResponse     (asks the provider about what is in progress)
  *  POST   /api/project/publish/cancel {path, id}   -> PublicationView
- *  POST   /api/project/publish/retry {path, id, account, when?} -> PublicationView (that network only; 409 choose_date when its date has passed)
+ *  POST   /api/project/publish/retry {path, id, account, when?, allowDuplicates?} -> PublicationView (that network only; 409 choose_date when its date has passed)
+ *  POST   /api/project/publish/close {path, id, account, confirm: true} -> PublicationView (the owner looked: what was in doubt did not go out)
  *  POST   /api/project/adopt/plan  {path}          -> AdoptPlan                  (N10; adopt.plan)
  *  POST   /api/project/adopt/apply AdoptApplyRequest -> AdoptApplyResponse       (N11; local only; 409 plan_stale|conflicts|busy|locked|unfinished)
  *  POST   /api/project/adopt/undo  AdoptUndoRequest  -> AdoptApplyResponse       (N11; local only; 409 stopped = first conflict)
@@ -115,6 +116,7 @@
  * src/server/share.ts: read the review, comment, submit, reopen); anything else is 403. For them `reviewDir` is left
  * out of ReviewSummary and absolute paths are removed from error messages.
  */
+import type { ScheduledOfPiece } from "./publish.js";
 import type { AspectCheck, AssetClass, AssetName, FinalPointer, MediaKind, ProjectLayout, ProjectManifest } from "./project.js";
 import type { Comment, CommentRequest, Review, Script, ScriptStatus, Timeline, VideoInfo, VideoFingerprint, HumanStatus, CommentPatch, NewComment, Event, ImageArtifact, ReviewChoice } from "./schema.js";
 import type { PostBlock, PostProblem } from "./post.js";
@@ -685,6 +687,8 @@ export interface FinalReopenResponse {
   final: FinalState;
   /** false: it already was in that state (pressed twice, another device); nothing was written */
   changed: boolean;
+  /** BL-138, only when reopening: what the piece has scheduled on social networks, to offer cancelling it */
+  scheduled?: ScheduledOfPiece;
 }
 
 export interface PieceSummary {

@@ -60,6 +60,13 @@ describe("ConnectionStore", () => {
 });
 
 describe("the identity of a connection", () => {
+  it("two variables that give the same name are an error that names both, not their keys", async () => {
+    const store = new ConnectionStore(home, { FRAMEBACK_PUBLISH_CONNECTION_MY_BRAND: `fake:${KEY}`, FRAMEBACK_PUBLISH_CONNECTION_my_brand: "fake:another-key-0123" });
+    const e: Error = await store.all().then(() => Promise.reject(new Error("accepted")), (x) => x);
+    expect(e.message).toMatch(/FRAMEBACK_PUBLISH_CONNECTION_MY_BRAND.*FRAMEBACK_PUBLISH_CONNECTION_my_brand.*'my-brand'/);
+    expect(e.message).not.toMatch(/canary|another-key/);
+  });
+
   it("is random, kept while the key is, and new when it is made again or its key is replaced", async () => {
     const store = new ConnectionStore(home, {});
     const ids = new Set<string>();

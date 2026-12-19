@@ -75,9 +75,13 @@ export class ConnectionStore {
 
   private fromEnv(): Omit<Connection, "id">[] {
     const out: Omit<Connection, "id">[] = [];
+    const from = new Map<string, string>();
     for (const [k, v] of Object.entries(this.env)) {
       if (!k.startsWith(CONNECTION_ENV_PREFIX) || !v) continue;
       const name = k.slice(CONNECTION_ENV_PREFIX.length).toLowerCase().replace(/_/g, "-");
+      const twin = from.get(name);
+      if (twin) throw new Error(`${twin} and ${k} are the same connection '${name}': keep one`);
+      from.set(name, k);
       const at = v.indexOf(":");
       const c = { id: newId(), name, provider: v.slice(0, at).trim(), key: v.slice(at + 1).trim(), created: "" };
       if (at < 1 || !isSaved(c)) throw new Error(`${k} must be <provider>:<key>`);
@@ -86,7 +90,7 @@ export class ConnectionStore {
     return out;
   }
 
-  private async withIds(env: Omit<Connection, "id">[]): Promise<Connection[]> {
+  private async withIds(env: Omit<Connection, "id">[], opts: { known?: boolean }): Promise<Connection[]> {
     if (!env.length) return [];
     const file = path.join(path.dirname(this.file), ENV_IDS_FILE);
     const read = async (): Promise<EnvId[]> => {
@@ -99,6 +103,7 @@ export class ConnectionStore {
     };
     const idOf = (ids: EnvId[], c: Omit<Connection, "id">) => ids.find((x) => x.hash === envHash(x.salt, c))?.id;
     let ids = await read();
+    if (opts.known) env = env.filter((c) => idOf(ids, c));
     if (!env.every((c) => idOf(ids, c))) {
       try {
         await withFileLock(file, async () => {
@@ -118,9 +123,12 @@ export class ConnectionStore {
     return env.map((c) => ({ ...c, id: idOf(ids, c)! }));
   }
 
-  /** With keys: for the server's own calls only. */
-  async all(): Promise<Connection[]> {
-    const env = await this.withIds(this.fromEnv());
+  /**
+   * With keys: for the server's own calls only. `known`: without waiting for a lock nor writing, so an environment connection
+   * never used before is left out (nothing was sent with it).
+   */
+  async all(opts: { known?: boolean } = {}): Promise<Connection[]> {
+    const env = await this.withIds(this.fromEnv(), opts);
     const file = (await this.saved()).filter((c) => !env.some((e) => e.name === c.name)).map((c): Connection => ({ id: c.id, name: c.name, provider: c.provider, key: c.key, source: "file" }));
     return [...env, ...file].sort((a, b) => a.name.localeCompare(b.name));
   }
