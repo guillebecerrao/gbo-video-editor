@@ -555,6 +555,75 @@ describe("never twice", () => {
   });
 });
 
+describe("the provider says it failed, but cannot be sure (BL-133)", () => {
+  const reason = { code: "unconfirmed" as const, message: "timeout waiting" };
+  const act = (op: string, id: string, extra = {}) => call("POST", `/api/project/publish/${op}`, { path: PROJECT, id, account: "a-tt", ...extra });
+  const target = async () => (await refresh()).publications[0].targets[0];
+  async function unsure() {
+    fake.publish = async () => ({ ref: "r1", targets: [{ account: "a-tt", state: "publishing" }] });
+    fake.status = async () => ({ ref: "r1", targets: [{ account: "a-tt", state: "checking", error: reason }] });
+    const id = (await publish({ targets: [TT] })).json.id as string;
+    await settledPublication(id);
+    expect(await target()).toMatchObject({ state: "checking", error: reason, canRetry: false, canClose: true });
+    return id;
+  }
+
+  it("stays in doubt, counts as a duplicate, and becomes published when it does", async () => {
+    await unsure();
+    expect((await call("POST", "/api/project/publish/validate", draft({ targets: [TT] }))).json.duplicates).toMatchObject([{ state: "checking" }]);
+    expect((await publish({ targets: [TT] })).json.code).toBe("already_published");
+    fake.status = async () => ({ ref: "r1", targets: [{ account: "a-tt", state: "published", url: "https://example.com/1" }] });
+    expect(await target()).toMatchObject({ state: "published", error: null });
+  });
+
+  it("the owner closes it with the reason in view, retries, and if it went out after all it is known", async () => {
+    const id = await unsure();
+    const c = await act("close", id, { confirm: true });
+    expect(c.json.targets[0]).toMatchObject({ state: "failed", canRetry: true, error: { code: "closed_by_owner", message: expect.stringContaining("timeout waiting") } });
+    expect(await target()).toMatchObject({ state: "failed", error: { code: "closed_by_owner" } }); // the same doubt does not undo it
+    fake.retry = async () => ({ ref: "r1", targets: [{ account: "a-tt", state: "publishing" }] });
+    expect((await act("retry", id)).json.targets[0].state).toBe("publishing");
+    fake.status = async () => ({ ref: "r1", targets: [{ account: "a-tt", state: "published" }] });
+    expect((await target()).state).toBe("published");
+  });
+
+  it("is not asked about for ever, and can still be closed afterwards", async () => {
+    const id = await unsure();
+    expect((await list()).refreshAfter).not.toBeNull();
+    clock += 73 * 3_600_000;
+    expect((await list()).refreshAfter).toBeNull();
+    const before = fake.calls.length;
+    await refresh();
+    expect(fake.calls.length).toBe(before);
+    expect((await act("close", id, { confirm: true })).json.targets[0]).toMatchObject({ state: "failed", canRetry: true });
+    expect((await list()).refreshAfter).not.toBeNull();
+    clock += 73 * 3_600_000;
+    expect((await list()).refreshAfter).toBeNull();
+  });
+
+  it("a failure that arrives right after a retry may be the old one: no second Retry until it holds", async () => {
+    const failed = { account: "a-tt", state: "failed" as const };
+    fake.publish = async () => ({ ref: "r1", targets: [failed] });
+    fake.status = async () => ({ ref: "r1", targets: [failed] });
+    fake.retry = async () => ({ ref: "r1", targets: [{ account: "a-tt", state: "publishing" }] });
+    const id = (await publish({ targets: [TT] })).json.id;
+    await settledPublication(id);
+    expect((await act("retry", id)).json.targets[0].state).toBe("publishing");
+    expect(await target()).toMatchObject({ state: "publishing", canRetry: false });
+    clock += 61_000;
+    expect(await target()).toMatchObject({ state: "failed", canRetry: true });
+  });
+
+  it("a result of another network with the same account id is not this one's; an account id in two networks is refused", async () => {
+    fake.publish = async () => ({ ref: "r1", targets: [{ account: "a-tt", network: "instagram", state: "published" }, { account: "a-tt", network: "tiktok", state: "publishing" }] });
+    const id = (await publish({ targets: [TT] })).json.id;
+    expect(states(await settledPublication(id))).toEqual({ "a-tt": "publishing" });
+    const real = await new FakeProvider().listAccounts({} as ProviderContext);
+    fake.listAccounts = async () => ({ ...real, accounts: [...real.accounts, { ...real.accounts[1], network: "instagram" }] });
+    expect((await call("POST", "/api/project/publish/validate", draft({ targets: [TT] }))).json.problems).toContainEqual(expect.objectContaining({ code: "ambiguous_account", blocking: true }));
+  });
+});
+
 describe("partial success and retry", () => {
   const partial = { targets: [IG, { ...TT, text: "x #fail" }] };
   const retry = (id: string, account: string) => call("POST", "/api/project/publish/retry", { path: PROJECT, id, account });
@@ -796,8 +865,8 @@ describe("connections of a project", () => {
   });
 
   it("the fake provider needs FRAMEBACK_FAKE_PROVIDER=1; its saved connection is useless without it", async () => {
-    for (const env of [{}, { FRAMEBACK_FAKE_PROVIDER: "" }, { FRAMEBACK_FAKE_PROVIDER: "true" }, { FRAMEBACK_FAKE_PROVIDER: "0" }]) expect([...builtinProviders(env).keys()]).toEqual([]);
-    expect([...builtinProviders({ FRAMEBACK_FAKE_PROVIDER: "1" }).keys()]).toEqual(["fake"]);
+    for (const env of [{}, { FRAMEBACK_FAKE_PROVIDER: "" }, { FRAMEBACK_FAKE_PROVIDER: "true" }, { FRAMEBACK_FAKE_PROVIDER: "0" }]) expect([...builtinProviders(env).keys()]).toEqual(["zernio"]);
+    expect([...builtinProviders({ FRAMEBACK_FAKE_PROVIDER: "1" }).keys()]).toEqual(["zernio", "fake"]);
     await restart(null);
     expect((await call("GET", "/api/publish")).json).toEqual({ connections: [{ name: "brand", provider: "fake", source: "file", available: false }], providers: [] });
     expect((await publish()).json.code).toBe("provider_unavailable");

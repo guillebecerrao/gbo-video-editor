@@ -11,6 +11,8 @@
  * - What was sent with a connection is asked, retried and cancelled with that one (its id), never with its name.
  * - The same approved bytes are not sent again to what is, or may be, an account where they are or may be published, unless
  *   the person names the very publication they accept repeating (`allowDuplicates`).
+ * - A failure that the provider reports without proof stays in `checking` with its reason (`unconfirmed`). It is asked about
+ *   for `DOUBT_MS`; the owner can settle it at any time.
  * - Only the owner may say that something in doubt did not go out (`close`). The provider is still asked, and it wins.
  * - Decisions are taken under the project lock, re-reading the records, the final, the date and the connection; provider calls
  *   run outside it. What was read before something slow only serves to refuse early.
@@ -95,8 +97,12 @@ interface Plan {
 const open = (t: PublicationTarget) => t.state === "checking" || t.state === "publishing" || t.state === "scheduled";
 /** Closed by the owner without the provider's word: a decision, not a certainty, so the provider is still asked. */
 const closed = (t: PublicationTarget) => t.state === "failed" && t.error?.code === "closed_by_owner";
+const unconfirmed = (t: PublicationTarget) => t.state === "checking" && t.error?.code === "unconfirmed";
 const inDoubt = (t: PublicationTarget) => t.state === "checking" || closed(t);
-const pending = (t: PublicationTarget) => open(t) || closed(t);
+/** Some networks give the link of what was published some time later. */
+const LINK_MS = 24 * 60 * 60_000;
+/** How long a failure without proof, or what the owner closed, is still asked about. A network may take two days to process a video. */
+const DOUBT_MS = 72 * 60 * 60_000;
 
 const sameName = (a: string, b: string) => a.trim().replace(/^@/, "").toLowerCase() === b.trim().replace(/^@/, "").toLowerCase();
 
@@ -139,6 +145,8 @@ const NOT_SENT = { state: "failed", error: { code: "not_sent", message: "it did 
  * the record when the question was made; meanwhile others may have written. Network by network:
  * - An answer about an earlier send of the network says nothing about the last one.
  * - "It went out" (or is scheduled) always counts, unless something later is already known.
+ * - "It failed", without proof, leaves the network in doubt. It does not undo a certainty nor what the owner decided.
+ * - Right after a retry a failure may be the old one, so like anything in doubt it has to hold (`settled`).
  * - "It did not" counts only if the network is as it was when asked; and, if it was in doubt, only when `settled`.
  * Returns false when some "it did not" still has to be confirmed.
  */
@@ -147,17 +155,20 @@ function applyAnswer(rec: Publication, asked: Publication, answer: ProviderResul
   let sure = true;
   for (const t of rec.targets) {
     const was = asked.targets.find((x) => x.account === t.account);
-    const a = answer ? answer.targets.find((x) => x.account === t.account) : inDoubt(t) ? NOT_SENT : undefined;
+    const a = answer ? answer.targets.find((x) => x.account === t.account && (!x.network || x.network === t.network)) : inDoubt(t) ? NOT_SENT : undefined;
     if (!a || was?.sends !== t.sends || (t.state === "published" && a.state !== "published")) continue;
     const same = t.state === was.state || (inDoubt(t) && inDoubt(was));
-    if (a.state === "failed" || a.state === "cancelled") {
+    if (a.state === "checking" && (!same || !open(t))) continue;
+    if (a.state === "failed" || a.state === "cancelled" || a.state === "checking") {
       if (!same || t.state === "cancelled") continue;
-      if (inDoubt(t) && !settled) {
+      const retried = t.sends > 1 && a.state !== "cancelled" && !(a.state === "checking" && unconfirmed(t));
+      if (!settled && (retried || (inDoubt(t) && a.state !== "checking"))) {
         sure = false;
         continue;
       }
     } else if (!same && (t.state === "cancelled" ? a.state !== "published" : PROGRESS[a.state] < PROGRESS[t.state])) continue;
-    t.error = a.state === "failed" ? a.error ?? (closed(t) ? null : t.error) ?? { code: "rejected", message: "the network refused it" } : null;
+    if (a.state === "failed") t.error = a.error ?? (inDoubt(t) ? null : t.error) ?? { code: "rejected", message: "the network refused it" };
+    else t.error = a.state === "checking" ? { code: "unconfirmed", message: a.error?.message ?? "the provider says it failed, without a reason" } : null;
     t.state = a.state;
     t.url = ("url" in a && a.url) || t.url;
   }
@@ -293,13 +304,20 @@ export class Publisher {
 
   /** Is there something to ask the provider about this publication? (Also while it is being sent: the page wants the news.) */
   private canAsk(rec: Publication): boolean {
-    if (!rec.targets.some(pending)) return false;
+    const within = (since: string | undefined | null, ms: number) => !since || this.now() - Date.parse(since) < ms;
+    const worthAsking = (t: PublicationTarget) => {
+      if (unconfirmed(t)) return within(t.unconfirmedSince, DOUBT_MS);
+      if (closed(t)) return within(t.closedByOwner?.at, DOUBT_MS);
+      return open(t) || (t.state === "published" && !t.url && within(rec.updatedAt, LINK_MS));
+    };
+    if (!rec.targets.some(worthAsking)) return false;
     return this.isSending(rec) || !!rec.ref || !!this.opts.providers.get(rec.provider)?.find;
   }
 
   private every(rec: Publication): number {
     const left = rec.targets.filter(open);
-    if (!left.length) return this.timing.scheduledEveryMs; // only what the owner closed
+    if (!left.length) return this.timing.scheduledEveryMs; // only what the owner closed, or a link to come
+    if (left.every(unconfirmed)) return Math.min(this.timing.scheduledEveryMs, this.timing.everyMs * 12);
     const later = left.every((t) => t.state === "scheduled") && !!rec.when && Date.parse(rec.when) > this.now();
     return later ? Math.max(this.timing.everyMs, Math.min(this.timing.scheduledEveryMs, Date.parse(rec.when!) - this.now())) : this.timing.everyMs;
   }
@@ -323,6 +341,7 @@ export class Publisher {
       const rec = await readRecord(projectReal, id);
       const before = JSON.stringify(rec);
       await change(rec);
+      for (const t of rec.targets) t.unconfirmedSince = unconfirmed(t) ? t.unconfirmedSince ?? new Date(this.now()).toISOString() : null;
       if (JSON.stringify(rec) === before) return rec;
       rec.rev++;
       rec.updatedAt = new Date(this.now()).toISOString();
@@ -363,6 +382,7 @@ export class Publisher {
       const when = draft.when && new Date(draft.when).toISOString();
       const outgoing: OutgoingPublication = {
         video,
+        duration: info?.duration ?? null,
         cover: draft.cover?.kind === "frame" ? { kind: "frame", at: draft.cover.at } : cover && { kind: "image", file: cover },
         when,
         profile: settings.profile,
@@ -486,7 +506,7 @@ export class Publisher {
           allowDuplicates: req.allowDuplicates,
           targets: req.targets.map((t) => {
             const a = check.accounts.find((x) => x.id === t.account)!;
-            return { ...t, network: a.network, accountName: a.name, state: "checking", sends: 1, url: null, error: null, closedByOwner: null };
+            return { ...t, network: a.network, accountName: a.name, state: "checking", sends: 1, url: null, error: null, unconfirmedSince: null, closedByOwner: null };
           }),
         };
         if (!retry) await writeSettings(projectReal, { ...settings, accounts: req.targets.map((t) => t.account) });
@@ -625,7 +645,9 @@ export class Publisher {
     if (!doubtful(rec)) return this.view(rec);
     return this.view(await this.update(projectReal, id, (r) => {
       assertOpen(r);
-      Object.assign(doubtful(r)!, { state: "failed", error: { code: "closed_by_owner", message: "the owner looked and it had not gone out" }, closedByOwner: { at: new Date(this.now()).toISOString(), by } });
+      const t = doubtful(r)!;
+      const said = t.error ? ` (the provider had said: ${t.error.message})` : "";
+      Object.assign(t, { state: "failed", error: { code: "closed_by_owner", message: `the owner looked and it had not gone out${said}`.slice(0, 500) }, closedByOwner: { at: new Date(this.now()).toISOString(), by } });
     }));
   }
 
@@ -667,7 +689,7 @@ export class Publisher {
     // the provider repeats what it has: another date needs a new publication
     const inPlace = !!provider.retry && !!rec.ref && (when === undefined || (when === null && (isOverdue() || !date)));
     if (!inPlace) {
-      const { network: _n, accountName: _a, state: _s, url: _u, error: _e, closedByOwner: _c, sends: _n2, ...content } = target;
+      const { network: _n, accountName: _a, state: _s, url: _u, error: _e, closedByOwner: _c, unconfirmedSince: _us, sends: _n2, ...content } = target;
       const cover = rec.cover?.kind === "image" ? { kind: "image" as const, artifact: rec.cover.artifact as "cover-9x16", sha256: rec.cover.sha256 } : rec.cover;
       const req: PublishRequest = { path: project.dp.path, piece: rec.piece, connection: rec.connection, cover, when: when === undefined ? rec.when : when, targets: [content], sha256: rec.video.sha256, requestId: randomUUID(), confirm: true, allowDuplicates };
       return (await this.publish(project, req, by, { id, account, sends })).publication;

@@ -187,15 +187,21 @@ function verify(headers, rawBody, secret) {
 
 ## Publish to social networks (optional, in progress)
 
-Frameback is getting a way to publish a piece you approved as final to Instagram, TikTok and YouTube through a provider of
-your choice. This version has the common base only: **no provider is available yet** (`frameback publish connect zernio`
-says so) and there is no button in the app. Without a connection nothing changes and nothing leaves your computer.
+Frameback is getting a way to publish a piece you approved as final to Instagram (Reels), TikTok and YouTube (Shorts) through
+a provider. The first one is [Zernio](https://zernio.com), a paid third-party service where you connect your accounts. Its
+adapter follows Zernio's documentation and **has not been tried with a real account yet**, and there is no button in the app.
+Without a connection nothing changes and nothing leaves your computer.
 
 ```sh
-frameback publish connect <provider> --name my-brand   # asks for the key without showing it, or reads it from stdin
+frameback publish connect zernio --name my-brand   # asks for the key without showing it, or reads it from stdin
 frameback publish list
 frameback publish disconnect my-brand
 ```
+
+`connect` checks the key with a read-only question, shows the accounts it reaches and which ones you must connect again at
+Zernio, and recommends a limited key. Make one that reaches only the profiles you use, with the *publishing* and *accounts*
+permissions and an expiry date. Instagram needs a Business or Creator account. **When you publish, the video and the cover
+are uploaded to a public address of Zernio**, and posts on Instagram and TikTok can only be deleted in their own apps.
 
 You can have several connections, also of the same provider; each project remembers which one it uses, and asks you to
 choose again if you replace its key. Keys stay in

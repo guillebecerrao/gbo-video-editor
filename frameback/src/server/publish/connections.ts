@@ -25,6 +25,10 @@ const PROVIDER_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 /** printable ASCII without spaces: it cannot break out of an HTTP header */
 const KEY = /^[\x21-\x7e]{8,1024}$/;
 
+export function assertKey(key: string): void {
+  if (!KEY.test(key)) throw new Error("that does not look like a key: 8 to 1024 characters, without spaces");
+}
+
 export interface Connection {
   id: string;
   name: string;
@@ -140,7 +144,7 @@ export class ConnectionStore {
   /** `replace`: a new key for the same name and provider. It is another connection (a new id): projects choose it again. */
   async add(c: { name: string; provider: string; key: string }, opts: { replace?: boolean } = {}): Promise<void> {
     if (!CONNECTION_NAME.test(c.name)) throw new Error("the connection name must be lower case letters, digits and '-', at most 40");
-    if (!KEY.test(c.key)) throw new Error("that does not look like a key: 8 to 1024 characters, without spaces");
+    assertKey(c.key);
     await withFileLock(this.file, async () => {
       const list = await this.saved();
       const old = list.find((x) => x.name === c.name);

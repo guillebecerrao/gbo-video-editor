@@ -12,8 +12,13 @@ export const PUBLISH_OPTIONS = {
   visibility: ["public", "followers", "friends", "unlisted", "private"],
   comments: null,
   duet: null,
+  stitch: null,
+  madeForKids: null,
   aiContent: null,
   commercial: ["none", "own", "third-party"],
+  /** the person saw exactly what goes out / agrees to send it to the network. Never filled in for them */
+  previewConfirmed: null,
+  consentGiven: null,
 } as const satisfies Record<string, readonly string[] | null>;
 export type PublishOptionId = keyof typeof PUBLISH_OPTIONS;
 export type PublishOptions = Record<string, string | boolean>;
@@ -29,8 +34,9 @@ export interface NetworkCapabilities {
   /** seconds; null = no known limit */
   maxDuration: number | null;
   maxBytes: number | null;
-  /** `values` narrows the choices of PUBLISH_OPTIONS; `required` = the owner must choose, there is no default */
-  options: { id: PublishOptionId; required: boolean; values?: string[] }[];
+  /** `values` narrows the choices of PUBLISH_OPTIONS; `required` = the owner must choose, there is no default;
+   *  `confirm` = only a yes of the person will do */
+  options: { id: PublishOptionId; required: boolean; values?: string[]; confirm?: boolean }[];
 }
 
 export interface ProviderCapabilities {
@@ -69,7 +75,8 @@ export interface PublishOverview {
   providers: ProviderView[];
 }
 
-export const REF_PATTERN = /^[A-Za-z0-9._:-]{1,200}$/;
+/** Opaque ids of a provider, base64 included. No `.` or `..`, alone or between `/`: they would change the path of a request. */
+export const REF_PATTERN = /^(?!(?:.*\/)?\.+(?:\/|$))[A-Za-z0-9._:+/=-]{1,200}$/;
 const Ref = z.string().regex(REF_PATTERN);
 
 export const ProviderAccounts = z.object({
@@ -95,10 +102,12 @@ export type TargetState = (typeof TARGET_STATES)[number];
 
 /**
  * All of them certain. `rejected` the provider or the network said no · `reconnect` the account must be connected again · `not_sent` nothing
- * arrived at the provider · `file_changed` the file was not the approved one, and the adapter is certain it stopped in time
+ * arrived at the provider · `file_changed` the file was not the approved one, and the adapter is certain it stopped in time ·
+ * `choose_date` the date passed before the publication was created
  */
-export const TARGET_ERRORS = ["rejected", "reconnect", "not_sent", "file_changed"] as const;
-const TargetError = z.object({ code: z.enum(TARGET_ERRORS), message: z.string().max(500) });
+export const TARGET_ERRORS = ["rejected", "reconnect", "not_sent", "file_changed", "choose_date"] as const;
+/** `unconfirmed`: the provider says it failed, with a reason that does not prove that it did not go out. Only with `checking` */
+const TargetError = z.object({ code: z.enum([...TARGET_ERRORS, "unconfirmed"]), message: z.string().max(500) });
 
 const HttpsUrl = z.string().max(2048).refine((v) => {
   try {
@@ -114,10 +123,13 @@ export const ProviderResult = z.object({
   ref: Ref,
   targets: z.array(z.object({
     account: Ref,
-    state: z.enum(["scheduled", "publishing", "published", "failed", "cancelled"]),
+    /** when given, the result only counts for that network of the account */
+    network: z.enum(PUBLISH_NETWORKS).optional(),
+    /** `failed` only with proof that it did not go out; a failure without it is `checking`, with the reason in `error` */
+    state: z.enum(["checking", "scheduled", "publishing", "published", "failed", "cancelled"]),
     url: HttpsUrl.nullish(),
     error: TargetError.nullish(),
-  })).max(50),
+  }).refine((t) => t.state !== "failed" || t.error?.code !== "unconfirmed", "a failure without proof is `checking`")).max(50),
 });
 export type ProviderResult = z.infer<typeof ProviderResult>;
 
@@ -242,7 +254,9 @@ export const Publication = z.object({
     /** times it was sent from this record: tells an answer about an earlier send from one about the last */
     sends: z.number().int().min(1).default(1),
     url: z.string().nullable(),
-    error: TargetError.extend({ code: z.enum([...TARGET_ERRORS, "closed_by_owner"]) }).nullable(),
+    error: TargetError.extend({ code: z.enum([...TARGET_ERRORS, "unconfirmed", "closed_by_owner"]) }).nullable(),
+    /** since when the provider says it failed without proof; null = it does not */
+    unconfirmedSince: z.string().nullable().default(null),
     /** the owner looked at the network and said it had not gone out; kept even if the provider says otherwise later */
     closedByOwner: z.object({ at: z.string(), by: z.enum(["local", "owner"]) }).nullable().default(null),
   })).min(1),

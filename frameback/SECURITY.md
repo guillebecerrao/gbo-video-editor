@@ -16,7 +16,7 @@ Frameback is a local tool for a single reviewer.
 - Review data is plain files in `review/<stem>/` next to each video, stored with relative paths. There is no telemetry,
   no account and no outbound network access, with two opt-in exceptions: the webhook push (`FRAMEBACK_WEBHOOK_URL`: when
   set, human events are POSTed to the URL you configured, nowhere else) and a publishing connection (see "Publishing to
-  social networks"; this version has no provider that opens a connection).
+  social networks": https to the provider's fixed hosts, only once you add a connection).
 - Anything that can write to a `review/` folder or call the local server can act as the reviewer or the agent. Do not
   expose the port beyond localhost. In Docker the server listens on `0.0.0.0` inside the container; publish the port on
   `127.0.0.1` only (the provided compose file does). Frameback warns on stderr when `FRAMEBACK_BIND` is not loopback.
@@ -135,8 +135,8 @@ Optional. Without a connection Frameback asks no provider and opens no connectio
 - **The key** is kept only in `$FRAMEBACK_HOME/publish.json` (0600, in clear: whoever can read your files can read it) or in the
   environment of the server. It is typed without echo or read from stdin, and refused as an argument. No route answers it;
   connections cannot be changed over HTTP, so not from a phone either. What a provider answers is stripped of the key, in its
-  usual encodings, before it is stored or shown, and an unexpected error is replaced by a fixed sentence. Tests look for the key
-  in every response, log, event and project file. Prefer a key limited to the profiles you use and with an expiry date.
+  usual encodings and also of any 8 characters in a row of it, before it is cut, stored or shown, and an unexpected error is replaced by a fixed sentence. Tests look for the key
+  in every response, log, event and project file. Prefer a key limited to the profiles you use and with an expiry date; `connect` says when yours can do more than needed.
 - **A connection is its key, not its name.** Each one has a random id, new when it is made again or its key is replaced. What was
   sent with another key is never asked, retried or cancelled with the new one, and the project asks you to choose again. For
   keys in the environment, `$FRAMEBACK_HOME/publish-env.json` (0600) recognises the same key by a salted hash, not the key.
@@ -145,6 +145,16 @@ Optional. Without a connection Frameback asks no provider and opens no connectio
 - **What is published.** Only the file approved as final, checked by its SHA-256 before and during the upload; never through a
   symlink, never a reopened final, nor one whose review cannot be read to tell. The hash is in the project manifest: it protects against a file that changed by mistake or
   behind your back, not against someone who can write both the file and the manifest.
+- **Where it connects (Zernio, BL-133).** Over https to `api.zernio.com`, and to the upload address it answers if its host is
+  `*.r2.cloudflarestorage.com`. These are fixed in the code; no setting or variable changes them. Redirects are never followed
+  and no proxy is used. The key goes to `api.zernio.com` only, never to the storage. Answers have a limit of time and size (5 MB),
+  are validated, and a link is shown only if it is https and of the network it says. Any customer of that storage service has an
+  address of the same form, so the check does not prove that the bucket is Zernio's: for that Frameback trusts `api.zernio.com`.
+- **Your video becomes public before it is published.** Zernio keeps the file at a public address that is not listed but works for
+  anyone who has it, also for a post scheduled for later or one that fails. Zernio documents that a file no post uses expires
+  after 7 days. Frameback sends neutral file names (`video.mp4`, `cover.jpg`), not yours.
+- **What you must confirm yourself.** TikTok requires that the person has seen the preview and consents. Frameback asks for both and
+  never fills them in; without them nothing is uploaded.
 - **Adapters** are part of the package, in a closed list. Nothing is loaded from a project. The fake one exists only with
   `FRAMEBACK_FAKE_PROVIDER=1`, which prints a warning at start.
 
@@ -161,7 +171,7 @@ Limits you should know:
   connections. The confirmation always names the connection and the accounts: read it.
 - **A copied project** carries its publication records (account names, texts, links), but never a key. The check against
   publishing twice looks at one project: the same video in two projects can be published twice.
-- **In doubt, it waits.** When it cannot be known whether something went out (a cut answer, another server on the same folder,
+- **In doubt, it waits.** When it cannot be known whether something went out (a cut answer, a failure that the provider cannot prove, another server on the same folder,
   a replaced key), the network stays in `checking` with no retry. Only the owner can say "I looked, it did not go out", and the
   record keeps that it was their decision. If they are wrong, a retry publishes it twice.
 - **What left is not under Frameback's control.** A provider may keep the file at a public address, and many posts can only be

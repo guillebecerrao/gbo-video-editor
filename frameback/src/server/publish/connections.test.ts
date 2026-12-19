@@ -147,10 +147,10 @@ describe("frameback publish (CLI)", () => {
     expect(c.all + l.all + d.all).not.toContain(KEY);
   }, 60_000);
 
-  it("zernio is not available yet; the fake one is unknown in normal use; a key as an argument is refused, not repeated", async () => {
-    const z = run(["connect", "zernio", "--name", "brand"], { input: KEY });
-    expect([z.status, z.all]).toEqual([1, expect.stringContaining("Zernio is not available yet")]);
-    expect(run(["connect", "fake", "--name", "brand"], { input: KEY }).all).toMatch(/unknown provider.*none available/);
+  it("the fake one is unknown in normal use; without a key nothing is asked; a key as an argument is refused, not repeated", async () => {
+    expect(run(["connect", "fake", "--name", "brand"], { input: KEY }).all).toMatch(/unknown provider\. Available: zernio/);
+    // zernio with a key would ask the real provider: what it does is tested in zernio.test.ts, against a local server
+    expect(run(["connect", "zernio", "--name", "brand"]).all).toMatch(/no key was given; nothing was saved/);
     for (const extra of [[KEY], ["--key", KEY], [`--key=${KEY}`]]) {
       const r = run(["connect", "fake", "--name", "brand", ...extra], { input: KEY, fake: true });
       expect(r.status).toBe(1);

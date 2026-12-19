@@ -21,7 +21,11 @@ export function localProblems({ draft, settings, accounts, capabilities, video, 
     const problem = (code: string, message: string, blocking = true) => add(t.account, code, message, blocking);
     if (seen.has(t.account)) problem("repeated_account", "this account is there twice");
     seen.add(t.account);
-    const account = accounts.accounts.find((a) => a.id === t.account);
+    const [account, twin] = accounts.accounts.filter((a) => a.id === t.account);
+    if (twin) {
+      problem("ambiguous_account", "the provider gives this account in more than one network: Frameback cannot tell which one it is");
+      continue;
+    }
     if (!account) {
       problem("unknown_account", "this account is not in the connection");
       continue;
@@ -51,7 +55,10 @@ export function localProblems({ draft, settings, accounts, capabilities, video, 
       const values: readonly string[] | null = opt.values ?? PUBLISH_OPTIONS[opt.id];
       if (values ? !values.includes(String(value)) : typeof value !== "boolean") problem("invalid_option", `'${id}' has an invalid value`);
     }
-    for (const o of net.options) if (o.required && t.options[o.id] === undefined) problem("option_required", `choose '${o.id}' for this network`);
+    for (const o of net.options) {
+      if (o.confirm && t.options[o.id] !== true) problem("confirmation_required", `this network needs you to confirm '${o.id}'`);
+      else if (o.required && t.options[o.id] === undefined) problem("option_required", `choose '${o.id}' for this network`);
+    }
   }
   return out;
 }
