@@ -17,7 +17,7 @@ depende_de: []
 asignacion: {carril: null, agente: "pendiente", worktree: "../gbo-video-editor-bl127", rama: "feat/bl127-reopen-final"}
 lote: null
 trazabilidad: {objetivo: null, origen: "Guillermo, 2026-12-19", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
-retrabajos: 1
+retrabajos: 2
 prs: []
 release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
@@ -62,3 +62,4 @@ Guillermo aprobó un video como final, lo volvió a ver y quiere mejorarlo. Hoy 
 - [ ] El agente se entera: un evento nuevo en `watch`, documentado en PROTOCOL y aditivo.
 - [ ] Typecheck, tests, build, smoke y un check en Playwright en verde.
 - 2026-12-19 — retrabajo 1: La verificación bloqueó el merge. Una respuesta atrasada del servidor puede pisar lo más nuevo en pantalla: un comentario recién escrito desaparece y Process review queda deshabilitado hasta recargar (el comentario sí queda guardado en el servidor). La lógica está en useReview.ts y, según el diff, ya venía de main; reabrir una final agrega un disparador nuevo. Se corrige en el hook, con un test que retrasa la respuesta.
+- 2026-12-19 — retrabajo 2: La carrera original quedó resuelta. Falta: si el servidor deja de responder más allá de los 3 reintentos, un comentario nuevo no aparece hasta el evento siguiente (ya pasa en main). Se agrega un reintento lento mientras la pantalla esté atrasada.

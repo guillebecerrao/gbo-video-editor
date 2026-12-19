@@ -17,7 +17,7 @@ depende_de: []
 asignacion: {carril: null, agente: "pendiente", worktree: "../gbo-video-editor-bl126", rama: "feat/bl126-reel-usage"}
 lote: null
 trazabilidad: {objetivo: null, origen: "Guillermo, 2026-12-19", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
-retrabajos: 0
+retrabajos: 1
 prs: []
 release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
@@ -57,3 +57,4 @@ Los cuts de los reels y los del video largo traen `source {name,start,end}` en e
 - [ ] Los rangos comentados para sacar un reel que todavía no existe se distinguen de los ya hechos.
 - [ ] Usa la versión vigente de cada reel y se actualiza cuando sale una nueva.
 - [ ] Sin reels o sin tiempos de origen, el timeline queda como hoy.
+- 2026-12-19 — retrabajo 1: La verificación lo bloqueó por el teléfono: con un video largo real, el timeline abierto y el aviso de enviado al agente, el video queda en 0 px y Play no se puede tocar. En main ya era malo (34 px). Se corrige garantizando un alto mínimo para el video, lo que también cubre BL-120.
