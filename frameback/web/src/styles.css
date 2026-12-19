@@ -1961,3 +1961,38 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .sp-banner-btn { margin-left: 8px; }
 .sp-banner-error { flex-basis: 100%; color: var(--danger); }
 .sp-detached { font-family: var(--mono); font-size: 11.5px; }
+
+/* BL-126: the Reels lane of a long video (stretches already used in reels) */
+.reel-block {
+  position: absolute; box-sizing: border-box; padding: 0 4px; overflow: hidden; cursor: pointer;
+  border: 1px dashed hsl(var(--hue) 60% 62%); border-radius: 4px; background: hsl(var(--hue) 42% 26%);
+  color: var(--text); font: 600 11px var(--font); text-align: left; white-space: nowrap; text-overflow: ellipsis;
+}
+.reel-block.narrow { padding: 0; text-align: center; text-overflow: clip; }
+.reel-block.final { border-style: solid; background: hsl(var(--hue) 48% 34%); }
+.reel-block:hover, .reel-block.selected { filter: brightness(1.25); }
+.reel-block.selected { outline: 1px solid var(--text-2); }
+.reel-block:focus-visible { outline: 2px solid var(--accent-2); z-index: 2; }
+.reel-facts { display: grid; gap: 4px; min-width: 0; font-size: 12px; }
+.reel-facts strong { overflow-wrap: anywhere; }
+.reel-card {
+  position: fixed; z-index: 60; display: grid; gap: 6px; width: 280px; padding: 10px 12px; box-sizing: border-box; pointer-events: none;
+  background: var(--bg-3); border: 1px solid var(--line-2); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); font-size: 12px;
+}
+.reel-card.pinned { pointer-events: auto; }
+.reel-card .btn { min-height: 40px; }
+.reels-phone { border-top: 1px solid var(--line); background: var(--bg); }
+.reels-phead { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; font-size: 12px; color: var(--text-2); }
+/* clip, not only hidden: focusing a block must not scroll the lane away from its playhead */
+.reels-pbody { position: relative; overflow: hidden; overflow: clip; touch-action: pan-y; background: rgba(0, 0, 0, 0.12); }
+.reels-near { position: absolute; inset: 0; width: 100%; padding: 0 12px; border: 0; background: none; color: var(--accent-2); font: 600 12px var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reels-pick { display: flex; align-items: center; gap: 12px; padding: 2px 8px; }
+.reels-pick .reel-facts { flex: 1; grid-template-columns: auto 1fr; gap: 0 8px; align-items: center; white-space: nowrap; }
+.reels-pick .reel-facts strong { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; }
+.reels-pick .reel-facts .muted { overflow: hidden; text-overflow: ellipsis; }
+.reels-pick .btn { flex: none; min-height: 44px; }
+.mm-reel { position: absolute; top: 50%; height: 5px; min-width: 2px; margin-top: -12px; border-radius: 2px; background: hsl(var(--hue) 60% 60%); pointer-events: none; }
+.return-long { flex: none; padding: 4px 12px; border-bottom: 1px solid var(--line); background: var(--bg-2); font-size: 13px; }
+.return-long a { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; color: var(--accent-2); text-decoration: none; }
+.return-long a:hover { text-decoration: underline; }
+.is-mobile .return-long a { min-height: 44px; }

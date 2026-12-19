@@ -34,6 +34,7 @@
  *  GET    /api/reviews/:rid/waveform?buckets=N     -> Waveform | 404 (needs ffmpeg; optional)
  *  GET    /api/reviews/:rid/presence               -> ReviewPresence (BL-077: is an agent listening, how far it read)
  *  POST   /api/reviews/:rid/seen                   -> ReviewSeenResponse (BL-123: the owner opened it; review.open; first open only)
+ *  GET    /api/reviews/:rid/reel-usage             -> ReelUsageView (BL-126: stretches of a long video other pieces use; projects.read, never a reviewer)
  *  GET    /media/:rid/video                         -> the video bytes, with HTTP Range support
  *  GET    /media/:rid/snapshots/:id.jpg             -> snapshot image
  *  GET    /media/:rid/attachments/:id/:message/:index[?download=1] -> a file the agent attached to thread message
@@ -301,6 +302,29 @@ export interface Waveform {
   duration: number;
   /** peaks 0..1, length = buckets */
   peaks: number[];
+}
+
+/**
+ * BL-126: which stretches of this video other pieces of its project use (GET /api/reviews/:rid/reel-usage, PROTOCOL §9.14).
+ * Owner and local only: it names other pieces. Empty when the video is not a long video, has no source times or no project.
+ */
+export interface ReelUsageView {
+  uses: ReelUse[];
+}
+
+export interface ReelUse {
+  /** piece id (`reel-2-demo`) and its label in the manifest, when it has one */
+  piece: string;
+  label?: string;
+  /** the piece's current version: project-relative path, version number and rid when it is already registered */
+  file: string;
+  version: number | null;
+  rid: string | null;
+  /** state of that version's review, null without one; "Final" comes only from `isFinal` (§9.9), never from the state */
+  state: Review["state"] | null;
+  isFinal: boolean;
+  /** where its material plays in this video (output seconds), in order */
+  stretches: { start: number; end: number }[];
 }
 
 /** BL-118: the resolved multicam lanes of a review (GET /api/reviews/:rid/multicam, PROTOCOL §6.1). */

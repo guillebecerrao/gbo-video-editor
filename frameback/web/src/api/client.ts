@@ -5,7 +5,7 @@ import type {
   AgentRequestView, AgentRequestsResponse, CreateAgentRequest,
   CreateFolderRequest, CreateFolderResponse, CreateProjectRequest, CreateProjectResponse, FoldersResponse, WhoAmI,
   Comment, CommentPatch, CreateCommentRequest, HumanStatus, OpenReviewRequest, OpenReviewResponse, PackageResponse, ProjectDetail, ProjectsResponse, Review, ReviewBundle, ReviewPresence,
-  ReviewSeenResponse, ReviewSummary, ReloadSidecarsResult, SidecarsStatus, ScriptVersionDoc, ScriptVersionList, VideoInfo, VideoStatus, Waveform, MulticamView,
+  ReviewSeenResponse, ReviewSummary, ReloadSidecarsResult, SidecarsStatus, ScriptVersionDoc, ScriptVersionList, VideoInfo, VideoStatus, Waveform, MulticamView, ReelUsageView,
 } from "@core/api";
 
 import { filesListUrl } from "../lib/files";
@@ -132,6 +132,8 @@ export const api = {
       return null;
     }
   },
+  /** BL-126: stretches of this video other pieces use (owner / local only; a reviewer gets 403). */
+  reelUsage: (rid: string) => request<ReelUsageView>("GET", `${r(rid)}/reel-usage`),
   /** BL-118: a speaker's waveform in deliverable time; null when there is none. */
   async multicamWaveform(rid: string, speaker: string, buckets: number): Promise<Waveform | null> {
     try {

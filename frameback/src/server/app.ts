@@ -104,6 +104,7 @@ import { mountContextRoutes } from "./context.js";
 import { streamEvents } from "./sse.js";
 import { markSeen } from "./seen.js";
 import { mountMulticamRoutes, withoutPeakData } from "./multicam.js";
+import { mountReelUsageRoute } from "./reel-usage.js";
 import { PeakCache } from "./peaks-cache.js";
 import { AssetHttpError, assertFitsSubject, assetVersions, buildAssetView, isAssetReview, mountAssetRoutes } from "./assets.js";
 
@@ -697,6 +698,7 @@ export function createApp(opts: AppOptions): express.Express {
   });
   mountCoverRoutes(app, { index, registry });
   mountMulticamRoutes(app, { entryOf, cacheDir: opts.thumbCacheDir ?? path.join(framebackHome(), "cache", "thumbs"), peaks });
+  mountReelUsageRoute(app, { entryOf, index, registry });
   mountPackageRoutes(app, { index, registry });
   mountPackageRoutes(app, { index, registry });
   mountAdoptRoutes(app, { index, registry });

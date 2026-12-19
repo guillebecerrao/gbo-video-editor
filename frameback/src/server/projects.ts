@@ -418,7 +418,7 @@ function toEntry(f: ScanFile, registry: Registry, projectAbs: string): FileEntry
 }
 
 /** A regular file (not a symlink) directly inside the project at `rel`, or null. */
-async function plainFile(projectAbs: string, rel: string): Promise<{ size: number; mtimeMs: number } | null> {
+export async function plainFile(projectAbs: string, rel: string): Promise<{ size: number; mtimeMs: number } | null> {
   const r = await safeResolve(projectAbs, rel);
   if (!r.ok || toPosixRel(projectAbs, r.abs) !== rel) return null; // a symlink somewhere in the path
   try {
@@ -553,6 +553,39 @@ async function listReviewables(
   }
   out.sort((a, b) => b.sortMs - a.sortMs || (b.version ?? -1) - (a.version ?? -1) || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
   return out.map(({ sortMs: _s, ...row }) => row);
+}
+
+export interface PieceVideo {
+  piece: string;
+  label?: string;
+  /** relative to the project */
+  rel: string;
+  version: number | null;
+  isFinal: boolean;
+}
+
+/**
+ * BL-126: the video each piece stands at now: its highest current version (the one `GET /api/project` lists first), or
+ * its approved final when every version was archived. A piece with neither was retired and is left out.
+ */
+export async function currentPieceVideos(projectAbs: string, dp: DiscoveredProject): Promise<PieceVideo[]> {
+  const files = (await scanShowcase(projectAbs, dp, await listShowcaseDirs(projectAbs, dp.layout))).filter(
+    (f) => isVideoAsset(f) && (f.cls.class === "current" || f.cls.class === "previous"),
+  );
+  const out: PieceVideo[] = [];
+  for (const piece of new Set(files.map((f) => f.cls.asset!.piece))) {
+    const base = await pieceBaseOf(projectAbs, dp, piece);
+    const mine = files.filter((f) => f.cls.asset!.piece === piece && (!base || baseOf(f.cls.asset!) === base));
+    const from = dp.manifest?.finals?.[piece]?.video?.from;
+    const current = mine
+      .filter((f) => f.cls.class === "current")
+      .sort((a, b) => (b.cls.asset!.version ?? 0) - (a.cls.asset!.version ?? 0) || layoutRank(b.rel, dp.layout) - layoutRank(a.rel, dp.layout))[0];
+    const file = current ?? mine.find((f) => f.rel === from);
+    if (!file) continue;
+    const label = dp.manifest?.pieces?.find((p) => p.id === piece)?.label;
+    out.push({ piece, ...(label ? { label } : {}), rel: file.rel, version: file.cls.asset!.version ?? null, isFinal: file.rel === from });
+  }
+  return out;
 }
 
 async function detail(
