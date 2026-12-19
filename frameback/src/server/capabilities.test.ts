@@ -20,6 +20,7 @@ const SPEC: [CapabilityAction, boolean, boolean, boolean][] = [
   ["context.write", true, true, false],
   ["request.create", true, true, false],
   ["devices.manage", true, false, false],
+  ["post.edit", true, true, false],
   ["review.sidecars", true, true, false],
   ["review.register", true, false, false],
   ["review.video-info", true, false, false],

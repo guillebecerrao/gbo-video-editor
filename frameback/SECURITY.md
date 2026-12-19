@@ -77,6 +77,7 @@ allowlist and scope when it carries only a reviewer key.
 | `POST /api/project/open-review` | `review.open` | yes | yes | no |
 | `GET /api/project/files`, `GET /media/project/file` | `files.read` | yes | yes | no |
 | `POST /api/project/uploads`, `GET/PUT/DELETE /api/uploads/:id` | `upload.raw` | yes | yes | no |
+| `GET /api/reviews/:rid/post-text`, `POST /api/reviews/:rid/post-text` (BL-137: edit the post text, PROTOCOL §10.12) | `post.edit` (not in the reviewer allowlist) | yes | yes | no |
 | `POST /api/project/final`, `POST /api/project/final/reopen`, `POST /api/project/final/keep` | `final.approve` | yes | yes | no |
 | `GET /api/project/package`, `GET /media/project/package` (zip of `final/<piece>/`, sanitized names, no symlinks) | `publish.package` | yes | yes | no |
 | `GET /api/publish`, `GET /api/publish/accounts`, `GET/POST /api/project/publish`, `PUT /api/project/publish/settings`, `POST /api/project/publish/{validate,refresh,cancel,retry}` | `publish.social` | yes | yes | no |
@@ -110,7 +111,12 @@ owner is not explicitly allowed to call (including unknown ones) is 403.
   separators or dots: they are names that do not exist (404).
 - Discovery walks at most 5 levels, 20 000 folders and 2 s, never follows symlinks and never enters dot-folders,
   `node_modules` or a project. A manifest over 256 KB is invalid.
-- The server writes only: new files in `raw/` (uploads, never overwriting), `final/<piece>/` and `.frameback/`
+- Editing the post text (BL-137) creates one new `_post_vNN.md` next to the newest version (or in
+  `publicacion/post/`), and its review folder. The client sends block ids and plain text, never a path or a name to write;
+  no symlink is followed; nothing is overwritten (exclusive review folder, then a hard link to the name, or an exclusive create
+  on disks without links); 64 KB for the file, no control characters. A reviewer cannot edit, but one who holds the link of the
+  previous version can follow it to the edited one, as with any delivered version.
+- The server writes only: the post text above, new files in `raw/` (uploads, never overwriting), `final/<piece>/` and `.frameback/`
   (approve as final, under a lock, moving what it replaces to `.previous/`), a new folder or a new project (never
   overwriting an existing name), and, for the trusted local client only, the moves of an adoption (with a log and
   undo). It never deletes, renames or runs anything over the network.

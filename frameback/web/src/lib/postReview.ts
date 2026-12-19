@@ -136,3 +136,16 @@ export function commentsByBlock(blocks: readonly PostBlock[], comments: readonly
   }
   return out;
 }
+
+/**
+ * The same comments, with the ones whose fragment is not in this version marked `missing` (BL-137). Only for showing
+ * them: the stored comment keeps its quote and its offsets.
+ */
+export function withMissing(blocks: readonly PostBlock[], comments: readonly Comment[]): Comment[] {
+  return comments.map((c) => {
+    const t = c.anchor.target;
+    if (t?.kind !== "copy") return c;
+    const block = blocks.find((b) => b.id === t.id);
+    return block && locateFragment(block.text, t) ? c : { ...c, anchor: { ...c.anchor, target: { ...t, missing: true } } };
+  });
+}

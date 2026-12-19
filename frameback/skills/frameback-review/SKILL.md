@@ -97,6 +97,7 @@ Other events:
 | `thread.message` (author `human`) | The reviewer answered or added context. Re-read the comment; if it was `needs_info`, resume triage. |
 | `comment.human_status` | `reopened` means the earlier fix was not accepted: treat like a new comment. `verified`/`resolved_by_human`: nothing to do. |
 | `comment.proposal_accepted` | The reviewer accepted your script change proposal (`data.revision`, `before` → `after`). Record it in the **next** script version as an `active` decision with `origin: {review, comment}` (and apply the text change there). Never edit the frozen script. |
+| `review.state` `delivered` by `human` with `edited` | The owner edited the post text by hand and saved the next version (`nextVideo`). Stop work on the old one, watch the new review, and build any later text on that version. |
 | `review.state` with `reopened: true` | The reviewer added more feedback after submitting: go back to triage, render later. |
 | `review.final_reopened` | The owner reopened the approved final to improve it: go back to triage and deliver a new `_vNN` when they press Process review. Never touch `final/`. |
 | `review.final_kept` | They keep that final after all: stop, drop the staged work of this version and do not render it. |
@@ -194,6 +195,8 @@ frameback watch entregas/reel/publicacion/cover-9x16/reel_cover-9x16_a_v02.jpg -
 - `choice.set` (`data.variant`; `review.choice` in `list --json`) is the reviewer's pick, not an approval: take that
   variant forward, and ask before assuming when none is set.
 - Post text: edit a new `_post_v(N+1).md`; keep the `## platform` blocks. Comments on a `quote` name the fragment to change.
+  The owner can also edit the text and save a version (PROTOCOL §10.12; `.owner-edit.json` in its review folder): always start from
+  the newest version, keep the owner's wording except where asked, and create your file without overwriting (`set -C` / `wx`); if the number is taken, read it and take the next one.
 - MCP: `frameback_open_asset` + the usual tools (`frameback_get_review` shows `asset`, `choice`, `target`, `request`).
 
 ## Rules
