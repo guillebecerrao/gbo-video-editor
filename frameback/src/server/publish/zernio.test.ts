@@ -343,8 +343,26 @@ describe("following it", () => {
     const state = async (category: unknown, message = "x") => (await seen({ status: "failed", platforms: [leg("tiktok", "failed", { error: { message, category } })] })).targets[0].state;
     for (const c of ["auth_expired", "user_content", "account_issue", "platform_rejected", "quota_exhausted"]) expect(await state(c), c).toBe("failed");
     for (const c of ["platform_error", "system_error", "unknown", "user_abuse", "platform_rate_limit", "something_new", null]) expect(await state(c), String(c)).toBe("checking");
-    for (const m of ["timeout waiting for platform response", "Request timed out", "time-out"]) expect(await state("user_content", m), m).toBe("checking");
     expect((await seen({ status: "failed", platforms: [leg("tiktok", "failed")] })).targets[0].state).toBe("checking");
+  });
+
+  for (const message of [
+    "timeout waiting for platform response", "Request timed out", "time-out", "The upload took too long", "It is taking longer than expected", "context deadline exceeded", "The video is still processing", "Media is still being processed", "Processing has not finished", "No response from the platform",
+    "Duplicate content detected.", "This video was already posted", "The video has already been published", "Identical content published recently",
+  ])
+    it(`"${message}" is no proof, whatever the category`, async () => {
+      for (const category of ["user_content", "platform_rejected"])
+        expect((await seen({ status: "failed", platforms: [leg("tiktok", "failed", { error: { message, category } })] })).targets[0]).toMatchObject({ state: "checking", error: { code: "unconfirmed", message } });
+    });
+  it("a plain refusal is still proof", async () => {
+    for (const message of ["Media processing failed: video too short for Reels", "The caption is too long", "Unsupported video format"])
+      expect((await seen({ status: "failed", platforms: [leg("tiktok", "failed", { error: { message, category: "user_content" } })] })).targets[0].state, message).toBe("failed");
+  });
+
+  it("a post deleted at Zernio: retry says that the way out is to publish again", async () => {
+    z.posts = [];
+    await certain(ask((ctx) => provider.status(ctx, "post-1")), /no longer has.*Retry cannot.*publish the piece again/); // what a retry asks first
+    await certain(ask((ctx) => provider.retry(ctx, "post-1", "acc-tt", "k")), /publish the piece again/);
   });
 
   it("the key, whole or in part, is not left by any cut of a text", async () => {

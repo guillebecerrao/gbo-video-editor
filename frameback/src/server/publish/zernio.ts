@@ -52,8 +52,12 @@ const RECONNECT = new Set(["account_disconnected", "account_reconnect_required",
  */
 const PROOF = new Set(["auth_expired", "user_content", "account_issue", "platform_rejected", "quota_exhausted"]);
 
-/** whatever the category says: the network was still working on it */
-const TIMEOUT = /timed?[\s-]*out/i;
+/** Whatever the category says, these are no proof: the network was still working on it, or it already has the video. */
+const NO_PROOF = [
+  /timed?[\s-]*out|too long to|took too long|taking (too long|longer)|deadline exceeded|no response/i,
+  /still (being )?process|still in progress|(not|n't) (yet )?finished/i,
+  /duplicate|identical (content|video|post)|already (been )?(posted|published|uploaded|shared)/i,
+];
 
 const Id = z.string().regex(REF_PATTERN);
 const Page = z.object({ nextCursor: z.string().min(1).max(4096).nullish(), hasMore: z.boolean() });
@@ -113,6 +117,7 @@ class Refused extends Error {
   toProviderError(): ProviderError {
     const wait = this.status === 429 ? ` Try again ${this.retryAfter ? `in ${this.retryAfter} s` : "later"}` : "";
     if (this.status === 401 && this.code === "invalid_credentials") return new ProviderError("rejected", "Zernio does not accept the key: it is wrong, revoked or expired. Connect again with a new one");
+    if (this.code === "post_not_found") return new ProviderError("rejected", "Zernio no longer has this publication: it was deleted there, or the key cannot see it. Retry cannot repeat it: look at the network and, if it is not there, publish the piece again");
     if (this.code === "duplicate_content") return new ProviderError("rejected", "Zernio already has this same content for one of these accounts in the last 24 hours: look there before trying again");
     return new ProviderError(this.code && RECONNECT.has(this.code) ? "reconnect" : "rejected", `Zernio refused it: ${this.message}${wait}`);
   }
@@ -515,7 +520,7 @@ export class ZernioProvider implements PublishProvider {
         const state = stateOf(post, leg);
         if (state !== "failed") return state ? [{ ...where, state, error: null }] : [];
         const { category, message } = leg.error ?? {};
-        const proven = PROOF.has(category ?? "") && !TIMEOUT.test(message ?? "");
+        const proven = PROOF.has(category ?? "") && !NO_PROOF.some((r) => r.test(message ?? ""));
         const code = !proven ? "unconfirmed" : category === "auth_expired" ? "reconnect" : "rejected";
         return [{ ...where, state: proven ? "failed" : "checking", error: { code, message: textOf(ctx, message || "the network refused it", 400) } }];
       }),

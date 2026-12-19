@@ -1784,9 +1784,9 @@ key before they are stored or shown.
   limit of Instagram. Codes: `network_limit`, `visibility_not_allowed`, `option_not_allowed`, `ambiguous_account` (one id in two networks), `file_type`, `cover_type`, `cover_too_large`.
 - `cancel` deletes the post at Zernio. Refused while a network is on its way, and less than 2 minutes before the date (17 for
   YouTube, which is uploaded up to 15 minutes early and shows as `publishing` until its date).
-- `retry` repeats one failed network once the others have ended.
+- `retry` repeats one failed network once the others have ended. If the post was deleted at Zernio, the way out is to publish again.
 - A failed network is `failed` only for `auth_expired`, `user_content`, `account_issue`, `platform_rejected` or `quota_exhausted`, and
-  never for a timeout. Any other reason, also one not known yet, is `checking` / `unconfirmed`.
+  never when the message speaks of a delay or of duplicate content (the video may be there). Any other reason, also one not known yet, is `checking` / `unconfirmed`.
 - If the date passes during the upload, the post is not created (Zernio would publish it at once): `failed` / `choose_date`.
 - A frame as cover: Instagram and TikTok. An image: the three. YouTube takes videos of up to 3 minutes here (Shorts).
 
