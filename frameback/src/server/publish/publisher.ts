@@ -9,7 +9,9 @@
  *   never while another server may still be uploading (its deadline has not passed: there is no way to know it died).
  * - A network goes to `failed` only with certainty that nothing went out, because `failed` offers a retry.
  * - What was sent with a connection is asked, retried and cancelled with that one (its id), never with its name.
- * - The same approved bytes are not sent again to an account where they are, or may be, published.
+ * - The same approved bytes are not sent again to what is, or may be, an account where they are or may be published, unless
+ *   the person names the very publication they accept repeating (`allowDuplicates`).
+ * - Only the owner may say that something in doubt did not go out (`close`). The provider is still asked, and it wins.
  * - Decisions are taken under the project lock, re-reading the records and the final; provider calls run outside it.
  *
  * Nothing here runs on a timer: the provider is asked only while somebody looks at the page (`refresh`).
@@ -29,6 +31,9 @@ import {
   type Publication,
   type PublicationTarget,
   type PublicationView,
+  type AllowDuplicates,
+  type PublishDuplicate,
+  type ScheduledOfPiece,
   type PublishCheck,
   type PublishDraft,
   type PublishOverview,
@@ -68,7 +73,15 @@ export interface ProjectRef {
   dp: DiscoveredProject;
 }
 
+interface Account {
+  id: string;
+  name: string;
+  network: PublicationTarget["network"];
+  connectionId: string;
+}
+
 interface Plan {
+  accounts: Account[];
   connection: Connection;
   provider: PublishProvider;
   outgoing: OutgoingPublication;
@@ -79,6 +92,35 @@ interface Plan {
 }
 
 const open = (t: PublicationTarget) => t.state === "checking" || t.state === "publishing" || t.state === "scheduled";
+/** Closed by the owner without the provider's word: a decision, not a certainty, so the provider is still asked. */
+const closed = (t: PublicationTarget) => t.state === "failed" && t.error?.code === "closed_by_owner";
+const inDoubt = (t: PublicationTarget) => t.state === "checking" || closed(t);
+const pending = (t: PublicationTarget) => open(t) || closed(t);
+
+const sameName = (a: string, b: string) => a.trim().replace(/^@/, "").toLowerCase() === b.trim().replace(/^@/, "").toLowerCase();
+
+/**
+ * Could `t` of `r` be the account `a`? Ids belong to a connection and visible names change and repeat, so under another
+ * connection any account of that network could be. Only for warnings and for what the person may accept: never a dead end.
+ */
+const mayBeSame = (r: Publication, t: PublicationTarget, a: Account) => t.network === a.network && (r.connectionId !== a.connectionId || t.account === a.id || sameName(t.accountName, a.name));
+
+/** Where these bytes already are, or may be, for each account. */
+function duplicatesOf(records: Publication[], sha256: string, accounts: Account[]): PublishDuplicate[] {
+  return accounts.flatMap((a) =>
+    records.filter((r) => r.video.sha256 === sha256).flatMap((r) =>
+      r.targets
+        .filter((t) => t.state !== "failed" && t.state !== "cancelled" && mayBeSame(r, t, a))
+        .map((t) => ({ account: a.id, publication: r.id, accountName: t.accountName, connection: r.connection, state: t.state, when: r.when, url: t.url, certain: r.connectionId === a.connectionId && t.account === a.id })),
+    ),
+  );
+}
+
+function refuseDuplicates(duplicates: PublishDuplicate[], allowed: AllowDuplicates): void {
+  const left = duplicates.filter((d) => !allowed.some((x) => x.account === d.account && x.publication === d.publication));
+  const d = left.find((x) => x.certain) ?? left[0];
+  if (d) throw new PublishError(409, "already_published", `this video ${d.certain ? "is" : "may be"} already ${d.state === "published" ? "published" : "on its way"} on ${d.accountName}`, { duplicates: left });
+}
 
 /**
  * Takes the provider's answer into `rec`. `settled: false`: the answer may be older than what is in `checking` (a retry),
@@ -90,7 +132,7 @@ function merge(rec: Publication, result: ProviderResult, settled: boolean): bool
   for (const t of rec.targets) {
     const r = result.targets.find((x) => x.account === t.account);
     if (!r || t.state === "published" || t.state === "cancelled") continue;
-    if (t.state === "checking" && (r.state === "failed" || r.state === "cancelled") && !settled) {
+    if (inDoubt(t) && (r.state === "failed" || r.state === "cancelled") && !settled) {
       sure = false;
       continue;
     }
@@ -103,7 +145,7 @@ function merge(rec: Publication, result: ProviderResult, settled: boolean): bool
 
 /** Only with certainty that nothing went out. `account`: the only network the certainty is about. */
 const failChecking = (rec: Publication, error: NonNullable<PublicationTarget["error"]>, account?: string) => {
-  for (const t of rec.targets) if (t.state === "checking" && (!account || t.account === account)) Object.assign(t, { state: "failed", error });
+  for (const t of rec.targets) if (inDoubt(t) && (!account || t.account === account)) Object.assign(t, { state: "failed", error });
 };
 
 export class Publisher {
@@ -189,7 +231,7 @@ export class Publisher {
     const busy = this.maybeSending(rec);
     return {
       ...rest,
-      targets: targets.map((t) => ({ ...t, state: t.state === "checking" && sending ? "sending" : t.state, canRetry: t.state === "failed" && !busy && !connectionMissing })),
+      targets: targets.map((t) => ({ ...t, state: t.state === "checking" && sending ? "sending" : t.state, canRetry: t.state === "failed" && !busy && !connectionMissing, canClose: t.state === "checking" && !busy })),
       canCancel: !connectionMissing && !busy && !!provider?.cancel && !!rec.ref && targets.some((t) => t.state === "scheduled"),
       connectionMissing,
       unverifiable: !sending && !rec.ref && !!provider && !provider.find && targets.some((t) => t.state === "checking"),
@@ -203,17 +245,30 @@ export class Publisher {
 
   /** Is this server sending it, or may another one be? Another one counts until its deadline: it cannot be known to be dead. */
   private maybeSending(rec: Publication): boolean {
-    return this.isSending(rec) || (!!rec.sender && rec.sender.id !== this.self && this.now() - Date.parse(rec.sender.at) < this.timing.sendMs + this.timing.settleMs);
+    return this.isSending(rec) || (!!rec.sender && rec.sender.id !== this.self && this.now() < Date.parse(rec.sender.until));
+  }
+
+  /** `ms`: the deadline of what it is about to do. */
+  private sender(ms: number): NonNullable<Publication["sender"]> {
+    return { id: this.self, at: new Date(this.now()).toISOString(), until: new Date(this.now() + ms + this.timing.settleMs).toISOString() };
+  }
+
+  private refuseWhileSending(rec: Publication): void {
+    if (!this.maybeSending(rec)) return;
+    const retryAfter = Math.max(1, Math.ceil((Date.parse(rec.sender!.until) - this.now()) / 1000));
+    throw new PublishError(409, "still_sending", "Frameback is sending part of this publication, or was when it stopped: try again in a moment", { retryAfter });
   }
 
   /** Is there something to ask the provider about this publication? (Also while it is being sent: the page wants the news.) */
   private canAsk(rec: Publication): boolean {
-    if (!rec.targets.some(open)) return false;
+    if (!rec.targets.some(pending)) return false;
     return this.isSending(rec) || !!rec.ref || !!this.opts.providers.get(rec.provider)?.find;
   }
 
   private every(rec: Publication): number {
-    const later = rec.targets.filter(open).every((t) => t.state === "scheduled") && !!rec.when && Date.parse(rec.when) > this.now();
+    const left = rec.targets.filter(open);
+    if (!left.length) return this.timing.scheduledEveryMs; // only what the owner closed
+    const later = left.every((t) => t.state === "scheduled") && !!rec.when && Date.parse(rec.when) > this.now();
     return later ? Math.max(this.timing.everyMs, Math.min(this.timing.scheduledEveryMs, Date.parse(rec.when!) - this.now())) : this.timing.everyMs;
   }
 
@@ -280,13 +335,18 @@ export class Publisher {
       };
       const problems = localProblems({ draft, settings, accounts, capabilities: provider.capabilities(), video: { size: video.size, duration: info?.duration ?? null }, now: this.now() });
       const { records } = await readRecords(projectReal);
-      for (const t of draft.targets) {
-        const others = records.filter((r) => r.provider === provider.id && r.piece === draft.piece && r.video.sha256 !== video.sha256).flatMap((r) => r.targets.filter((x) => x.account === t.account));
-        if (others.some(open)) problems.push({ account: t.account, code: "other_version_in_progress", message: "another version of this piece is scheduled, on its way or in doubt on this account: both may be published", blocking: false });
-        if (others.some((x) => x.state === "published")) problems.push({ account: t.account, code: "earlier_version", message: "an earlier version of this piece is already published on this account and stays there", blocking: false });
+      const chosen: Account[] = accounts.accounts.filter((a) => draft.targets.some((t) => t.account === a.id)).map((a) => ({ id: a.id, name: a.name, network: a.network, connectionId: connection.id }));
+      const duplicates = duplicatesOf(records, video.sha256, chosen);
+      for (const a of chosen) {
+        const d = duplicates.filter((x) => x.account === a.id);
+        if (d.length) problems.push({ account: a.id, code: "duplicate", message: `this same video ${d.some((x) => x.certain) ? "is" : "may be"} already published, on its way or in doubt on this account: publishing it again needs a separate confirmation`, blocking: false });
+        const others = records.filter((r) => r.piece === draft.piece && r.video.sha256 !== video.sha256).flatMap((r) => r.targets.filter((x) => mayBeSame(r, x, a)));
+        if (others.some(open)) problems.push({ account: a.id, code: "other_version_in_progress", message: "another version of this piece is scheduled, on its way or in doubt on this account: both may be published", blocking: false });
+        if (others.some((x) => x.state === "published")) problems.push({ account: a.id, code: "earlier_version", message: "an earlier version of this piece is already published on this account and stays there", blocking: false });
       }
       if (provider.validate && !problems.some((p) => p.blocking)) problems.push(...(await this.ask(connection, z.array(PublishProblem).max(100), (ctx) => provider.validate!(ctx, outgoing))));
       return {
+        accounts: chosen,
         connection,
         provider,
         outgoing,
@@ -296,6 +356,7 @@ export class Publisher {
         check: {
           ok: !problems.some((p) => p.blocking),
           problems,
+          duplicates,
           connection: connection.name,
           provider: provider.id,
           publicUpload: provider.capabilities().publicUpload,
@@ -323,8 +384,8 @@ export class Publisher {
     const rec = records.find((r) => r.requestId === req.requestId);
     if (!rec) return null;
     const coverOf = (c: Publication["cover"] | PublishDraft["cover"]) => c && (c.kind === "frame" ? c.at : [c.artifact, c.sha256]);
-    const same = (p: Pick<Publication | PublishRequest, "piece" | "connection" | "cover"> & { targets: PublishDraft["targets"] }, sha: string, when: string | null) =>
-      JSON.stringify([p.piece, p.connection, sha, when, coverOf(p.cover), p.targets.map((t) => [t.account, t.text, t.title ?? null, t.options])]);
+    const same = (p: Pick<Publication | PublishRequest, "piece" | "connection" | "cover" | "allowDuplicates"> & { targets: PublishDraft["targets"] }, sha: string, when: string | null) =>
+      JSON.stringify([p.piece, p.connection, sha, when, coverOf(p.cover), p.targets.map((t) => [t.account, t.text, t.title ?? null, t.options]), p.allowDuplicates.map((d) => [d.account, d.publication])]);
     if (same(rec, rec.video.sha256, rec.when) !== same(req, req.sha256, req.when && new Date(req.when).toISOString()))
       throw new PublishError(409, "request_reused", "this confirmation was already used for another publication");
     return rec;
@@ -349,11 +410,8 @@ export class Publisher {
         if (unreadable.length) throw new PublishError(409, "unreadable_record", `a publication record cannot be read (${unreadable[0]}): it could be this same video, so nothing is sent`);
         const again = this.repeated(records, req);
         if (again) return { rec: again, created: false };
-        for (const r of records) {
-          if (r.provider !== plan.provider.id || r.video.sha256 !== video.sha256) continue;
-          const t = r.targets.find((x) => x.state !== "failed" && x.state !== "cancelled" && req.targets.some((y) => y.account === x.account));
-          if (t) throw new PublishError(409, "already_published", `this video is already ${t.state === "published" ? "published" : "on its way"} on ${t.accountName}`, { id: r.id, account: t.account });
-        }
+        // the publication being retried went to its other networks on purpose: they are not duplicates of this one
+        refuseDuplicates(duplicatesOf(records.filter((r) => r.id !== retryOf), video.sha256, plan.accounts), req.allowDuplicates);
         const settings = await readSettings(projectReal);
         if (settings?.connectionId !== plan.connection.id || settings.profile !== plan.outgoing.profile) throw new PublishError(409, "no_connection", "the connection of this project changed meanwhile: check it again");
         // still the approved one, and not reopened meanwhile (approving and reopening take this same lock)
@@ -381,12 +439,13 @@ export class Publisher {
           idempotencyKey: randomUUID(),
           ref: null,
           rev: 1,
-          sender: { id: this.self, at },
+          sender: this.sender(this.timing.sendMs),
           missingSince: null,
           retryOf,
+          allowDuplicates: req.allowDuplicates,
           targets: req.targets.map((t) => {
             const a = check.accounts.find((x) => x.id === t.account)!;
-            return { ...t, network: a.network, accountName: a.name, state: "checking", url: null, error: null };
+            return { ...t, network: a.network, accountName: a.name, state: "checking", url: null, error: null, closedByOwner: null };
           }),
         };
         if (!retryOf) await writeSettings(projectReal, { ...settings, accounts: req.targets.map((t) => t.account) });
@@ -465,7 +524,7 @@ export class Publisher {
       let sure = true;
       if (found) sure = merge(r, found, settled);
       else if (settled) failChecking(r, { code: "not_sent", message: "it did not reach the provider; nothing was published" });
-      else sure = !r.targets.some((t) => t.state === "checking");
+      else sure = !r.targets.some(inDoubt);
       r.missingSince = sure || busy ? null : r.missingSince ?? new Date(this.now()).toISOString();
       if (!r.targets.some((t) => t.state === "checking")) r.sender = null; // whoever was sending it, it arrived
     });
@@ -494,35 +553,73 @@ export class Publisher {
     const rec = await readRecord(projectReal, id);
     const { connection, provider } = await this.ownConnection(rec);
     if (!provider.cancel) throw new PublishError(409, "not_supported", "this provider cannot cancel: do it at the provider");
+    this.refuseWhileSending(rec);
     const ref = rec.ref;
-    if (!ref || this.maybeSending(rec) || !rec.targets.some((t) => t.state === "scheduled")) throw new PublishError(409, "not_scheduled", "nothing is scheduled in this publication");
+    if (!ref || !rec.targets.some((t) => t.state === "scheduled")) throw new PublishError(409, "not_scheduled", "nothing is scheduled in this publication");
     const result = await this.ask(connection, ProviderResult, (ctx) => provider.cancel!(ctx, ref));
     return this.view(await this.update(projectReal, id, null, (r) => void merge(r, result, false)));
   }
 
   /**
+   * "I looked, and it did not go out": the owner closes one network in doubt. The provider is asked first, and later too.
+   * Not while a server may still be sending it.
+   */
+  async close(project: ProjectRef, id: string, account: string, by: "local" | "owner"): Promise<PublicationView> {
+    const projectReal = await fsp.realpath(project.abs);
+    const doubtful = (r: Publication) => r.targets.find((t) => t.account === account && t.state === "checking");
+    let rec = await readRecord(projectReal, id);
+    const assertOpen = (r: Publication) => {
+      if (!doubtful(r)) throw new PublishError(409, "not_in_doubt", "this network is not in doubt: look at its state");
+      this.refuseWhileSending(r);
+    };
+    assertOpen(rec);
+    rec = await this.consult(projectReal, rec).catch((e) => {
+      if (!(e instanceof PublishError)) throw e;
+      return rec; // it cannot be asked: that is when the owner's word is needed
+    });
+    if (!doubtful(rec)) return this.view(rec);
+    return this.view(await this.update(projectReal, id, null, (r) => {
+      assertOpen(r);
+      Object.assign(doubtful(r)!, { state: "failed", error: { code: "closed_by_owner", message: "the owner looked and it had not gone out" }, closedByOwner: { at: new Date(this.now()).toISOString(), by } });
+    }));
+  }
+
+  /** What `piece` has scheduled, or may have: for whoever reopens its final. Never throws. */
+  async scheduledOf(project: ProjectRef, piece: string): Promise<ScheduledOfPiece> {
+    try {
+      const { publications, unreadable } = await this.project(project, piece);
+      return { publications: publications.filter((p) => p.targets.some((t) => t.state === "scheduled" || (!!p.when && (t.state === "checking" || t.state === "sending")))), complete: !unreadable.length };
+    } catch {
+      return { publications: [], complete: false };
+    }
+  }
+
+  /**
    * Sends again ONE failed network: in place when the provider can, else as a new publication with that network only.
    * `when` as in a publication; left out, it keeps the original date, and if that has passed the person must say.
+   * `allow`: duplicates accepted now, on top of the ones accepted for this publication.
    */
-  async retry(project: ProjectRef, id: string, account: string, by: "local" | "owner", when?: string | null): Promise<PublicationView> {
+  async retry(project: ProjectRef, id: string, account: string, by: "local" | "owner", when?: string | null, allow: AllowDuplicates = []): Promise<PublicationView> {
     const projectReal = await fsp.realpath(project.abs);
     const notFailed = () => new PublishError(409, "not_failed", "this network did not fail, or is already being sent again");
     const failed = (r: Publication) => r.targets.find((t) => t.account === account && t.state === "failed");
     let rec = await readRecord(projectReal, id);
-    if (!failed(rec) || this.maybeSending(rec)) throw notFailed();
+    if (!failed(rec)) throw notFailed();
+    this.refuseWhileSending(rec);
     const { connection, provider } = await this.ownConnection(rec);
     rec = await this.consult(projectReal, rec); // it may have gone out after all
     const target = failed(rec);
     if (!target) return this.view(rec);
 
+    const allowDuplicates = [...rec.allowDuplicates.filter((d) => d.account === account), ...allow];
     const overdue = !!rec.when && Date.parse(rec.when) <= this.now();
     if (overdue && when === undefined) throw new PublishError(409, "choose_date", "the date of this publication has passed: choose now or another date", { when: rec.when });
     // the provider repeats what it has: another date needs a new publication
     const inPlace = !!provider.retry && !!rec.ref && (when === undefined || (when === null && (overdue || !rec.when)));
     if (!inPlace) {
-      const { network: _n, accountName: _a, state: _s, url: _u, error: _e, ...content } = target;
+      const { network: _n, accountName: _a, state: _s, url: _u, error: _e, closedByOwner: _c, ...content } = target;
       const cover = rec.cover?.kind === "image" ? { kind: "image" as const, artifact: rec.cover.artifact as "cover-9x16", sha256: rec.cover.sha256 } : rec.cover;
-      const req: PublishRequest = { path: project.dp.path, piece: rec.piece, connection: rec.connection, cover, when: when === undefined ? rec.when : when, targets: [content], sha256: rec.video.sha256, requestId: randomUUID(), confirm: true };
+      const req: PublishRequest = { path: project.dp.path, piece: rec.piece, connection: rec.connection, cover, when: when === undefined ? rec.when : when, targets: [content], sha256: rec.video.sha256, requestId: randomUUID(), confirm: true, allowDuplicates };
       return (await this.publish(project, req, by, rec.id)).publication;
     }
 
@@ -534,10 +631,11 @@ export class Publisher {
     let mine = false;
     const started = await this.update(projectReal, id, rev, async (r) => {
       const { records } = await readRecords(projectReal);
-      if (records.some((r) => r.id !== id && r.provider === rec.provider && r.video.sha256 === rec.video.sha256 && r.targets.some((t) => t.account === account && t.state !== "failed" && t.state !== "cancelled")))
-        throw new PublishError(409, "already_published", `this video is already published or on its way on ${target.accountName}`);
+      const again: Account = { id: account, name: target.accountName, network: target.network, connectionId: rec.connectionId };
+      refuseDuplicates(duplicatesOf(records.filter((x) => x.id !== id), rec.video.sha256, [again]), allowDuplicates);
+      r.allowDuplicates = [...r.allowDuplicates.filter((d) => d.account !== account), ...allowDuplicates];
       Object.assign(failed(r)!, { state: "checking", error: null });
-      r.sender = { id: this.self, at: new Date(this.now()).toISOString() };
+      r.sender = this.sender(this.timing.askMs);
       r.missingSince = null;
       this.sending.add(id);
       mine = true;

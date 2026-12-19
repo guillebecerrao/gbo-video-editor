@@ -5,18 +5,19 @@
  */
 import express, { type Express, type Request, type RequestHandler, type Response } from "express";
 import { z } from "zod";
-import { CONNECTION_NAME, PIECE_RE, PublishDraft, PublishRequest, PublishSettingsRequest, type Publication } from "../../core/index.js";
+import { AllowDuplicates, CONNECTION_NAME, PIECE_RE, PUBLICATION_ID, PublishDraft, PublishRequest, PublishSettingsRequest, type Publication } from "../../core/index.js";
 import { can } from "../capabilities.js";
 import { FinalError } from "../finals.js";
 import { principalOf, resolveProject, sendError, type ProjectIndex } from "../projects.js";
 import { PublishError } from "./approved.js";
-import { Publisher, type ProjectRef, type PublisherOptions } from "./publisher.js";
+import type { ProjectRef, Publisher } from "./publisher.js";
 
 const Path = z.object({ path: z.string().min(1).max(4096) });
-const Id = z.string().regex(/^pub-[0-9a-f]{24}$/);
+const Id = z.string().regex(PUBLICATION_ID);
 const RefreshBody = Path.strict();
 const CancelBody = Path.extend({ id: Id }).strict();
-const RetryBody = CancelBody.extend({ account: z.string().min(1).max(200), when: PublishDraft.shape.when.removeDefault().optional() }).strict();
+const RetryBody = CancelBody.extend({ account: z.string().min(1).max(200), when: PublishDraft.shape.when.removeDefault().optional(), allowDuplicates: AllowDuplicates.optional() }).strict();
+const CloseBody = CancelBody.extend({ account: z.string().min(1).max(200), confirm: z.literal(true) }).strict();
 
 function parse<S extends z.ZodType>(schema: S, body: unknown): z.infer<S> {
   const r = schema.safeParse(body);
@@ -26,8 +27,7 @@ function parse<S extends z.ZodType>(schema: S, body: unknown): z.infer<S> {
 }
 
 /** Mounts the routes. Before the `/api` catch-all; capabilities.ts maps them to `publish.social`. */
-export function mountPublishRoutes(app: Express, opts: PublisherOptions & { index: ProjectIndex | null }): void {
-  const publisher = new Publisher(opts);
+export function mountPublishRoutes(app: Express, { publisher, index }: { publisher: Publisher; index: ProjectIndex | null }): void {
   const json = express.json({ limit: "1mb" });
   const route = (fn: (req: Request, res: Response) => Promise<unknown>): RequestHandler => (req, res, next) => {
     res.setHeader("Cache-Control", "no-store");
@@ -42,7 +42,7 @@ export function mountPublishRoutes(app: Express, opts: PublisherOptions & { inde
   };
   /** Runs `fn` on the project of the request, or answers why there is none. */
   const inProject = async (res: Response, rel: unknown, fn: (p: ProjectRef) => Promise<unknown>) => {
-    const p = await resolveProject(opts.index, res, rel);
+    const p = await resolveProject(index, res, rel);
     if (p) res.json(await fn(p));
   };
   const by = (req: Request, res: Response): Publication["by"] => (principalOf(req, res) === "local" ? "local" : "owner");
@@ -84,6 +84,10 @@ export function mountPublishRoutes(app: Express, opts: PublisherOptions & { inde
   }));
   app.post("/api/project/publish/retry", json, route(async (req, res) => {
     const body = parse(RetryBody, req.body);
-    await inProject(res, body.path, (p) => publisher.retry(p, body.id, body.account, by(req, res), body.when));
+    await inProject(res, body.path, (p) => publisher.retry(p, body.id, body.account, by(req, res), body.when, body.allowDuplicates));
+  }));
+  app.post("/api/project/publish/close", json, route(async (req, res) => {
+    const body = parse(CloseBody, req.body);
+    await inProject(res, body.path, (p) => publisher.close(p, body.id, body.account, by(req, res)));
   }));
 }

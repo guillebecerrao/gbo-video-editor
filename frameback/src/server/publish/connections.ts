@@ -75,9 +75,13 @@ export class ConnectionStore {
 
   private fromEnv(): Omit<Connection, "id">[] {
     const out: Omit<Connection, "id">[] = [];
+    const from = new Map<string, string>();
     for (const [k, v] of Object.entries(this.env)) {
       if (!k.startsWith(CONNECTION_ENV_PREFIX) || !v) continue;
       const name = k.slice(CONNECTION_ENV_PREFIX.length).toLowerCase().replace(/_/g, "-");
+      const twin = from.get(name);
+      if (twin) throw new Error(`${twin} and ${k} are the same connection '${name}': keep one`);
+      from.set(name, k);
       const at = v.indexOf(":");
       const c = { id: newId(), name, provider: v.slice(0, at).trim(), key: v.slice(at + 1).trim(), created: "" };
       if (at < 1 || !isSaved(c)) throw new Error(`${k} must be <provider>:<key>`);
