@@ -38,7 +38,7 @@ export function useComposeSurface(enabled: boolean, ref: RefObject<HTMLElement |
     const settle = () => { apply(); for (const ms of [120, 350, 700]) timers.push(window.setTimeout(apply, ms)); };
     // The page behind must not scroll under a finger; the card itself still scrolls.
     const blockScroll = (e: TouchEvent) => {
-      if (!(e.target instanceof Element) || !e.target.closest(".composer")) e.preventDefault();
+      if (!(e.target instanceof Element) || !e.target.closest(".composer, [data-compose-scroll]")) e.preventDefault();
     };
 
     apply();

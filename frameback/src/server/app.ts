@@ -95,6 +95,7 @@ import { mountFileRoutes, sendConfinedFile } from "./files.js";
 import { attachmentFile, attachmentKindOf } from "../core/attachments.js";
 import { mountFinalRoutes, type FinalOptions } from "./finals.js";
 import { mountPackageRoutes } from "./package.js";
+import { mountPostTextRoutes } from "./post-text.js";
 import { mountPublishRoutes } from "./publish/routes.js";
 import { ConnectionStore } from "./publish/connections.js";
 import { builtinProviders } from "./publish/provider.js";
@@ -731,6 +732,7 @@ export function createApp(opts: AppOptions): express.Express {
     },
     scheduledOf: (project, piece) => publisher.scheduledOf(project, piece),
   });
+  mountPostTextRoutes(app, { entryOf, index, registry });
   mountCoverRoutes(app, { index, registry });
   mountMulticamRoutes(app, { entryOf, cacheDir: opts.thumbCacheDir ?? path.join(framebackHome(), "cache", "thumbs"), peaks });
   mountReelUsageRoute(app, { entryOf, index, registry });

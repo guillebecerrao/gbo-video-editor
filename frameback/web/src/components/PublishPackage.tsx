@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { PackageElement, PackageResponse, PiecePackage } from "@core/api";
 import type { PostBlock } from "@core/post";
 import { api, ApiError } from "../api/client";
+import { useToasts } from "../hooks/useToasts";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { canShareFileType, fileUrl, formatSize, type ShareNavigator } from "../lib/files";
 import { COARSE_QUERY } from "../lib/layout";
@@ -37,6 +38,8 @@ import { SaveToPhone } from "./FilesView";
 import { copyText } from "./PostReview";
 import { isImageArtifact } from "../lib/coverReview";
 import { coversHref } from "./CoverReviewList";
+import { PostEditor, usePostText } from "./PostEditor";
+import { versionLabel } from "../lib/postEdit";
 import { AskAgent, useAsks, type Asks } from "./AskAgent";
 import { useFrame } from "./AppShell";
 import { isAskArtifact } from "../lib/askAgent";
@@ -299,6 +302,7 @@ function ElementCard({ projectPath, pkg, layout, el, env, template, asks, onAppr
   const entry = asFileEntry(el);
   const download = el.file ? fileUrl(projectPath, el.file.path, { download: true }) : null;
   const media = el.file?.media;
+  const toasts = useToasts();
   const [opening, setOpening] = useState(false);
   const open = async () => {
     setOpening(true);
@@ -310,6 +314,13 @@ function ElementCard({ projectPath, pkg, layout, el, env, template, asks, onAppr
   };
   const approvable = canApprove(el, template);
   const reopened = isReopened(el); // BL-127
+  // BL-137: edit the text by hand, here too (its review is opened first when it has none)
+  const [editing, setEditing] = useState<string | null>(null);
+  const edit = usePostText(el.key === "post" ? el.review?.rid ?? null : null, `${editing}|${el.version}`);
+  const startEditing = async () => {
+    setOpening(true);
+    try { setEditing(el.review!.rid ?? (await api.openReview({ path: projectPath, file: el.review!.file })).rid); } catch (e) { toasts.error(e); } finally { setOpening(false); }
+  };
   return (
     <section className={`pp-card pp-card--${el.status} pp-card-${el.key}`} aria-label={ELEMENT_LABELS[el.key]}>
       <header className="pp-card-head">
@@ -331,7 +342,16 @@ function ElementCard({ projectPath, pkg, layout, el, env, template, asks, onAppr
       ) : (
         <p className="muted pp-none">{el.key === "subtitles" ? "No .srt next to the video yet." : "The agent has not produced this yet."}</p>
       )}
-      {el.key === "post" && <PostBlocks blocks={el.blocks} error={el.postError} />}
+      {el.edited && !el.newer && <p className="small muted">{el.version != null ? versionLabel(el.version) : "The current version"} was edited by you.</p>}
+      {el.newer && (
+        <div className="pp-newer" role="status">
+          <span><strong>{versionLabel(el.newer.version)}{el.edited ? ", edited by you," : ""} is not the final yet.</strong> The text below is the final.</span>
+          {template === "v1" && <button type="button" className="btn" onClick={() => onApprove(el.newer!.file)}>Approve {versionLabel(el.newer.version)} as final</button>}
+        </div>
+      )}
+      {editing
+        ? <PostEditor rid={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); onChanged(); }} />
+        : el.key === "post" && <PostBlocks blocks={el.blocks} error={el.postError} />}
       <div className="pp-actions">
         {entry && download && (env.coarse ? (
           (media === "video" || media === "image") && <SaveToPhone projectPath={projectPath} entry={entry} env={env} downloadUrl={download} />
@@ -345,6 +365,9 @@ function ElementCard({ projectPath, pkg, layout, el, env, template, asks, onAppr
           </button>
         )}
         {!approvable && el.approve && template !== "v1" && <p className="files-hint">{TEMPLATE_REQUIRED_HINT}</p>}
+        {el.key === "post" && el.review && !editing && (
+          <button type="button" className="btn pp-open-btn" onClick={startEditing} disabled={opening} data-edit-text>{edit?.hasDraft ? "Continue editing" : "Edit text"}</button>
+        )}
         {(el.review || el.key === "subtitles" || !el.file) && (
           <button type="button" className="btn pp-open-btn" onClick={open} disabled={opening}>
             {el.review || (el.key === "subtitles" && pkg.elements[0]?.review) ? "Open review" : "Show in Files"}

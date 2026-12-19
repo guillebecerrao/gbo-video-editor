@@ -144,6 +144,92 @@ export function parsePost(input: string | Uint8Array): PostParse {
   return { ok: true, blocks, warnings };
 }
 
+/** 1-based line of `text` that would start another block in the file (`## …`), or null. */
+export function headingLineOf(text: string): number | null {
+  const i = text.split(/\r\n|\r|\n/).findIndex((l) => HEADING_RE.test(l));
+  return i >= 0 ? i + 1 : null;
+}
+
+/** The text of a block as the file keeps it: LF line breaks, no blank lines at the start or the end. */
+export function normalizeBlockText(text: string): string {
+  const lines = text.split(/\r\n|\r|\n/);
+  let a = 0;
+  let b = lines.length;
+  while (a < b && isBlank(lines[a])) a++;
+  while (b > a && isBlank(lines[b - 1])) b--;
+  return lines.slice(a, b).join("\n");
+}
+
+export interface PostEdit { id: string; text: string }
+export type PostEditProblem = PostProblem | "unknown_block" | "heading_line" | "empty_text" | "invalid_text";
+export type PostEditResult =
+  | { ok: true; text: string; changed: boolean }
+  | { ok: false; code: PostEditProblem; reason: string; block?: string; line?: number };
+
+/**
+ * BL-137: the file with the text of some blocks replaced. Everything else keeps its exact characters: headings, the
+ * blocks that are not in `edits` (known platform or not), blank lines, line breaks and BOM. An edit equal to what the
+ * block already says changes nothing. A line that would start another block (`## …`) is refused, never escaped or
+ * dropped: the caller tells the person which line it is.
+ */
+export function editPost(raw: string, edits: readonly PostEdit[]): PostEditResult {
+  const before = parsePost(raw);
+  if (!before.ok) return { ok: false, code: before.code, reason: before.reason };
+  const wanted = new Map<string, string>();
+  for (const e of edits) {
+    const block = before.blocks.find((b) => b.id === e.id);
+    if (!block) return { ok: false, code: "unknown_block", reason: `block "${e.id}" is not in this text`, block: e.id };
+    const text = normalizeBlockText(e.text);
+    if (text === block.text) continue;
+    if (CONTROL_CHARS.test(text)) return { ok: false, code: "control_chars", reason: `block "${e.id}" has control characters (plain text only)`, block: e.id };
+    if (/[\ud800-\udfff]/u.test(text)) return { ok: false, code: "invalid_text", reason: `block "${e.id}" has half of a character`, block: e.id }; // UTF-8 would change it
+    const line = headingLineOf(text);
+    if (line) return { ok: false, code: "heading_line", reason: `line ${line} of block "${e.id}" starts with "## ", which starts another block in the file`, block: e.id, line };
+    if (text === "" && block.heading === null) return { ok: false, code: "empty_text", reason: `block "${e.id}" has no heading, so it cannot be left empty`, block: e.id };
+    wanted.set(e.id, text);
+  }
+  if (wanted.size === 0) return { ok: true, text: raw, changed: false };
+
+  const bom = raw.charCodeAt(0) === 0xfeff ? raw[0] : "";
+  const parts = raw.slice(bom.length).split(/(\r\n|\r|\n)/); // text, break, text, break, …, text
+  const lines: { text: string; eol: string }[] = [];
+  for (let i = 0; i < parts.length; i += 2) lines.push({ text: parts[i], eol: parts[i + 1] ?? "" });
+  const eol = lines[0].eol || "\n";
+  const out: string[] = [];
+  const put = (ls: typeof lines) => ls.forEach((l) => out.push(l.text, l.eol));
+  let done = 0;
+  for (const [i, block] of before.blocks.entries()) {
+    const text = wanted.get(block.id);
+    if (text === undefined) continue;
+    // body lines [a, b) without the blank ones around them; a headed block starts right after its heading
+    let a = block.heading === null ? block.line - 1 : block.line;
+    const next = before.blocks[i + 1];
+    let b = next ? next.line - 1 : lines.length;
+    const end = b;
+    while (a < b && isBlank(lines[a].text)) a++;
+    while (b > a && isBlank(lines[b - 1].text)) b--;
+    const body = text.split("\n").join(eol);
+    if (a < b) {
+      put(lines.slice(done, a));
+      if (text !== "") out.push(body, lines[b - 1].eol);
+      done = b;
+    } else {
+      // an empty block: heading, blank line, text (and a blank line before the next heading)
+      put(lines.slice(done, block.line - 1));
+      out.push(lines[block.line - 1].text, eol, eol, body, eol, next ? eol : "");
+      done = end;
+    }
+  }
+  put(lines.slice(done));
+  const text = bom + out.join("");
+
+  // what was asked is what the file now says, block by block; otherwise nothing is accepted
+  const after = parsePost(text);
+  if (!after.ok) return { ok: false, code: after.code, reason: after.reason };
+  const same = after.blocks.length === before.blocks.length && after.blocks.every((x, i) => x.id === before.blocks[i].id && x.heading === before.blocks[i].heading && x.text === (wanted.get(x.id) ?? before.blocks[i].text));
+  return same ? { ok: true, text, changed: true } : { ok: false, code: "invalid_text", reason: "the edited text would not read back as it was written" };
+}
+
 function tooLarge(): PostParse {
   return { ok: false, code: "too_large", reason: `the post text is larger than ${POST_LIMITS.maxBytes / 1024} KB` };
 }

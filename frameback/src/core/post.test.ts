@@ -1,7 +1,7 @@
 /** BL-057: post text of a piece (`_post_vNN.md`, PROTOCOL §10.4). */
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { countChars, parsePost, postBlockId, POST_LIMITS, validateCopyTarget, type PostBlock } from "./post.js";
+import { countChars, editPost, headingLineOf, parsePost, postBlockId, POST_LIMITS, validateCopyTarget, type PostBlock } from "./post.js";
 import { ScriptTarget } from "./schema.js";
 import { ASSET_ATTACK_FILES, ASSET_FILES } from "./__fixtures__/assets/index.js";
 
@@ -123,5 +123,52 @@ describe("validateCopyTarget", () => {
     const text = long[0].text;
     const quote = `${text.slice(0, 499)}…`;
     expect(validateCopyTarget(long, t({ id: "instagram", quote, offsets: { start: 0, end: text.length } }))).toBeNull();
+  });
+});
+
+describe("editPost (BL-137)", () => {
+  const edited = (raw: string, edits: { id: string; text: string }[]) => {
+    const r = editPost(raw, edits);
+    if (!r.ok) throw new Error(`${r.code}: ${r.reason}`);
+    return r;
+  };
+  const raw = "intro  \n\n##  Instagram ##\n\n\nold *text* \n#tag\n\n## My network\nkeep  me\n\n\n## TikTok\n\n## YouTube title\nlast";
+
+  it("replaces only the edited block: every other character stays, unknown platforms included", () => {
+    expect(edited(raw, [{ id: "instagram", text: "new\nlines" }]).text).toBe(raw.replace("old *text* \n#tag", "new\nlines"));
+    expect(edited(raw, [{ id: "my-network", text: "x" }]).text).toBe(raw.replace("keep  me", "x"));
+    expect(edited(raw, [{ id: "post", text: "y" }]).text).toBe(raw.replace("intro  ", "y"));
+    expect(edited(raw, [{ id: "youtube-title", text: "z" }]).text).toBe(raw.replace(/last$/, "z"));
+    expect(edited(raw, [{ id: "youtube-title", text: "b" }, { id: "instagram", text: "a" }]).text).toBe(raw.replace("old *text* \n#tag", "a").replace(/last$/, "b"));
+  });
+
+  it("keeps CRLF and the BOM; fills an empty block; empties one without losing its heading", () => {
+    const crlf = "\ufeff" + raw.replace(/\n/g, "\r\n");
+    expect(edited(crlf, [{ id: "instagram", text: "a\nb" }]).text).toBe(crlf.replace("old *text* \r\n#tag", "a\r\nb"));
+    expect(edited(raw, [{ id: "tiktok", text: "hi" }]).text).toBe(raw.replace("## TikTok\n\n", "## TikTok\n\nhi\n\n"));
+    expect(edited("## TikTok", [{ id: "tiktok", text: "hi" }]).text).toBe("## TikTok\n\nhi\n");
+    const empty = ok(edited(raw, [{ id: "instagram", text: " \n" }]).text).blocks;
+    expect(empty.map((b) => b.id)).toEqual(ok(raw).blocks.map((b) => b.id));
+    expect(empty[1].text).toBe("");
+  });
+
+  it("nothing different is not a change (also when only blank lines around it or line breaks differ)", () => {
+    for (const edits of [[], [{ id: "instagram", text: "\n\nold *text* \r\n#tag\n" }]]) expect(edited(raw, edits)).toEqual({ ok: true, text: raw, changed: false });
+  });
+
+  it("a line that would open another block is refused with its line; near misses are plain text", () => {
+    for (const bad of ["## Offer", "##\tx", "## ", "## TikTok"]) expect(editPost(raw, [{ id: "instagram", text: `one\n${bad}\ntwo` }])).toMatchObject({ ok: false, code: "heading_line", block: "instagram", line: 2 });
+    for (const fine of ["##tag", " ## x", "### x", "# x", "a ## b"]) {
+      expect(headingLineOf(fine)).toBeNull();
+      expect(ok(edited(raw, [{ id: "instagram", text: `a\n${fine}` }]).text).blocks[1].text).toBe(`a\n${fine}`);
+    }
+  });
+
+  it("refuses control characters, an unknown block, an empty block without heading and more than 64 KB", () => {
+    expect(editPost(raw, [{ id: "instagram", text: "a\u0007" }])).toMatchObject({ code: "control_chars" });
+    expect(editPost(raw, [{ id: "linkedin", text: "a" }])).toMatchObject({ code: "unknown_block" });
+    expect(editPost(raw, [{ id: "post", text: "" }])).toMatchObject({ code: "empty_text" });
+    expect(editPost(raw, [{ id: "instagram", text: "é".repeat(POST_LIMITS.maxBytes / 2) }])).toMatchObject({ code: "too_large" });
+    expect(editPost("## A\n## A\n", [])).toMatchObject({ code: "duplicate_block" });
   });
 });

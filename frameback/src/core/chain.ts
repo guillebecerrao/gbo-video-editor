@@ -49,6 +49,7 @@ export interface ChainContext {
   dirs: string[];
   /** project-relative folder of the current video */
   ownDir: string;
+  layout: ProjectLayout;
 }
 
 const toRel = (root: string, abs: string) => path.relative(root, abs).split(path.sep).join("/");
@@ -127,7 +128,7 @@ export async function chainContext(videoAbs: string): Promise<ChainContext | nul
   const pub = piece ? publicationDirs(layout, piece) : null;
   const pubDirs = pub ? [...Object.values(pub.current), ...Object.values(pub.previous)] : [];
   const dirs = [...new Set([ownDir, ...(own ? [own.deliveries, own.previous] : []), ...pubDirs, flat.deliveries, flat.previous])];
-  return { root, dirs, ownDir };
+  return { root, dirs, ownDir, layout };
 }
 
 /**

@@ -104,7 +104,7 @@ export interface FinalOptions {
   };
 }
 
-const NO_LINK = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EXDEV", "EMLINK"]);
+export const NO_LINK = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EXDEV", "EMLINK"]);
 const errno = (e: unknown) => (e as NodeJS.ErrnoException)?.code ?? "";
 
 async function statfsFree(dir: string): Promise<number> {

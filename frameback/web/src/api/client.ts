@@ -1,5 +1,6 @@
 /** Thin typed wrapper over the HTTP contract in src/core/api.ts. */
 import type {
+  PostTextState, SavePostTextRequest, SavePostTextResponse,
   FilesListResponse, FilesSort, ApproveFinalPreview, ApproveFinalRequest, ApproveFinalResponse, FinalReopenRequest, FinalReopenResponse,
   AdoptApplyRequest, AdoptApplyResponse, AdoptPlan, AdoptUndoRequest, ContextNoteRequest, ContextNoteResponse,
   AgentRequestView, AgentRequestsResponse, CreateAgentRequest,
@@ -89,6 +90,9 @@ export const api = {
   reopenFinal: (body: FinalReopenRequest) => request<FinalReopenResponse>("POST", "/api/project/final/reopen", body),
   keepFinal: (body: FinalReopenRequest) => request<FinalReopenResponse>("POST", "/api/project/final/keep", body),
   approveFinal: (body: Omit<ApproveFinalRequest, "dryRun">) => request<ApproveFinalResponse>("POST", "/api/project/final", body),
+  /** BL-137: the newest version of the post text, and saving the owner's next one (owner / local only: a reviewer gets 403). */
+  postText: (rid: string) => request<PostTextState>("GET", `${r(rid)}/post-text`),
+  savePostText: (rid: string, body: SavePostTextRequest) => request<SavePostTextResponse>("POST", `${r(rid)}/post-text`, body),
   /** EP-004 P5 (BL-061): the publishing package of one piece (with its post blocks) or of every piece (owner / local only). */
   /** BL-105: the video should carry this cover (`basedOn` = full stem; null = no cover). Owner / local; never renders. */
   setVideoCover: (body: { path: string; piece: string; basedOn: string | null }) =>

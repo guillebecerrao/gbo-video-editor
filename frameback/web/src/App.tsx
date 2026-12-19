@@ -136,7 +136,7 @@ function ReviewLoader({ rid }: { rid: string }) {
   if (data.status === "error") return <Splash title="Cannot open this review" text={data.message} />;
   // EP-004: each publishing asset has its own review view: covers side by side (BL-059), post text (BL-060)
   if (data.review.subject?.kind === "image-set") return <CoverReview rid={rid} bundle={data.bundle} review={data.review} comments={data.comments} live={data.live} api={review} />;
-  if (data.review.subject?.kind === "post") return <PostReview rid={rid} bundle={data.bundle} review={data.review} comments={data.comments} live={data.live} api={review} />;
+  if (data.review.subject?.kind === "post") return <PostReview key={rid} rid={rid} bundle={data.bundle} review={data.review} comments={data.comments} live={data.live} api={review} />;
   if (data.review.subject && data.review.subject.kind !== "video") return <AssetReviewPlaceholder bundle={data.bundle} review={data.review} comments={data.comments} />;
   return <ReviewView rid={rid} bundle={data.bundle} review={data.review} comments={data.comments} live={data.live} api={review} />;
 }
