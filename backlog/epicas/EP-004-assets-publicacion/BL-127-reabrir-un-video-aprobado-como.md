@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Guillermo"
 padre: EP-004
-estado: en-curso
+estado: en-validacion
 creado: 2026-12-19
 actualizado: 2026-12-19
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,8 @@ historial:
   - {estado: propuesto, fecha: 2026-12-19T14:15}
   - {estado: aprobado, fecha: 2026-12-19T14:15, por: "Guillermo"}
   - {estado: en-curso, fecha: 2026-12-19T14:15}
+  - {estado: en-revision, fecha: 2026-12-19T15:47}
+  - {estado: en-validacion, fecha: 2026-12-19T15:47, por: "orquestador: verificado aparte e integrado; falta servicio"}
 ---
 
 ## Problema / intención
