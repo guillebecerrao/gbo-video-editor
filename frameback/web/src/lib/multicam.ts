@@ -92,3 +92,12 @@ export function saveCollapsed(s: Set<string>): void {
 /** The lanes in display order: people first (as declared), then screens. */
 export const orderedLanes = (view: MulticamView): MulticamLaneView[] =>
   [...view.speakers.filter((s) => s.kind !== "screen"), ...view.speakers.filter((s) => s.kind === "screen")];
+
+/** What a lane says when some of its takes (or its audio) cannot be placed: the producer gave no cut times. Null: all placed. */
+export function unplacedNotice(lane: Pick<MulticamLaneView, "unplaced" | "sources">): string | null {
+  if (!lane.unplaced) return null;
+  const takes = lane.sources.length;
+  const unplacedTakes = lane.sources.filter((s) => !s.placed).length;
+  if (takes > 0 && unplacedTakes === takes) return `Can't place ${takes === 1 ? "this take" : "these takes"}: the producer gave no cut times`;
+  return `${lane.unplaced} of this lane's media can't be placed: the producer gave no cut times`;
+}

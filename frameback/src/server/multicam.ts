@@ -18,11 +18,12 @@ import path from "node:path";
 import type { Express, Request, RequestHandler, Response } from "express";
 import {
   MULTICAM_COLORS, MULTICAM_LIMITS, attachmentRoot, checkAttachment, fallbackDurations, findBinary, multicamContext,
-  peakWindows, peaksToOutput, probeVideo, readReview, readTimeline, refSegments, PEAK_WINDOW_RATE,
+  peaksToOutput, placeable, probeVideo, readReview, readTimeline, refSegments, PEAK_WINDOW_RATE,
   type MulticamAudioRef, type MulticamSpeaker, type MulticamView, type PeakPart, type Timeline, type Waveform,
 } from "../core/index.js";
 import { AssetHttpError, isAssetReview } from "./assets.js";
 import { sendConfinedFile } from "./files.js";
+import type { PeakCache } from "./peaks-cache.js";
 import type { RegistryEntry } from "./registry.js";
 
 export const THUMB_TILE_W = 160;
@@ -32,12 +33,13 @@ export const THUMB_PER_SHEET = 10;
 export const THUMB_STEPS = [1, 2, 5, 10, 30, 60, 150, 300, 600] as const;
 const THUMB_CONCURRENCY = 2;
 const MAX_WAVE_BUCKETS = 30_000;
-const WINDOW_CACHE = 6;
 
 export interface MulticamRouteOptions {
   entryOf: (req: Request) => RegistryEntry;
   /** where thumbnail strips are cached (default: `<FRAMEBACK_HOME>/cache/thumbs`) */
   cacheDir: string;
+  /** decoded peak windows, one decode per file for the whole server (shared with the Audio lane's waveform route) */
+  peaks: PeakCache;
 }
 
 interface Resolved {
@@ -99,7 +101,6 @@ export function mountMulticamRoutes(app: Express, opts: MulticamRouteOptions): v
   };
   const resolved = new Lru<Resolved>(16);
   const durations = new Lru<number | null>(256);
-  const windows = new Lru<{ data: Uint16Array; rate: number } | null>(WINDOW_CACHE);
   const peakFiles = new Lru<number[]>(4);
   const waves = new Lru<Waveform>(32);
   const strips = new Map<string, Promise<Buffer>>();
@@ -149,14 +150,18 @@ export function mountMulticamRoutes(app: Express, opts: MulticamRouteOptions): v
         const abs = await check(s.id, `video ${index}`, ref.file);
         if (abs) files.set(`${s.id}/${index}`, abs);
         const duration = ref.duration ?? (abs ? await durationOf(abs) : null) ?? fallback[index];
-        const segments = abs ? refSegments(ref, { ...ctx, duration }) : [];
-        sources.push({ index, name: path.posix.basename(ref.file ?? ""), ok: !!abs, duration, segments });
+        const placed = placeable(ref, ctx);
+        if (!placed) warnings.push(`${s.id} video ${index}: can't place this take: no cut with source times on its clock and no segments`);
+        const segments = abs && placed ? refSegments(ref, { ...ctx, duration }) : [];
+        sources.push({ index, name: path.posix.basename(ref.file ?? ""), ok: !!abs, placed, duration, segments });
       }
+      const audioPlaced = !s.audio || placeable(s.audio, ctx);
+      if (!audioPlaced) warnings.push(`${s.id} audio: can't place it: no cut with source times on its clock and no segments`);
       const audioAbs = await check(s.id, "audio", s.audio?.file);
       if (audioAbs) files.set(`${s.id}/audio`, audioAbs);
       const peaksAbs = await check(s.id, "peaks", s.audio?.peaks?.file);
       if (peaksAbs) files.set(`${s.id}/peaks`, peaksAbs);
-      const waveform = s.audio?.peaks?.data != null || !!peaksAbs || (!!ffmpeg && (!!audioAbs || (!s.audio && s.kind !== "screen" && sources.some((x) => x.ok))));
+      const waveform = audioPlaced && (s.audio?.peaks?.data != null || !!peaksAbs || (!!ffmpeg && (!!audioAbs || (!s.audio && s.kind !== "screen" && sources.some((x) => x.ok && x.placed)))));
       speakers.push({
         id: s.id,
         label: s.label,
@@ -167,6 +172,7 @@ export function mountMulticamRoutes(app: Express, opts: MulticamRouteOptions): v
         sources,
         waveform,
         audio: !!audioAbs,
+        unplaced: sources.filter((x) => !x.placed).length + (audioPlaced ? 0 : 1),
       });
     }
     const view: MulticamView = {
@@ -183,11 +189,10 @@ export function mountMulticamRoutes(app: Express, opts: MulticamRouteOptions): v
 
   // --------------------------------------------------------------- waveform --
 
-  const fineWindows = async (abs: string) =>
-    windows.get(await fileKey(abs), async () => {
-      const fine = await peakWindows(abs);
-      return fine ? { data: Uint16Array.from(fine, (v) => Math.min(65535, v)), rate: PEAK_WINDOW_RATE } : null;
-    });
+  const fineWindows = async (abs: string) => {
+    const data = await opts.peaks.get(abs);
+    return data ? { data, rate: PEAK_WINDOW_RATE } : null;
+  };
 
   const readPeaksFile = async (abs: string): Promise<number[]> =>
     peakFiles.get(await fileKey(abs), async () => {
@@ -205,6 +210,7 @@ export function mountMulticamRoutes(app: Express, opts: MulticamRouteOptions): v
     const ctx = multicamContext(r.tl);
     const audio: MulticamAudioRef | undefined = s.audio;
     if (audio) {
+      if (!placeable(audio, ctx)) return [];
       const given = audio.peaks?.data ?? (r.files.has(`${s.id}/peaks`) ? await readPeaksFile(r.files.get(`${s.id}/peaks`)!) : null);
       if (given && audio.peaks) {
         const duration = audio.duration ?? given.length / audio.peaks.rate;

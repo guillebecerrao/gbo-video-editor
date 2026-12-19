@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coverage, deliverableSources, laneTiles, orderedLanes, pickStep, sourceAt, thumbUrl, waveBuckets, type LaneSource } from "./multicam";
+import { unplacedNotice, coverage, deliverableSources, laneTiles, orderedLanes, pickStep, sourceAt, thumbUrl, waveBuckets, type LaneSource } from "./multicam";
 import type { MulticamView } from "@core/api";
 
 const STEPS = [1, 2, 5, 10, 30, 60, 150, 300, 600];
@@ -55,5 +55,13 @@ describe("multicam lanes (UI)", () => {
     const lane = (id: string, kind: "person" | "screen") => ({ id, label: id, kind, color: null, track: null, owner: null, sources: [], waveform: false, audio: false });
     const view = { speakers: [lane("screen", "screen"), lane("host", "person"), lane("guest", "person")] } as unknown as MulticamView;
     expect(orderedLanes(view).map((l) => l.id)).toEqual(["host", "guest", "screen"]);
+  });
+
+  it("says why a lane is empty when its takes cannot be placed", () => {
+    const src = (placed: boolean) => ({ index: 0, name: "a.mp4", ok: true, placed, duration: 10, segments: [] });
+    expect(unplacedNotice({ unplaced: 0, sources: [src(true)] })).toBeNull();
+    expect(unplacedNotice({ unplaced: 1, sources: [src(false)] })).toBe("Can't place this take: the producer gave no cut times");
+    expect(unplacedNotice({ unplaced: 2, sources: [src(false), src(false)] })).toMatch(/^Can't place these takes/);
+    expect(unplacedNotice({ unplaced: 1, sources: [src(true), src(false)] })).toMatch(/^1 of this lane's media/);
   });
 });

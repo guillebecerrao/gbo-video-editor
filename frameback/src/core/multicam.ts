@@ -31,15 +31,11 @@ export function defaultClock(cuts: Cuts | null): string | null {
 
 /**
  * Segments of a file that starts at `at` on `clock` and lasts `duration` (null: open-ended), through the cuts.
- * Without cuts with source info the deliverable is taken as the recording itself (identity), clamped to `outDuration`.
+ * Without cuts on that clock nothing can be placed (see `placeable`): the result is empty, never a guess.
  */
-export function mapThroughCuts(cuts: Cuts | null, clock: string | null, at: number, duration: number | null, outDuration: number | null): MapSegment[] {
+export function mapThroughCuts(cuts: Cuts | null, clock: string | null, at: number, duration: number | null, _outDuration?: number | null): MapSegment[] {
   const fileEnd = duration == null ? Infinity : at + duration;
-  if (!cuts?.length) {
-    const outStart = Math.max(0, at);
-    const outEnd = Math.min(fileEnd, outDuration ?? fileEnd);
-    return outEnd - outStart > EPS && Number.isFinite(outEnd) ? [{ outStart: r3(outStart), outEnd: r3(outEnd), srcStart: r3(outStart - at) }] : [];
-  }
+  if (!cuts?.length || clock == null) return [];
   const out: MapSegment[] = [];
   for (const c of cuts) {
     if (clock != null && c.name !== clock) continue;
@@ -53,6 +49,17 @@ export function mapThroughCuts(cuts: Cuts | null, clock: string | null, at: numb
     else out.push(seg);
   }
   return out;
+}
+
+/**
+ * Can this ref be placed in the deliverable? Explicit `segments` always can; an `at` ref needs at least one cut with
+ * `source` on its clock (the producer gave cut times). A take that cuts on its clock simply do not use is placeable (it
+ * maps to nothing); a ref with no cut times at all is not, and the UI says so instead of drawing it at a wrong time.
+ */
+export function placeable(ref: Pick<MulticamVideoRef | MulticamAudioRef, "segments" | "clock">, ctx: { cuts: Cuts | null; clock: string | null }): boolean {
+  if (ref.segments) return true;
+  const clock = ref.clock ?? ctx.clock;
+  return clock != null && !!ctx.cuts?.some((c) => c.name === clock);
 }
 
 /** Segments of one media ref (explicit `segments` are sorted and clipped to the deliverable). */

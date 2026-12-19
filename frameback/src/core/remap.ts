@@ -44,10 +44,14 @@ interface Cut {
 /** The primary cuts of a timeline in output order, or null when it has no source info. */
 export function primaryCuts(tl: Timeline | null | undefined): Cut[] | null {
   if (!tl) return null;
-  const usable = (items: TimelineItem[]) => items.filter((i) => i.type === "range" && i.source && i.end != null && i.end > i.start);
-  const track = tl.tracks.find((t) => t.id === "cuts" && usable(t.items).length > 0) ?? tl.tracks.find((t) => usable(t.items).length > 0);
+  // BL-118: in the `cuts` track every item that carries `source` is a cut, whatever its type (`range` from video-use,
+  // `cut` from other producers); elsewhere only `range` items count, as before
+  const placed = (i: TimelineItem) => !!i.source && i.end != null && i.end > i.start;
+  const usable = (items: TimelineItem[], anyType: boolean) => items.filter((i) => placed(i) && (anyType || i.type === "range"));
+  const cutsTrack = tl.tracks.find((t) => t.id === "cuts" && usable(t.items, true).length > 0);
+  const track = cutsTrack ?? tl.tracks.find((t) => usable(t.items, false).length > 0);
   if (!track) return null;
-  return usable(track.items)
+  return usable(track.items, track === cutsTrack)
     .sort((a, b) => a.start - b.start)
     .map((item, index) => {
       const dur = item.end! - item.start;

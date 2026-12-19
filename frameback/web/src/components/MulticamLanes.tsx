@@ -12,7 +12,7 @@ import type { MulticamLaneView, MulticamView, Waveform } from "@core/api";
 import { api } from "../api/client";
 import { useTime, type VideoController } from "../hooks/useVideo";
 import {
-  coverage, deliverableSources, laneTiles, orderedLanes, pickStep, readCollapsed, saveCollapsed, waveBuckets, type LaneSource,
+  coverage, deliverableSources, laneTiles, unplacedNotice, orderedLanes, pickStep, readCollapsed, saveCollapsed, waveBuckets, type LaneSource,
 } from "../lib/multicam";
 import { timeToX, xToTime } from "../lib/mobileTimeline";
 import { speakerStyles, type SpeakerStyle } from "../lib/speakers";
@@ -155,7 +155,7 @@ export function DesktopMulticamLanes(p: DesktopProps) {
       {lanes.map((l) => (
         <DesktopLane
           key={l.id} {...common} id={l.id} label={styleOf(styles, l).label} color={styleOf(styles, l).color} speaker={l.id} sources={l.sources} kind={l.kind}
-          collapsed={collapsed.has(l.id)} onToggle={toggle} wave={waves.get(l.id) ?? null} hasWave={l.waveform}
+          collapsed={collapsed.has(l.id)} onToggle={toggle} wave={waves.get(l.id) ?? null} hasWave={l.waveform} notice={unplacedNotice(l)}
         />
       ))}
     </div>
@@ -165,6 +165,8 @@ export function DesktopMulticamLanes(p: DesktopProps) {
 const DesktopLane = memo(function DesktopLane(p: DesktopProps & {
   visibleW: number; id: string; label: string; color: string | null; speaker: string | null; sources: LaneSource[];
   kind?: "person" | "screen"; collapsed: boolean; onToggle: (id: string) => void; wave: Waveform | null; hasWave: boolean;
+  /** the lane cannot place some of its media (no cut times): said in the lane instead of drawing at a guessed time */
+  notice?: string | null;
 }) {
   const isFilm = p.speaker == null;
   const rowH = isFilm ? FILM_H : VIDEO_H;
@@ -195,6 +197,7 @@ const DesktopLane = memo(function DesktopLane(p: DesktopProps & {
           {!p.collapsed && tiles.map((t) => <i key={t.k} className="mc-tile" style={tileStyle(t.start * p.pps, tileW, rowH, t.url, t.tile, p.view.thumbs.perSheet)} />)}
         </div>
         {waveOn && <canvas ref={canvas} className="mc-wave" style={{ top: rowH, left: p.viewLeft, width: p.visibleW, height: WAVE_H }} aria-hidden />}
+        {p.notice && <span className="mc-notice" role="note" style={{ left: p.viewLeft + 8, maxWidth: Math.max(120, p.visibleW - 16) }}>{p.notice}</span>}
       </div>
     </div>
   );
@@ -272,6 +275,7 @@ function PhoneLane(p: PhoneProps & {
             {tiles.map((t) => <i key={t.k} className="mc-tile" style={tileStyle(t.start * pps, tileW, p.rowH, t.url, t.tile, p.view.thumbs.perSheet)} />)}
           </div>
           {waveOn && <canvas ref={canvas} className="mc-wave" style={{ top: p.rowH, left: 0, width: p.width, height: p.waveH }} aria-hidden />}
+          {unplacedNotice(lane) && <span className="mc-notice" role="note" style={{ left: 8, maxWidth: p.width - 16 }}>{unplacedNotice(lane)}</span>}
           <i className="mc-phead-line" aria-hidden />
         </div>
       )}

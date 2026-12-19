@@ -51,6 +51,8 @@ recorded, their own waveform) under a filmstrip of the deliverable.
   `speakers: { "<id>": { label, color } }` map if you send it, else the multicam `label` / `color`, else the id and a
   default palette. Sending `label` and `color` in `multicam` is enough; the top-level map is only needed for people
   without a lane.
+- Every cut needs `source` on the clock (any cut `type`, `range` or `cut`): without cut times a take with `at` cannot
+  be placed and its lane says so ("Can't place this take: the producer gave no cut times").
 - When a file is not on the cuts' clock, use `segments: [{ outStart, outEnd, srcStart }]` (deliverable seconds → file
   seconds) instead of `at`.
 - Optional per ref: `duration` (file seconds; saves a probe), `clock` (another clock for that ref).

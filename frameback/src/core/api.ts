@@ -322,6 +322,8 @@ export interface MulticamLaneView {
     name: string;
     /** false when the file is refused or missing: drawn as a gap */
     ok: boolean;
+    /** false when the take cannot be placed in the deliverable (no cut times on its clock, no `segments`): the lane says so */
+    placed: boolean;
     duration: number | null;
     segments: { outStart: number; outEnd: number; srcStart: number }[];
   }[];
@@ -329,6 +331,8 @@ export interface MulticamLaneView {
   waveform: boolean;
   /** the speaker's own audio file can be played (`/media/:rid/multicam/:speaker/audio`) */
   audio: boolean;
+  /** how many of this lane's refs (takes, and its audio) cannot be placed: the producer gave no cut times for them */
+  unplaced: number;
 }
 
 export interface RegisterReviewRequest {

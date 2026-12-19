@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Multicam } from "./multicam-schema.js";
-import { defaultClock, fallbackDurations, mapThroughCuts, multicamContext, peaksToOutput, refSegments } from "./multicam.js";
+import { defaultClock, fallbackDurations, mapThroughCuts, multicamContext, peaksToOutput, placeable, refSegments } from "./multicam.js";
 import { primaryCuts } from "./remap.js";
 import type { Timeline } from "./schema.js";
 import { resolveTimeline } from "./timeline.js";
@@ -67,8 +67,25 @@ describe("mapping through the cuts", () => {
     expect(mapThroughCuts(contiguous, "session", 0, null, 5)).toEqual([{ outStart: 0, outEnd: 5, srcStart: 5 }]);
   });
 
-  it("without cuts the deliverable is the recording (identity), clamped to its duration", () => {
-    expect(mapThroughCuts(null, null, 3, 20, 12)).toEqual([{ outStart: 3, outEnd: 12, srcStart: 0 }]);
+  it("without cuts on the clock nothing is placed (never a guess), and the ref says it cannot be placed", () => {
+    expect(mapThroughCuts(null, null, 3, 20, 12)).toEqual([]);
+    expect(placeable({}, { cuts: null, clock: null })).toBe(false);
+    expect(placeable({}, { cuts, clock: "session" })).toBe(true);
+    expect(placeable({ clock: "other" }, { cuts, clock: "session" })).toBe(false);
+    expect(placeable({ segments: [] }, { cuts: null, clock: null })).toBe(true);
+  });
+
+  it.each(["range", "cut", "clip"])("reads `source` from every item of the cuts track (type %s)", (type) => {
+    const t = tl({ tracks: [{ id: "cuts", label: "Cuts", kind: "segments", items: [
+      { id: "cut-0", type, start: 0, end: 6, label: "x", source: { name: "clock", start: 815.1, end: 821.1 } },
+      { id: "cut-1", type, start: 6, end: 9, source: { name: "clock", start: 900, end: 903 } },
+    ] }] });
+    const ctx = multicamContext(t);
+    expect(ctx.clock).toBe("clock");
+    expect(placeable({ at: 0 }, ctx)).toBe(true);
+    expect(refSegments({ at: 0 }, { ...ctx, duration: 2000 })).toEqual([
+      { outStart: 0, outEnd: 6, srcStart: 815.1 }, { outStart: 6, outEnd: 9, srcStart: 900 },
+    ]);
   });
 
   it("explicit segments are sorted and clipped; refs read the multicam default clock", () => {

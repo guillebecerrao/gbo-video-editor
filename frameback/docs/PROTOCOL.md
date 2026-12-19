@@ -35,7 +35,7 @@ lock with `seq = last seq + 1` (starting at 1).
              "duration": 2412.48, "fps": 24, "width": 1920, "height": 1080,   // filled when known
              "fingerprint": { "size": 81920000, "mtimeMs": 1794200000000, "hash": "<sha1 of first+last 64 KB>" } },  // optional; set on open
   "timeline": { "file": "timeline.json", "origin": "sidecar", "sourceFile": "../../final_v2.timeline.json",
-                "sourceMtime": "…", "sourceHash": "<sha1 of the sidecar>" },   // optional; or null (sourceHash: BL-119, §8.10)
+                "sourceMtime": "…", "sourceHash": "<sha1 of the sidecar>", "level": 2 },   // optional; or null (sourceHash: BL-119, §8.10; level: BL-118)
   "script": { "file": "script.json", "sourceFile": "../../final_v2.script.json", "sourceMtime": "…",
               "status": "ok", "warnings": [], "scriptId": "demo-video", "version": 2 },  // optional; or null — see §8
   "state": "reviewing",                   // reviewing | submitted | processing | delivered | closed
@@ -370,7 +370,12 @@ file is refused or missing is shown as a gap and reported in `warnings`; it neve
 `duration` (file seconds) saves a probe; without it Frameback asks ffprobe, and without ffprobe the file runs until the
 next ref of the same speaker starts.
 
-Without cuts carrying `source`, `at` is taken on the deliverable's own clock (an uncut recording).
+**Cut times are required for `at`.** The cuts are every item of the `cuts` track that carries `source` (any `type`:
+`range`, `cut`…; §7 "Carry-over remap"). When no cut carries `source` on a ref's clock, an `at` ref **cannot be placed**:
+Frameback never guesses (it would show the wrong moment), lists it with `placed: false` and no segments, adds a warning
+(`<speaker> video <i>: can't place this take…`), and the lane says "Can't place this take: the producer gave no cut
+times". Fix it on the producer side by writing `source` on the cuts, or `segments` on the ref. `at: 0` is legitimate (a
+take that starts at second 0 of the recording); it is the cuts' `source` that places it.
 `clock` names the recording clock (a cuts `source.name`). It may be left out when every cut with `source` uses the same
 name. A ref may carry its own `clock` when one person's files live on another clock.
 
@@ -477,8 +482,8 @@ The UI shows them as "verify" (`carriedFrom != null`, human.status `open`) until
 - Use `needs_info` + a thread question instead of guessing.
 
 **Carry-over remap** (`src/core/remap.ts`): a re-cut moves content in output time, so carried anchors are remapped through
-source time using the two frozen timelines. The primary track is the `cuts` track (else the first track with `range`
-items that carry `source`). Output time `t` → the old cut containing `t` → `(source, srcT)` (or `anchor.source` when
+source time using the two frozen timelines. The primary track is the `cuts` track (every item of it that carries `source`, whatever its
+`type`: `range`, `cut`…; else the first track with `range` items that carry `source`). Output time `t` → the old cut containing `t` → `(source, srcT)` (or `anchor.source` when
 stored) → the new cut with the same source name whose source range contains `srcT` (nearest in cut order if several)
 → new output time. Spans map both ends; a partly surviving span is clamped to the surviving part.
 `carriedFrom.remap.method` is `source`, or `identity` (times kept as-is) when either timeline has no cuts with source info
@@ -765,8 +770,10 @@ an old one. Frameback compares the sidecars next to the video with what the revi
 - `GET /api/reviews/:rid/sidecars` → `{ timeline, script, available }`, each `{ state, file, mtime? }` with `state`
   `none` (no sidecar, or the review uses an explicit `--timeline`/`--script` file chosen elsewhere: never replaced),
   `same`, `new` (nothing frozen, or the timeline was built from `edl.json`) or `changed` (the bytes differ from
-  `sourceHash`; reviews frozen before BL-119 have no hash, so a different mtime counts as changed). `file` is a name,
-  never a path. `frameback open` on an existing review prints a warning when one is new or changed.
+  `sourceHash`; reviews frozen before BL-119 have no hash, so a different mtime counts as changed). The timeline is
+  also `changed` when an older freezer dropped part of it: `review.timeline.level` records what the freezer kept (2 =
+  keeps `multicam` and `speakers`; absent = older), and a sidecar with either key whose frozen copy lacks it counts as
+  changed even with the same bytes, so "Load it" brings it in. `file` is a name, never a path. `frameback open` on an existing review prints a warning when one is new or changed.
 - `POST /api/reviews/:rid/sidecars/reload` re-freezes the new/changed ones **for this review** (same resolution and
   limits as 8.1 and §6; an invalid sidecar is reported and nothing changes). The script is also re-resolved when only
   the timeline changed and the frozen script came from the sidecar (its `beats` may place differently). The video did

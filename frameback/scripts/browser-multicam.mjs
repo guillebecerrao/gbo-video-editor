@@ -11,7 +11,9 @@
  *
  * Checks: lanes appear only with multicam data (the plain review keeps its single Audio lane); thumbnails load and gaps
  * show; waveforms are drawn; lanes fold and stay folded after a reload; long labels truncate on the phone; the bundle
- * stays small (no peaks arrays); frame rate while scrolling (desktop) and playing (phone). Exits 0 on PASS, 1 on FAIL.
+ * stays small (no peaks arrays); frame rate while scrolling (desktop) and playing (phone); the reconnect gap is hatched;
+ * a vertical reel whose cuts are type "cut" places its takes. Screenshots go to $TMPDIR/frameback-multicam-*.png.
+ * Exits 0 on PASS, 1 on FAIL.
  */
 import { spawn, execFile } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile, copyFile } from "node:fs/promises";
@@ -46,8 +48,8 @@ function check(name, ok, detail = "") {
 }
 
 /** A tiny test-pattern video with a tone (2 fps, a keyframe every 10 s): cheap to make even at 100 minutes. */
-const makeVideo = (file, seconds, freq) => run(ffmpeg, [
-  "-v", "error", "-y", "-f", "lavfi", "-i", `testsrc2=size=320x180:rate=2:duration=${seconds}`,
+const makeVideo = (file, seconds, freq, size = "320x180") => run(ffmpeg, [
+  "-v", "error", "-y", "-f", "lavfi", "-i", `testsrc2=size=${size}:rate=2:duration=${seconds}`,
   "-f", "lavfi", "-i", `sine=frequency=${freq}:sample_rate=8000:duration=${seconds}`,
   "-pix_fmt", "yuv420p", "-c:v", "libx264", "-preset", "ultrafast", "-g", "20", "-c:a", "aac", "-b:a", "32k", "-shortest", file,
 ], { maxBuffer: 1 << 20 });
@@ -66,6 +68,7 @@ await Promise.all([
   makeVideo(path.join(proj, "raw", "guest_take-1.mp4"), 2940, 660),
   makeVideo(path.join(proj, "raw", "guest_take-2.mp4"), 3100, 660),
   makeVideo(path.join(proj, "raw", "screen.mp4"), 410, 220),
+  makeVideo(path.join(proj, "reel_v1.mp4"), 45, 330, "180x320"),
 ]);
 console.log(`  made in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 
@@ -101,6 +104,13 @@ const sidecarJson = JSON.stringify(sidecar);
 await writeFile(path.join(proj, "talk_v1.timeline.json"), sidecarJson);
 console.log(`  sidecar ${(sidecarJson.length / 1e6).toFixed(2)} MB`);
 await copyFile(path.join(proj, "talk_v1.mp4"), path.join(proj, "plain_v1.mp4"));
+// a vertical reel cut from the same session: its cuts are type "cut" (not "range") and carry `source` on the clock
+const reelCuts = [[0, 15, 815.1], [15, 30, 3200], [30, 45, 4600]].map(([start, end, src], i) =>
+  ({ id: `cut-${i}`, type: "cut", start, end, label: `Moment ${i + 1}`, source: { name: "session", start: src, end: src + (end - start) } }));
+await writeFile(path.join(proj, "reel_v1.timeline.json"), JSON.stringify({
+  schemaVersion: 1, duration: 45, tracks: [{ id: "cuts", label: "Cuts", kind: "segments", items: reelCuts }],
+  multicam: { clock: "session", speakers: sidecar.multicam.speakers.slice(0, 2).map((s) => ({ ...s, audio: undefined })) },
+}));
 await writeFile(path.join(proj, "plain_v1.timeline.json"), JSON.stringify({ ...sidecar, multicam: undefined }));
 
 const port = Number(process.env.FRAMEBACK_BROWSER_PORT) || (await freePort());
@@ -138,7 +148,7 @@ try {
     if (i > 100) throw new Error("server did not start");
     await new Promise((r) => setTimeout(r, 100));
   }
-  for (const v of ["talk_v1.mp4", "plain_v1.mp4"]) {
+  for (const v of ["talk_v1.mp4", "plain_v1.mp4", "reel_v1.mp4"]) {
     const res = await fetch(`${base}/api/reviews`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ video: path.join(proj, v) }) });
     if (!res.ok) throw new Error(`register ${v}: ${res.status}`);
   }
@@ -211,6 +221,31 @@ try {
     console.log(`  desktop scroll: ${scroll.fps.toFixed(0)} fps, worst frame ${scroll.worst.toFixed(0)} ms`);
     check("desktop: scrolling with the lanes stays as smooth as without them (>= 80 % of the baseline or >= 30 fps)", scroll.fps >= 30 || scroll.fps >= 0.8 * baseline.fps, `${scroll.fps.toFixed(0)} vs ${baseline.fps.toFixed(0)} fps`);
     await page.screenshot({ path: path.join(os.tmpdir(), "frameback-multicam-desktop.png") });
+
+    // the guest's reconnect gap (clock 2940–3115 ≈ deliverable 2827–2994 s): scroll to it, the gap is hatched
+    const guestSegs = view.speakers[1].sources.flatMap((x) => x.segments).sort((a, b) => a.outStart - b.outStart);
+    const hole = guestSegs.map((g, k) => k && { from: guestSegs[k - 1].outEnd, to: g.outStart }).find((h) => h && h.to - h.from > 60);
+    await page.evaluate(({ mid, duration }) => {
+      const sc = document.querySelector(".tl-scroll");
+      const gutter = document.querySelector('[data-lane="guest"] .mc-track').offsetLeft;
+      const pps = (sc.scrollWidth - gutter) / duration;
+      sc.scrollLeft = Math.max(0, mid * pps - sc.clientWidth / 2 + gutter);
+    }, { mid: hole ? (hole.from + hole.to) / 2 : 0, duration: 6000 });
+    await page.waitForTimeout(1200);
+    const hatched = hole && await page.evaluate(() => {
+      const lane = document.querySelector('[data-lane="guest"]');
+      const hatch = lane.querySelector(".mc-hatch");
+      const covers = [...lane.querySelectorAll(".mc-cover")].map((c) => [c.offsetLeft, c.offsetLeft + c.offsetWidth]).sort((a, b) => a[0] - b[0]);
+      const sc = document.querySelector(".tl-scroll");
+      const gutter = lane.querySelector(".mc-track").offsetLeft;
+      const mid = sc.scrollLeft - gutter + sc.clientWidth / 2; // the middle of the view, in track pixels
+      const covered = covers.some(([l, r]) => l <= mid && r >= mid);
+      return !covered && hatch.offsetLeft <= mid && hatch.offsetLeft + hatch.offsetWidth >= mid && getComputedStyle(hatch).backgroundImage.includes("gradient");
+    });
+    check(`desktop: the guest's reconnect gap (${hole ? `${hole.from.toFixed(0)}–${hole.to.toFixed(0)} s` : "none"}) is shown hatched`, !!hatched);
+    await page.locator('[data-lane="guest"]').evaluate((e) => e.scrollIntoView({ block: "end" }));
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(os.tmpdir(), "frameback-multicam-desktop-gap.png") });
     await context.close();
   }
 
@@ -248,6 +283,27 @@ try {
     console.log(`  phone playing: ${play.fps.toFixed(0)} fps, worst frame ${play.worst.toFixed(0)} ms`);
     check("phone: lanes follow the playhead smoothly while playing (>= 30 fps)", play.fps >= 30, `${play.fps.toFixed(0)} fps`);
     await page.screenshot({ path: path.join(os.tmpdir(), "frameback-multicam-phone.png") });
+    await context.close();
+  }
+
+  // -------------------------------------------------------- phone, vertical reel --
+  {
+    const reel = await (await fetch(`${base}/api/reviews/reel_v1/multicam`)).json();
+    check("reel: cuts of type \"cut\" with source place the takes", reel.speakers.every((s) => s.unplaced === 0) && reel.speakers[0].sources[0].segments.length > 0, JSON.stringify(reel.speakers.map((s) => s.sources.map((x) => x.segments.length))));
+    const context = await browser.newContext({ ...devices["iPhone 13"] });
+    const page = await context.newPage();
+    page.on("pageerror", (e) => console.log("  page error:", e.message));
+    await page.goto(`${base}/?r=reel_v1`);
+    await page.locator(".mt").waitFor({ timeout: 15000 });
+    if (!(await page.locator(".mt-toggle.open").count())) await page.locator(".mt-toggle").click();
+    await page.locator(".mc-phone").waitFor({ timeout: 15000 });
+    await page.waitForTimeout(2500);
+    const lanes = await page.locator(".mc-plane").count();
+    const notices = await page.locator(".mc-notice").count();
+    check("reel on the phone: speaker lanes open, none says it can't place its takes", lanes === 2 && notices === 0, `${lanes} lanes, ${notices} notices`);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    check("reel on the phone: no horizontal overflow", overflow <= 0, String(overflow));
+    await page.screenshot({ path: path.join(os.tmpdir(), "frameback-multicam-phone-reel.png") });
     await context.close();
   }
 } catch (e) {

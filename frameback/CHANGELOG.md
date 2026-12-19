@@ -7,6 +7,8 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Fixed
 
+- Media served with Range: a "416 range not satisfiable" reply is JSON, no longer labelled `video/mp4`.
+
 - Script pane: a review whose timeline has no words no longer blanks the whole page (the pane read a row before the
   first one).
 
@@ -26,6 +28,12 @@ versioning follows [SemVer](https://semver.org/).
   `multicam` the timeline is unchanged. `scripts/browser-multicam.mjs` checks it in WebKit at 104-minute scale.
   Speaker names and colours are resolved once for the lanes and the transcript (top-level `speakers` map, which now also
   takes a `color` key, then `multicam`, then the id and a default palette; PROTOCOL §6 "Speakers").
+  Every audio decode (these lanes and the deliverable's Audio lane) runs at most two at a time, is killed after a
+  timeout scaled to the media's duration, and happens once per file: the 10 ms peaks are cached in memory (bounded) and
+  on disk under `FRAMEBACK_HOME/cache/peaks`, and any waveform size is derived from them. The cuts are read from every
+  item of the `cuts` track that carries `source` (`range` or `cut`); a take with no cut times on its clock is not
+  guessed: its lane says "Can't place this take: the producer gave no cut times". Reviews frozen by 0.2.0, which
+  dropped `multicam`, offer "Load it" for the same sidecar (`review.timeline.level`, PROTOCOL §8.10).
 - "Ask the agent": when files to read first are picked, "Everything is in the attached context" saves the request
   without text (it gets a short default text pointing to those files). When "Save request" is disabled, the sheet says
   why.

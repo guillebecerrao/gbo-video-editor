@@ -120,6 +120,38 @@ describe("sidecarsStatus + reloadSidecars", () => {
     expect((await sidecarsStatus(dir)).timeline.state).toBe("changed");
   });
 
+  it("a review frozen by an older freezer (no `level`) that dropped `multicam`: the same sidecar counts as changed", async () => {
+    const v = await videoDir();
+    const sidecar = { ...conversationTimeline({ seconds: 60 }), multicam: { speakers: [{ id: "host", label: "Host", video: [{ file: "raw/host.mp4", at: 0 }] }] } };
+    await fs.writeFile(v.tl, JSON.stringify(sidecar));
+    const { dir } = await S.openReview(v.video, { timeline: await resolveTimeline(v.video) });
+    expect((await S.readReview(dir)).timeline).toMatchObject({ level: S.TIMELINE_LEVEL });
+    expect((await sidecarsStatus(dir)).timeline.state).toBe("same"); // frozen now: multicam kept
+
+    // what 0.2.0 left behind: no level, and a frozen copy without multicam (same sidecar bytes, same hash)
+    const review = JSON.parse(await fs.readFile(path.join(dir, S.REVIEW_FILE), "utf8"));
+    delete review.timeline.level;
+    await fs.writeFile(path.join(dir, S.REVIEW_FILE), JSON.stringify(review));
+    const frozen = JSON.parse(await fs.readFile(path.join(dir, S.TIMELINE_FILE), "utf8"));
+    delete frozen.multicam;
+    await fs.writeFile(path.join(dir, S.TIMELINE_FILE), JSON.stringify(frozen));
+    expect(await sidecarsStatus(dir)).toMatchObject({ available: true, timeline: { state: "changed" } });
+
+    const r = await reloadSidecars(dir);
+    expect(r.reloaded.timeline).toBe(true);
+    expect((await S.readTimeline(dir) as Timeline).multicam?.speakers[0].id).toBe("host");
+    expect((await sidecarsStatus(dir)).timeline.state).toBe("same");
+
+    // an old review whose sidecar has no newer keys is left alone
+    const w = await videoDir();
+    await fs.writeFile(w.tl, JSON.stringify(conversationTimeline({ seconds: 60 })));
+    const old = (await S.openReview(w.video, { timeline: await resolveTimeline(w.video) })).dir;
+    const r2 = JSON.parse(await fs.readFile(path.join(old, S.REVIEW_FILE), "utf8"));
+    delete r2.timeline.level;
+    await fs.writeFile(path.join(old, S.REVIEW_FILE), JSON.stringify(r2));
+    expect((await sidecarsStatus(old)).timeline.state).toBe("same");
+  });
+
   it("an invalid late sidecar is reported and nothing changes", async () => {
     const v = await videoDir();
     const { dir } = await S.openReview(v.video, {});

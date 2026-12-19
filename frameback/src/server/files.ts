@@ -315,6 +315,9 @@ export async function sendConfinedFile(req: Request, res: Response, rootAbs: str
     const range = parseRange(rangeHeader, st.size);
     if (range === "unsatisfiable") {
       res.setHeader("Content-Range", `bytes */${st.size}`);
+      // the error body is JSON: drop the media headers set for the file (a 416 must not claim video/mp4)
+      res.removeHeader("Content-Type");
+      res.removeHeader("Content-Disposition");
       return sendError(res, 416, "invalid_range", "range not satisfiable");
     }
     const start = range ? range.start : 0;

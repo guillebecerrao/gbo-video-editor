@@ -308,6 +308,15 @@ export interface OpenReviewOptions {
   previous?: string | null;
 }
 
+/**
+ * BL-118: what the timeline freezer keeps, recorded in `review.timeline.level`. 2 = keeps `multicam` and `speakers`
+ * (Frameback 0.2.0 dropped them: a review frozen then shows its sidecar as changed when it carries either, so the owner
+ * can load it; see sidecarsStatus). Raise it, and list the new keys in `TIMELINE_KEYS_BY_LEVEL`, when the freezer learns
+ * to keep more.
+ */
+export const TIMELINE_LEVEL = 2;
+export const TIMELINE_KEYS_BY_LEVEL: Record<number, string[]> = { 2: ["multicam", "speakers"] };
+
 /** Write the frozen timeline into the review dir; returns the `review.timeline` reference. MUST hold the lock. */
 async function freezeTimelineInto(dir: string, tl: FrozenTimeline): Promise<NonNullable<Review["timeline"]>> {
   await atomicWriteJson(p.timeline(dir), tl.timeline);
@@ -317,6 +326,7 @@ async function freezeTimelineInto(dir: string, tl: FrozenTimeline): Promise<NonN
     sourceFile: tl.sourceFile ? relToReview(dir, tl.sourceFile) : null,
     sourceMtime: tl.sourceMtime ?? null,
     ...(tl.sourceHash ? { sourceHash: tl.sourceHash } : {}),
+    level: TIMELINE_LEVEL,
     approximate: tl.approximate ?? false,
     warnings: tl.warnings ?? [],
   };

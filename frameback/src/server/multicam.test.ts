@@ -164,6 +164,10 @@ describe.skipIf(!ffmpeg)("multicam lanes", () => {
     expect(part.status).toBe(206);
     expect((await part.arrayBuffer()).byteLength).toBe(10);
     expect((await api("/media/talk_v1/multicam/host/audio")).status).toBe(200);
+    const bad = await api("/media/talk_v1/multicam/host/0", { headers: { Range: "bytes=99999999-" } });
+    expect(bad.status).toBe(416);
+    expect(bad.headers.get("content-type")).toMatch(/^application\/json/);
+    expect(bad.headers.get("content-disposition")).toBeNull();
     expect((await api("/media/talk_v1/multicam/host/3")).status).toBe(404); // refused file
     expect((await api("/media/talk_v1/multicam/host/4")).status).toBe(404); // symlink escape
     expect((await api("/media/talk_v1/multicam/host/..%2F..%2Fx")).status).toBe(400);
@@ -198,6 +202,30 @@ describe.skipIf(!ffmpeg)("multicam lanes", () => {
     const bundle = await json<ReviewBundle>("/api/reviews/plain_v1");
     expect(bundle.timeline?.multicam).toBeUndefined();
     expect(bundle.timeline?.tracks).toHaveLength(1);
+  });
+});
+
+describe.skipIf(!ffmpeg)("takes that cannot be placed", () => {
+  it("no cut times on the clock: the lane says so, nothing is drawn at a guessed time; cuts of type \"cut\" do place", async () => {
+    for (const [name, tracks] of [
+      ["nocuts_v1", [{ id: "cuts", label: "Cuts", kind: "segments", items: [{ id: "cut-0", type: "cut", start: 0, end: 6 }] }]],
+      ["reel_v1", [{ id: "cuts", label: "Cuts", kind: "segments", items: [{ id: "cut-0", type: "cut", start: 0, end: 6, source: { name: "session", start: 2, end: 8 } }] }]],
+    ] as const) {
+      await fs.copyFile(path.join(tmp, "talk_v1.mp4"), path.join(tmp, `${name}.mp4`));
+      await fs.writeFile(path.join(tmp, `${name}.timeline.json`), JSON.stringify({
+        schemaVersion: 1, duration: 12, tracks,
+        multicam: { speakers: [{ id: "host", label: "Host", video: [{ file: "raw/host_take-1.mp4", at: 0, duration: 6 }], audio: { at: 0, peaks: { rate: 20, data: guestPeaks } } }] },
+      }));
+      await api("/api/reviews", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ video: path.join(tmp, `${name}.mp4`) }) });
+    }
+    const none = await json<MulticamView>("/api/reviews/nocuts_v1/multicam");
+    expect(none.speakers[0]).toMatchObject({ unplaced: 2, waveform: false });
+    expect(none.speakers[0].sources[0]).toMatchObject({ ok: true, placed: false, segments: [] });
+    expect(none.warnings.join("\n")).toMatch(/host video 0: can't place this take/);
+    expect((await api("/api/reviews/nocuts_v1/multicam/host/waveform")).status).toBe(404);
+    const reel = await json<MulticamView>("/api/reviews/reel_v1/multicam");
+    expect(reel.speakers[0]).toMatchObject({ unplaced: 0, waveform: true });
+    expect(reel.speakers[0].sources[0].segments).toEqual([{ outStart: 0, outEnd: 4, srcStart: 2 }]); // the take ends at clock 6
   });
 });
 
