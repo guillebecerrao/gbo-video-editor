@@ -17,7 +17,7 @@ depende_de: [BL-132]
 asignacion: {carril: null, agente: "general-purpose", worktree: "../frameback-bl134", rama: "bl-134-publish-to"}
 lote: null
 trazabilidad: {objetivo: null, origen: "EP-008, aprobado por Guillermo, 2026-12-19", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
-retrabajos: 0
+retrabajos: 1
 prs: []
 release: null
 resultado: {senal: "Guillermo publica una final sin salir de Frameback", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
@@ -58,3 +58,4 @@ Métricas, cola de horarios, varias piezas a la vez.
 - 2026-12-19 — creado (EP-008, aprobado por Guillermo, 2026-12-19).
 - 2026-12-19 — construido (4a080c3) con el adaptador falso: 2139 tests pasados, 0 fallos. Capturas miradas. En verificación independiente.
 - 2026-12-19 — orquestador: si el texto aún no está aprobado como final, el resumen también debe avisarlo, no solo el primer paso. Se agrega tras la verificación.
+- 2026-12-19 — retrabajo 1: verificación independiente: bloqueado. Un doble clic en «Stay» podía publicar, y el resumen podía mostrar el video o el cover anterior y enviar el nuevo. Más 5 arreglos menores
