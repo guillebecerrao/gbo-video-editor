@@ -17,7 +17,7 @@ depende_de: [BL-132]
 asignacion: {carril: null, agente: "general-purpose", worktree: "../frameback-bl132", rama: "bl-138-publicar-duplicados"}
 lote: null
 trazabilidad: {objetivo: null, origen: "segunda verificación de BL-132 y decisiones de Guillermo, 2026-12-19", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
-retrabajos: 0
+retrabajos: 1
 prs: []
 release: null
 resultado: {senal: "ninguna: requisito de BL-133 y BL-134", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
@@ -51,3 +51,4 @@ Interfaz (BL-134) y adaptador de Zernio (BL-133).
 ## Registro
 
 - 2026-12-19 — creado (segunda verificación de BL-132 y decisiones de Guillermo, 2026-12-19).
+- 2026-12-19 — retrabajo 1: verificación independiente: bloqueado. Dos reintentos a la vez, o un reintento mientras el proveedor confirma que sí salió, publican dos veces; y reabrir no lista lo programado si las conexiones están dañadas
