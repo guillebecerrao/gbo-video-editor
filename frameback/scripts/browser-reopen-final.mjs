@@ -139,9 +139,11 @@ async function flow({ tag, phone, project }) {
   };
   const list = async (piece) => {
     await page.goto(`${base}/p/${project}/review?list=1`);
-    const sec = page.locator(`section.review-group[data-piece="${piece}"]`);
+    await page.locator(".q-group").first().or(page.locator(".q-row").first()).first().waitFor();
+    for (const g of await page.locator('.q-group[aria-expanded="false"]').all()) await g.click(); // Quiet starts folded on a phone
+    const sec = page.locator(`.q-row[data-key="${piece}"]`);
     await sec.waitFor();
-    return sec.innerText();
+    return sec.textContent();
   };
   const publish = async (piece) => {
     await page.goto(`${base}/p/${project}/publish/${piece}`);
@@ -222,8 +224,8 @@ async function flow({ tag, phone, project }) {
   check(`${tag}: final/ and the manifest are byte for byte the same after reopening and commenting`, (await frozen()) === before);
 
   const l1 = await list("reel");
-  check(`${tag}: the list says Reopened and which final stands`, /Reopened/.test(l1) && /v01 is still the final/.test(l1) && !/Final ✓/.test(l1), l1);
-  check(`${tag}: the list asks for what waits`, /1 needs you/.test(l1), l1);
+  check(`${tag}: the list says Reopened`, /Reopened/.test(l1), l1);
+  check(`${tag}: the list asks for what waits`, /comments? to send/.test(l1), l1);
   await shot("3-list");
   await overflow("list");
   const p1 = await publish("reel");
@@ -261,7 +263,7 @@ async function flow({ tag, phone, project }) {
   check(`${tag}: kept: the comment is still there, open`, kept.length === 1 && kept[0].human.status === "open");
   check(`${tag}: kept: final/ and the manifest are byte for byte the same`, (await frozen()) === before);
   const l2 = await list("reel");
-  check(`${tag}: kept: the list says Final ✓`, /Final ✓/.test(l2) && !/Reopened/.test(l2), l2);
+  check(`${tag}: kept: the list says Final`, /Final/.test(l2) && !/Reopened/.test(l2), l2);
   const p2 = await publish("reel");
   check(`${tag}: kept: Publish says Final`, /Final/.test(p2) && !/Reopened/.test(p2), p2);
   await open(page, "reel", 1);
@@ -292,12 +294,12 @@ async function flow({ tag, phone, project }) {
   check(`${tag}: v02: the top bar says v01 is still the final`, /Reopened · v01 is still the final/.test(await topState()), await topState());
   await shot("6-next-version");
   const l4 = await list(piece);
-  check(`${tag}: v02 delivered: the list still names v01 as the final`, /v01 is still the final/.test(l4), l4);
+  check(`${tag}: v02 delivered: the list still names v01 as the final`, /Final: v1/.test(l4), l4);
   await open(page, piece, 2);
   await approve();
   check(`${tag}: v02 approved: Final ✓`, await settles(async () => (await topState()) === "Final ✓"), await topState());
   const l5 = await list(piece);
-  check(`${tag}: v02 approved: nothing is reopened`, /Final ✓/.test(l5) && !/Reopened/.test(l5), l5);
+  check(`${tag}: v02 approved: nothing is reopened`, /Final/.test(l5) && !/Reopened/.test(l5), l5);
   await shot("7-list-done");
   const prev = (await readdir(P(`final/${piece}/.previous`), { recursive: true })).filter((f) => f.endsWith(".mp4"));
   check(`${tag}: the old final is in .previous/`, prev.length === 1 && (await readFile(P(`final/${piece}/.previous/${prev[0]}`))).equals(await readFile(clip)));

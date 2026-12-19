@@ -520,7 +520,7 @@ describe("BL-112 · request state at a glance (read-only, owner / local only)", 
     const c = client(port);
     const id = (await c.create(ask())).json.id;
     await fs.symlink(path.join(tmp, "fuera", "secreto.txt"), path.join(pedidos(), `${id}.status.json`));
-    expect((await summaryOf(port)).requests).toEqual({ open: 0, done: 0, lastDoneAt: null });
+    expect((await summaryOf(port)).requests).toEqual({ open: 0, done: 0, lastDoneAt: null, seenAt: null });
   });
 
   it("the reviewer link cannot see requests: the list, the projects and the project detail are 403", async () => {

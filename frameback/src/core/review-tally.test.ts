@@ -31,7 +31,7 @@ describe("tallyComments", () => {
       ],
       "reviewing",
     );
-    expect(t).toEqual({ total: 9, open: 7, resolved: 3, toVerify: 1, toAnswer: 2, toProcess: 1 });
+    expect(t).toEqual({ total: 9, open: 7, resolved: 3, toVerify: 1, toAnswer: 2, toProcess: 1, needsSince: expect.any(String) });
   });
 
   it("nothing is 'to process' once the review was sent", () => {

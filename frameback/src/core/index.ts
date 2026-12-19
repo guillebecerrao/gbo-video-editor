@@ -23,4 +23,5 @@ export * from "./assets.js";
 export * from "./sidecars.js";
 export * from "./review-tally.js";
 export * from "./reel-usage.js";
+export * from "./asset-status.js";
 export * from "./publish.js";

@@ -75,7 +75,7 @@ class Lru<V> {
 }
 
 /** Runs at most `n` jobs at once. */
-function limiter(n: number) {
+export function limiter(n: number) {
   let active = 0;
   const queue: (() => void)[] = [];
   return async <T>(job: () => Promise<T>): Promise<T> => {

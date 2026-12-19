@@ -20,9 +20,17 @@ export interface ReviewTally {
   toVerify: number;
   toAnswer: number;
   toProcess: number;
+  /** BL-139: since when `toAnswer` / `toProcess` wait on the owner (the oldest one); null = nothing waits or no time is known */
+  needsSince: string | null;
 }
 
-type TallyComment = Pick<Comment, "human" | "agent" | "thread" | "carriedFrom">;
+type TallyComment = Pick<Comment, "human" | "agent" | "thread" | "carriedFrom"> & Partial<Pick<Comment, "request" | "createdAt">>;
+
+/**
+ * BL-136: the live notice of an asset request (PROTOCOL §10.9) sits in the video's review but is work on a cover or a
+ * text: the request file counts, for its asset. A `cover` request is not one: it re-renders the video.
+ */
+export const isAssetNotice = (c: Partial<Pick<Comment, "request">>): boolean => !!c.request?.requestId && c.request.kind !== "cover";
 
 const isLiveForHuman = (c: TallyComment) => c.human.status === "open" || c.human.status === "reopened";
 
@@ -40,18 +48,35 @@ export function awaitsAnswer(c: Pick<Comment, "thread" | "agent">): boolean {
 }
 
 export function tallyComments(comments: readonly TallyComment[], state: ReviewState): ReviewTally {
-  const out: ReviewTally = { total: 0, open: 0, resolved: 0, toVerify: 0, toAnswer: 0, toProcess: 0 };
+  const out: ReviewTally = { total: 0, open: 0, resolved: 0, toVerify: 0, toAnswer: 0, toProcess: 0, needsSince: null };
+  const since = (at: string | undefined) => {
+    if (at && (!out.needsSince || at < out.needsSince)) out.needsSince = at;
+  };
   for (const c of comments) {
     if (c.human.status === "deleted") continue;
-    out.total++;
     const live = isLiveForHuman(c);
+    if (isAssetNotice(c)) {
+      // the question can only be answered here
+      if (live && awaitsAnswer(c)) {
+        out.toAnswer++;
+        since(c.thread[c.thread.length - 1]?.at);
+      }
+      continue;
+    }
+    out.total++;
     if (live) out.open++;
     const verify = awaitsVerification(c);
     if (verify) out.toVerify++;
     if (c.human.status === "verified" || c.human.status === "resolved_by_human" || (c.agent.status === "applied" && !verify)) out.resolved++;
-    if (live && awaitsAnswer(c)) out.toAnswer++;
+    if (live && awaitsAnswer(c)) {
+      out.toAnswer++;
+      since(c.thread[c.thread.length - 1]?.at);
+    }
     // untouched by any agent: still `pending` and no agent message in its thread
-    if (state === "reviewing" && live && !verify && c.carriedFrom == null && c.agent.status === "pending" && !c.thread.some((m) => m.author === "agent")) out.toProcess++;
+    if (state === "reviewing" && live && !verify && c.carriedFrom == null && c.agent.status === "pending" && !c.thread.some((m) => m.author === "agent")) {
+      out.toProcess++;
+      since(c.createdAt);
+    }
   }
   return out;
 }
