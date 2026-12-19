@@ -17,6 +17,9 @@
  *  GET    /api/reviews/:rid/script-versions        -> ScriptVersionList          (script versions along the `previous` chain, oldest first, + "original"; empty when there is nothing to choose)
  *  GET    /api/reviews/:rid/script-versions/:vid   -> ScriptVersionDoc           (read-only; `vid` = a listed id: a review id of the chain or "original"; 404 otherwise)
  *  GET    /api/reviews/:rid/comments               -> Comment[]                  (non-deleted)
+ *                                                     Header `X-Frameback-Seq`: the list holds every change up to that event seq
+ *                                                     (the bundle: `lastSeq`). The mutations below send it too: a GET with that
+ *                                                     seq or a later one holds the mutation.
  *  GET    /api/reviews/:rid/comments/:id           -> Comment
  *  POST   /api/reviews/:rid/comments   CreateCommentRequest (JSON, limit 15 MB) -> 201 Comment  (400 code `invalid_target` when anchor.target does not exist in the review's script)
  *  PATCH  /api/reviews/:rid/comments/:id   CommentPatch            -> Comment     (human fields only)
@@ -244,6 +247,7 @@ export interface ReviewBundle {
   /** did the script match the video when it was frozen? null when there is no script */
   scriptStatus: ScriptStatus | null;
   comments: Comment[];
+  /** read before the rest: the bundle holds at least every change up to this event */
   lastSeq: number;
   /** sibling versions found next to the video (same stem without _vN suffix), oldest first */
   versions: { name: string; rid: string | null; isCurrent: boolean }[];

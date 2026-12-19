@@ -96,7 +96,7 @@ async function flow({ tag, phone, project }) {
   page.setDefaultTimeout(20000);
   const shot = async (name) => { if (shots) await page.screenshot({ path: path.join(shots, `reopen-${name}-${tag}.png`) }); };
   const visible = (loc) => loc.waitFor({ state: "visible", timeout: 10000 }).then(() => true, () => false);
-  /** the page re-reads its facts after an action: wait for the state it settles on, and fail if it never gets there */
+  /** approving or keeping a final makes the page re-read the project: wait for that answer, and fail if it never comes */
   const settles = async (fn) => {
     for (const end = Date.now() + 10000; ; await new Promise((ok) => setTimeout(ok, 100))) {
       if (await fn()) return true;
@@ -160,6 +160,22 @@ async function flow({ tag, phone, project }) {
   const other = await context.newPage();
   await open(other, "reel", 1);
 
+  // the bundle that reopening asks for is held (read before the comment) and lands last, after the comment's own refetch
+  let release, heldWith;
+  const gate = new Promise((r) => { release = r; });
+  const held = new Promise((r) => { heldWith = r; });
+  const pathOf = (u) => decodeURIComponent(new URL(u).pathname);
+  let used = false;
+  const isBundle = (u) => pathOf(u.href) === `/api/reviews/${rid}`;
+  await page.route(isBundle, async (r) => {
+    if (used) return r.continue();
+    used = true;
+    const response = await r.fetch();
+    heldWith((await response.json()).comments.length);
+    await gate;
+    await r.fulfill({ response });
+  });
+
   await topAction(/Reopen for changes/);
   check(`${tag}: the confirmation says the final does not change`, /v01 is still the final, and its file does not change/.test(await dialog.innerText()));
   await shot("1-confirm");
@@ -176,9 +192,30 @@ async function flow({ tag, phone, project }) {
 
   await page.getByRole("button", { name: phone ? "Comment here" : /Comment/ }).first().click();
   await page.getByLabel("Comment text").fill("Shorter intro, please");
+  check(`${tag}: the delayed answer was read before the comment`, (await held) === 0);
+  const refetched = page.waitForResponse((r) => r.request().method() === "GET" && pathOf(r.url()) === `/api/reviews/${rid}/comments`);
   await page.locator(".composer").getByRole("button", { name: "Send" }).click();
   await page.getByLabel("Comment text").waitFor({ state: "detached" });
-  check(`${tag}: after a comment, Process review is available`, await settles(() => process.isEnabled()));
+  check(`${tag}: after a comment, Process review is available at once`, await process.isEnabled());
+  await (await refetched).finished();
+  // every frame from here on: the comment on screen and Process review enabled
+  await page.evaluate((name) => {
+    window.__bad = [];
+    const look = () => {
+      const b = [...document.querySelectorAll("button")].find((x) => (x.getAttribute("aria-label") ?? x.textContent).trim() === name);
+      if (!document.body.textContent.includes("Shorter intro, please")) window.__bad.push("comment gone");
+      if (!b || b.disabled) window.__bad.push("process off");
+      requestAnimationFrame(look);
+    };
+    look();
+  }, phone ? "Submit round" : "Process review");
+  const landed = page.waitForResponse((r) => isBundle(new URL(r.url())));
+  release();
+  await (await landed).finished();
+  await page.waitForTimeout(1500);
+  const bad = await page.evaluate(() => [...new Set(window.__bad)].join(", "));
+  check(`${tag}: a late answer from before the comment does not take it off the screen`, bad === "", bad);
+  await page.unroute(isBundle);
   await shot("2-reopened");
   await overflow("reopened review");
   if (phone) await headerFits("reopened review");
@@ -216,7 +253,7 @@ async function flow({ tag, phone, project }) {
   await shot("8-unsent");
   await unsent.getByRole("button", { name: "Reopen for changes" }).click();
   await dialog.getByRole("button", { name: "Reopen for changes" }).click();
-  check(`${tag}: …it reopens and Process review can send it`, (await visible(banner)) && await settles(async () => (await process.isEnabled()) && (await unsent.count()) === 0));
+  check(`${tag}: …it reopens and Process review can send it`, (await visible(banner)) && (await process.isEnabled()) && (await unsent.count()) === 0);
   await banner.getByRole("button", { name: "Keep as final" }).click();
   await dialog.getByRole("button", { name: "Keep as final" }).click();
   await banner.waitFor({ state: "detached" });
