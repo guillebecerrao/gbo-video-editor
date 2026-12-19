@@ -42,6 +42,7 @@ historial:
 ## Registro
 
 - 2026-12-19 — creado (Guillermo vía sesión gbo-video, 2026-12-19: proyecto con 8 piezas).
+- 2026-12-19 — construido el estado por pieza en la misma vista de BL-123 (`feat/bl123-review-list`): quién atiende cada pieza (oyentes vivos de §7 por nombre de cursor), «Process not taken» con su antigüedad (revisión `submitted` sin evento de agente tras el último `review.submitted`) y aviso visible a los 10 min; la lista se relee cada 30 s mientras está en pantalla. `watch --project` queda fuera (no era trivial).
 
 ## Contexto
 Un proyecto real con 8 piezas (yt, 7 reels y portadas) atendido por una sola sesión. Dos «Procesar» quedaron unas 2 h sin atender y un comentario unas 4 h. La sesión re-armaba el watch cada 30 min y perdía eventos entre re-armados, y mientras renderizaba una pieza no atendía las demás. gbo-video propone un orquestador por proyecto con un agente por pieza (eso es de la skill gbo-video, en su backlog).

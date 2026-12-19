@@ -42,6 +42,7 @@ historial:
 ## Registro
 
 - 2026-12-19 — creado (Guillermo vía sesión gbo-video, 2026-12-19: 8 piezas y 4 rondas de portadas en paralelo).
+- 2026-12-19 — construido en `feat/bl123-review-list` junto con el estado por pieza de BL-122. Lista por pieza (vigente arriba, anteriores plegadas), `seenAt` del dueño en `<reviewDir>/.owner.json` vía `POST /api/reviews/:rid/seen` (owner/local; reviewer 403), contadores total/resueltos/«te necesitan» desde los estados existentes, «Final ✓» desde el puntero y «← Reviews» en escritorio y teléfono. Causa raíz del final «en revisión»: la lista pintaba `review.state` (aprobar como final nunca lo cambia, §9.9) e ignoraba el `isFinal` del puntero que el detalle ya calculaba (y que faltaba en filas sin revisión). Verificado: typecheck, tests, build, smoke, Playwright WebKit escritorio + iPhone, y en un clon APFS temporal de un proyecto real (borrado): el reel final se ve «Final ✓» y las 8 piezas se agrupan bien. Duda: las versiones abiertas antes de esta función sin actividad humana aparecen «Not opened» (no hay registro previo).
 
 ## Contexto
 Con muchas piezas y versiones, Guillermo pierde la cuenta de qué versiones ya miró y comentó. Pasa en la vista `review?list=1` del proyecto.
