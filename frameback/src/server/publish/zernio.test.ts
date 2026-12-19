@@ -218,7 +218,11 @@ describe("what went wrong, and whether it is certain", () => {
     await certain(publish({ video: changed }), /nothing was published/);
     expect(z.files.size).toBe(0);
     z.on["early PUT storage"] = (_h, res) => void res.writeHead(200).end(); // "done" before receiving it all
-    await certain(publish(), /nothing was published/);
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r)); // the end of the file waits, so the answer is early for sure
+    const slow = { ...media("v.mp4", VIDEO), open: () => Readable.from((async function* () { yield VIDEO.subarray(0, 65536); await gate; yield VIDEO.subarray(65536); })(), { objectMode: false }) };
+    await certain(publish({ video: slow }), /nothing was published/);
+    release();
     expect(z.count("POST /posts")).toBe(0);
   });
 
