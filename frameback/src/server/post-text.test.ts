@@ -2,8 +2,9 @@
  * BL-137 (PROTOCOL §10.11): the owner edits the post text and saves the next version. What is on disk after every save,
  * what the agent is told, and the attacks: races, symlinks, size, control characters, CSRF, reviewer. Temp projects only.
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { promises as fs } from "node:fs";
+import { createHash } from "node:crypto";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -11,7 +12,7 @@ import { startServer, type RunningServer } from "./index.js";
 import { DeviceStore } from "./devices.js";
 import { ownerCookieName, shareCookieName, type ShareNetwork } from "./share.js";
 import { formatEventText } from "../cli/format.js";
-import { createComment, listComments, readEvents, readOwnerEdit, readReview, setReviewState, submitReview, OWNER_EDIT_FILE, type PackageResponse, type PostTextState, type ReviewBundle, type SavePostTextResponse } from "../core/index.js";
+import { createComment, listComments, readEvents, readOwnerEdit, readReview, setReviewState, submitReview, withLock, OWNER_EDIT_FILE, type PackageResponse, type PostTextState, type ReviewBundle, type SavePostTextResponse } from "../core/index.js";
 
 const PROJECT = "2026-11-22_ia_charla";
 const D = "entregas/reel";
@@ -69,6 +70,7 @@ beforeEach(async () => {
   server = await startServer({ port: 0, serveWeb: false, root });
 });
 afterEach(async () => {
+  vi.restoreAllMocks();
   await server?.close();
   server = null;
   await fs.rm(tmp, { recursive: true, force: true });
@@ -188,6 +190,59 @@ describe("two at once", () => {
     expect(await readOwnerEdit(P(`${POSTS}/review/${stem(2)}`))).not.toBeNull();
   });
 
+  it("another server has claimed the number and not written the file yet: this save waits and gets 409", async () => {
+    const rid = await open(1);
+    const s = await state(rid);
+    const review = (v: number) => P(`${POSTS}/review/${stem(v)}`);
+    let second!: Promise<Res>;
+    await withLock(review(1), async () => {
+      await fs.mkdir(review(2));
+      second = request("POST", url(rid), body(s, "second"));
+      await Promise.race([second, new Promise((ok) => setTimeout(ok, 300))]);
+      await put(`${POSTS}/${stem(2)}.md`, TEXT.replace("Three rounds", "First"));
+    });
+    const r = await second;
+    expect([r.status, r.json.code]).toEqual([409, "newer_version"]);
+    expect(await texts()).toEqual([`${stem(1)}.md`, `${stem(2)}.md`]);
+  });
+
+  it("two servers on the same folder: from one version only one save succeeds, every time", async () => {
+    const rid = await open(1);
+    const first = server!;
+    const other = await startServer({ port: 0, serveWeb: false, root });
+    try {
+      server = other;
+      const rid2 = await open(1);
+      for (let i = 0; i < 8; i++) {
+        const s = await state(rid2);
+        server = first;
+        const a = request("POST", url(rid), body(s, `a${i}`));
+        server = other;
+        const b = request("POST", url(rid2), body(s, `b${i}`));
+        expect([(await a).status, (await b).status].sort()).toEqual([200, 409]);
+      }
+      expect((await texts()).length).toBe(9);
+    } finally {
+      server = first;
+      await other.close();
+    }
+  });
+
+  it("the base stops being the newest after the number was claimed: 409 and the claim is released", async () => {
+    const rid = await open(1);
+    const s = await state(rid);
+    const mkdir = fs.mkdir.bind(fs);
+    vi.spyOn(fs, "mkdir").mockImplementation((async (p: string, o?: object) => {
+      const r = await mkdir(p, o);
+      if (String(p).endsWith(`review/${stem(2)}`)) await fs.writeFile(P(`${POSTS}/${stem(3)}.md`), TEXT);
+      return r;
+    }) as never);
+    const r = await request("POST", url(rid), body(s, "mine"));
+    expect([r.status, r.json.code]).toEqual([409, "newer_version"]);
+    expect(await texts()).toEqual([`${stem(1)}.md`, `${stem(3)}.md`]);
+    expect(await fs.readdir(P(`${POSTS}/review`))).not.toContain(stem(2));
+  });
+
   it("the agent delivered that version first: 409, its file intact, not marked as the owner's", async () => {
     const rid = await open(1);
     const s = await state(rid);
@@ -218,6 +273,34 @@ describe("two at once", () => {
     const s = await state(rid);
     await put(`${POSTS}/${stem(1)}.md`, `${TEXT}x`);
     expect((await request("POST", url(rid), body(s, "a"))).json.code).toBe("conflict");
+  });
+});
+
+describe("a disk without hard links", () => {
+  const noLinks = () => vi.spyOn(fs, "link").mockRejectedValue(Object.assign(new Error("no links"), { code: "ENOTSUP" }));
+
+  it("saves the same", async () => {
+    const rid = await open(1);
+    noLinks();
+    expect((await save(rid, "a")).json).toMatchObject({ saved: true, version: 2 });
+    expect(await texts()).toEqual([`${stem(1)}.md`, `${stem(2)}.md`]);
+  });
+
+  it("the disk fills up halfway: no cut version stays and the next save works", async () => {
+    const rid = await open(1);
+    noLinks();
+    const openFile = fs.open.bind(fs);
+    const spy = vi.spyOn(fs, "open").mockImplementation((async (p: string, ...rest: [number, number]) => {
+      const fh = await openFile(p, ...rest);
+      if (String(p).endsWith(`/${stem(2)}.md`) && rest[0] & 1) fh.writeFile = async () => { await fh.write("## Inst"); throw Object.assign(new Error("full"), { code: "ENOSPC" }); };
+      return fh;
+    }) as never);
+    const r = await save(rid, "a");
+    expect([r.status, r.json.code]).toEqual([507, "no_space"]);
+    expect(await texts()).toEqual([`${stem(1)}.md`]);
+    expect(await fs.readdir(P(`${POSTS}/review`))).toEqual([stem(1)]);
+    spy.mockRestore();
+    expect((await save(rid, "a")).json).toMatchObject({ saved: true, version: 2 });
   });
 });
 
@@ -276,15 +359,24 @@ describe("attacks", () => {
     expect((await texts()).length).toBe(3);
   });
 
+  it("a mark left by a save that was cut does not make the agent's version the owner's", async () => {
+    await save(await open(1), "mine");
+    const dir = P(`${POSTS}/review/${stem(2)}`);
+    expect(await readOwnerEdit(dir)).not.toBeNull();
+    await fs.writeFile(P(`${POSTS}/${stem(2)}.md`), "## Instagram\nagent\n");
+    expect(await readOwnerEdit(dir)).toBeNull();
+  });
+
   it("a forged or linked mark is ignored", async () => {
     const dir = P(`${POSTS}/review/${stem(1)}`);
     await open(1);
-    for (const bad of ["{", '{"by":"agent","from":"x","at":"y"}', '{"by":"owner"}', `{"by":"owner","from":"${"x".repeat(5000)}","at":"y"}`]) {
+    const sha256 = createHash("sha256").update(TEXT).digest("hex");
+    for (const bad of ["{", JSON.stringify({ by: "agent", from: "x", at: "y", sha256 }), JSON.stringify({ by: "owner", sha256 }), '{"by":"owner","from":"x","at":"y"}', JSON.stringify({ by: "owner", from: "x".repeat(5000), at: "y", sha256 })]) {
       await fs.writeFile(path.join(dir, OWNER_EDIT_FILE), bad);
       expect(await readOwnerEdit(dir)).toBeNull();
     }
     await fs.rm(path.join(dir, OWNER_EDIT_FILE));
-    await fs.writeFile(path.join(tmp, "mark"), '{"by":"owner","from":"x","at":"y"}');
+    await fs.writeFile(path.join(tmp, "mark"), JSON.stringify({ by: "owner", from: "x", at: "y", sha256 }));
     await fs.symlink(path.join(tmp, "mark"), path.join(dir, OWNER_EDIT_FILE));
     expect(await readOwnerEdit(dir)).toBeNull();
   });

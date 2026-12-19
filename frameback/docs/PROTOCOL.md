@@ -1676,12 +1676,13 @@ variants included, and every `review/<base>_post_vNN/` folder. It is written in 
 `publicacion/post/` when that one is archived. The previous version stays where it is: **the agent archives it** with the
 next delivery, as always.
 
-**Never over a file.** The version is claimed by creating its review folder (exclusive) and the file is linked to its name
+**Never over a file.** Saves from one base go one at a time, also between two servers (the lock of the base's review), and
+the base is checked again: of two saves from the same version, the second gets `409`. The version is claimed by creating its review folder (exclusive) and the file is linked to its name
 complete, which fails if the name exists. An agent delivering must do the same: **create the file exclusively (`wx`,
 `O_EXCL`, `ln`), never overwrite, and if `_vNN` exists take the next number** after reading what is there.
 
 **Who wrote it.** `<reviewDir>/.owner-edit.json` of the new version = `{"by": "owner", "from": "<stem it started from>",
-"at": <iso>}`. It is created before the text, so whoever sees the file sees the mark, and it moves with the review when it
+"at": <iso>, "sha256": "<of the text>"}`. It counts only while the file is that text. It is created before the text, so whoever sees the file sees the mark, and it moves with the review when it
 is archived. A version without it was written by the agent. The same object is `edited` in the events below, in
 `ReviewBundle.asset`, and in the package's `post` element; `ReviewBundle.versions[].edited` is `true`.
 
@@ -1711,7 +1712,7 @@ which version is newer than the final (`PackageElement.newer`).
 - `POST /api/reviews/:rid/post-text` `{base: {name, hash}, blocks: [{id, text}]}` → `{saved, name, version, rid, approve}`. Errors
   `{error, code}`: `409 newer_version` (another version arrived, or another save won), `409 conflict` (the base changed in
   place), `409 unreadable`, `400 heading_line | control_chars | empty_text | unknown_block | invalid_text`, `413 too_large` (the whole file, 64 KB), `403`
-  (symlink or not writable), `507 no_space`. Nothing is written on an error.
+  (symlink or not writable), `507 no_space`. Nothing is written on an error, except `500 incomplete_file`: a cut file could not be removed, and the message names it.
 
 The browser keeps what is typed in that device's local storage until it is saved. If a version arrives meanwhile, the
 editor shows it next to the owner's text and waits for a decision.

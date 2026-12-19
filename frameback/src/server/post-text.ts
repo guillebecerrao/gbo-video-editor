@@ -9,6 +9,8 @@
  * - The client never sends a path: the folder and the name come from the review and from what is on disk.
  * - The folder must be a plain folder of the project (no symlink on any segment); the base is opened with O_NOFOLLOW and
  *   re-checked (`openedInside`).
+ * - One save at a time per base version (the lock of its review, shared by every server on the disk); the base is checked
+ *   again inside it and after claiming the number, so two saves from one version never both succeed.
  * - Never over a file: the number is above every version in the piece's folders (archived ones too) and every review
  *   folder, the review folder of the new version is claimed with an exclusive create (two saves at once: one wins), and
  *   the bytes are linked to the final name, which fails if an agent delivered that version meanwhile. Whoever loses gets
@@ -40,6 +42,7 @@ import {
   reviewExists,
   reviewableAssetName,
   setReviewState,
+  withLock,
   type ChainContext,
   type OwnerEdit,
   type PostTextState,
@@ -142,10 +145,13 @@ async function createFile(dirAbs: string, name: string, text: string): Promise<v
   const write = async (file: string) => {
     const fh = await fsp.open(file, fsc.O_WRONLY | fsc.O_CREAT | fsc.O_EXCL | (fsc.O_NOFOLLOW ?? 0), 0o644);
     try {
-      await fh.writeFile(text);
-      await fh.sync();
-    } finally {
-      await fh.close();
+      await fh.writeFile(text).then(() => fh.sync()).finally(() => fh.close());
+    } catch (e) {
+      // this call created the file: a cut one must not stay as the newest version
+      await fsp.unlink(file).catch(() => {
+        if (file === target) throw new AssetHttpError(500, `${name} could not be written completely nor removed: delete that file before saving again`, "incomplete_file");
+      });
+      throw e;
     }
   };
   try {
@@ -186,36 +192,58 @@ async function projectFacts(index: ProjectIndex | null, s: Series, abs: string):
   };
 }
 
+/** The newest version, only if it is still what the owner started from. */
+async function checkedBase(opts: PostTextRoutesOptions, entry: RegistryEntry, want: { name: string; hash: string }): Promise<{ s: Series; raw: string }> {
+  const s = await seriesOf(entry, opts.index);
+  if (want.name !== s.newest.name) throw new AssetHttpError(409, `${s.newest.name} is newer than the version you edited`, "newer_version");
+  const base = await readVersion(s.ctx.root, s.newest.abs);
+  if (base.error) throw new AssetHttpError(409, base.error, "unreadable");
+  if (base.hash !== want.hash) throw new AssetHttpError(409, `${s.newest.name} changed while it was edited`, "conflict");
+  return { s, raw: base.raw };
+}
+
 async function save(opts: PostTextRoutesOptions, entry: RegistryEntry, body: z.infer<typeof SaveBody>): Promise<SavePostTextResponse> {
   const { registry, index } = opts;
-  const s = await seriesOf(entry, index);
-  const { newest } = s;
-  if (body.base.name !== newest.name) throw new AssetHttpError(409, `${vNN(newest.version)} arrived meanwhile`, "newer_version");
-  const base = await readVersion(s.ctx.root, newest.abs);
-  if (base.error) throw new AssetHttpError(409, base.error, "unreadable");
-  if (base.hash !== body.base.hash) throw new AssetHttpError(409, `${newest.name} changed while it was edited`, "conflict");
-  const edit = editPost(base.raw, body.blocks);
-  if (!edit.ok) throw new AssetHttpError(edit.code === "too_large" ? 413 : 400, edit.reason, edit.code);
-  if (!edit.changed) {
-    const { approve } = await projectFacts(index, s, newest.abs);
-    return { saved: false, name: newest.name, version: newest.version, rid: registry.byVideo(newest.abs)?.rid ?? null, approve };
-  }
-
-  const stem = `${s.base}_${vNN(s.next)}`;
-  const name = `${stem}.md`;
-  const within = (rel: string) => (s.dir === "" ? rel : `${s.dir}/${rel}`);
-  const dirAbs = s.dir === "" ? s.ctx.root : (await plainDir(s.ctx.root, s.dir, true))!;
-  const abs = path.join(dirAbs, name);
-  const edited: OwnerEdit = { by: "owner", from: newest.name.replace(/\.md$/, ""), at: new Date().toISOString() };
+  const { newest, ctx } = (await checkedBase(opts, entry, body.base)).s;
   const oldDir = reviewDirForVideo(newest.abs);
-  const taken = () => new AssetHttpError(409, `${vNN(s.next)} was created meanwhile`, "newer_version");
-
+  await plainDir(ctx.root, path.relative(ctx.root, path.dirname(oldDir)).split(path.sep).join("/"), true);
   // the version it starts from stays viewable: one nobody had opened gets its review now
   if (!(await reviewExists(oldDir))) await registry.register(newest.abs).catch(() => undefined);
 
-  // claim the version through its review folder (exclusive), mark who wrote it, then publish the file: whoever sees the
-  // file also sees the mark
-  await plainDir(s.ctx.root, within(REVIEW_DIR_NAME), true);
+  // One save at a time per base, also between two servers: they share the lock of the base's review on disk. Whoever
+  // waited reads everything again and finds the version the other one wrote.
+  const done = await withLock(oldDir, async () => {
+    const { s, raw } = await checkedBase(opts, entry, body.base);
+    const edit = editPost(raw, body.blocks);
+    if (!edit.ok) throw new AssetHttpError(edit.code === "too_large" ? 413 : 400, edit.reason, edit.code);
+    return edit.changed ? { s, ...(await writeVersion(s, edit.text, () => checkedBase(opts, entry, body.base))) } : { s, edited: null, abs: newest.abs, version: newest.version };
+  });
+  const approve = async () => (await projectFacts(index, done.s, done.abs)).approve;
+  if (!done.edited) return { saved: false, name: newest.name, version: newest.version, rid: registry.byVideo(newest.abs)?.rid ?? null, approve: await approve() };
+
+  // The text is saved. Its review carries the open comments, and the review it replaces ends pointing at it, which is how
+  // a listening agent finds out. A failure here must not make a saved text look lost.
+  const { abs, version, edited } = done;
+  const rid = await registry.register(abs).then((r) => r.entry.rid, () => null);
+  if (await reviewExists(oldDir)) {
+    await readReview(oldDir)
+      .then((r) => setReviewState(oldDir, r.state === "closed" ? "closed" : "delivered", { nextVideo: abs, actor: "human", force: true, data: { edited } }))
+      .catch(() => undefined);
+  }
+  return { saved: true, name: path.basename(abs), version, rid, approve: await approve() };
+}
+
+/**
+ * Claims the next version through its review folder (exclusive), marks who wrote it, then publishes the file: whoever
+ * sees the file also sees the mark. `recheck` throws when the base stopped being the newest before the file was written.
+ */
+async function writeVersion(s: Series, text: string, recheck: () => Promise<unknown>): Promise<{ abs: string; version: number; edited: OwnerEdit }> {
+  const stem = `${s.base}_${vNN(s.next)}`;
+  const dirAbs = s.dir === "" ? s.ctx.root : (await plainDir(s.ctx.root, s.dir, true))!;
+  const abs = path.join(dirAbs, `${stem}.md`);
+  const edited: OwnerEdit = { by: "owner", from: s.newest.name.replace(/\.md$/, ""), at: new Date().toISOString() };
+  const taken = () => new AssetHttpError(409, `${vNN(s.next)} was created meanwhile`, "newer_version");
+  await plainDir(s.ctx.root, s.dir === "" ? REVIEW_DIR_NAME : `${s.dir}/${REVIEW_DIR_NAME}`, true);
   const reviewDir = path.join(dirAbs, REVIEW_DIR_NAME, stem);
   try {
     await fsp.mkdir(reviewDir);
@@ -223,23 +251,15 @@ async function save(opts: PostTextRoutesOptions, entry: RegistryEntry, body: z.i
     throw errno(e) === "EEXIST" ? taken() : e;
   }
   try {
-    await atomicWriteJson(path.join(reviewDir, OWNER_EDIT_FILE), edited);
-    await createFile(dirAbs, name, edit.text);
+    await recheck();
+    await atomicWriteJson(path.join(reviewDir, OWNER_EDIT_FILE), { ...edited, sha256: createHash("sha256").update(text).digest("hex") });
+    await createFile(dirAbs, `${stem}.md`, text);
   } catch (e) {
     await fsp.unlink(path.join(reviewDir, OWNER_EDIT_FILE)).catch(() => undefined);
     await fsp.rmdir(reviewDir).catch(() => undefined); // only when nobody put anything there
     throw errno(e) === "EEXIST" ? taken() : e;
   }
-
-  // The text is saved. Its review carries the open comments, and the review it replaces ends pointing at it, which is how
-  // a listening agent finds out. A failure here must not make a saved text look lost.
-  const rid = await registry.register(abs).then((r) => r.entry.rid, () => null);
-  if (await reviewExists(oldDir)) {
-    await readReview(oldDir)
-      .then((r) => setReviewState(oldDir, r.state === "closed" ? "closed" : "delivered", { nextVideo: abs, actor: "human", force: true, data: { edited } }))
-      .catch(() => undefined);
-  }
-  return { saved: true, name, version: s.next, rid, approve: (await projectFacts(index, s, abs)).approve };
+  return { abs, version: s.next, edited };
 }
 
 /** Mounts the two routes. Must be called before the `/api` catch-all. */

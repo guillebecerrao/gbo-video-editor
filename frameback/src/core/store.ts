@@ -12,6 +12,7 @@ import { promises as fs, constants as fsc } from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import type { OwnerEdit, VideoStatus } from "./api.js";
+import { POST_LIMITS } from "./post.js";
 import { remapAnchor } from "./remap.js";
 import { resolveProposal } from "./script.js";
 import { assetReviewStem, reviewableAssetName } from "./assets.js";
@@ -725,7 +726,7 @@ export interface FinalReopenedMark {
   latest: number;
 }
 
-/** The mark, or null (missing, not a regular file, too big, invalid). Never follows a symlink. */
+/** The mark, or null (missing, not a regular file, too big, invalid, or about another text). Never follows a symlink. */
 export async function readFinalReopened(reviewDir: string): Promise<FinalReopenedMark | null> {
   const f = path.join(reviewDir, FINAL_REOPENED_FILE);
   try {
@@ -1310,7 +1311,8 @@ function flagMissingVariant(anchor: Comment["anchor"], subject: ReviewSubject | 
 /**
  * BL-137 (PROTOCOL §10.11): this version of the post text was written by the owner in Frameback, starting from `from`.
  * A file of its own in the review dir: the text to publish stays clean and an older Frameback, which rewrites
- * review.json without the keys it does not know, cannot lose it.
+ * review.json without the keys it does not know, cannot lose it. It also keeps the `sha256` of that text: a mark left by a
+ * save that was cut, or whose file somebody replaced, says nothing about the file that is there.
  */
 export const OWNER_EDIT_FILE = ".owner-edit.json";
 
@@ -1320,8 +1322,11 @@ export async function readOwnerEdit(reviewDir: string): Promise<OwnerEdit | null
   try {
     const st = await fs.lstat(f);
     if (!st.isFile() || st.size > 4096) return null;
-    const m = (await readJson(f)) as OwnerEdit;
-    return m?.by === "owner" && typeof m.from === "string" && typeof m.at === "string" ? { by: "owner", from: m.from, at: m.at } : null;
+    const m = (await readJson(f)) as OwnerEdit & { sha256?: unknown };
+    const text = path.join(reviewDir, "..", "..", `${path.basename(reviewDir)}.md`);
+    const ts = await fs.lstat(text);
+    if (!ts.isFile() || ts.size > POST_LIMITS.maxBytes || createHash("sha256").update(await fs.readFile(text)).digest("hex") !== m?.sha256) return null;
+    return m.by === "owner" && typeof m.from === "string" && typeof m.at === "string" ? { by: "owner", from: m.from, at: m.at } : null;
   } catch {
     return null;
   }
