@@ -46,3 +46,6 @@ Publicar en Instagram (no tiene modo privado). Necesita que Guillermo guarde la 
 ## Registro
 
 - 2026-12-19 — creado (EP-008, aprobado por Guillermo, 2026-12-19).
+- 2026-12-19 — qué confirmar con la cuenta real (lista del trabajador de BL-133):
+  - Subida y cuentas: dominio de `uploadUrl`; nombres en `interactionSettings` de TikTok; privacidades que ofrece la cuenta de TikTok (si está conectada como Business, solo público); peso máximo del cover de Reels.
+  - Publicación: que `GET /posts?externalId=` encuentre el post recién creado; dominios de los enlaces y demora del de TikTok; que un YouTube programado no figure publicado antes de su hora; valores reales de `error.category`; que un `failed` por tiempo no salga después; que `retries` acepte una sola red.
