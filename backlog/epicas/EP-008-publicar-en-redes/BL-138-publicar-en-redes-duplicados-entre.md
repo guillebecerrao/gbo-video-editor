@@ -5,7 +5,7 @@ tipo: fix
 via: apuesta
 acepta: "Guillermo"
 padre: EP-008
-estado: en-curso
+estado: en-validacion
 creado: 2026-12-19
 actualizado: 2026-12-19
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -24,6 +24,8 @@ resultado: {senal: "ninguna: requisito de BL-133 y BL-134", revisar: null, obser
 historial:
   - {estado: aprobado, fecha: 2026-12-19T18:32}
   - {estado: en-curso, fecha: 2026-12-19T18:32}
+  - {estado: en-revision, fecha: 2026-12-19T19:49}
+  - {estado: en-validacion, fecha: 2026-12-19T19:49, por: "orquestador: verificado aparte (4 vueltas, 2404 cruces) e integrado; sin interfaz"}
 ---
 
 ## Problema / intención
