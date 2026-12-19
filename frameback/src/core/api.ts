@@ -32,6 +32,8 @@
  *                                                     Server detects writes by other processes (CLI/MCP) by polling
  *                                                     events.ndjson (stat ~250 ms); heartbeat comment every 15 s.
  *  GET    /api/reviews/:rid/waveform?buckets=N     -> Waveform | 404 (needs ffmpeg; optional)
+ *  GET    /api/reviews/:rid/comments/:id/attachments/:message/:index/waveform?buckets=N -> Waveform | 404 (BL-125: an attached
+ *                                                     audio file, same address and checks as its media route below)
  *  GET    /api/reviews/:rid/presence               -> ReviewPresence (BL-077: is an agent listening, how far it read)
  *  POST   /api/reviews/:rid/seen                   -> ReviewSeenResponse (BL-123: the owner opened it; review.open; first open only)
  *  GET    /media/:rid/video                         -> the video bytes, with HTTP Range support

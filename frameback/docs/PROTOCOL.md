@@ -193,6 +193,14 @@ saves them, and answers about one of them.
   `application/octet-stream` attachment; always `X-Content-Type-Options: nosniff`; a sandboxing CSP on anything that is
   not media; single `Range`, `HEAD`. A file swapped for a symlink that leaves the root after it was attached answers
   `403`; a missing, hidden or out-of-range one `404`. Deleted comments serve nothing.
+- **Drawn by kind** (BL-125). Images and videos are thumbnails with a "Compare" view; `audio` files are players in the
+  thread (play, waveform, duration, label), one sounding at a time, and switching option continues from the same second;
+  text, PDF and other files are rows that open the preview. So offer audio options as one message with `asks: true`, one
+  file per option, each already mixed over the track where it will go and cut to the same stretch: they are played alone,
+  not over the video. Choosing one is an ordinary answer with `about`.
+- **Waveform of an attached audio file** (BL-125, optional): `GET /api/reviews/:rid/comments/:commentId/attachments/:message/:index/waveform?buckets=N`
+  → `{buckets, duration, peaks}` like the review's waveform; the same address, checks and access as the file itself; `404`
+  when it is not an audio file by its name or there is no ffmpeg (the player then shows a plain progress bar).
 - **Who can open them.** The owner and the local client. A `--share` reviewer opens the attachments of the reviews in
   their scope (BL-087) — and only those: another review answers `404` like any route of it — even though Files
   (`/media/project/file`) stays closed to them.

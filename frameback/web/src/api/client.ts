@@ -140,6 +140,14 @@ export const api = {
       return null;
     }
   },
+  /** BL-125: the waveform of an audio file the agent attached (by position); null when there is none. */
+  async attachmentWaveform(rid: string, commentId: string, at: { message: number; index: number }, buckets: number): Promise<Waveform | null> {
+    try {
+      return await request<Waveform>("GET", `${c(rid, commentId)}/attachments/${at.message}/${at.index}/waveform?buckets=${buckets}`);
+    } catch {
+      return null;
+    }
+  },
   /** The waveform is optional (needs ffmpeg on the server): any failure means "no waveform". */
   async waveform(rid: string, buckets: number): Promise<Waveform | null> {
     try {

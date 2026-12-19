@@ -120,6 +120,9 @@ frameback reply <video> --general "Three cover options for the next version" --a
   directory, or absolute. Up to 12 per message; `--label` captions the `--attach` at the same position.
 - Images (`png/jpg/webp/gif`), short videos (`mp4/mov/webm`), text (`md/txt/srt`) preview inline; PDF, SVG and the rest
   are offered as downloads. Render a PNG/JPG or a short MP4 when you want the reviewer to SEE it.
+- Audio options: one message with `--ask` and one audio file per option, each already mixed over the track where it will
+  go and cut to the same stretch. The reviewer plays them in the thread, switches between them at the same second and
+  chooses one (`data.about`).
 - MCP: `frameback_reply` with `attachments: [{path, label}]` (and `general: true` instead of `id`).
 - `--ask` when you need their choice; without it the message is informative ("here is the B-roll I used").
 - Their answer arrives as `thread.message` (author `human`) with `data.about = {path, label}` when they answered from

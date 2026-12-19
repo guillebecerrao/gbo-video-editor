@@ -489,6 +489,8 @@ const ALLOWED: [methods: string[], path: RegExp][] = [
   [["GET"], new RegExp(`^/media/${RID}/snapshots/[^/]+$`)],
   // BL-089: files the agent attached to a thread message of a review in the reviewer's scope (addressed by position)
   [["GET"], new RegExp(`^/media/${RID}/attachments/${CID}/\\d{1,4}/\\d{1,3}$`)],
+  // BL-125: the waveform of an attached audio file, same address
+  [["GET"], new RegExp(`^/api/reviews/${RID}/comments/${CID}/attachments/\\d{1,4}/\\d{1,3}/waveform$`)],
   // EP-004 (BL-058): choosing a variant is a reviewer action; the variants / post text of a review in the scope
   [["POST"], new RegExp(`^/api/reviews/${RID}/choice/?$`)],
   [["GET"], new RegExp(`^/media/${RID}/asset/([a-z]|post)$`)],

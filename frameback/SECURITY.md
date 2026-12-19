@@ -64,7 +64,7 @@ allowlist and scope when it carries only a reviewer key.
 | Route | Capability | local | owner | reviewer |
 |---|---|---|---|---|
 | `GET /api/reviews`, `GET /api/reviews/:rid` and its `video-status`, `timeline`, `waveform`, `events`, `comments`, `script-versions[/…]`, `presence` | `review` | yes | yes | in scope |
-| `POST /api/reviews/:rid/comments`, `GET/PATCH/DELETE …/comments/:id`, `POST …/comments/:id/{status,thread,accept-proposal}`, `PUT …/comments/:id/snapshot`, `POST /api/reviews/:rid/{submit,reopen}` | `review` | yes | yes | in scope |
+| `POST /api/reviews/:rid/comments`, `GET/PATCH/DELETE …/comments/:id`, `POST …/comments/:id/{status,thread,accept-proposal}`, `PUT …/comments/:id/snapshot`, `GET …/comments/:id/attachments/:message/:index/waveform`, `POST /api/reviews/:rid/{submit,reopen}` | `review` | yes | yes | in scope |
 | `GET /media/:rid/video`, `/media/:rid/next`, `/media/:rid/snapshots/:file`, `/media/:rid/attachments/…` | `review` | yes | yes | in scope (`next`: stored `nextVideo` only) |
 | `GET /media/:rid/asset/<a-z>`, `GET /media/:rid/asset/post`, `POST /api/reviews/:rid/choice` (EP-004) | `review` | yes | yes | in scope |
 | `GET /media/:rid/previous`, `GET /api/me` | `review` (not in the reviewer allowlist) | yes | yes | no |
