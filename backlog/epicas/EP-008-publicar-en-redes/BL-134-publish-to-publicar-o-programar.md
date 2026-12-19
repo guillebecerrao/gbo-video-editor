@@ -25,6 +25,7 @@ historial:
   - {estado: aprobado, fecha: 2026-12-19T17:54}
   - {estado: en-curso, fecha: 2026-12-19T20:16}
   - {estado: en-revision, fecha: 2026-12-19T20:37}
+  - {estado: en-revision, fecha: 2026-12-19T20:59, por: "orquestador: corregido en 072392c (2146 tests, 0 fallos), segunda verificación en curso"}
 ---
 
 ## Problema / intención
