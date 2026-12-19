@@ -1,0 +1,56 @@
+---
+id: BL-126
+titulo: "Timeline del video largo: marcar los tramos ya usados en reels, con acceso a cada reel"
+tipo: historia
+via: evidencia
+acepta: "Guillermo"
+padre: EP-004
+estado: propuesto
+creado: 2026-12-19
+actualizado: 2026-12-19
+valor: {estrategico: null, urgencia: null, habilita: null}
+tamano: null          # XS | S | M | L
+riesgo: null          # bajo | medio | alto
+puntaje: null
+toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+depende_de: []
+asignacion: {carril: null, agente: null, worktree: null, rama: null}
+lote: null
+trazabilidad: {objetivo: null, origen: "Guillermo, 2026-12-19", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
+retrabajos: 0
+prs: []
+release: null
+resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+historial:
+  - {estado: propuesto, fecha: 2026-12-19T14:02}
+---
+
+## Problema / intención
+
+## Resultado esperado
+
+## Criterios de aceptación
+
+- [ ]
+
+## Fuera de alcance
+
+## Preguntas abiertas
+
+## Registro
+
+- 2026-12-19 — creado (Guillermo, 2026-12-19).
+
+## Contexto
+Al editar un video largo (YouTube), Guillermo saca reels a mano, comentando rangos de tiempo, o los detecta el agente en la primera ejecución. Necesita ver en el timeline del largo qué partes ya se usan en reels y cuáles no. Un mismo tramo puede estar en más de un reel (teaser, extracto, idea).
+
+## Idea técnica (por confirmar)
+Los cuts de los reels y los del video largo traen `source {name,start,end}` en el mismo reloj de grabación. Frameback puede calcular solo qué tramos del largo usa cada reel, sin pedir datos nuevos a gbo-video.
+
+## Criterios de aceptación (borrador)
+- [ ] Un carril «Reels» en el timeline del largo marca cada tramo usado, con el nombre del reel. Los usos que se superponen se distinguen.
+- [ ] Al pasar el cursor, o al tocar en el teléfono, se ve el reel, su versión y su estado (en revisión o final).
+- [ ] Un clic lleva a la revisión de ese reel, con forma fácil de volver al mismo punto del largo.
+- [ ] Los rangos comentados para sacar un reel que todavía no existe se distinguen de los ya hechos.
+- [ ] Usa la versión vigente de cada reel y se actualiza cuando sale una nueva.
+- [ ] Sin reels o sin tiempos de origen, el timeline queda como hoy.
