@@ -51,3 +51,4 @@ Un proyecto real con 8 piezas (yt, 7 reels y portadas) atendido por una sola ses
 - Una vista de estado por pieza en el proyecto: quién la atiende (presencia), comentarios abiertos y si hay un «Procesar» sin atender, con su antigüedad.
 - `frameback watch --project <dir>`: un solo watch para todas las revisiones del proyecto, con cursor durable por revisión, para que un orquestador reparta a los agentes de pieza.
 - Aviso visible cuando un «Procesar» lleva más de N minutos sin que nadie lo tome.
+- 2026-12-19 — gbo-video confirmó que nunca usó `--tail`. El submit del reel-2 v02 (seq 13) no se perdió: llegó varios minutos tarde porque la sesión acumula notificaciones mientras trabaja. La causa está en una sola sesión atendiendo muchas piezas, no en el watch de Frameback. Eso refuerza el valor de la vista por pieza y del aviso de «Procesar» sin atender.
