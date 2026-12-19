@@ -46,3 +46,4 @@ Con 25 piezas hay demasiado scroll: las filas están muy separadas. Guillermo pi
 ## Registro
 
 - 2026-12-19 — creado (pedido de Guillermo, 2026-12-19).
+- 2026-12-19 — dos propuestas presentadas a Guillermo con 25 piezas de ejemplo: A, tabla por turno (recomendada; 19 piezas a la vista en escritorio y 10 en teléfono, hoy 5 y 3), y B, grilla de covers con panel de detalle (25 y 25). Espera su elección.
