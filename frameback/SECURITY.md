@@ -74,7 +74,7 @@ allowlist and scope when it carries only a reviewer key.
 | `POST /api/project/open-review` | `review.open` | yes | yes | no |
 | `GET /api/project/files`, `GET /media/project/file` | `files.read` | yes | yes | no |
 | `POST /api/project/uploads`, `GET/PUT/DELETE /api/uploads/:id` | `upload.raw` | yes | yes | no |
-| `POST /api/project/final` | `final.approve` | yes | yes | no |
+| `POST /api/project/final`, `POST /api/project/final/reopen`, `POST /api/project/final/keep` | `final.approve` | yes | yes | no |
 | `GET /api/project/package`, `GET /media/project/package` (zip of `final/<piece>/`, sanitized names, no symlinks) | `publish.package` | yes | yes | no |
 | `POST /api/project/context` (notes, links) | `context.write` | yes | yes | no |
 | `POST /api/project/requests` / `GET /api/project/requests` | `request.create` / `projects.read` | yes | yes | no |

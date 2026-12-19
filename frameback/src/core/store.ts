@@ -602,25 +602,29 @@ export async function submitReview(reviewDir: string): Promise<Review> {
 /** Human reopens a submitted review (adds more feedback): submitted|processing -> reviewing, round++. */
 export async function reopenReview(reviewDir: string): Promise<Review> {
   return withLock(reviewDir, async () => {
-    const r = Review.parse(await readJson(p.review(reviewDir)));
-    if (r.state === "reviewing") return r;
-    if (r.state === "delivered" || r.state === "closed") {
-      // A delivered/closed review stays read-only once a newer version exists (feedback belongs there).
-      // Without one, it is still the latest cut, so the reviewer can reopen it to keep commenting.
-      const next = r.nextVideo ? await fs.stat(fromReview(reviewDir, r.nextVideo)).catch(() => null) : null;
-      if (next?.isFile()) {
-        throw new StoreError("conflict", `review is '${r.state}' and a newer version exists (${r.nextVideo}): review that one instead`);
-      }
-    } else if (r.state !== "submitted" && r.state !== "processing") {
-      throw new StoreError("conflict", `review is '${r.state}': it cannot be reopened`);
-    }
-    const next: Review = { ...r, state: "reviewing", round: r.round + 1, updatedAt: now() };
-    await atomicWriteJson(p.review(reviewDir), next);
-    await appendEventLocked(reviewDir, {
-      type: "review.state", review: r.id, actor: "human", data: { state: "reviewing", reopened: true, round: next.round },
-    });
-    return next;
+    return backToReviewingLocked(reviewDir, Review.parse(await readJson(p.review(reviewDir))));
   });
+}
+
+/** Any state -> reviewing (round++, `review.state` event); `reviewing` is returned as is. MUST be called while holding the lock. */
+async function backToReviewingLocked(reviewDir: string, r: Review): Promise<Review> {
+  if (r.state === "reviewing") return r;
+  if (r.state === "delivered" || r.state === "closed") {
+    // A delivered/closed review stays read-only once a newer version exists (feedback belongs there).
+    // Without one, it is still the latest cut, so the reviewer can reopen it to keep commenting.
+    const next = r.nextVideo ? await fs.stat(fromReview(reviewDir, r.nextVideo)).catch(() => null) : null;
+    if (next?.isFile()) {
+      throw new StoreError("conflict", `review is '${r.state}' and a newer version exists (${r.nextVideo}): review that one instead`);
+    }
+  } else if (r.state !== "submitted" && r.state !== "processing") {
+    throw new StoreError("conflict", `review is '${r.state}': it cannot be reopened`);
+  }
+  const next: Review = { ...r, state: "reviewing", round: r.round + 1, updatedAt: now() };
+  await atomicWriteJson(p.review(reviewDir), next);
+  await appendEventLocked(reviewDir, {
+    type: "review.state", review: r.id, actor: "human", data: { state: "reviewing", reopened: true, round: next.round },
+  });
+  return next;
 }
 
 /** Agent/system review state transitions: processing | delivered | closed. */
@@ -663,36 +667,119 @@ export async function setReviewState(
   });
 }
 
+/** The files a final operation writes in a review dir, remembered so a failure leaves them exactly as they were. Under the lock. */
+async function snapshotLocked(reviewDir: string): Promise<() => Promise<void>> {
+  const files = [p.review(reviewDir), path.join(reviewDir, FINAL_REOPENED_FILE), path.join(reviewDir, SEQ_FILE)];
+  const before = await Promise.all(files.map((f) => fs.readFile(f, "utf8").catch(() => null)));
+  const eventsSize = await fs.stat(p.events(reviewDir)).then((s) => s.size).catch(() => null);
+  return async () => {
+    for (const [i, f] of files.entries()) {
+      const text = before[i];
+      if (text === null) await fs.rm(f, { force: true });
+      else await atomicWrite(f, text);
+    }
+    if (eventsSize === null) await fs.rm(p.events(reviewDir), { force: true });
+    else await fs.truncate(p.events(reviewDir), eventsSize);
+  };
+}
+
 /**
  * BL-107: record on the review that its version was approved as final (`approvedFinal` in review.json + a
- * `review.final_approved` event), under the review lock. Returns `undo`, which puts the three files back exactly as
+ * `review.final_approved` event), under the review lock. Returns `undo`, which puts the files back exactly as
  * they were (approving as final calls it when a later step fails: no half state). The review state is not changed.
+ * BL-127: a reopening of an earlier approval of this version ends here.
  */
 export async function markApprovedFinal(reviewDir: string, final: { at: string; file: string; principal?: string }): Promise<{ review: Review; undo: () => Promise<void> }> {
   return withLock(reviewDir, async () => {
-    const reviewFile = p.review(reviewDir);
-    const seqFile = path.join(reviewDir, SEQ_FILE);
-    const before = await fs.readFile(reviewFile, "utf8");
-    const seqBefore = await fs.readFile(seqFile, "utf8").catch(() => null);
-    const eventsSize = await fs.stat(p.events(reviewDir)).then((s) => s.size).catch(() => null);
-    const r = Review.parse(JSON.parse(before));
+    const restore = await snapshotLocked(reviewDir);
+    const r = Review.parse(await readJson(p.review(reviewDir)));
     const next: Review = { ...r, approvedFinal: { at: final.at, file: final.file }, updatedAt: now() };
-    await atomicWriteJson(reviewFile, next);
     try {
+      await atomicWriteJson(p.review(reviewDir), next);
+      await fs.rm(path.join(reviewDir, FINAL_REOPENED_FILE), { force: true });
       await appendEventLocked(reviewDir, { type: "review.final_approved", review: r.id, actor: "human", data: { file: final.file, at: final.at, state: r.state } });
     } catch (e) {
-      await atomicWrite(reviewFile, before).catch(() => undefined);
+      await restore().catch(() => undefined);
       throw e;
     }
-    const undo = () =>
-      withLock(reviewDir, async () => {
-        await atomicWrite(reviewFile, before);
-        if (eventsSize === null) await fs.rm(p.events(reviewDir), { force: true });
-        else await fs.truncate(p.events(reviewDir), eventsSize);
-        if (seqBefore === null) await fs.rm(seqFile, { force: true });
-        else await atomicWrite(seqFile, seqBefore);
+    return { review: next, undo: () => withLock(reviewDir, restore) };
+  });
+}
+
+// ---- BL-127: a final reopened for changes (PROTOCOL §9.9.1) ----
+
+/**
+ * The mark lives in its own file, not in review.json: an older Frameback that rewrites review.json drops the keys it does
+ * not know (`frameback review --state processing` from an old CLI would silently close the reopening).
+ */
+export const FINAL_REOPENED_FILE = ".final-reopened.json";
+
+export interface FinalReopenedMark {
+  /** when the owner reopened it */
+  at: string;
+  /** `at` of the final pointer it reopens: the mark counts only while the manifest still holds THAT approval */
+  approvedAt: string;
+  /** the final copy that stays valid (`final/<piece>/…`) */
+  file: string;
+  /** newest version of the piece when it was reopened: a higher one is "a newer version" */
+  latest: number;
+}
+
+/** The mark, or null (missing, not a regular file, too big, invalid). Never follows a symlink. */
+export async function readFinalReopened(reviewDir: string): Promise<FinalReopenedMark | null> {
+  const f = path.join(reviewDir, FINAL_REOPENED_FILE);
+  try {
+    const st = await fs.lstat(f);
+    if (!st.isFile() || st.size > 4096) return null;
+    const m = (await readJson(f)) as FinalReopenedMark;
+    return typeof m?.at === "string" && typeof m.approvedAt === "string" && typeof m.file === "string" && Number.isFinite(m.latest) ? m : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Reopen: the review is `reviewing` again and the mark is set. Idempotent for the same approval (nothing written). */
+export async function markFinalReopened(reviewDir: string, final: Omit<FinalReopenedMark, "at"> & { from: string }): Promise<{ mark: FinalReopenedMark; changed: boolean }> {
+  return withLock(reviewDir, async () => {
+    const known = await readFinalReopened(reviewDir);
+    if (known?.approvedAt === final.approvedAt) return { mark: known, changed: false };
+    const restore = await snapshotLocked(reviewDir);
+    try {
+      const r = await backToReviewingLocked(reviewDir, Review.parse(await readJson(p.review(reviewDir))));
+      const mark: FinalReopenedMark = { at: now(), approvedAt: final.approvedAt, file: final.file, latest: final.latest };
+      await atomicWriteJson(path.join(reviewDir, FINAL_REOPENED_FILE), mark);
+      await appendEventLocked(reviewDir, {
+        type: "review.final_reopened", review: r.id, actor: "human", data: { file: final.file, from: final.from, approvedAt: final.approvedAt, round: r.round },
       });
-    return { review: next, undo };
+      return { mark, changed: true };
+    } catch (e) {
+      await restore().catch(() => undefined);
+      throw e;
+    }
+  });
+}
+
+/**
+ * The reopening ends and the same final stays. A round already sent goes back to `reviewing` (the agent must stop).
+ * Comments are never touched: the open ones stay open and are counted in the event. Idempotent.
+ */
+export async function clearFinalReopened(reviewDir: string, final: { file: string; from: string; approvedAt: string }): Promise<{ changed: boolean }> {
+  return withLock(reviewDir, async () => {
+    const known = await readFinalReopened(reviewDir);
+    if (known?.approvedAt !== final.approvedAt) return { changed: false };
+    const restore = await snapshotLocked(reviewDir);
+    try {
+      const stored = Review.parse(await readJson(p.review(reviewDir)));
+      const sent = stored.state === "submitted" || stored.state === "processing";
+      const r = sent ? await backToReviewingLocked(reviewDir, stored) : stored;
+      const openComments = (await listComments(reviewDir)).filter((c) => c.human.status === "open" || c.human.status === "reopened").length;
+      await fs.rm(path.join(reviewDir, FINAL_REOPENED_FILE), { force: true });
+      await appendEventLocked(reviewDir, { type: "review.final_kept", review: r.id, actor: "human", data: { ...final, openComments } });
+      return { changed: true };
+    } catch (e) {
+      await restore().catch(() => undefined);
+      throw e;
+    }
   });
 }
 

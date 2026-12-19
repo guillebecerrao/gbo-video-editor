@@ -575,7 +575,7 @@ select { background: var(--bg); border: 1px solid var(--line-2); border-radius: 
     height: calc(48px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) max(8px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left)); gap: 8px;
   }
   .topbar.compact .versions { flex: 0 1 auto; }
-  .topbar.compact .video-name { max-width: calc(100vw - 190px); padding: 8px; font-size: 14px; }
+  .topbar.compact .video-name { max-width: 100%; padding: 8px; font-size: 14px; }
   .topbar.compact .icon-btn { width: 44px; height: 44px; }
   .overflow { position: relative; }
   .overflow-menu { left: auto; right: 0; min-width: 230px; padding: 8px; }
@@ -1216,7 +1216,6 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .crumb-piece, .crumb-piece-label { color: var(--text); font: inherit; font-weight: 600; background: transparent; border: 0; }
 .crumb-piece { max-width: 160px; cursor: pointer; }
 .topbar.compact .back-home { display: grid; place-items: center; color: var(--text-2); text-decoration: none; margin-left: -8px; }
-.topbar.compact.in-frame .video-name { max-width: calc(100vw - 274px); }
 
 .page { flex: 1 1 0; min-height: 0; overflow: auto; padding: 24px max(24px, env(safe-area-inset-right)) 24px max(24px, env(safe-area-inset-left)); max-width: 820px; width: 100%; box-sizing: border-box; }
 .page h2 { margin: 0 0 12px; font-size: 20px; }
@@ -1255,6 +1254,7 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .review-group-note { font-size: 12px; }
 .review-group.is-done .review-row:not(.is-folded) { border-color: rgba(76, 195, 138, 0.55); }
 .review-chip--final { color: var(--ok); border-color: var(--ok); background: rgba(76, 195, 138, 0.12); }
+.review-chip--reopened { color: var(--warn); border-color: var(--warn); background: rgba(242, 184, 75, 0.1); }
 .review-chip--needs { color: #1a1205; background: var(--warn); border-color: var(--warn); }
 .review-chip--unseen { color: var(--accent-2); border-color: var(--accent); }
 .review-chip--waiting { color: var(--warn); border-color: var(--warn); }
@@ -1291,6 +1291,7 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .topbar .counts { flex: 0 1 auto; min-width: 0; overflow: hidden; }
 .topbar .counts span { white-space: nowrap; }
 .state-final { color: var(--ok); border-color: rgba(76, 195, 138, 0.5); background: rgba(76, 195, 138, 0.1); }
+.state-reopened { color: var(--warn); border-color: rgba(242, 184, 75, 0.5); background: rgba(242, 184, 75, 0.1); }
 @media (max-width: 520px) {
   .review-row { flex-direction: column; align-items: stretch; gap: 6px; }
   .review-row-tags { max-width: none; justify-content: flex-start; }

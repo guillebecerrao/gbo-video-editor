@@ -5,6 +5,8 @@
  *
  *  POST /api/project/final {path, file, acknowledgeOpen?, dryRun?}
  *       -> ApproveFinalResponse (200) | ApproveFinalPreview (dryRun, nothing written)
+ *  POST /api/project/final/reopen {path, file}   (BL-127, PROTOCOL §9.9.1; same capability) -> FinalReopenResponse
+ *  POST /api/project/final/keep   {path, file}   the undo; neither writes in `final/` nor in the manifest
  *
  * Rules
  * - Only projects of the template (valid `proyecto.json`, `template: v1`). A legacy project (no manifest) answers 409
@@ -46,6 +48,9 @@ import {
   finalNameOf,
   listComments,
   markApprovedFinal,
+  markFinalReopened,
+  clearFinalReopened,
+  StoreError,
   reviewExists,
   locateShowcaseDir,
   parseManifest,
@@ -59,7 +64,10 @@ import {
   type AssetName,
   type DiscoveredProject,
   type FinalPointer,
+  type FinalReopenResponse,
+  type FinalState,
 } from "../core/index.js";
+import { newestVersion, readFinalState, reviewDirOf } from "./final-state.js";
 import { baseOf, pieceBaseOf } from "./piece-base.js";
 import { can, type Principal } from "./capabilities.js";
 import { resolveProject, type ProjectIndex } from "./projects.js";
@@ -420,7 +428,11 @@ export async function approveFinal(projectAbs: string, dp: DiscoveredProject, in
   const plan0 = await makePlan(projectAbs, dp, input.file);
   // BL-107: approving the version that already is this piece's final is idempotent: nothing is written
   const current = (dp.manifest?.finals?.[plan0.piece] as Record<string, FinalPointer | undefined> | undefined)?.[plan0.artifact];
-  if (!input.dryRun && current && current.from === plan0.fromRel && current.file === plan0.toRel && (await lstatOrNull(path.join(plan0.projectReal, ...plan0.toRel.split("/"))))?.isFile())
+  const alreadyFinal = !!current && current.from === plan0.fromRel && current.file === plan0.toRel && !!(await lstatOrNull(path.join(plan0.projectReal, ...plan0.toRel.split("/"))))?.isFile();
+  // BL-127: unless it was reopened: approving it again ends the reopening (final/ and the pointer stay as they are)
+  const reopened = alreadyFinal && plan0.artifact === "video" && !!(await readFinalState(plan0.projectReal, dp, plan0.piece))?.reopened;
+  if (!input.dryRun && alreadyFinal && reopened && (plan0.openComments === 0 || input.acknowledgeOpen)) await keepFinal(projectAbs, dp, { file: input.file, principal: input.principal }, { evenIfNewer: true });
+  if (!input.dryRun && alreadyFinal && (!reopened || plan0.openComments === 0 || input.acknowledgeOpen))
   {
     const noop = { piece: plan0.piece, artifact: plan0.artifact, final: current, replaced: null } satisfies ApproveFinalResponse;
     noopApprovals.add(noop); // BL-105: the route must not run its cover hook for a no-op
@@ -436,7 +448,8 @@ export async function approveFinal(projectAbs: string, dp: DiscoveredProject, in
       from: plan0.fromRel,
       to: plan0.toRel,
       srt: plan0.srtRel,
-      replaces: plan0.replaces?.rel ?? null,
+      replaces: alreadyFinal ? null : plan0.replaces?.rel ?? null,
+      ...(alreadyFinal ? { alreadyFinal: true } : {}),
       openComments: plan0.openComments,
     };
   }
@@ -541,13 +554,7 @@ export async function approveFinal(projectAbs: string, dp: DiscoveredProject, in
             replaced,
             moved: moved.map((m) => POSIX(path.relative(projectReal, m.to))),
           };
-          const log = await fsp.open(path.join(fbDir, PROJECT_LOG), FS.O_WRONLY | FS.O_APPEND | FS.O_CREAT | FS.O_NOFOLLOW, 0o644);
-          try {
-            await log.write(JSON.stringify(line) + "\n");
-            await log.sync();
-          } finally {
-            await log.close();
-          }
+          await appendLog(fbDir, line);
           return { piece: plan.piece, artifact: plan.artifact, final: pointer, replaced } satisfies ApproveFinalResponse;
         } catch (e) {
           // roll back: no partial effects
@@ -568,18 +575,95 @@ export async function approveFinal(projectAbs: string, dp: DiscoveredProject, in
 /** The plan again, ignoring open comments (already checked) — used under the lock. */
 async function findFresh(projectAbs: string, dp: DiscoveredProject, file: string): Promise<Plan> {
   // the manifest may have gained a pointer since the index read it: use the fresh one for `displaced`
-  const projectReal = await fsp.realpath(projectAbs);
-  let fresh = dp;
+  return makePlan(projectAbs, await withFreshManifest(await fsp.realpath(projectAbs), dp), file);
+}
+
+async function withFreshManifest(projectReal: string, dp: DiscoveredProject): Promise<DiscoveredProject> {
   try {
     const st = await fsp.lstat(path.join(projectReal, dp.manifestFile!));
     if (st.isFile()) {
       const parsed = parseManifest(await fsp.readFile(path.join(projectReal, dp.manifestFile!)));
-      if (parsed.ok) fresh = { ...dp, manifest: parsed.manifest };
+      if (parsed.ok) return { ...dp, manifest: parsed.manifest };
     }
   } catch {
     /* readManifestRaw reports it */
   }
-  return makePlan(projectAbs, fresh, file);
+  return dp;
+}
+
+// --------------------------------------------- reopen for changes (BL-127) ----
+
+const vNN = (v: number | null) => (v == null ? "another version" : `v${String(v).padStart(2, "0")}`);
+
+/**
+ * Runs `fn` with the state of the final that `file` is, under the project lock (so an approval cannot change the pointer
+ * meanwhile; the review lock is taken inside, the same order as approving). Writes nothing in `final/` nor in the manifest.
+ */
+async function withCurrentFinal(
+  projectAbs: string,
+  dp: DiscoveredProject,
+  file: string,
+  fn: (ctx: { projectReal: string; dp: DiscoveredProject; piece: string; state: FinalState; fbDir: string }) => Promise<FinalReopenResponse>,
+): Promise<FinalReopenResponse> {
+  if (dp.manifestError) throw new FinalError(409, "invalid_manifest", `the project manifest is invalid, fix it first (${dp.manifestError})`);
+  if (dp.template !== "v1" || !dp.manifestFile) throw new FinalError(409, "template_required", "Adopt the template first: this project has no proyecto.json (run `frameback adopt <dir>`)");
+  const lex = checkRelPath(file);
+  if (!lex.ok || lex.rel === "") throw new FinalError(400, "invalid_path", lex.ok ? "file is required" : lex.reason);
+  const { asset } = classify(lex.rel, { layout: dp.layout, template: dp.template });
+  if (!asset || asset.artifact !== "video" || asset.sidecar || asset.version == null) throw new FinalError(400, "not_versioned", "only a versioned video (`…_vNN`) can be reopened");
+  const projectReal = await fsp.realpath(projectAbs);
+  const fbDir = (await plainDir(projectReal, FRAMEBACK_DIR, true))!;
+  return serialize(projectReal, () =>
+    withLock(fbDir, async () => {
+      const fresh = await withFreshManifest(projectReal, dp);
+      const state = await readFinalState(projectReal, fresh, asset.piece);
+      if (!state || state.source !== lex.rel)
+        throw new FinalError(409, "not_final", state ? `this version is no longer the final: ${vNN(state.version)} is` : "this version is not an approved final", { final: state?.source ?? null });
+      return fn({ projectReal, dp: fresh, piece: asset.piece, state, fbDir });
+    }),
+  );
+}
+
+const storeConflict = (e: unknown): never => {
+  if (e instanceof StoreError && e.code === "conflict") throw new FinalError(409, "newer_version", "a newer version was already delivered: comment on that one");
+  throw e;
+};
+
+async function appendLog(fbDir: string, line: Record<string, unknown>): Promise<void> {
+  const log = await fsp.open(path.join(fbDir, PROJECT_LOG), FS.O_WRONLY | FS.O_APPEND | FS.O_CREAT | FS.O_NOFOLLOW, 0o644);
+  try {
+    await log.write(JSON.stringify(line) + "\n");
+    await log.sync();
+  } finally {
+    await log.close();
+  }
+}
+
+/** "Reopen for changes": the version that is the final goes back to review; the final copy stays the valid one. */
+export async function reopenFinal(projectAbs: string, dp: DiscoveredProject, input: { file: string; principal: Principal }): Promise<FinalReopenResponse> {
+  return withCurrentFinal(projectAbs, dp, input.file, async ({ projectReal, dp: fresh, piece, state, fbDir }) => {
+    if (state.reopened) return { piece, final: state, changed: false };
+    const reviewDir = await reviewDirOf(projectReal, state.source);
+    if (!reviewDir) throw new FinalError(409, "review_missing", "this final has no review folder: open the video in Review first, then reopen it");
+    const latest = Math.max(state.version ?? 0, (await newestVersion(projectReal, fresh, piece))?.version ?? 0);
+    const { mark } = await markFinalReopened(reviewDir, { approvedAt: state.approvedAt, file: state.file, from: state.source, latest }).catch(storeConflict);
+    // the log is a trace: the reopening already happened, so a full disk here does not undo it
+    await appendLog(fbDir, { at: mark.at, actor: "human", principal: input.principal, action: "final-reopen", from: state.source, to: state.file }).catch(() => undefined);
+    return { piece, final: { ...state, reopened: { at: mark.at, newer: null } }, changed: true };
+  });
+}
+
+/** "Keep as final": ends the reopening. `evenIfNewer`: approving this same version again, which is an explicit choice. */
+export async function keepFinal(projectAbs: string, dp: DiscoveredProject, input: { file: string; principal: Principal }, opts: { evenIfNewer?: boolean } = {}): Promise<FinalReopenResponse> {
+  return withCurrentFinal(projectAbs, dp, input.file, async ({ projectReal, piece, state, fbDir }) => {
+    if (!state.reopened) return { piece, final: state, changed: false };
+    if (state.reopened.newer && !opts.evenIfNewer)
+      throw new FinalError(409, "newer_version", `${state.reopened.newer} was delivered meanwhile: approve the version you want as final`, { newer: state.reopened.newer });
+    const reviewDir = (await reviewDirOf(projectReal, state.source))!; // it holds the mark just read
+    const { changed } = await clearFinalReopened(reviewDir, { file: state.file, from: state.source, approvedAt: state.approvedAt });
+    await appendLog(fbDir, { at: new Date().toISOString(), actor: "human", principal: input.principal, action: "final-keep", from: state.source, to: state.file }).catch(() => undefined);
+    return { piece, final: { ...state, reopened: null }, changed };
+  });
 }
 
 // ------------------------------------------------------------------ routes ----
@@ -588,6 +672,8 @@ export interface FinalRoutesOptions extends FinalOptions {
   index: ProjectIndex | null;
   /** BL-105: called after a real (not dry-run) approval; failures are ignored (the approval is already done) */
   afterApprove?: (info: { abs: string; dp: DiscoveredProject; piece: string; artifact: string; from: string }) => Promise<void>;
+  /** BL-127: the review of this video (absolute) is `reviewing` again (a cover change queued meanwhile is applied, BL-105) */
+  afterReopen?: (videoAbs: string) => Promise<void>;
 }
 
 const Body = z.object({
@@ -601,7 +687,18 @@ function send(res: Response, e: FinalError): void {
   res.status(e.status).json({ error: e.message, code: e.code, ...e.extra });
 }
 
-/** Mounts POST /api/project/final. Must be called before the `/api` catch-all; capabilities.ts maps it to `final.approve`. */
+function fail(e: unknown, res: Response, next: (e: unknown) => void): void {
+  if (res.headersSent) return;
+  if (e instanceof FinalError) return send(res, e);
+  const code = errno(e);
+  if (code === "ENOSPC" || code === "EDQUOT") return send(res, new FinalError(507, "no_space", "the disk is full; nothing was changed"));
+  if (code === "EACCES" || code === "EPERM" || code === "ELOOP" || code === "EROFS") return send(res, new FinalError(403, "forbidden", "the final folder is not writable"));
+  next(e);
+}
+
+const ReopenBody = z.object({ path: z.string().min(1).max(4096), file: z.string().min(1).max(4096) }).strict();
+
+/** Mounts POST /api/project/final, /final/reopen and /final/keep. Must be called before the `/api` catch-all; capabilities.ts maps it to `final.approve`. */
 export function mountFinalRoutes(app: Express, opts: FinalRoutesOptions): void {
   app.post("/api/project/final", express.json({ limit: "16kb" }), (req: Request, res: Response, next) => {
     res.setHeader("Cache-Control", "no-store");
@@ -621,13 +718,23 @@ export function mountFinalRoutes(app: Express, opts: FinalRoutesOptions): void {
         await opts.afterApprove({ abs: found.abs, dp: found.dp, piece: out.piece, artifact: out.artifact, from: out.final.from }).catch(() => undefined);
       }
       res.json(out);
-    })().catch((e) => {
-      if (res.headersSent) return;
-      if (e instanceof FinalError) return send(res, e);
-      const code = errno(e);
-      if (code === "ENOSPC" || code === "EDQUOT") return send(res, new FinalError(507, "no_space", "the disk is full; nothing was changed"));
-      if (code === "EACCES" || code === "EPERM" || code === "ELOOP" || code === "EROFS") return send(res, new FinalError(403, "forbidden", "the final folder is not writable"));
-      next(e);
-    });
+    })().catch((e) => fail(e, res, next));
   });
+
+  for (const action of ["reopen", "keep"] as const) {
+    app.post(`/api/project/final/${action}`, express.json({ limit: "16kb" }), (req: Request, res: Response, next) => {
+      res.setHeader("Cache-Control", "no-store");
+      const principal = (res.locals.principal as Principal | undefined) ?? "reviewer";
+      if (!can(principal, "final.approve")) return send(res, new FinalError(403, "forbidden", "not available for this access"));
+      void (async () => {
+        const body = ReopenBody.safeParse(req.body);
+        if (!body.success) throw new FinalError(400, "invalid_path", `${body.error.issues[0]?.path.join(".") || "body"}: ${body.error.issues[0]?.message ?? "invalid"}`);
+        const found = await resolveProject(opts.index, res, body.data.path);
+        if (!found) return;
+        const out = await (action === "reopen" ? reopenFinal : keepFinal)(found.abs, found.dp, { file: body.data.file, principal });
+        if (out.changed) await opts.afterReopen?.(path.join(found.abs, ...out.final.source.split("/"))).catch(() => undefined);
+        res.json(out);
+      })().catch((e) => fail(e, res, next));
+    });
+  }
 }

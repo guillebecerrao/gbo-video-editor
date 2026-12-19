@@ -98,6 +98,8 @@ Other events:
 | `comment.human_status` | `reopened` means the earlier fix was not accepted: treat like a new comment. `verified`/`resolved_by_human`: nothing to do. |
 | `comment.proposal_accepted` | The reviewer accepted your script change proposal (`data.revision`, `before` → `after`). Record it in the **next** script version as an `active` decision with `origin: {review, comment}` (and apply the text change there). Never edit the frozen script. |
 | `review.state` with `reopened: true` | The reviewer added more feedback after submitting: go back to triage, render later. |
+| `review.final_reopened` | The owner reopened the approved final to improve it: go back to triage and deliver a new `_vNN` when they press Process review. Never touch `final/`. |
+| `review.final_kept` | They keep that final after all: stop, drop the staged work of this version and do not render it. |
 | `thread.message` (author `human`) with `data.about` | The reviewer answered about one file you attached (`data.about.path`, relative to `attachmentsRoot` of `show --json`): e.g. "I'll keep B". Continue from that file. |
 
 ## 2b. Deliver files in the thread (prototypes, variations, drafts)

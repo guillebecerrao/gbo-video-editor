@@ -63,6 +63,8 @@ const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
   [["POST"], /^\/api\/project\/context\/?$/, "context.write"],
   // approve as final (N9)
   [["POST"], /^\/api\/project\/final\/?$/, "final.approve"],
+  // reopen the approved final for changes, and the undo (BL-127): whoever may approve may reopen
+  [["POST"], /^\/api\/project\/final\/(reopen|keep)\/?$/, "final.approve"],
   // publishing package of a piece (EP-004 P5): status per element and the zip of its finals
   [["GET"], /^\/api\/project\/package\/?$/, "publish.package"],
   [["GET"], /^\/media\/project\/package\/?$/, "publish.package"],

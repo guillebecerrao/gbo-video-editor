@@ -5,6 +5,7 @@ import type { Comment, Review } from "@core/schema";
 import { api } from "../api/client";
 import { openEventStream } from "../api/events";
 import { upsertComment } from "../lib/comments";
+import { FINAL_CHANGED, isFinalEvent } from "../lib/finalState";
 
 export type ReviewData =
   | { status: "loading" }
@@ -80,6 +81,8 @@ export function useReview(rid: string): ReviewApi {
         stopStream = openEventStream(rid, bundle.lastSeq, {
           onConnection: (live) => setData((d) => (d.status === "ready" ? { ...d, live } : d)),
           onEvent: (e) => {
+            // BL-127: approved, reopened or kept elsewhere: the project frame re-reads its facts
+            if (isFinalEvent(e.type)) window.dispatchEvent(new Event(FINAL_CHANGED));
             // EP-004 (BL-059): a variant chosen elsewhere (another device, the agent's view) changes the review too
             if (e.type.startsWith("review.") || e.type === "choice.set") refreshBundle();
             else refreshComments();

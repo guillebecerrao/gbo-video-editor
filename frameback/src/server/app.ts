@@ -714,6 +714,10 @@ export function createApp(opts: AppOptions): express.Express {
       const stem = path.posix.basename(from).replace(/\.[a-z0-9]+$/, "");
       await recordCoverChange({ registry, projectReal: await fs.realpath(abs), dp }, piece, stem);
     },
+    afterReopen: async (videoAbs) => {
+      const entry = registry.byVideo(videoAbs);
+      if (entry) await applyQueuedFor(entry);
+    },
   });
   mountCoverRoutes(app, { index, registry });
   mountMulticamRoutes(app, { entryOf, cacheDir: opts.thumbCacheDir ?? path.join(framebackHome(), "cache", "thumbs"), peaks });

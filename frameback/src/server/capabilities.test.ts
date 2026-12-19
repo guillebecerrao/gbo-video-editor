@@ -94,6 +94,8 @@ describe("routeAction / mayCall — the route check before every route (BL-045)"
     ["GET", "/api/uploads/u1", "upload.raw"],
     ["DELETE", "/api/uploads/u1", "upload.raw"],
     ["POST", "/api/project/final", "final.approve"],
+    ["POST", "/api/project/final/reopen", "final.approve"],
+    ["POST", "/api/project/final/keep", "final.approve"],
     ["POST", "/api/project/adopt/plan", "adopt.plan"],
     ["POST", "/api/project/adopt/apply", "adopt.apply"],
     ["POST", "/api/project/adopt/undo", "adopt.undo"],

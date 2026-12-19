@@ -74,12 +74,14 @@ export function ApproveFinalDialog({ projectPath, file, onClose, onApproved }: {
       <div className="modal-body final-dialog">
         {done ? (
           <p className="ok-box" role="status">
-            Approved ✓ Copied to <strong>{done.final.file}</strong>{done.final.srt ? " with its subtitles" : ""}.
+            {preview?.alreadyFinal ? <>Approved ✓ <strong>{done.final.file}</strong> stays the final.</> : <>Approved ✓ Copied to <strong>{done.final.file}</strong>{done.final.srt ? " with its subtitles" : ""}.</>}
             {done.replaced ? ` The previous final was kept in ${dirOf(done.replaced)}/.` : ""}
           </p>
         ) : (
           <>
-            <p>Frameback copies this version to the project’s final folder. The original stays where it is; nothing is deleted.</p>
+            <p>{preview?.alreadyFinal
+              ? "This version already is the final. Approving it again closes the reopening; the final file does not change."
+              : "Frameback copies this version to the project’s final folder. The original stays where it is; nothing is deleted."}</p>
             {!preview && !error && <p className="muted">Checking…</p>}
             {preview && (
               <dl className="final-names">

@@ -82,6 +82,15 @@ export function formatEventText(ev: Event, reviewDir: string): string {
     case "review.submitted":
       detail = `counts=${JSON.stringify(d.counts ?? {})} round=${d.round ?? 1}`;
       break;
+    case "review.final_approved":
+      detail = `final=${d.file}`;
+      break;
+    case "review.final_reopened":
+      detail = `reopened for changes; ${d.file} stays the final until another version is approved`;
+      break;
+    case "review.final_kept":
+      detail = `kept as final (${d.file}); ${d.openComments ?? 0} open comment(s) are not to be worked on`;
+      break;
     case "review.state":
       detail = [`state=${d.state}`, d.nextVideo ? `next=${d.nextVideo}` : "", d.reopened ? `reopened round=${d.round}` : ""].filter(Boolean).join(" ");
       break;
