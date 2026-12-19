@@ -18,6 +18,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { withFileLock, writePrivateJson } from "./home-file.js";
 
 export const DEVICE_COOKIE = "frameback_device";
 export const DEVICES_FILE = "devices.json";
@@ -177,46 +178,16 @@ export class DeviceStore {
     return data;
   }
 
-  private async lock<T>(fn: () => Promise<T>): Promise<T> {
-    await fs.mkdir(this.home, { recursive: true, mode: 0o700 });
-    const lockFile = `${this.file}.lock`;
-    const deadline = Date.now() + 3000;
-    for (;;) {
-      try {
-        const h = await fs.open(lockFile, "wx", 0o600);
-        await h.close();
-        break;
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-        const st = await fs.stat(lockFile).catch(() => null);
-        if (st && Date.now() - st.mtimeMs > 10_000) {
-          await fs.rm(lockFile, { force: true }); // left by a process that died mid-write
-          continue;
-        }
-        if (Date.now() > deadline) throw new Error(`${lockFile} is held by another Frameback process; try again`);
-        await new Promise((r) => setTimeout(r, 15));
-      }
-    }
-    try {
-      return await fn();
-    } finally {
-      await fs.rm(lockFile, { force: true });
-    }
-  }
-
   /** Read-modify-write under the lock; expired devices and pairings are pruned on every write. */
   private async update<T>(fn: (data: DevicesFile) => T): Promise<T> {
-    return this.lock(async () => {
+    return withFileLock(this.file, async () => {
       this.cache = undefined;
       const data = structuredClone(await this.read());
       const t = this.now();
       data.devices = data.devices.filter((d) => Date.parse(d.expires) > t);
       data.pairings = data.pairings.filter((p) => Date.parse(p.expires) > t);
       const result = fn(data);
-      const tmp = `${this.file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
-      await fs.writeFile(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
-      await fs.chmod(tmp, 0o600);
-      await fs.rename(tmp, this.file);
+      await writePrivateJson(this.file, data);
       this.cache = undefined;
       return result;
     });

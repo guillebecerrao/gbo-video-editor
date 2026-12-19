@@ -2,6 +2,7 @@
  * BL-051 / EP-006 N9 — "Approve as final" and the attacks on it. Generic, made-up names only (public repo).
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -140,7 +141,7 @@ describe("AC1 · approve copies to final/<piece>/ (+ .srt), writes the pointer a
     expect(await read(V07)).toBe("video-v07"); // copied, not moved
     expect(await ls("final/reel")).toEqual(["demo_calle_reel_final.mp4", "demo_calle_reel_final.srt"]); // no temp left
     const m = await manifest();
-    expect(m.finals.reel.video).toEqual({ file: FINAL, from: V07, at: r.json.final.at, srt: FINAL_SRT });
+    expect(m.finals.reel.video).toEqual({ file: FINAL, from: V07, at: r.json.final.at, srt: FINAL_SRT, sha256: createHash("sha256").update(await fs.readFile(P(V07))).digest("hex") });
     expect(m.extraKey).toEqual({ keep: true });
     expect(m.name).toBe("Demo");
     const log = await logLines();

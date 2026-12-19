@@ -86,6 +86,15 @@
  *  POST   /api/project/final/keep   FinalReopenRequest -> FinalReopenResponse    (BL-127; undo of reopen; same errors)
  *  GET    /api/project/package?path=[&piece=]      -> PackageResponse            (EP-004 P5; publish.package; one piece, or every piece without `piece`)
  *  GET    /media/project/package?path=&piece=      -> application/zip (store, streamed; only the piece's files in final/<piece>/; 409 no_finals)  (publish.package)
+ *  GET    /api/publish                             -> PublishOverview            (EP-008, types in src/core/publish.ts; publish.social; connections without keys; no network)
+ *  GET    /api/publish/accounts?connection=        -> ProviderAccounts           (asks the provider)
+ *  GET    /api/project/publish?path=[&piece=]      -> ProjectPublishResponse     (from the disk; no network)
+ *  PUT    /api/project/publish/settings PublishSettingsRequest -> ProjectPublishResponse (409 confirm_change)
+ *  POST   /api/project/publish/validate PublishDraft -> PublishCheck            (sends nothing)
+ *  POST   /api/project/publish PublishRequest      -> 202 PublicationView        (200 for a repeated requestId)
+ *  POST   /api/project/publish/refresh {path}      -> ProjectPublishResponse     (asks the provider about what is in progress)
+ *  POST   /api/project/publish/cancel {path, id}   -> PublicationView
+ *  POST   /api/project/publish/retry {path, id, account, when?} -> PublicationView (that network only; 409 choose_date when its date has passed)
  *  POST   /api/project/adopt/plan  {path}          -> AdoptPlan                  (N10; adopt.plan)
  *  POST   /api/project/adopt/apply AdoptApplyRequest -> AdoptApplyResponse       (N11; local only; 409 plan_stale|conflicts|busy|locked|unfinished)
  *  POST   /api/project/adopt/undo  AdoptUndoRequest  -> AdoptApplyResponse       (N11; local only; 409 stopped = first conflict)
@@ -422,6 +431,8 @@ export const CAPABILITY_ACTIONS = [
   "adopt.undo",
   // publishing package zip of a piece's finals (EP-004 P5)
   "publish.package",
+  // publish a final to social networks and everything around it: connections, accounts, records (EP-008)
+  "publish.social",
   // remote (EP-005)
   "project.create",
   "folder.create",
@@ -455,6 +466,7 @@ export const CAPABILITY_MATRIX: Readonly<Record<CapabilityAction, Readonly<Recor
   "adopt.apply": { local: true, owner: false, reviewer: false },
   "adopt.undo": { local: true, owner: false, reviewer: false },
   "publish.package": { local: true, owner: true, reviewer: false },
+  "publish.social": { local: true, owner: true, reviewer: false },
   "project.create": { local: true, owner: true, reviewer: false },
   "folder.create": { local: true, owner: true, reviewer: false },
   "context.write": { local: true, owner: true, reviewer: false },
