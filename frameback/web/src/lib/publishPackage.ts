@@ -4,6 +4,7 @@
  * offers. No DOM access at import time.
  */
 import type { FileEntry, PackageElement, PackageElementKey, PackageStatus, PiecePackage } from "@core/api";
+import { stillFinal } from "./finalState";
 
 // ---------------------------------------------------------------------- URLs ----
 
@@ -28,15 +29,20 @@ export const ELEMENT_LABELS: Record<PackageElementKey, string> = {
   post: "Text",
 };
 
+/** BL-127: final, but the owner reopened it for changes (the final file is still the one to publish). */
+export const isReopened = (e: Pick<PackageElement, "status" | "finalState">): boolean => e.status === "final" && !!e.finalState?.reopened;
+
 /** ✓ final · ◐ in process (in review or a variant chosen) · — not produced. */
-export function statusGlyph(status: PackageStatus): "✓" | "◐" | "—" {
+export function statusGlyph(status: PackageStatus, reopened = false): "✓" | "◐" | "—" {
+  if (reopened) return "◐";
   return status === "final" ? "✓" : status === "missing" ? "—" : "◐";
 }
 
 const vv = (n: number | null | undefined) => (n == null ? "" : `v${String(n).padStart(2, "0")}`);
 
 /** The short state next to the label: `final`, `v03`, `★ b · v02`, `not produced`. */
-export function statusText(e: Pick<PackageElement, "status" | "version" | "chosen">): string {
+export function statusText(e: Pick<PackageElement, "status" | "version" | "chosen" | "finalState">): string {
+  if (isReopened(e)) return "reopened";
   if (e.status === "final") return "final";
   if (e.status === "missing") return "not produced";
   if (e.status === "chosen") return `★ ${e.chosen ?? "?"}${e.version != null ? ` · ${vv(e.version)}` : ""}`;
@@ -44,8 +50,9 @@ export function statusText(e: Pick<PackageElement, "status" | "version" | "chose
 }
 
 /** Accessible, readable status: "Cover 9:16: variant b chosen (v02), not final yet". */
-export function statusLong(e: Pick<PackageElement, "key" | "status" | "version" | "chosen">): string {
+export function statusLong(e: Pick<PackageElement, "key" | "status" | "version" | "chosen" | "finalState">): string {
   const label = ELEMENT_LABELS[e.key];
+  if (isReopened(e)) return `${label}: reopened, ${stillFinal(e.finalState!.version)}`;
   if (e.status === "final") return `${label}: final`;
   if (e.status === "missing") return `${label}: not produced yet`;
   if (e.status === "chosen") return `${label}: variant ${e.chosen} chosen (${vv(e.version)}), not final yet`;
@@ -54,9 +61,10 @@ export function statusLong(e: Pick<PackageElement, "key" | "status" | "version" 
 
 /** "3 of 6 final". */
 export function finalCount(pkg: Pick<PiecePackage, "elements">): { final: number; total: number; text: string } {
-  const final = pkg.elements.filter((e) => e.status === "final").length;
+  const reopened = pkg.elements.filter(isReopened).length;
+  const final = pkg.elements.filter((e) => e.status === "final").length - reopened;
   const total = pkg.elements.length;
-  return { final, total, text: `${final} of ${total} final` };
+  return { final, total, text: `${final} of ${total} final${reopened ? ` · ${reopened} reopened` : ""}` };
 }
 
 // -------------------------------------------------------------- where it leads ----

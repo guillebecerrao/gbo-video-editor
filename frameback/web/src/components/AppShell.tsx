@@ -3,7 +3,8 @@
  * sections. The review view itself is NOT changed: it is rendered by `renderReview` inside the frame.
  */
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
-import type { AgentRequestView, ProjectDetail, ProjectSummary, ProjectsResponse, ReviewableVideo } from "@core/api";
+import type { AgentRequestView, FinalState, ProjectDetail, ProjectSummary, ProjectsResponse, ReviewableVideo } from "@core/api";
+import { FINAL_CHANGED, REOPENED, finalSourceOf, stillFinal } from "../lib/finalState";
 import { STATUS_TEXT, formatAge, groupByPiece, isUnseen, needsYou, pieceView, showGroupHeadings, versionStatus, type PieceView } from "../lib/reviewList";
 import { api } from "../api/client";
 import { usePhoneLayout } from "../hooks/usePhoneLayout";
@@ -44,6 +45,8 @@ export interface FrameContext {
   reviewFile?: string | null;
   /** BL-100: files registered as approved finals (`finals[...].from`), to tell a review of an approved version */
   approvedFiles?: string[];
+  /** BL-127: the final of the piece on screen and whether it is reopened; null = its video has no final */
+  finalState?: FinalState | null;
   refresh?: () => void;
   /** BL-114: the project's requests (the one shared poll), for the places a request is made; null outside a project */
   requests?: ProjectRequests | null;
@@ -228,9 +231,15 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
     setTick((t) => t + 1);
   }, [detail, rid, reviewFile]);
   const approvedFiles = useMemo(
-    () => (detail?.pieces ?? []).flatMap((p) => p.artifacts.map((a) => a.final?.from).filter((f): f is string => !!f)), // BL-107: only the current pointer decides
+    () => (detail?.pieces ?? []).flatMap((p) => p.artifacts.map(finalSourceOf).filter((f): f is string => !!f)), // BL-107: only the current pointer decides
     [detail],
   );
+  const finalState = detail?.pieces.find((p) => p.id === piece)?.artifacts.find((a) => a.artifact === "video")?.finalState ?? null;
+  useEffect(() => {
+    const onChange = () => setTick((t) => t + 1);
+    window.addEventListener(FINAL_CHANGED, onChange);
+    return () => window.removeEventListener(FINAL_CHANGED, onChange);
+  }, []);
   // BL-114: a request turned Done / Declined: re-read the project once so its delivery (new files, versions) shows
   const lastReqs = useRef<AgentRequestView[] | null>(null);
   useEffect(() => {
@@ -238,7 +247,7 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
     if (finishedSince(lastReqs.current, next)) setTick((t) => t + 1);
     lastReqs.current = next;
   }, [polled.data]);
-  const ctx: FrameContext = { mode, homeHref: HOME, project: summary, piece, pieces, items, reviewFile, approvedFiles, refresh: () => setTick((t) => t + 1), requests: projectPath ? { ...reqs, pieces: detail?.pieces } : null };
+  const ctx: FrameContext = { mode, homeHref: HOME, project: summary, piece, pieces, items, reviewFile, approvedFiles, finalState, refresh: () => setTick((t) => t + 1), requests: projectPath ? { ...reqs, pieces: detail?.pieces } : null };
 
   // g p → Projects, g 1/2/3/4 → Review / Publish / Files / Requests. Capture phase so the `1/2/3` of the layout never also fires.
   const itemsRef = useRef(items);
@@ -509,7 +518,9 @@ function ReviewList({ rows, pieceOrder, pieceLabels, opening, onOpen }: { rows: 
               <header className="review-group-head">
                 <h3 className="review-group-title">{label}</h3>
                 {v.done && <span className="review-chip review-chip--final">Final ✓</span>}
-                {!v.done && v.finalEarlier && <span className="muted review-group-note">Final: v{v.finalEarlier.version ?? "?"}</span>}
+                {v.reopened && <span className="review-chip review-chip--reopened">{REOPENED}</span>}
+                {v.reopened && <span className="muted review-group-note">{stillFinal(v.reopened.version)}</span>}
+                {!v.done && !v.reopened && v.finalEarlier && <span className="muted review-group-note">Final: v{v.finalEarlier.version ?? "?"}</span>}
                 {v.needsYou > 0 && <span className="review-chip review-chip--needs">{v.needsYou} need{v.needsYou === 1 ? "s" : ""} you</span>}
                 {v.notTaken && (
                   <span className={`review-chip ${v.notTaken.flagged ? "review-chip--late" : "review-chip--waiting"}`} role={v.notTaken.flagged ? "alert" : undefined} title={`Process review sent ${when(v.notTaken.since)}; no agent has picked it up yet`}>
@@ -567,6 +578,7 @@ function ReviewRow({ r, opening, onOpen, folded = false }: { r: ReviewableVideo;
         </span>
         <span className="review-row-tags">
           {status !== "unreviewed" || !unseen ? <span className={`review-chip review-chip--${status}`}>{STATUS_TEXT[status]}</span> : null}
+          {status === "reopened" && r.review && r.review.state !== "reviewing" && <span className={`review-chip review-chip--${r.review.state}`}>{STATUS_TEXT[r.review.state]}</span>}
           {unseen && <span className="review-chip review-chip--new">{r.review ? "Not opened" : "Not reviewed yet"}</span>}
           {c && (
             <span className="review-counts muted" aria-label="Comments">

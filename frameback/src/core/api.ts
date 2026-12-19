@@ -17,6 +17,9 @@
  *  GET    /api/reviews/:rid/script-versions        -> ScriptVersionList          (script versions along the `previous` chain, oldest first, + "original"; empty when there is nothing to choose)
  *  GET    /api/reviews/:rid/script-versions/:vid   -> ScriptVersionDoc           (read-only; `vid` = a listed id: a review id of the chain or "original"; 404 otherwise)
  *  GET    /api/reviews/:rid/comments               -> Comment[]                  (non-deleted)
+ *                                                     Header `X-Frameback-Seq`: the list holds every change up to that event seq
+ *                                                     (the bundle: `lastSeq`). The mutations below send it too: a GET with that
+ *                                                     seq or a later one holds the mutation.
  *  GET    /api/reviews/:rid/comments/:id           -> Comment
  *  POST   /api/reviews/:rid/comments   CreateCommentRequest (JSON, limit 15 MB) -> 201 Comment  (400 code `invalid_target` when anchor.target does not exist in the review's script)
  *  PATCH  /api/reviews/:rid/comments/:id   CommentPatch            -> Comment     (human fields only)
@@ -32,8 +35,11 @@
  *                                                     Server detects writes by other processes (CLI/MCP) by polling
  *                                                     events.ndjson (stat ~250 ms); heartbeat comment every 15 s.
  *  GET    /api/reviews/:rid/waveform?buckets=N     -> Waveform | 404 (needs ffmpeg; optional)
+ *  GET    /api/reviews/:rid/comments/:id/attachments/:message/:index/waveform?buckets=N -> Waveform | 404 (BL-125: an attached
+ *                                                     audio file, same address and checks as its media route below)
  *  GET    /api/reviews/:rid/presence               -> ReviewPresence (BL-077: is an agent listening, how far it read)
  *  POST   /api/reviews/:rid/seen                   -> ReviewSeenResponse (BL-123: the owner opened it; review.open; first open only)
+ *  GET    /api/reviews/:rid/reel-usage             -> ReelUsageView (BL-126: stretches of a long video other pieces use; projects.read, never a reviewer)
  *  GET    /media/:rid/video                         -> the video bytes, with HTTP Range support
  *  GET    /media/:rid/snapshots/:id.jpg             -> snapshot image
  *  GET    /media/:rid/attachments/:id/:message/:index[?download=1] -> a file the agent attached to thread message
@@ -76,6 +82,8 @@
  *  DELETE /api/uploads/:id                         -> UploadProgress
  *  POST   /api/project/context  ContextNoteRequest -> ContextNoteResponse      (EP-005 R4; context.write; contexto/<YYYY-MM-DD_HHMMSS>_nota.md|_link.md, ≤ 64 KB, links never fetched)
  *  POST   /api/project/final  ApproveFinalRequest  -> ApproveFinalResponse | ApproveFinalPreview (N9; final.approve; 409 open_comments)
+ *  POST   /api/project/final/reopen FinalReopenRequest -> FinalReopenResponse    (BL-127; final.approve; 409 not_final|review_missing|newer_version; final/ and the manifest are not touched)
+ *  POST   /api/project/final/keep   FinalReopenRequest -> FinalReopenResponse    (BL-127; undo of reopen; same errors)
  *  GET    /api/project/package?path=[&piece=]      -> PackageResponse            (EP-004 P5; publish.package; one piece, or every piece without `piece`)
  *  GET    /media/project/package?path=&piece=      -> application/zip (store, streamed; only the piece's files in final/<piece>/; 409 no_finals)  (publish.package)
  *  POST   /api/project/adopt/plan  {path}          -> AdoptPlan                  (N10; adopt.plan)
@@ -242,6 +250,7 @@ export interface ReviewBundle {
   /** did the script match the video when it was frozen? null when there is no script */
   scriptStatus: ScriptStatus | null;
   comments: Comment[];
+  /** read before the rest: the bundle holds at least every change up to this event */
   lastSeq: number;
   /** sibling versions found next to the video (same stem without _vN suffix), oldest first */
   versions: { name: string; rid: string | null; isCurrent: boolean }[];
@@ -301,6 +310,29 @@ export interface Waveform {
   duration: number;
   /** peaks 0..1, length = buckets */
   peaks: number[];
+}
+
+/**
+ * BL-126: which stretches of this video other pieces of its project use (GET /api/reviews/:rid/reel-usage, PROTOCOL §9.14).
+ * Owner and local only: it names other pieces. Empty when the video is not a long video, has no source times or no project.
+ */
+export interface ReelUsageView {
+  uses: ReelUse[];
+}
+
+export interface ReelUse {
+  /** piece id (`reel-2-demo`) and its label in the manifest, when it has one */
+  piece: string;
+  label?: string;
+  /** the piece's current version: project-relative path, version number and rid when it is already registered */
+  file: string;
+  version: number | null;
+  rid: string | null;
+  /** state of that version's review, null without one; "Final" comes only from `isFinal` (§9.9), never from the state */
+  state: Review["state"] | null;
+  isFinal: boolean;
+  /** where its material plays in this video (output seconds), in order */
+  stretches: { start: number; end: number }[];
 }
 
 /** BL-118: the resolved multicam lanes of a review (GET /api/reviews/:rid/multicam, PROTOCOL §6.1). */
@@ -458,6 +490,9 @@ export type ProjectErrorCode =
   | "template_required"
   | "not_versioned"
   | "open_comments"
+  | "not_final"
+  | "review_missing"
+  | "newer_version"
   | "conflict"
   | "plan_stale"
   | "offset_mismatch"
@@ -487,6 +522,8 @@ export interface ProjectSummary {
   /** open comments across the project's current reviews */
   openComments?: number;
   hasFinal?: boolean;
+  /** BL-127: how many pieces have their final video reopened for changes */
+  reopenedFinals?: number;
   /** existing snapshot to use as thumbnail (URL), if any; never generated by the server */
   thumbUrl?: string | null;
   /**
@@ -550,6 +587,36 @@ export interface ArtifactState {
   current: FileEntry[];
   previous: FileEntry[];
   final: FinalPointer | null;
+  /** BL-127: video only, when the manifest has a final pointer */
+  finalState?: FinalState | null;
+}
+
+/**
+ * BL-127: the final of a piece's video and whether the owner reopened it, derived in ONE place (server/final-state.ts)
+ * from the manifest pointer and the mark next to its review. The Review list, Publish and the top bar all read this.
+ */
+export interface FinalState {
+  /** the copy that is the valid final (`final/<piece>/…`), also while reopened */
+  file: string;
+  /** the version it was copied from, where it is now (the producer may have archived it in `anteriores/`) */
+  source: string;
+  version: number | null;
+  approvedAt: string;
+  /** reopened for changes: since when; `newer` = file name of a version delivered after that ("Keep as final" is then closed) */
+  reopened: { at: string; newer: string | null } | null;
+}
+
+/** Body of POST /api/project/final/reopen and /keep: `file` = the version on screen, relative to the project. */
+export interface FinalReopenRequest {
+  path: string;
+  file: string;
+}
+
+export interface FinalReopenResponse {
+  piece: string;
+  final: FinalState;
+  /** false: it already was in that state (pressed twice, another device); nothing was written */
+  changed: boolean;
 }
 
 export interface PieceSummary {
@@ -645,6 +712,8 @@ export interface ReviewableVideo {
    * review. The list shows it as "Final ✓", never by its review state (approving does not change the state, §9.9).
    */
   isFinal?: boolean;
+  /** BL-127: it is the final AND the owner reopened it for changes (`FinalState.reopened`); shown as "Reopened" */
+  finalReopened?: boolean;
   /** the review exists but its video is gone */
   missing: boolean;
   /** it can be opened from the UI (rid set, or open-review accepts the file) */
@@ -803,6 +872,8 @@ export interface PackageElement {
   approve?: string | null;
   /** the viewer of this element: the current version's file (open-review accepts it) and its registered review, if any */
   review?: { file: string; rid: string | null; state: Review["state"] | null } | null;
+  /** BL-127: video only, with a final: whether the owner reopened it (its `status` stays `final`: the file is still valid) */
+  finalState?: FinalState | null;
   /** post only: the blocks of `file` (when `piece` was asked for), or why they cannot be read */
   blocks?: PostBlock[];
   postError?: string;
@@ -862,6 +933,8 @@ export interface ApproveFinalPreview {
   srt: string | null;
   /** the current final copy that would move to `final/.previous/<iso>/`, if any */
   replaces: string | null;
+  /** BL-127: this version already is the final: approving writes nothing in `final/`, it only ends a reopening */
+  alreadyFinal?: boolean;
   /** open comments of the source's review (approving needs `acknowledgeOpen` when > 0) */
   openComments: number;
 }

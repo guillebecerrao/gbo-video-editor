@@ -42,6 +42,9 @@ historial:
 ## Registro
 
 - 2026-12-19 — creado (Guillermo, 2026-12-19).
+- 2026-12-19 — bl127: construido en la rama feat/bl127-reopen-final. «Reopen for changes» y «Keep as final» en la revisión (escritorio y teléfono). El estado se guarda en `.final-reopened.json` junto a la revisión, no en `review.json` (una CLI anterior lo borraría al reescribirlo) ni en el manifiesto, y solo cuenta mientras el puntero siga siendo esa misma aprobación. Una sola derivación (`src/server/final-state.ts`) alimenta la lista, Publish, la barra y el inicio. Los comentarios hechos mientras tanto se conservan. Eventos nuevos: `review.final_reopened` y `review.final_kept` (PROTOCOL §9.9.1).
+- 2026-12-19 — bl127, retrabajo: una respuesta atrasada borraba de la pantalla un comentario recién escrito. `useReview` ordena ahora las respuestas por el `seq` del evento (`lastSeq` del bundle, cabecera aditiva `X-Frameback-Seq` en la lista de comentarios y en los cambios), no por orden de llegada; lo descartado se vuelve a pedir, con un máximo de tres reintentos. Las pruebas nuevas fallan con el hook anterior.
+- 2026-12-19 — bl127, segundo retrabajo: si las consultas siguen fallando con el canal de eventos abierto, `useReview` sigue reintentando mientras sepa que está atrasado (tres veces rápido y luego cada vez más espaciado, hasta 30 s), y de inmediato al volver a la pestaña o a tener red. Se detiene al ponerse al día y no deja temporizadores al salir.
 
 ## Contexto
 Guillermo aprobó un video como final, lo volvió a ver y quiere mejorarlo. Hoy no hay una forma explícita de reabrirlo. Aprobar una versión posterior ya reemplaza la final y guarda la anterior en `.previous/` (PROTOCOL §9.9).

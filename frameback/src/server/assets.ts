@@ -57,6 +57,7 @@ import {
 import { openedInside } from "./files.js";
 import { InvalidVideoError, VideoChangedError, type PrepareOptions, type PreparedReview } from "./prepare.js";
 import type { Registry, RegistryEntry } from "./registry.js";
+import { sendWritten } from "./seq.js";
 
 /** Bytes read from the start of an image to sniff its type and size. */
 const HEAD_BYTES = 64 * 1024;
@@ -453,7 +454,7 @@ export function mountAssetRoutes(app: Express, opts: AssetRouteOptions): void {
       const updated = await setChoice(entry.reviewDir, body.data.variant);
       // BL-105: a reviewer link may choose (as before) but never marks a pending change on the video
       if (opts.onChoice && body.data.variant && (res.locals.principal ?? "reviewer") !== "reviewer") await opts.onChoice(entry, updated).catch(() => undefined);
-      res.json(updated);
+      await sendWritten(res, entry.reviewDir, updated);
     }),
   );
 

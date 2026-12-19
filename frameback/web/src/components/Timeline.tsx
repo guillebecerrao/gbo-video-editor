@@ -8,6 +8,7 @@ import { animationCommentCounts, animEnd, layoutAnimRows, animTitle, knownAnimKi
 import { isResolved, spanOf } from "../lib/comments";
 import { AnimKindIcon } from "./icons";
 import { DesktopMulticamLanes, useMulticam } from "./MulticamLanes";
+import { DesktopReelsLane, useReelUsage } from "./ReelsLane";
 import { clamp, formatClock, formatSpan } from "../lib/time";
 import { isCoarsePointer } from "../lib/touch";
 import {
@@ -88,6 +89,7 @@ export function Timeline(p: TimelineProps) {
   const contentW = GUTTER + Math.max(duration, 1) * pps;
 
   const multicam = useMulticam(p.rid, !!p.timeline?.multicam);
+  const reels = useReelUsage(p.rid, p.timeline);
   const indexed = useMemo<IndexedTrack[]>(() => (p.timeline?.tracks ?? []).map(indexTrack), [p.timeline]);
 
   // ---- viewport tracking
@@ -221,6 +223,9 @@ export function Timeline(p: TimelineProps) {
             timeAt={timeAt} onSeek={p.onSeek} onRange={p.onRange} interacting={interacting}
           />
           <CommentsLane comments={p.comments} pps={pps} focusId={p.focusId} onFocus={p.onFocusComment} t0={t0} t1={t1} />
+          {reels.length > 0 && p.rid && (
+            <DesktopReelsLane rid={p.rid} uses={reels} time={time} pps={pps} t0={t0} t1={t1} gutter={GUTTER} viewLeft={view.left} timeAt={timeAt} onSeek={p.onSeek} />
+          )}
           {multicam && p.rid && (
             <DesktopMulticamLanes
               rid={p.rid} view={multicam} timeline={p.timeline} pps={pps} t0={t0} t1={t1} viewLeft={view.left} viewWidth={view.width} gutter={GUTTER} timeAt={timeAt} onSeek={p.onSeek}

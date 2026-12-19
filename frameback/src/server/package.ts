@@ -59,6 +59,7 @@ import {
 } from "../core/index.js";
 import { can } from "./capabilities.js";
 import { baseOf, pieceBaseOf } from "./piece-base.js";
+import { readFinalState } from "./final-state.js";
 import { coverArtifactForVideo, openCoverComment, readCarriedCover, readPendingState } from "./cover-state.js";
 import { contentDisposition, openedInside } from "./files.js";
 import { principalOf, resolveProject, sendError, type ProjectIndex } from "./projects.js";
@@ -522,6 +523,7 @@ export async function scanPiece(projectReal: string, dp: DiscoveredProject, meta
       review: reviewInfo,
       approve: f ? null : chosenFile ? chosenFile.rel : c.length === 1 ? c[0].rel : null,
     };
+    if (key === "video" && f) el.finalState = await readFinalState(projectReal, dp, piece);
     if (key !== "video" && key !== "post") {
       el.variants = c.map((x) => variantIdOf(x.asset) ?? "a");
       el.chosen = chosen;

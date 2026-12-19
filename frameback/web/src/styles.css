@@ -575,7 +575,7 @@ select { background: var(--bg); border: 1px solid var(--line-2); border-radius: 
     height: calc(48px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) max(8px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left)); gap: 8px;
   }
   .topbar.compact .versions { flex: 0 1 auto; }
-  .topbar.compact .video-name { max-width: calc(100vw - 190px); padding: 8px; font-size: 14px; }
+  .topbar.compact .video-name { max-width: 100%; padding: 8px; font-size: 14px; }
   .topbar.compact .icon-btn { width: 44px; height: 44px; }
   .overflow { position: relative; }
   .overflow-menu { left: auto; right: 0; min-width: 230px; padding: 8px; }
@@ -1216,7 +1216,6 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .crumb-piece, .crumb-piece-label { color: var(--text); font: inherit; font-weight: 600; background: transparent; border: 0; }
 .crumb-piece { max-width: 160px; cursor: pointer; }
 .topbar.compact .back-home { display: grid; place-items: center; color: var(--text-2); text-decoration: none; margin-left: -8px; }
-.topbar.compact.in-frame .video-name { max-width: calc(100vw - 274px); }
 
 .page { flex: 1 1 0; min-height: 0; overflow: auto; padding: 24px max(24px, env(safe-area-inset-right)) 24px max(24px, env(safe-area-inset-left)); max-width: 820px; width: 100%; box-sizing: border-box; }
 .page h2 { margin: 0 0 12px; font-size: 20px; }
@@ -1255,6 +1254,7 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .review-group-note { font-size: 12px; }
 .review-group.is-done .review-row:not(.is-folded) { border-color: rgba(76, 195, 138, 0.55); }
 .review-chip--final { color: var(--ok); border-color: var(--ok); background: rgba(76, 195, 138, 0.12); }
+.review-chip--reopened { color: var(--warn); border-color: var(--warn); background: rgba(242, 184, 75, 0.1); }
 .review-chip--needs { color: #1a1205; background: var(--warn); border-color: var(--warn); }
 .review-chip--unseen { color: var(--accent-2); border-color: var(--accent); }
 .review-chip--waiting { color: var(--warn); border-color: var(--warn); }
@@ -1291,6 +1291,7 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .topbar .counts { flex: 0 1 auto; min-width: 0; overflow: hidden; }
 .topbar .counts span { white-space: nowrap; }
 .state-final { color: var(--ok); border-color: rgba(76, 195, 138, 0.5); background: rgba(76, 195, 138, 0.1); }
+.state-reopened { color: var(--warn); border-color: rgba(242, 184, 75, 0.5); background: rgba(242, 184, 75, 0.1); }
 @media (max-width: 520px) {
   .review-row { flex-direction: column; align-items: stretch; gap: 6px; }
   .review-row-tags { max-width: none; justify-content: flex-start; }
@@ -1589,6 +1590,52 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 }
 .att-about b { color: var(--text); font-weight: 600; }
 .att-about:disabled { cursor: default; }
+
+/* groups of a mixed set (BL-125): pictures, players, files */
+.att-block { gap: 8px; }
+.att-visuals, .att-files { display: grid; gap: 4px; }
+.att-file {
+  display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 10px; text-align: left; border-radius: 8px;
+  border: 1px solid var(--line-2); background: var(--bg-3); color: var(--text); font-size: 12px; min-width: 0;
+}
+.att-file:hover { border-color: var(--accent); }
+.att-file .att-glyph { font-size: 16px; }
+.att-file-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
+/* audio options (BL-125) */
+.ao-list { display: grid; gap: 6px; }
+.ao-row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; padding: 6px 8px;
+  border: 1px solid var(--line-2); border-radius: 10px; background: var(--bg-3);
+}
+.ao-row.active { border-color: var(--accent); background: var(--accent-bg); }
+.ao-row.answered { border-color: var(--ok); }
+.ao-play {
+  width: 36px; height: 36px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%;
+  background: var(--accent); color: #0a0e1c;
+}
+.ao-play:hover:not(:disabled) { background: var(--accent-2); }
+.ao-main { min-width: 0; display: grid; gap: 2px; }
+.ao-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; }
+.ao-label { color: var(--text); font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.ao-answered { display: inline-flex; align-items: center; gap: 3px; color: var(--ok); font-size: 11px; white-space: nowrap; }
+.ao-wave { position: relative; height: 30px; cursor: pointer; touch-action: pan-y; border-radius: 4px; }
+.ao-wave:focus-within:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ao-wave input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; pointer-events: none; }
+.ao-bars { position: absolute; inset: 3px 0; width: 100%; height: calc(100% - 6px); fill: var(--text-3); }
+.ao-bars.on { fill: var(--accent-2); }
+.ao-bar { position: absolute; left: 0; right: 0; top: calc(50% - 2px); height: 4px; border-radius: 2px; background: var(--line-2); overflow: hidden; }
+.ao-bar > span { display: block; height: 100%; background: var(--accent-2); }
+.ao-head-line { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--text); pointer-events: none; }
+.ao-time { flex: none; margin-left: auto; font-size: 11px; color: var(--text-2); }
+.ao-failed a { color: var(--accent-2); }
+.ao-row .att-reply { grid-column: 1 / -1; }
+@media (pointer: coarse) {
+  .ao-play { width: 44px; height: 44px; }
+  .ao-wave { height: 44px; }
+  .ao-row .ao-choose { height: 44px; padding: 0 12px; font-size: 13px; }
+  .att-file { min-height: 44px; }
+}
 
 /* the viewer over the review (portal on body) */
 .att-layer {
@@ -1961,3 +2008,83 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .sp-banner-btn { margin-left: 8px; }
 .sp-banner-error { flex-basis: 100%; color: var(--danger); }
 .sp-detached { font-family: var(--mono); font-size: 11.5px; }
+
+/* BL-126: the Reels lane of a long video (stretches already used in reels) */
+.reel-block {
+  position: absolute; box-sizing: border-box; padding: 0 4px; overflow: hidden; cursor: pointer;
+  border: 1px dashed hsl(var(--hue) 60% 62%); border-radius: 4px; background: hsl(var(--hue) 42% 26%);
+  color: var(--text); font: 600 11px var(--font); text-align: left; white-space: nowrap; text-overflow: ellipsis;
+}
+.reel-block.narrow { padding: 0; text-align: center; text-overflow: clip; }
+.reel-block.final { border-style: solid; background: hsl(var(--hue) 48% 34%); }
+.reel-block:hover, .reel-block.selected { filter: brightness(1.25); }
+.reel-block.selected { outline: 1px solid var(--text-2); }
+.reel-block:focus-visible { outline: 2px solid var(--accent-2); z-index: 2; }
+.reel-facts { display: grid; gap: 4px; min-width: 0; font-size: 12px; }
+.reel-facts strong { overflow-wrap: anywhere; }
+.reel-card {
+  position: fixed; z-index: 60; display: grid; gap: 6px; width: 280px; padding: 10px 12px; box-sizing: border-box; pointer-events: none;
+  background: var(--bg-3); border: 1px solid var(--line-2); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); font-size: 12px;
+}
+.reel-card.pinned { pointer-events: auto; }
+.reel-card .btn { min-height: 40px; }
+.reels-phone { border-top: 1px solid var(--line); background: var(--bg); }
+.reels-phead { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; font-size: 12px; color: var(--text-2); }
+/* clip, not only hidden: focusing a block must not scroll the lane away from its playhead */
+.reels-pbody { position: relative; overflow: hidden; overflow: clip; touch-action: pan-y; background: rgba(0, 0, 0, 0.12); }
+.reels-near { position: absolute; inset: 0; width: 100%; padding: 0 12px; border: 0; background: none; color: var(--accent-2); font: 600 12px var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reels-pick { display: flex; align-items: center; gap: 12px; padding: 2px 8px; }
+.reels-pick .reel-facts { flex: 1; grid-template-columns: auto 1fr; gap: 0 8px; align-items: center; white-space: nowrap; }
+.reels-pick .reel-facts strong { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; }
+.reels-pick .reel-facts .muted { overflow: hidden; text-overflow: ellipsis; }
+.reels-pick .btn { flex: none; min-height: 44px; }
+.mm-reel { position: absolute; top: 50%; height: 5px; min-width: 2px; margin-top: -12px; border-radius: 2px; background: hsl(var(--hue) 60% 60%); pointer-events: none; }
+.return-long { flex: none; padding: 4px 12px; border-bottom: 1px solid var(--line); background: var(--bg-2); font-size: 13px; }
+.return-long a { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; color: var(--accent-2); text-decoration: none; }
+.return-long a:hover { text-decoration: underline; }
+.is-mobile .return-long a { min-height: 44px; }
+
+/* ---- BL-120 phone: the picture and the transport always keep their room ----
+   Around the player sit notices, the timeline with its lanes, the panels and the buttons, and any of them can grow. The
+   player has a minimum height (--pic-min plus its controls) and the rest gives way, in this order: the lanes scroll
+   inside themselves under the mini-map, then the notices scroll and the half-open sheet gets shorter. Nothing here knows
+   which notice or lane it is. The numbers are asserted by scripts/browser-reel-usage.mjs. */
+.notices { display: contents; }
+.notices > * { flex: none; } /* what `.app > *` gave them */
+.app.is-mobile {
+  --pic-min: clamp(120px, 21dvh, 180px);
+  --controls-h: 57px;
+  --minimap-h: 45px;
+  --lanes-min: 0px;
+  --main-min: calc(var(--pic-min) + var(--controls-h) + var(--minimap-h) + var(--lanes-min));
+}
+.app.is-mobile:has(.mt:not(.collapsed)) { --lanes-min: 60px; }
+.app.is-mobile:has(.sheet[data-snap="half"]) { --pic-min: 100px; --lanes-min: 0px; }
+.app.is-mobile.is-landscape { --pic-min: 100px; --controls-h: 48px; --minimap-h: 37px; --lanes-min: 0px; }
+@media (max-height: 600px) { .app.is-mobile:has(> .banner) { --lanes-min: 0px; } } /* a second notice, next to the buttons */
+
+.app.is-mobile > .notices { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.app.is-mobile .notices > .banner { align-items: flex-start; } /* cut short, the first line and the button still show */
+.app.is-mobile .m-main { min-height: var(--main-min); }
+.app.is-mobile .m-main > .player { min-height: calc(var(--pic-min) + var(--controls-h)); }
+.app.is-mobile .m-main .controls { flex: none; }
+.app.is-mobile .m-timeline-slot { flex: 0 1 auto; min-height: var(--minimap-h); }
+.app.is-mobile .m-timeline-slot .ms-view { touch-action: pan-y; } /* sideways drag moves time, up and down scrolls the lanes */
+.app.is-mobile .m-main ~ .sheet { flex-shrink: 1; min-height: var(--sheet-peek); }
+.app.is-mobile .m-main ~ .sheet[data-snap="half"] { min-height: 140px; }
+
+.app.is-mobile:not(.is-landscape) .m-timeline-slot { display: flex; flex-direction: column; }
+.app.is-mobile:not(.is-landscape) .m-timeline-slot > .mt { flex: 0 1 auto; min-height: 0; }
+.app.is-mobile:not(.is-landscape) .mt-top { flex: none; }
+.app.is-mobile:not(.is-landscape) .mt-lanes { flex: 0 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+/* Range stays in reach while it has something to do; on a tall phone, whenever it can be used. */
+.app.is-mobile:not(.is-landscape) .mt-bar:has(.mt-rangebar, .mt-range.has-target:not(:disabled)) { position: sticky; bottom: 0; z-index: 9; background: var(--bg-2); }
+@media (min-height: 600px) { .app.is-mobile:not(.is-landscape) .mt-bar:has(.mt-range:not(:disabled)) { position: sticky; bottom: 0; z-index: 9; background: var(--bg-2); } }
+.app.is-landscape .mt-lanes { display: contents; }
+.app.is-landscape.is-mobile > .m-body { min-height: var(--main-min); }
+
+/* Nobody is looking at the picture: the panel covers it, is being dragged, or the keyboard took half of the window. */
+.app.is-mobile.sheet-full, .app.is-mobile:has(.sheet[data-dragging]) { --main-min: 0px; }
+.app.is-mobile.sheet-full > .notices { flex-shrink: 0; max-height: 30%; }
+@media (max-height: 460px) { .app.is-mobile.kb-open:not(.is-landscape) { --main-min: 0px; --pic-min: 0px; } }
+@media (max-height: 260px) { .app.is-mobile.is-landscape { --main-min: 0px; --pic-min: 0px; } }

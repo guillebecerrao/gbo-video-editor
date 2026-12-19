@@ -18,6 +18,8 @@ import { animationCommentCounts, animationsAt, animEnd, layoutAnimRows, animTitl
 import { AnimKindIcon, ChevronIcon } from "./icons";
 import { ThumbCache } from "../lib/thumbs";
 import { PhoneMulticamLanes, useMulticam } from "./MulticamLanes";
+import { PhoneReelsLane, ReelMarks, useReelUsage } from "./ReelsLane";
+import type { ReelUse } from "@core/api";
 import { formatClock, formatTimecode } from "../lib/time";
 import { indexTrack, itemEnd, mergeRuns, tickStep, visibleItems } from "../lib/virtual";
 
@@ -122,6 +124,7 @@ export function MobileTimeline(p: Props) {
   const ppsRef = useRef(pps);
   ppsRef.current = pps;
   const multicam = useMulticam(p.rid, !!timeline?.multicam);
+  const reels = useReelUsage(p.rid, timeline);
 
   useEffect(() => { if (video.playing) { setHighlight(null); setAnimSel(null); } }, [video.playing]);
 
@@ -175,7 +178,7 @@ export function MobileTimeline(p: Props) {
     <div className={`mt${open ? "" : " collapsed"}${landscape ? " ls" : ""}`} ref={rootRef}>
       <div className="mt-top">
         <MiniMap
-          video={video} duration={duration} width={width} pps={pps} comments={p.comments} focusId={p.focusId} selection={p.selection}
+          video={video} duration={duration} width={width} pps={pps} comments={p.comments} focusId={p.focusId} selection={p.selection} reels={reels}
           onSeek={p.onSeek} onFocusComment={p.onFocusComment}
         />
         <button
@@ -185,11 +188,14 @@ export function MobileTimeline(p: Props) {
           <ChevronIcon />
         </button>
       </div>
+      {/* BL-120: what is under the mini-map scrolls in here when the picture needs the room (portrait; sideways the slot scrolls) */}
+      <div className="mt-lanes">
       {open && <Strip
         {...p} width={width} pps={pps} choice={choice} wave={wave} highlight={highlight} range={range} setRange={setRange}
         setHighlight={clearHighlight} animOn={animOn && hasAnim} animSel={animSel} setAnimSel={setAnimSel} setAnimPickT={setAnimPickT} onGrow={scrollSlotDown}
         onZoom={(next) => setUserPps(next)} ppsRef={ppsRef}
       />}
+      {open && reels.length > 0 && <PhoneReelsLane rid={p.rid} uses={reels} time={video.time} pps={pps} width={width} duration={duration} onSeek={p.onSeek} />}
       {open && multicam && <PhoneMulticamLanes rid={p.rid} view={multicam} timeline={timeline} video={video} pps={pps} width={width} landscape={landscape} onSeek={p.onSeek} />}
       {open && animOn && hasAnim && animSel && animPickT != null && (() => {
         const present = animationsAt(animations, animPickT, 22 / Math.max(pps, 1));
@@ -234,6 +240,7 @@ export function MobileTimeline(p: Props) {
           </>
         )}
       </div>}
+      </div>
       <VideoGestures video={video} />
     </div>
   );
@@ -265,10 +272,12 @@ function RangeBar({ video, fps, duration, range, onCancel, onConfirm }: {
 
 // ---------------------------------------------------------------------- mini-map ----
 
-function MiniMap({ video, duration, width, pps, comments, focusId, selection, onSeek, onFocusComment }: {
+function MiniMap({ video, duration, width, pps, comments, focusId, selection, reels, onSeek, onFocusComment }: {
   video: VideoController; duration: number; width: number; pps: number; comments: Comment[]; focusId: string | null;
   /** the range being selected or commented (script selection, composer): drawn on the rail even when the strip is folded */
   selection: { start: number; end: number | null } | null;
+  /** BL-126: where the reels are in the whole video */
+  reels: ReelUse[];
   onSeek: (t: number) => void; onFocusComment: (id: string) => void;
 }) {
   const time = useTime(video.time);
@@ -295,6 +304,7 @@ function MiniMap({ video, duration, width, pps, comments, focusId, selection, on
       >
         <div className="mm-rail"><i style={{ width: `${pct(time)}%` }} /></div>
         <span className="mm-view" style={{ left: `${view.left * 100}%`, width: `${view.width * 100}%` }} aria-hidden />
+        <ReelMarks uses={reels} duration={duration} />
         {selection && (
           <i
             className="mm-sel" data-mm-sel

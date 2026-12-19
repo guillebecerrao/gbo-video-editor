@@ -13,7 +13,7 @@ import { MobileTimeline } from "./components/MobileTimeline";
 import { Player } from "./components/Player";
 import { Sheet, type SheetTab } from "./components/Sheet";
 import { Timeline } from "./components/Timeline";
-import { TopBar, processState, useApprovedAsFinal } from "./components/TopBar";
+import { ReopenedBanner, TopBar, UnsentOnFinal, processState, useApprovedAsFinal } from "./components/TopBar";
 import { CoverBanner } from "./components/CoverBanner";
 import { hasSomethingToProcess, pendingCover } from "./lib/videoCover";
 import { useMediaQuery } from "./hooks/useMediaQuery";
@@ -37,6 +37,7 @@ import type { ScriptFocus } from "./components/ScriptComments";
 import { resolveScriptDoc } from "./lib/script-view";
 import { animationBlocks } from "./lib/animations";
 import { PostReview } from "./components/PostReview";
+import { ReturnToLong, useStartAt } from "./components/ReelsLane";
 import { SplitLayout } from "./components/SplitLayout";
 import { CoverReview } from "./components/CoverReview";
 import type { SheetSnap } from "./lib/sheet";
@@ -200,7 +201,8 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   const [waveform, setWaveform] = useState<Waveform | null>(null);
   const [showHelp, setShowHelp] = useState(false);
   const [showProcess, setShowProcess] = useState(false);
-  const proc = processState(review.state, useApprovedAsFinal(bundle), !!pendingCover(comments), hasSomethingToProcess(comments)); // BL-100, BL-105
+  const approvedAsFinal = useApprovedAsFinal(bundle);
+  const proc = processState(review.state, approvedAsFinal, !!pendingCover(comments), hasSomethingToProcess(comments)); // BL-100, BL-105
   const [sheetSnap, setSheetSnap] = useState<SheetSnap>("peek");
   const [sheetTab, setSheetTab] = useState("comments");
   const [tlHeight, setTlHeight] = useState(() => readStoredHeight() ?? autoHeight(bundle.timeline?.tracks.length ?? 0, true));
@@ -240,6 +242,8 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
 
   // ---- navigation
   const seek = useCallback((t: number) => video.seek(frameCenter(frameIndex(t, fps), fps)), [video, fps]);
+
+  useStartAt(video.size.w > 0, seek); // BL-126: back from a reel, at the moment it was opened from
 
   // ---- anchoring
   const startComposing = (patch: Partial<Draft> = {}) => {
@@ -415,7 +419,8 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
       store.applyComment(created);
       cancelComposing();
       setFocusId(created.id);
-      toasts.info(`Comment ${created.id} sent. The agent can see it now.`);
+      // BL-127: on a closed final it goes out only after reopening (the notice next to Process review offers it)
+      toasts.info(approvedAsFinal && !proc.enabled ? `Comment ${created.id} saved. Reopen this final to send it to the agent.` : `Comment ${created.id} sent. The agent can see it now.`);
     }
   };
 
@@ -613,6 +618,9 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   return (
     <div className={`app${mobile ? " is-mobile" : ""}${landscape ? " is-landscape" : ""}${landscape && sheetSnap !== "peek" ? " panel-open" : ""}${keyboardOpen ? " kb-open" : ""}${mobile && !landscape && sheetSnap === "full" ? " sheet-full" : ""}`} style={landscape ? ({ "--ls-panel-w": `${Math.round(Math.min(vpW * LS_PANEL_RATIO, LS_PANEL_MAX))}px`, "--ls-tl-max": `${Math.floor(vpH * LS_TIMELINE_MAX_RATIO)}px` } as React.CSSProperties) : undefined}>
       <TopBar bundle={bundle} review={review} comments={comments} live={live} compact={mobile} presence={presence} onProcess={() => setShowProcess(true)} onHelp={() => setShowHelp(true)} />
+      {/* Every notice goes in here: on the phone they share one area that scrolls when there is no room (BL-120, styles.css). */}
+      <div className="notices">
+      <ReturnToLong rid={rid} />
       <CoverBanner carries={bundle.timeline?.cover ?? null} reviewState={review.state} comments={comments} canProcess={proc.enabled} onProcess={() => setShowProcess(true)} />
       {bundle.videoStatus?.changed && (
         <div className="banner warn" role="alert">
@@ -629,7 +637,10 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
           </span>
         </div>
       )}
+      {review.state === "reviewing" && <ReopenedBanner bundle={bundle} comments={comments} />}
+      {(!mobile || landscape) && <UnsentOnFinal bundle={bundle} review={review} comments={comments} />}
       <Banner rid={rid} review={review} bundle={bundle} onReopen={reopen} />
+      </div>
       {mobile ? (
         <>
           <div className="m-body">
@@ -652,6 +663,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
           </div>
           {/* BL-030 r2: the phone composer portals to its own surface; mounted here so no sheet change can unmount it. */}
           {editable && composer}
+          {!landscape && !keyboardOpen && <UnsentOnFinal bundle={bundle} review={review} comments={comments} />}
           {!landscape && <ActionBar
             onComment={() => (editable ? startComposing() : lockedHint())}
             onSubmit={() => setShowProcess(true)}

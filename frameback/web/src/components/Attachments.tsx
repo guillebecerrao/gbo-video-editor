@@ -1,6 +1,6 @@
 /**
- * BL-089 — files the agent delivered in a thread: thumbnails (image, video poster, card for text / PDF / other), a
- * compare grid when there are several, and a viewer over the review that reuses the Files preview pane (Download, Save
+ * BL-089 — files the agent delivered in a thread: thumbnails (image, video poster), a compare grid when there are
+ * several, players for audio (BL-125, AudioOptions.tsx), rows for text / PDF / other, and a viewer over the review that reuses the Files preview pane (Download, Save
  * to phone) with "Reply to the agent about this file". Closing the viewer goes back to the thread.
  *
  * Names, labels and text are rendered as text (React escapes); the bytes come from the review's attachment route, which
@@ -14,8 +14,11 @@ import { usePhoneLayout } from "../hooks/usePhoneLayout";
 import { COARSE_QUERY, MOBILE_QUERY } from "../lib/layout";
 import { canShareFileType, type ShareNavigator } from "../lib/files";
 import { attachmentEntry, attachmentName, attachmentTitle, attachmentUrl, thumbKind, type AttachmentAddress } from "../lib/attachments";
+import { attachmentGroup, groupAttachments, itemsOf, type GroupedAttachment } from "../lib/audioOptions";
+import { AudioOptions } from "./AudioOptions";
 import { Preview } from "./FilesView";
 import { CloseIcon } from "./icons";
+import { ReplyAbout } from "./ReplyAbout";
 
 const CARD_GLYPH: Record<string, string> = { text: "≡", pdf: "⎙", audio: "♪", video: "▶", image: "◩", other: "◇" };
 const extLabel = (a: Attachment) => (attachmentName(a).split(".").pop() ?? "").toUpperCase();
@@ -45,21 +48,61 @@ export function Thumb({ rid, commentId, at, a, onOpen, big }: { rid: string; com
   );
 }
 
-/** The attachments of one agent message, in the thread. Several = a compare grid with a "Compare" view. */
-export function ThreadAttachments({ rid, commentId, message, items, onOpen }: { rid: string; commentId: string; message: number; items: Attachment[]; onOpen: (at: AttachmentAddress | "compare") => void }) {
-  const several = items.length > 1;
+/** A text, PDF or other file: a row with its name that opens the preview (nothing to show in a thumbnail). */
+function FileRow({ a, onOpen }: { a: Attachment; onOpen: () => void }) {
+  const title = attachmentTitle(a);
   return (
-    <div className={`att-block${several ? " several" : ""}`}>
-      <div className={`att-grid n${Math.min(items.length, 4)}`}>
-        {items.map((a, index) => (
-          <Thumb key={`${a.path}-${index}`} rid={rid} commentId={commentId} at={{ message, index }} a={a} onOpen={() => onOpen({ message, index })} />
-        ))}
-      </div>
-      {several && (
-        <button type="button" className="link small att-compare-btn" onClick={() => onOpen("compare")} data-compare>
-          Compare {items.length} side by side
-        </button>
-      )}
+    <button type="button" className="att-file" onClick={onOpen} title={a.path} aria-label={`Open ${title}`} data-attachment={a.path}>
+      <span className="att-glyph" aria-hidden>{CARD_GLYPH[a.kind ?? "other"] ?? "◇"}</span>
+      <span className="att-file-name">{title}</span>
+      <span className="att-ext">{extLabel(a) || "FILE"}</span>
+    </button>
+  );
+}
+
+interface ThreadAttachmentsProps {
+  rid: string;
+  commentId: string;
+  message: number;
+  items: Attachment[];
+  onOpen: (at: AttachmentAddress | "compare") => void;
+  /** the agent asked for a choice with this message */
+  asks?: boolean;
+  /** path of the file of this message the human answered about last */
+  answered?: string | null;
+  /** null = replying is not possible here */
+  onReplyAbout: ViewerProps["onReplyAbout"];
+}
+
+/**
+ * The attachments of one agent message, in the thread, each drawn by what it is (BL-125): images and videos as
+ * thumbnails (several = a compare grid with a "Compare" view), audio as players in place, the rest as file rows.
+ */
+export function ThreadAttachments({ rid, commentId, message, items, onOpen, asks = false, answered = null, onReplyAbout }: ThreadAttachmentsProps) {
+  return (
+    <div className="att-block">
+      {groupAttachments(items).map(({ group, items: some }) => {
+        if (group === "audio") {
+          return <AudioOptions key={group} rid={rid} commentId={commentId} message={message} items={some} asks={asks} answered={answered} onReplyAbout={onReplyAbout} />;
+        }
+        if (group === "file") {
+          return <div key={group} className="att-files">{some.map(({ a, index }) => <FileRow key={`${a.path}-${index}`} a={a} onOpen={() => onOpen({ message, index })} />)}</div>;
+        }
+        return (
+          <div key={group} className={`att-visuals${some.length > 1 ? " several" : ""}`}>
+            <div className={`att-grid n${Math.min(some.length, 4)}`}>
+              {some.map(({ a, index }) => (
+                <Thumb key={`${a.path}-${index}`} rid={rid} commentId={commentId} at={{ message, index }} a={a} onOpen={() => onOpen({ message, index })} />
+              ))}
+            </div>
+            {some.length > 1 && (
+              <button type="button" className="link small att-compare-btn" onClick={() => onOpen("compare")} data-compare>
+                Compare {some.length} side by side
+              </button>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -98,6 +141,13 @@ export function AttachmentViewer({ rid, commentId, thread, target, onTarget, onC
   const phone = coarse && (narrow || landscape);
   const canShareFiles = useMemo(() => typeof navigator !== "undefined" && canShareFileType(navigator as ShareNavigator, "clip.mp4", makeFile), []);
   const items = thread[target.message]?.attachments ?? [];
+  // the arrows and the comparison stay within what is seen here: audio is played in the thread, not compared as pictures
+  const visual = itemsOf(items, "visual");
+  const open = "compare" in target ? null : items[target.index];
+  const siblings = open ? itemsOf(items, attachmentGroup(open)) : [];
+  const pos = "compare" in target ? -1 : siblings.findIndex((x) => x.index === target.index);
+  const compared = visual.length > 1 && visual.some((x) => x.index === siblings[pos]?.index);
+  const step = (by: number) => (siblings[pos + by] ? () => onTarget({ message: target.message, index: siblings[pos + by].index }) : undefined);
 
   useEffect(() => {
     // the review behind keeps its scroll position; the page itself must not scroll under the viewer
@@ -108,16 +158,16 @@ export function AttachmentViewer({ rid, commentId, thread, target, onTarget, onC
 
   const content =
     "compare" in target ? (
-      <CompareGrid rid={rid} commentId={commentId} message={target.message} items={items} phone={phone} onOpen={(index) => onTarget({ message: target.message, index })} onClose={onClose} />
+      <CompareGrid rid={rid} commentId={commentId} message={target.message} items={visual} phone={phone} onOpen={(index) => onTarget({ message: target.message, index })} onClose={onClose} />
     ) : (
       <OneFile
         key={`${target.message}/${target.index}`}
         rid={rid} commentId={commentId} at={target} a={items[target.index]} phone={phone} landscape={phone && landscape}
         env={{ coarse, canShareFiles }}
-        onClose={items.length > 1 ? () => onTarget({ message: target.message, compare: true }) : onClose}
-        closeLabel={items.length > 1 ? "Back to the comparison" : "Back to the thread"}
-        onPrev={target.index > 0 ? () => onTarget({ message: target.message, index: target.index - 1 }) : undefined}
-        onNext={target.index < items.length - 1 ? () => onTarget({ message: target.message, index: target.index + 1 }) : undefined}
+        onClose={compared ? () => onTarget({ message: target.message, compare: true }) : onClose}
+        closeLabel={compared ? "Back to the comparison" : "Back to the thread"}
+        onPrev={step(-1)}
+        onNext={step(1)}
         onReplyAbout={onReplyAbout}
         onDone={onClose}
       />
@@ -131,7 +181,7 @@ export function AttachmentViewer({ rid, commentId, thread, target, onTarget, onC
   );
 }
 
-function CompareGrid({ rid, commentId, message, items, phone, onOpen, onClose }: { rid: string; commentId: string; message: number; items: Attachment[]; phone: boolean; onOpen: (index: number) => void; onClose: () => void }) {
+function CompareGrid({ rid, commentId, message, items, phone, onOpen, onClose }: { rid: string; commentId: string; message: number; items: GroupedAttachment[]; phone: boolean; onOpen: (index: number) => void; onClose: () => void }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     closeRef.current?.focus({ preventScroll: true });
@@ -146,7 +196,7 @@ function CompareGrid({ rid, commentId, message, items, phone, onOpen, onClose }:
         <span className="files-preview-name">Compare · {items.length} files</span>
       </div>
       <div className={`att-compare-grid cols-${items.length <= 2 ? items.length : items.length === 4 ? 2 : 3}`}>
-        {items.map((a, index) => (
+        {items.map(({ a, index }) => (
           <Thumb key={`${a.path}-${index}`} big rid={rid} commentId={commentId} at={{ message, index }} a={a} onOpen={() => onOpen(index)} />
         ))}
       </div>
@@ -209,50 +259,5 @@ function OneFile({ rid, commentId, at, a, phone, landscape, env, onClose, closeL
         </>
       }
     />
-  );
-}
-
-function ReplyAbout({ a, onSend }: { a: Attachment; onSend: (text: string) => Promise<void> }) {
-  const [open, setOpen] = useState(false);
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  if (!open) {
-    return (
-      <button type="button" className="files-btn att-reply-btn" onClick={() => setOpen(true)} data-reply-about>
-        Reply to the agent about this file
-      </button>
-    );
-  }
-  const send = async () => {
-    const t = text.trim();
-    if (!t || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await onSend(t);
-    } catch (e) {
-      setError((e as Error)?.message ?? "Could not send.");
-      setBusy(false);
-    }
-  };
-  return (
-    <div className="att-reply">
-      <p className="small muted">About <b>{attachmentTitle(a)}</b></p>
-      <textarea
-        value={text} rows={2} autoFocus placeholder="e.g. I'll keep this one, more contrast" aria-label={`Reply to the agent about ${attachmentTitle(a)}`}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowLeft" || e.key === "ArrowRight") e.nativeEvent.stopPropagation(); // the caret, not the next file
-          if (e.key === "Escape") { e.nativeEvent.stopPropagation(); setOpen(false); }
-          if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); }
-        }}
-      />
-      <div className="att-reply-row">
-        <button type="button" className="btn small" onClick={() => setOpen(false)} disabled={busy}>Cancel</button>
-        <button type="button" className="btn small primary" onClick={() => void send()} disabled={!text.trim() || busy} data-send-about>{busy ? "Sending…" : "Send"}</button>
-      </div>
-      {error && <p className="files-hint files-hint--error" role="alert">{error}</p>}
-    </div>
   );
 }

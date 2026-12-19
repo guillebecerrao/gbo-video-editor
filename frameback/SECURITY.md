@@ -64,16 +64,17 @@ allowlist and scope when it carries only a reviewer key.
 | Route | Capability | local | owner | reviewer |
 |---|---|---|---|---|
 | `GET /api/reviews`, `GET /api/reviews/:rid` and its `video-status`, `timeline`, `waveform`, `events`, `comments`, `script-versions[/…]`, `presence` | `review` | yes | yes | in scope |
-| `POST /api/reviews/:rid/comments`, `GET/PATCH/DELETE …/comments/:id`, `POST …/comments/:id/{status,thread,accept-proposal}`, `PUT …/comments/:id/snapshot`, `POST /api/reviews/:rid/{submit,reopen}` | `review` | yes | yes | in scope |
+| `POST /api/reviews/:rid/comments`, `GET/PATCH/DELETE …/comments/:id`, `POST …/comments/:id/{status,thread,accept-proposal}`, `PUT …/comments/:id/snapshot`, `GET …/comments/:id/attachments/:message/:index/waveform`, `POST /api/reviews/:rid/{submit,reopen}` | `review` | yes | yes | in scope |
 | `GET /media/:rid/video`, `/media/:rid/next`, `/media/:rid/snapshots/:file`, `/media/:rid/attachments/…` | `review` | yes | yes | in scope (`next`: stored `nextVideo` only) |
 | `GET /media/:rid/asset/<a-z>`, `GET /media/:rid/asset/post`, `POST /api/reviews/:rid/choice` (EP-004) | `review` | yes | yes | in scope |
 | `GET /media/:rid/previous`, `GET /api/me` | `review` (not in the reviewer allowlist) | yes | yes | no |
 | `GET /api/reviews/:rid/sidecars`, `POST /api/reviews/:rid/sidecars/reload` (BL-119: re-freeze late sidecars, PROTOCOL §8.10) | `review.sidecars` (not in the reviewer allowlist) | yes | yes | no |
+| `GET /api/reviews/:rid/reel-usage` (BL-126: names other pieces, PROTOCOL §9.14) | `projects.read` (not in the reviewer allowlist) | yes | yes | no |
 | `GET /api/projects`, `GET /api/project`, `GET /api/folders` | `projects.read` | yes | yes | no |
 | `POST /api/project/open-review` | `review.open` | yes | yes | no |
 | `GET /api/project/files`, `GET /media/project/file` | `files.read` | yes | yes | no |
 | `POST /api/project/uploads`, `GET/PUT/DELETE /api/uploads/:id` | `upload.raw` | yes | yes | no |
-| `POST /api/project/final` | `final.approve` | yes | yes | no |
+| `POST /api/project/final`, `POST /api/project/final/reopen`, `POST /api/project/final/keep` | `final.approve` | yes | yes | no |
 | `GET /api/project/package`, `GET /media/project/package` (zip of `final/<piece>/`, sanitized names, no symlinks) | `publish.package` | yes | yes | no |
 | `POST /api/project/context` (notes, links) | `context.write` | yes | yes | no |
 | `POST /api/project/requests` / `GET /api/project/requests` | `request.create` / `projects.read` | yes | yes | no |

@@ -92,7 +92,7 @@ import {
 import { capabilitiesOf, mayCall, type Principal } from "./capabilities.js";
 import { mountAdoptRoutes } from "./adopt.js";
 import { mountFileRoutes, sendConfinedFile } from "./files.js";
-import { attachmentFile } from "../core/attachments.js";
+import { attachmentFile, attachmentKindOf } from "../core/attachments.js";
 import { mountFinalRoutes, type FinalOptions } from "./finals.js";
 import { mountPackageRoutes } from "./package.js";
 import { mountFolderRoutes } from "./folders.js";
@@ -104,8 +104,10 @@ import { mountContextRoutes } from "./context.js";
 import { streamEvents } from "./sse.js";
 import { markSeen } from "./seen.js";
 import { mountMulticamRoutes, withoutPeakData } from "./multicam.js";
+import { mountReelUsageRoute } from "./reel-usage.js";
 import { PeakCache } from "./peaks-cache.js";
 import { AssetHttpError, assertFitsSubject, assetVersions, buildAssetView, isAssetReview, mountAssetRoutes } from "./assets.js";
+import { SEQ_HEADER, sendWritten } from "./seq.js";
 
 /**
  * BL-101: asking the agent for assets (generate, redo, any request that names an artifact or a review) is an owner /
@@ -426,12 +428,12 @@ export function createApp(opts: AppOptions): express.Express {
   app.get("/api/reviews/:rid", route(async (req, res) => {
     const entry = entryOf(req);
     const scope = scopeOf(res);
-    const [review, timeline, script, comments, seq] = await Promise.all([
+    const seq = await lastSeq(entry.reviewDir); // before the data: the bundle holds at least every change up to `lastSeq`
+    const [review, timeline, script, comments] = await Promise.all([
       readReview(entry.reviewDir),
       readTimeline(entry.reviewDir).then(withoutPeakData),
       readScript(entry.reviewDir),
       listComments(entry.reviewDir),
-      lastSeq(entry.reviewDir),
     ]);
     // EP-004 (BL-058): an image-set or post review carries its asset view (variants with URLs, choice, post blocks)
     const asset = isAssetReview(review) ? await buildAssetView(entry.rid, entry.reviewDir, review) : null;
@@ -501,26 +503,27 @@ export function createApp(opts: AppOptions): express.Express {
   }));
 
   app.post("/api/reviews/:rid/submit", route(async (req, res) => {
-    res.json(await submitReview(entryOf(req).reviewDir));
+    await sendWritten(res, entryOf(req).reviewDir, await submitReview(entryOf(req).reviewDir));
   }));
 
   app.post("/api/reviews/:rid/reopen", route(async (req, res) => {
     const entry = entryOf(req);
     const reopened = await reopenReview(entry.reviewDir);
     await applyQueuedFor(entry); // BL-105: a cover change queued while the review was sent
-    res.json(reopened);
+    await sendWritten(res, entry.reviewDir, reopened);
   }));
 
   app.post("/api/reviews/:rid/video-info", json, route(async (req, res) => {
-    res.json(await updateVideoInfo(entryOf(req).reviewDir, VideoInfoBody.parse(req.body)));
+    await sendWritten(res, entryOf(req).reviewDir, await updateVideoInfo(entryOf(req).reviewDir, VideoInfoBody.parse(req.body)));
   }));
+
+  const waveformBuckets = (req: Request) => Math.min(4000, Math.max(50, parseInt(String(req.query.buckets ?? "1000"), 10) || 1000));
 
   app.get("/api/reviews/:rid/waveform", route(async (req, res) => {
     const entry = entryOf(req);
     if (isAssetReview(await readReview(entry.reviewDir))) throw new HttpError(404, "an asset review has no waveform");
-    const buckets = Math.min(4000, Math.max(50, parseInt(String(req.query.buckets ?? "1000"), 10) || 1000));
     const fine = await peaks.get(entry.videoPath);
-    const waveform = fine ? windowsToWaveform(fine, buckets) : null;
+    const waveform = fine ? windowsToWaveform(fine, waveformBuckets(req)) : null;
     if (!waveform) throw new HttpError(404, "waveform unavailable (ffmpeg missing or no audio track)");
     res.json(waveform);
   }));
@@ -540,7 +543,10 @@ export function createApp(opts: AppOptions): express.Express {
   // ---------------------------------------------------------------- comments --
 
   app.get("/api/reviews/:rid/comments", route(async (req, res) => {
-    res.json(await listComments(entryOf(req).reviewDir));
+    const { reviewDir } = entryOf(req);
+    res.setHeader(SEQ_HEADER, await lastSeq(reviewDir)); // before the data, as in the bundle
+    res.setHeader("Cache-Control", "no-store"); // a 304 could pair the list with the seq of an earlier answer
+    res.json(await listComments(reviewDir));
   }));
 
   app.get("/api/reviews/:rid/comments/:id", route(async (req, res) => {
@@ -559,7 +565,7 @@ export function createApp(opts: AppOptions): express.Express {
     await assertRequestPointers(index, entry.reviewDir, review, comment.request);
     assertAnchorFits(comment.anchor, review.video.duration);
     if (comment.anchor.target && !isAssetReview(review)) await assertTargetExists(entry.reviewDir, comment.anchor.target);
-    res.status(201).json(await createComment(entry.reviewDir, comment, { snapshot }));
+    await sendWritten(res.status(201), entry.reviewDir, await createComment(entry.reviewDir, comment, { snapshot }));
   }));
 
   app.patch("/api/reviews/:rid/comments/:id", json, route(async (req, res) => {
@@ -580,38 +586,38 @@ export function createApp(opts: AppOptions): express.Express {
     await assertFitsSubject(entry.reviewDir, review, anchorChanged ? patch.anchor : undefined, patch.request);
     await assertRequestPointers(index, entry.reviewDir, review, patch.request);
     if (targetChanged && !isAssetReview(review)) await assertTargetExists(entry.reviewDir, target!);
-    res.json(await updateCommentHuman(entry.reviewDir, id, patch));
+    await sendWritten(res, entry.reviewDir, await updateCommentHuman(entry.reviewDir, id, patch));
   }));
 
   app.put("/api/reviews/:rid/comments/:id/snapshot", express.raw({ type: "image/jpeg", limit: JSON_LIMIT }), route(async (req, res) => {
     const entry = entryOf(req);
     const id = commentId(req);
     if (!Buffer.isBuffer(req.body) || req.body.length === 0) throw new HttpError(400, "expected an image/jpeg body");
-    res.json(await setSnapshot(entry.reviewDir, id, assertJpeg(req.body)));
+    await sendWritten(res, entry.reviewDir, await setSnapshot(entry.reviewDir, id, assertJpeg(req.body)));
   }));
 
   app.post("/api/reviews/:rid/comments/:id/status", json, route(async (req, res) => {
     const { status } = StatusBody.parse(req.body);
     const entry = entryOf(req);
     await assertNotCoverRequestForReviewer(res, entry.reviewDir, commentId(req));
-    res.json(await setHumanStatus(entry.reviewDir, commentId(req), status));
+    await sendWritten(res, entry.reviewDir, await setHumanStatus(entry.reviewDir, commentId(req), status));
   }));
 
   app.delete("/api/reviews/:rid/comments/:id", route(async (req, res) => {
     const entry = entryOf(req);
     await assertNotCoverRequestForReviewer(res, entry.reviewDir, commentId(req));
-    res.json(await setHumanStatus(entry.reviewDir, commentId(req), "deleted"));
+    await sendWritten(res, entry.reviewDir, await setHumanStatus(entry.reviewDir, commentId(req), "deleted"));
   }));
 
   // BL-041: the reviewer accepts the agent's script change proposal (the frozen script never changes)
   app.post("/api/reviews/:rid/comments/:id/accept-proposal", json, route(async (req, res) => {
     const { revision } = AcceptProposalBody.parse(req.body);
-    res.json(await acceptProposal(entryOf(req).reviewDir, commentId(req), revision));
+    await sendWritten(res, entryOf(req).reviewDir, await acceptProposal(entryOf(req).reviewDir, commentId(req), revision));
   }));
 
   app.post("/api/reviews/:rid/comments/:id/thread", json, route(async (req, res) => {
     const { text, about } = ThreadBody.parse(req.body);
-    res.json(await addThreadMessage(entryOf(req).reviewDir, commentId(req), "human", text, { about: about ?? null }));
+    await sendWritten(res, entryOf(req).reviewDir, await addThreadMessage(entryOf(req).reviewDir, commentId(req), "human", text, { about: about ?? null }));
   }));
 
   // ------------------------------------------------------------------- media --
@@ -646,19 +652,37 @@ export function createApp(opts: AppOptions): express.Express {
     await sendRegisteredFile(res, p.snapshot(entry.reviewDir, m[1]));
   }));
 
+  const attachmentAddress = (req: Request) => {
+    const id = commentId(req);
+    if (!/^\d{1,4}$/.test(String(req.params.message)) || !/^\d{1,3}$/.test(String(req.params.index))) throw new HttpError(400, "invalid attachment address");
+    return { id, message: Number(req.params.message), index: Number(req.params.index) };
+  };
+  const openAttachment = async (reviewDir: string, at: ReturnType<typeof attachmentAddress>) => {
+    const found = await attachmentFile(reviewDir, at.id, at.message, at.index);
+    if (!found.ok) throw new HttpError(found.status === 400 ? 404 : found.status, found.status === 403 ? "outside the project" : "not found", found.status === 403 ? "outside_root" : "not_found");
+    return found;
+  };
+
   // BL-089: a file the agent attached to a thread message. Addressed by position (comment, message, index), never by a
   // path from the client; the stored path is re-validated now (inside the attachment root, not hidden, no symlink
   // escape) and served with the Files content policy. A reviewer reaches only the reviews in their scope (entryOf: 404).
   app.get("/media/:rid/attachments/:id/:message/:index", route(async (req, res) => {
     const entry = entryOf(req);
-    const id = commentId(req);
-    const message = Number(req.params.message), index = Number(req.params.index);
-    if (!/^\d{1,4}$/.test(String(req.params.message)) || !/^\d{1,3}$/.test(String(req.params.index))) throw new HttpError(400, "invalid attachment address");
+    const address = attachmentAddress(req);
     res.setHeader("X-Content-Type-Options", "nosniff");
     if (!res.getHeader("Cache-Control")) res.setHeader("Cache-Control", "private, no-cache");
-    const found = await attachmentFile(entry.reviewDir, id, message, index);
-    if (!found.ok) throw new HttpError(found.status === 400 ? 404 : found.status, found.status === 403 ? "outside the project" : "not found", found.status === 403 ? "outside_root" : "not_found");
+    const found = await openAttachment(entry.reviewDir, address);
     await sendConfinedFile(req, res, found.root, found.abs, path.basename(found.rel));
+  }));
+
+  // BL-125: the peaks of an attached audio file. Same address and checks as its bytes; decoded through the shared cache
+  // (global limit, timeout, one decode per file). Audio by file name only: the kind stored by the agent starts no decode.
+  app.get("/api/reviews/:rid/comments/:id/attachments/:message/:index/waveform", route(async (req, res) => {
+    const found = await openAttachment(entryOf(req).reviewDir, attachmentAddress(req));
+    const fine = attachmentKindOf(found.rel) === "audio" ? await peaks.get(found.abs) : null;
+    const waveform = fine ? windowsToWaveform(fine, waveformBuckets(req)) : null;
+    if (!waveform) throw new HttpError(404, "waveform unavailable (not an audio file, or ffmpeg missing)");
+    res.json(waveform);
   }));
 
   for (const direction of ["next", "previous"] as const) {
@@ -694,9 +718,14 @@ export function createApp(opts: AppOptions): express.Express {
       const stem = path.posix.basename(from).replace(/\.[a-z0-9]+$/, "");
       await recordCoverChange({ registry, projectReal: await fs.realpath(abs), dp }, piece, stem);
     },
+    afterReopen: async (videoAbs) => {
+      const entry = registry.byVideo(videoAbs);
+      if (entry) await applyQueuedFor(entry);
+    },
   });
   mountCoverRoutes(app, { index, registry });
   mountMulticamRoutes(app, { entryOf, cacheDir: opts.thumbCacheDir ?? path.join(framebackHome(), "cache", "thumbs"), peaks });
+  mountReelUsageRoute(app, { entryOf, index, registry });
   mountPackageRoutes(app, { index, registry });
   mountPackageRoutes(app, { index, registry });
   mountAdoptRoutes(app, { index, registry });

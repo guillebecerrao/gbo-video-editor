@@ -4,6 +4,7 @@
  * (most recent first) inside each group. Pure.
  */
 import type { ReviewableVideo } from "@core/api";
+import { REOPENED } from "./finalState";
 
 export interface ReviewGroup {
   /** null = rows without a piece */
@@ -43,10 +44,16 @@ export function isSuperseded(r: ReviewableVideo): boolean {
 /** BL-107/BL-123: the pointer decides; the review state never does (approving keeps the state `reviewing`). */
 export const isFinalRow = (r: ReviewableVideo): boolean => !!(r.isFinal ?? r.review?.isFinal);
 
-export type VersionStatus = "final" | "missing" | "unreviewed" | NonNullable<ReviewableVideo["review"]>["state"];
+/** BL-127: the final the owner reopened for changes: still the valid final, but its piece is not done. */
+export const isReopenedRow = (r: ReviewableVideo): boolean => isFinalRow(r) && !!r.finalReopened;
+
+const isDoneRow = (r: ReviewableVideo): boolean => isFinalRow(r) && !r.finalReopened;
+
+export type VersionStatus = "final" | "reopened" | "missing" | "unreviewed" | NonNullable<ReviewableVideo["review"]>["state"];
 
 /** The one status the list shows for a version: Final first, then a missing video, then the review state. */
 export function versionStatus(r: ReviewableVideo): VersionStatus {
+  if (isReopenedRow(r)) return "reopened";
   if (isFinalRow(r)) return "final";
   if (r.missing) return "missing";
   return r.review ? r.review.state : "unreviewed";
@@ -54,6 +61,7 @@ export function versionStatus(r: ReviewableVideo): VersionStatus {
 
 export const STATUS_TEXT: Record<VersionStatus, string> = {
   final: "Final ✓",
+  reopened: REOPENED,
   missing: "Video missing",
   unreviewed: "Not reviewed yet",
   reviewing: "In review",
@@ -81,7 +89,7 @@ export interface NeedsYou {
 /** What waits on the owner in this version. A final or a superseded version asks for nothing. */
 export function needsYou(r: ReviewableVideo): NeedsYou {
   const c = r.review?.counts;
-  if (!c || isFinalRow(r) || isSuperseded(r) || r.missing) return { verify: 0, answer: 0, process: false, total: 0 };
+  if (!c || isDoneRow(r) || isSuperseded(r) || r.missing) return { verify: 0, answer: 0, process: false, total: 0 };
   const verify = c.toVerify ?? 0;
   const answer = c.toAnswer ?? 0;
   const process = r.review!.state === "reviewing" && (c.toProcess ?? 0) > 0;
@@ -116,6 +124,8 @@ export interface PieceView {
   shown: ReviewableVideo[];
   /** the piece is done: its current version is the approved final */
   done: boolean;
+  /** the version that stays the final while the owner has it reopened for changes (BL-127): it may be the current one or an earlier one */
+  reopened: ReviewableVideo | null;
   /** an earlier version is the final but a newer one is on top */
   finalEarlier: ReviewableVideo | null;
   needsYou: number;
@@ -135,12 +145,12 @@ const byVersionDesc = (a: ReviewableVideo, b: ReviewableVideo) =>
 export function pieceView(group: ReviewGroup, now: number): PieceView {
   const rows = [...group.rows];
   if (group.piece === null) {
-    return { piece: null, current: null, earlier: [], shown: rows, done: false, finalEarlier: null, needsYou: rows.reduce((n, r) => n + needsYou(r).total, 0), unseen: rows.filter(isUnseen).length, agent: null, notTaken: null };
+    return { piece: null, current: null, earlier: [], shown: rows, done: false, reopened: null, finalEarlier: null, needsYou: rows.reduce((n, r) => n + needsYou(r).total, 0), unseen: rows.filter(isUnseen).length, agent: null, notTaken: null };
   }
   const sorted = rows.sort(byVersionDesc);
   const current = sorted.find((r) => !isSuperseded(r) && !r.missing) ?? sorted.find((r) => !ARCHIVED_DIR.test(r.dir)) ?? sorted[0];
   const earlier = sorted.filter((r) => r !== current);
-  const done = isFinalRow(current);
+  const done = isDoneRow(current);
   const agent = current.review?.agent ? { presence: current.review.agent.presence, listeners: current.review.agent.listeners } : null;
   return {
     piece: group.piece,
@@ -148,6 +158,7 @@ export function pieceView(group: ReviewGroup, now: number): PieceView {
     earlier,
     shown: [current],
     done,
+    reopened: sorted.find(isReopenedRow) ?? null,
     finalEarlier: done ? null : earlier.find(isFinalRow) ?? null,
     needsYou: needsYou(current).total,
     unseen: sorted.filter(isUnseen).length,

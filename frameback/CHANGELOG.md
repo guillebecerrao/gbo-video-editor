@@ -7,6 +7,25 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- Audio options in a thread: audio files the agent attaches are played in place, one row per option with play/pause,
+  waveform, duration and label, instead of a card that opened the picture viewer. Only one plays at a time (starting one
+  pauses the review video, and the reverse), switching option continues from the same second to compare A and B, and
+  "Choose" answers the agent about that file. Mixed sets are drawn by type: pictures and videos as thumbnails, audio as
+  players, text and documents as rows. `GET /api/reviews/:rid/comments/:id/attachments/:message/:index/waveform` serves
+  the peaks (additive, PROTOCOL §3.2); without ffmpeg the row shows a plain progress bar.
+- Reels lane (BL-126): the timeline of a long video shows which stretches its reels already use, one labelled block per
+  stretch, stacked when several reels use the same moment. Hover (or tap on the phone) says the reel, its version and
+  its status (In review, Final ✓); opening it leads to that reel's review, with a link back to the same moment of the
+  long video. It is computed from the cuts' source times, with nothing new from the producer, and follows each reel's
+  current version. A video is "long" when clearly shorter pieces reuse its material, whatever its name; other timelines
+  do not change. `GET /api/reviews/:rid/reel-usage` is owner and local only: a reviewer link gets 403 (PROTOCOL §9.14).
+  `scripts/browser-reel-usage.mjs` checks it in WebKit.
+- "Reopen for changes" on a video approved as final, on the desktop and on the phone (BL-127): you can comment and press
+  Process review again, and the agent prepares the next version. The file in `final/` does not change and stays the valid
+  final until you approve another version. "Keep as final" undoes it while there is no newer version; comments written
+  meanwhile are kept. The Review list, Publish, the top bar and the home say "Reopened" and which final still stands.
+  You can still comment on a final that is not reopened: a notice next to Process review says those comments are not sent
+  and offers "Reopen for changes". Owner and local only. New events for agents: `review.final_reopened` and `review.final_kept` (PROTOCOL §9.9.1).
 - Review list of a project, one block per piece: the version to act on is on top and the archived or delivered ones
   are folded under it. Each version says whether you opened it (versions you never opened stand out), how many comments
   it has, how many are resolved and how many need you (verify what was applied, answer a question, press Process
@@ -20,6 +39,16 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Fixed
 
+- A comment could vanish from the screen, with Process review disabled, although the server had it: an answer asked for
+  before the comment landed after it and replaced the newer state (BL-127). Answers are now ordered by the event they
+  belong to: the comment list and every change to a review send `X-Frameback-Seq` (additive; the bundle already had
+  `lastSeq`, now read before its data), and a late one never replaces newer comments or review state.
+  When a refresh fails, the page keeps asking while it is behind (every 30 s at most), and at once when you come back to
+  the tab or the network returns.
+- Phone: with the timeline open, the picture could shrink to nothing and the mini-map cover Play (a banner, the Reels
+  lane, speaker lanes, a vertical reel). The picture now keeps a minimum height (21 % of the screen, 120 to 180 px; 100 px
+  with the comments half open or the phone sideways) and the controls stay clear. When there is no room, the lanes scroll
+  inside themselves under the mini-map, then the notices scroll and the half-open panel gets shorter (BL-126, BL-120).
 - A version approved as final showed "In review" in the Review list (and "Reviewing" in its top bar). The list read the
   review state, which approving never changes; it now reads the final pointer and shows "Final ✓", also for a version
   approved without a review, and the piece reads as done.

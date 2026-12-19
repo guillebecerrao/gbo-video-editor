@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { startServer, type RunningServer } from "./index.js";
 import { ownerCookieName, type ShareNetwork } from "./share.js";
 import { agentReply, createComment, p, readEvents } from "../core/index.js";
+import { decodeStats } from "../core/probe.js";
 
 const FIXTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), "../core/__fixtures__/projects/root");
 const CALLE = "clientes/2026-11-20_ia_entrevista-calle";
@@ -59,6 +60,7 @@ async function landing(s: RunningServer, rid: string, key: string): Promise<stri
 }
 
 let tmp: string;
+let realFfmpeg: string | undefined;
 let root: string;
 let s: RunningServer;
 let reviewDir: string;
@@ -78,6 +80,12 @@ beforeAll(async () => {
   await fs.writeFile(path.join(project, "edit", "variaciones", "b.svg"), "<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>");
   await fs.writeFile(path.join(project, "edit", "variaciones", "notas.md"), "# Notes\nshort");
   await fs.writeFile(path.join(tmp, "secret.png"), PNG);
+  // BL-125: an audio option; a fake ffmpeg stands in for the decoder (0.2 s of a constant level)
+  await fs.writeFile(path.join(project, "edit", "variaciones", "mix-a.mp3"), "synthetic audio");
+  const fake = path.join(tmp, "fake-ffmpeg");
+  await fs.writeFile(fake, "#!/bin/sh\nhead -c 3200 /dev/zero | tr '\\0' '\\020'\n", { mode: 0o755 });
+  realFfmpeg = process.env.FFMPEG;
+  process.env.FFMPEG = fake;
   s = await startServer({ port: 0, serveWeb: false, share: "tailscale", shareNetwork: NET, root });
   for (const [proj, file] of [[CALLE, `entregas/${V07}.mp4`], [TALLER, `deliveries/${FEED}.mp4`]]) {
     const res = await ownerOf(s)("/api/project/open-review", { method: "POST", json: { path: proj, file } });
@@ -92,11 +100,13 @@ beforeAll(async () => {
   await agentReply(reviewDir, {
     commentId,
     text: "Two options",
-    attachments: [{ path: "edit/variaciones/a.png", label: "A" }, { path: "edit/variaciones/b.svg" }, { path: "edit/variaciones/notas.md" }],
+    attachments: [{ path: "edit/variaciones/a.png", label: "A" }, { path: "edit/variaciones/b.svg" }, { path: "edit/variaciones/notas.md" }, { path: "edit/variaciones/mix-a.mp3", label: "Mix A" }],
   });
 });
 afterAll(async () => {
   await s?.close();
+  if (realFfmpeg === undefined) delete process.env.FFMPEG;
+  else process.env.FFMPEG = realFfmpeg;
   await fs.rm(tmp, { recursive: true, force: true });
 });
 
@@ -200,6 +210,69 @@ describe("content policy and attacks", () => {
       await fs.rename(`${target}.bak`, target);
     }
     expect((await as(s, cookieV07)(url(0, 0))).status).toBe(200);
+  });
+});
+
+describe("the waveform of an attached audio file (BL-125)", () => {
+  const wave = (m: number | string, i: number | string, q = "?buckets=50") => `/api/reviews/${V07}/comments/${commentId}/attachments/${m}/${i}/waveform${q}`;
+
+  it("owner, local client and the reviewer of this review get the peaks, decoded once", async () => {
+    const before = decodeStats().started;
+    for (const client of [ownerOf(s), local(s), as(s, cookieV07)]) {
+      const res = await client(wave(0, 3));
+      expect(res.status, res.body).toBe(200);
+      const body = JSON.parse(res.body);
+      expect(body).toMatchObject({ buckets: 50, duration: 0.2 });
+      expect(body.peaks).toHaveLength(50);
+      expect(Math.max(...body.peaks)).toBe(1);
+    }
+    expect(decodeStats().started - before).toBe(1);
+  });
+
+  it("the audio itself is inline and seekable (Range)", async () => {
+    const res = await raw(s.port, url(0, 3), { Host: `127.0.0.1:${s.port}`, Range: "bytes=0-1" });
+    expect(res.status).toBe(206);
+    expect(res.headers["content-type"]).toBe("audio/mpeg");
+    expect(res.headers["content-range"]).toBe("bytes 0-1/15");
+  });
+
+  it("a reviewer of another review: 404; no key: 401", async () => {
+    expect((await as(s, cookieFeed)(wave(0, 3))).status).toBe(404);
+    expect((await as(s)(wave(0, 3))).status).toBe(401);
+  });
+
+  it("a file that is not audio starts no decode; bad addresses are refused", async () => {
+    const before = decodeStats().started;
+    expect((await local(s)(wave(0, 0))).status).toBe(404);
+    expect((await local(s)(wave(0, 9))).status).toBe(404);
+    expect((await local(s)(wave("x", 3))).status).toBe(400);
+    expect((await as(s, cookieV07)(wave(0, "..%2F.."))).status).toBe(403);
+    expect(decodeStats().started).toBe(before);
+  });
+
+  it("the checks run again: a tampered path or a symlink out of the project is not decoded", async () => {
+    const file = p.comment(reviewDir, commentId);
+    const original = await fs.readFile(file, "utf8");
+    const target = path.join(root, CALLE, "edit", "variaciones", "mix-a.mp3");
+    await fs.writeFile(path.join(tmp, "secret.mp3"), "outside");
+    const before = decodeStats().started;
+    const json = JSON.parse(original);
+    json.thread[0].attachments[3].path = "../../../secret.mp3";
+    await fs.writeFile(file, JSON.stringify(json));
+    try {
+      expect((await as(s, cookieV07)(wave(0, 3))).status).toBe(404);
+    } finally {
+      await fs.writeFile(file, original);
+    }
+    await fs.rename(target, `${target}.bak`);
+    await fs.symlink(path.join(tmp, "secret.mp3"), target);
+    try {
+      expect((await as(s, cookieV07)(wave(0, 3))).status).toBe(403);
+    } finally {
+      await fs.rm(target);
+      await fs.rename(`${target}.bak`, target);
+    }
+    expect(decodeStats().started).toBe(before);
   });
 });
 

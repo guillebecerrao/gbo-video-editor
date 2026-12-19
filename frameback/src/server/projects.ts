@@ -45,6 +45,7 @@ import {
   type DiscoverResult,
   type FileEntry,
   type FinalPointer,
+  type FinalState,
   type OpenReviewResponse,
   type PieceSummary,
   type ProjectDetail,
@@ -62,6 +63,7 @@ import type { Registry, RegistryEntry } from "./registry.js";
 import { isTrustedLocal } from "./share.js";
 import { summarizeRequests } from "./requests.js";
 import { readSeenAt, seenSig } from "./seen.js";
+import { readFinalState } from "./final-state.js";
 
 /** Projects per page of `GET /api/projects`. */
 export const PROJECTS_PAGE = 200;
@@ -362,6 +364,9 @@ async function summarize(
     if (dir) openComments += (await facts.get(dir))?.open ?? 0;
   }
   const manifestFinals = Object.values(dp.manifest?.finals ?? {}).some((f) => f && Object.keys(f).length > 0);
+  // BL-127: pieces whose final video the owner reopened
+  const finalStates = await Promise.all(Object.keys(dp.manifest?.finals ?? {}).map((piece) => readFinalState(projectAbs, dp, piece).catch(() => null)));
+  const reopenedFinals = finalStates.filter((s) => s?.reopened).length;
   const hasFinal = manifestFinals || scan.files.some((f) => f.cls.class === "final" && f.type === "file");
   // BL-112: the agent requests at a glance (owner / local only, as every project route)
   const requests = await summarizeRequests(await fsp.realpath(projectAbs).catch(() => projectAbs), dp).catch(() => null);
@@ -375,6 +380,7 @@ async function summarize(
     currentVersion: versions.length ? Math.max(...versions) : null,
     openComments,
     hasFinal,
+    ...(reopenedFinals ? { reopenedFinals } : {}),
     thumbUrl: null,
     ...(requests ? { requests } : {}),
   };
@@ -418,7 +424,7 @@ function toEntry(f: ScanFile, registry: Registry, projectAbs: string): FileEntry
 }
 
 /** A regular file (not a symlink) directly inside the project at `rel`, or null. */
-async function plainFile(projectAbs: string, rel: string): Promise<{ size: number; mtimeMs: number } | null> {
+export async function plainFile(projectAbs: string, rel: string): Promise<{ size: number; mtimeMs: number } | null> {
   const r = await safeResolve(projectAbs, rel);
   if (!r.ok || toPosixRel(projectAbs, r.abs) !== rel) return null; // a symlink somewhere in the path
   try {
@@ -555,6 +561,39 @@ async function listReviewables(
   return out.map(({ sortMs: _s, ...row }) => row);
 }
 
+export interface PieceVideo {
+  piece: string;
+  label?: string;
+  /** relative to the project */
+  rel: string;
+  version: number | null;
+  isFinal: boolean;
+}
+
+/**
+ * BL-126: the video each piece stands at now: its highest current version (the one `GET /api/project` lists first), or
+ * its approved final when every version was archived. A piece with neither was retired and is left out.
+ */
+export async function currentPieceVideos(projectAbs: string, dp: DiscoveredProject): Promise<PieceVideo[]> {
+  const files = (await scanShowcase(projectAbs, dp, await listShowcaseDirs(projectAbs, dp.layout))).filter(
+    (f) => isVideoAsset(f) && (f.cls.class === "current" || f.cls.class === "previous"),
+  );
+  const out: PieceVideo[] = [];
+  for (const piece of new Set(files.map((f) => f.cls.asset!.piece))) {
+    const base = await pieceBaseOf(projectAbs, dp, piece);
+    const mine = files.filter((f) => f.cls.asset!.piece === piece && (!base || baseOf(f.cls.asset!) === base));
+    const from = dp.manifest?.finals?.[piece]?.video?.from;
+    const current = mine
+      .filter((f) => f.cls.class === "current")
+      .sort((a, b) => (b.cls.asset!.version ?? 0) - (a.cls.asset!.version ?? 0) || layoutRank(b.rel, dp.layout) - layoutRank(a.rel, dp.layout))[0];
+    const file = current ?? mine.find((f) => f.rel === from);
+    if (!file) continue;
+    const label = dp.manifest?.pieces?.find((p) => p.id === piece)?.label;
+    out.push({ piece, ...(label ? { label } : {}), rel: file.rel, version: file.cls.asset!.version ?? null, isFinal: file.rel === from });
+  }
+  return out;
+}
+
 async function detail(
   projectAbs: string,
   dp: DiscoveredProject,
@@ -636,10 +675,16 @@ async function detail(
     if (ia >= 0 || ib >= 0) return (ia < 0 ? 1e9 : ia) - (ib < 0 ? 1e9 : ib);
     return a < b ? -1 : a > b ? 1 : 0;
   });
+  const finalStates = new Map<string, FinalState | null>();
+  for (const id of order) finalStates.set(id, await readFinalState(projectAbs, dp, id));
   const pieces: PieceSummary[] = order.map((id) => {
     const meta = pieceIds.get(id)!;
     const arts = buckets.get(id) ?? new Map<ArtifactKey, Bucket>();
-    const artifacts: ArtifactState[] = ARTIFACT_KEYS.filter((k) => arts.has(k)).map((k) => ({ artifact: k, ...arts.get(k)! }));
+    const artifacts: ArtifactState[] = ARTIFACT_KEYS.filter((k) => arts.has(k)).map((k) => ({
+      artifact: k,
+      ...arts.get(k)!,
+      ...(k === "video" ? { finalState: finalStates.get(id) ?? null } : {}),
+    }));
     return {
       id,
       format: meta.format,
@@ -652,10 +697,13 @@ async function detail(
 
   const reviewables = await listReviewables(projectAbs, dp, scan, registry, facts);
   // BL-107: "is the final" comes ONLY from the current pointer's `from` (the review mark is history); read-only
-  const approvedFroms = new Set(pieces.flatMap((p) => p.artifacts.map((a) => a.final?.from).filter((f): f is string => !!f)));
+  // BL-127: for a video, where that version is now (the producer archives it in `anteriores/` when it delivers the next)
+  const approvedFroms = new Set(pieces.flatMap((p) => p.artifacts.map((a) => a.finalState?.source ?? a.final?.from).filter((f): f is string => !!f)));
+  const reopenedSources = new Set([...finalStates.values()].filter((s) => s?.reopened).map((s) => s!.source));
   // BL-123: on every row (also one without a review), so the list can show "Final ✓" from the pointer, not the review state
   for (const r of reviewables) {
     if (approvedFroms.has(r.file)) r.isFinal = true;
+    if (reopenedSources.has(r.file)) r.finalReopened = true;
     if (r.review) r.review.isFinal = approvedFroms.has(r.file);
   }
   const reviews: ProjectReviewInfo[] = reviewables

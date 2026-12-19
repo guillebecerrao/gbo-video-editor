@@ -164,6 +164,35 @@ describe("comments lifecycle", () => {
   });
 });
 
+describe("X-Frameback-Seq (BL-127)", () => {
+  it("orders the comment list, the bundle and the mutations on one scale", async () => {
+    const video = path.join(tmp, "seq_v1.mp4");
+    await fs.writeFile(video, Buffer.alloc(900, 3));
+    const { rid } = (await (await api("/api/reviews", { method: "POST", json: { video } })).json()) as ReviewSummary;
+    const base = `/api/reviews/${rid}`;
+    const seqOf = (r: Response) => Number(r.headers.get("X-Frameback-Seq"));
+    const before = await api(`${base}/comments`);
+    const created = await api(`${base}/comments`, { method: "POST", json: newComment("one") });
+    expect(created.status).toBe(201);
+    expect(seqOf(created)).toBe(seqOf(before) + 1);
+    const after = await api(`${base}/comments`);
+    expect(seqOf(after)).toBe(seqOf(created));
+    expect(after.headers.get("cache-control")).toBe("no-store");
+    expect((await getJson<ReviewBundle>(base)).lastSeq).toBe(seqOf(after));
+    const id = ((await created.json()) as Comment).id;
+    const writes = [
+      await api(`${base}/comments/${id}`, { method: "PATCH", json: { body: "two" } }),
+      await api(`${base}/comments/${id}/thread`, { method: "POST", json: { text: "more" } }),
+      await api(`${base}/comments/${id}/status`, { method: "POST", json: { status: "resolved_by_human" } }),
+      await api(`${base}/comments/${id}`, { method: "DELETE" }),
+      await api(`${base}/submit`, { method: "POST" }),
+      await api(`${base}/reopen`, { method: "POST" }),
+    ];
+    expect(writes.map((r) => r.status)).toEqual(writes.map(() => 200));
+    expect(writes.map(seqOf)).toEqual(writes.map((_, i) => seqOf(created) + 1 + i));
+  });
+});
+
 describe("media", () => {
   it("streams the video with Range support", async () => {
     const full = await api("/media/talk_v1/video");

@@ -1,11 +1,11 @@
 /** Thin typed wrapper over the HTTP contract in src/core/api.ts. */
 import type {
-  FilesListResponse, FilesSort, ApproveFinalPreview, ApproveFinalRequest, ApproveFinalResponse,
+  FilesListResponse, FilesSort, ApproveFinalPreview, ApproveFinalRequest, ApproveFinalResponse, FinalReopenRequest, FinalReopenResponse,
   AdoptApplyRequest, AdoptApplyResponse, AdoptPlan, AdoptUndoRequest, ContextNoteRequest, ContextNoteResponse,
   AgentRequestView, AgentRequestsResponse, CreateAgentRequest,
   CreateFolderRequest, CreateFolderResponse, CreateProjectRequest, CreateProjectResponse, FoldersResponse, WhoAmI,
   Comment, CommentPatch, CreateCommentRequest, HumanStatus, OpenReviewRequest, OpenReviewResponse, PackageResponse, ProjectDetail, ProjectsResponse, Review, ReviewBundle, ReviewPresence,
-  ReviewSeenResponse, ReviewSummary, ReloadSidecarsResult, SidecarsStatus, ScriptVersionDoc, ScriptVersionList, VideoInfo, VideoStatus, Waveform, MulticamView,
+  ReviewSeenResponse, ReviewSummary, ReloadSidecarsResult, SidecarsStatus, ScriptVersionDoc, ScriptVersionList, VideoInfo, VideoStatus, Waveform, MulticamView, ReelUsageView,
 } from "@core/api";
 
 import { filesListUrl } from "../lib/files";
@@ -28,6 +28,10 @@ export class ApiError extends Error {
     super(message);
   }
 }
+
+/** The review's event seq each answer came with (`X-Frameback-Seq`); see lib/reviewOrder.ts. */
+const seqs = new WeakMap<object, number>();
+export const seqOf = (answer: object): number | undefined => seqs.get(answer);
 
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   let res: Response;
@@ -56,7 +60,10 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
     err.body = body;
     throw err;
   }
-  return (await res.json()) as T;
+  const data = (await res.json()) as T;
+  const seq = res.headers.get("X-Frameback-Seq");
+  if (seq !== null && typeof data === "object" && data !== null) seqs.set(data, Number(seq));
+  return data;
 }
 
 const r = (rid: string) => `/api/reviews/${encodeURIComponent(rid)}`;
@@ -78,6 +85,9 @@ export const api = {
   /** EP-006 N9: preview (writes nothing) and approval of a versioned file as final (owner / local only). */
   approveFinalPreview: (body: Omit<ApproveFinalRequest, "dryRun" | "acknowledgeOpen">) =>
     request<ApproveFinalPreview>("POST", "/api/project/final", { ...body, dryRun: true }),
+  /** BL-127: reopen the final video for changes, or undo it; `final/` is never touched (owner / local only) */
+  reopenFinal: (body: FinalReopenRequest) => request<FinalReopenResponse>("POST", "/api/project/final/reopen", body),
+  keepFinal: (body: FinalReopenRequest) => request<FinalReopenResponse>("POST", "/api/project/final/keep", body),
   approveFinal: (body: Omit<ApproveFinalRequest, "dryRun">) => request<ApproveFinalResponse>("POST", "/api/project/final", body),
   /** EP-004 P5 (BL-061): the publishing package of one piece (with its post blocks) or of every piece (owner / local only). */
   /** BL-105: the video should carry this cover (`basedOn` = full stem; null = no cover). Owner / local; never renders. */
@@ -132,10 +142,20 @@ export const api = {
       return null;
     }
   },
+  /** BL-126: stretches of this video other pieces use (owner / local only; a reviewer gets 403). */
+  reelUsage: (rid: string) => request<ReelUsageView>("GET", `${r(rid)}/reel-usage`),
   /** BL-118: a speaker's waveform in deliverable time; null when there is none. */
   async multicamWaveform(rid: string, speaker: string, buckets: number): Promise<Waveform | null> {
     try {
       return await request<Waveform>("GET", `${r(rid)}/multicam/${encodeURIComponent(speaker)}/waveform?buckets=${buckets}`);
+    } catch {
+      return null;
+    }
+  },
+  /** BL-125: the waveform of an audio file the agent attached (by position); null when there is none. */
+  async attachmentWaveform(rid: string, commentId: string, at: { message: number; index: number }, buckets: number): Promise<Waveform | null> {
+    try {
+      return await request<Waveform>("GET", `${c(rid, commentId)}/attachments/${at.message}/${at.index}/waveform?buckets=${buckets}`);
     } catch {
       return null;
     }

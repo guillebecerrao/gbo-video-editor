@@ -48,6 +48,8 @@ A plan-only `update` does not clear STALE: only a status change or `--seen-revis
 | `comment.agent_status` | agent | Echo of your own update. Ignore. |
 | `choice.set` | human | Covers: the reviewer picked `data.variant` (null = cleared). Take it forward; not an approval. |
 | `review.submitted` | human | `--state processing`, finish, render once, `applied`, `--state delivered --next-video`, open next, then stop the old watch and watch the next video. |
+| `review.final_reopened` | human | The owner reopened the approved final to improve it: back to triage, the next delivery is a new `_vNN`. `data.file` stays the final; never touch `final/`. |
+| `review.final_kept` | human | They keep that final after all: stop, drop the staged work, do not render. Open comments are kept but not to be applied. |
 | `review.state` (`reopened: true`) | human | More feedback incoming: back to triage. |
 
 Event envelope: `{"seq":12,"at":"…","type":"comment.created","review":"<stem>","commentId":"c-0007","actor":"human","data":{…}}`.
