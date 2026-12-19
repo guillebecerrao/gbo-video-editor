@@ -971,6 +971,131 @@ describe("'I looked, it did not go out' (BL-138)", () => {
   });
 });
 
+describe("what changes while something slow is awaited (BL-138)", () => {
+  type Op = "status" | "listAccounts" | "publish" | "retry" | "cancel";
+  /** The next call to `op` stops, before or after the provider did it, until `release`. */
+  function pause(op: Op, after = false) {
+    let release = () => {};
+    let reached = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const at = new Promise<void>((r) => (reached = r));
+    const target = fake as unknown as Record<Op, (...a: unknown[]) => Promise<unknown>>;
+    const real = target[op].bind(fake);
+    target[op] = async (...a) => {
+      target[op] = real;
+      const early = after ? await real(...a) : null;
+      reached();
+      await gate;
+      return after ? early : real(...a);
+    };
+    return { release, at };
+  }
+  const hour = (n: number) => new Date(clock + n * 3_600_000).toISOString();
+  const act = (a: string, id: string, extra = {}) => call("POST", `/api/project/publish/${a}`, { path: PROJECT, id, account: "a-ig", ...extra });
+  async function failedIG(others: object[] = []) {
+    const { id } = await settledPublication((await publish({ targets: [{ ...IG, text: "#fail" }, ...others], when: hour(5) })).json.id);
+    const real = fake.publish.bind(fake);
+    fake.publish = (c, p, key) => real(c, { ...p, targets: p.targets.map((t) => ({ ...t, text: "ok" })) }, key); // it fails only once
+    return id;
+  }
+
+  const kinds = { "in place": () => ({}), "new date": () => ({ when: hour(9) }), now: () => ({ when: null }) };
+  for (const [first, a] of Object.entries(kinds))
+    for (const [second, b] of Object.entries(kinds))
+      for (const op of ["status", "listAccounts", "publish", "retry"] as const) {
+        if (op === (first === "in place" ? "publish" : "retry") || (op === "listAccounts" && first === "in place")) continue; // it never calls it
+        it(`two retries of one network: '${first}' stopped in ${op}, then '${second}' → one goes out`, async () => {
+          const id = await failedIG();
+          const sent = () => fake.count("publish") - 1 + fake.count("retry");
+          const p = pause(op);
+          const one = act("retry", id, a());
+          await p.at;
+          const two = await act("retry", id, b());
+          p.release();
+          // (a retry that finds it already went out answers its state, 200, and sends nothing)
+          const codes = [(await one).status, two.status].sort();
+          expect(op === "status" ? codes[0] : codes).toEqual(op === "status" ? 200 : [200, 409]);
+          for (const r of (await list()).publications) await settledPublication(r.id);
+          expect(sent()).toBe(1);
+        });
+      }
+
+  it("closed by the owner, retried, and meanwhile the provider says it did go out: not sent", async () => {
+    let found: ProviderResult | null = null;
+    const real = fake.publish.bind(fake);
+    fake.publish = async () => { throw new Error("cut"); };
+    fake.find = async () => found;
+    const id = (await settledPublication((await publish()).json.id)).id;
+    expect((await act("close", id, { confirm: true })).status).toBe(200);
+    fake.publish = real;
+    const p = pause("listAccounts");
+    const retry = act("retry", id);
+    await p.at;
+    found = { ref: "r9", targets: [{ account: "a-ig", state: "published" }] };
+    clock += 601_000;
+    expect(states((await refresh()).publications[0])).toEqual({ "a-ig": "published" });
+    p.release();
+    expect((await retry).json.code).toBe("not_failed");
+    expect(fake.count("publish")).toBe(0);
+  });
+
+  it("the date passes, or the connection is replaced, while the accounts are read: not sent", async () => {
+    let p = pause("listAccounts");
+    const late = publish({ when: hour(1) });
+    await p.at;
+    clock += 2 * 3_600_000;
+    p.release();
+    expect((await late).json).toMatchObject({ code: "problems", problems: expect.arrayContaining([expect.objectContaining({ code: "past_date" })]) });
+
+    // after the first check of the date, with the connection
+    p = pause("listAccounts");
+    const other = publish();
+    await p.at;
+    await new ConnectionStore(home).add({ name: "brand", provider: "fake", key: "other-key-0123456789" }, { replace: true });
+    p.release();
+    expect((await other).json.code).toBe("no_connection");
+    expect(fake.count("publish")).toBe(0);
+  });
+
+  it("the date passes between the checks and the lock: not sent", async () => {
+    const real = fake.validate.bind(fake);
+    fake.validate = async (c, o) => { clock += 2 * 3_600_000; return real(c, o); };
+    expect((await publish({ when: hour(1) })).json).toMatchObject({ code: "problems", problems: [{ code: "past_date" }] });
+    expect(fake.count("publish")).toBe(0);
+  });
+
+  for (const [what, change, code] of [
+    ["the final is reopened", () => call("POST", "/api/project/final/reopen", { path: PROJECT, file: V01 }), "final_reopened"],
+    ["its date passes", async () => void (clock += 6 * 3_600_000), "choose_date"],
+    ["a record becomes unreadable", () => fs.writeFile(P(".frameback/publications/pub-bad.json"), "{"), "unreadable_record"],
+    ["the connection goes", () => new ConnectionStore(home).remove("brand"), "no_connection"],
+  ] as const)
+    it(`a retry in place, and ${what} just before it is committed: not sent`, async () => {
+      const id = await failedIG();
+      const proto = Publisher.prototype as unknown as { update: (...a: unknown[]) => Promise<unknown> };
+      const real = proto.update;
+      let n = 0;
+      vi.spyOn(proto, "update").mockImplementation(async function (this: unknown, ...a: unknown[]) {
+        if (++n === 2) await change(); // 1: what the provider said; 2: the retry
+        return real.apply(this, a);
+      });
+      expect((await act("retry", id)).json.code).toBe(code);
+      expect(fake.count("retry")).toBe(0);
+    });
+
+  it("an answer to a cancel older than a retry does not bring the old failure back", async () => {
+    const id = await failedIG([YT]);
+    const p = pause("cancel", true);
+    const cancel = call("POST", "/api/project/publish/cancel", { path: PROJECT, id });
+    await p.at;
+    expect((await act("retry", id)).status).toBe(200);
+    p.release();
+    const r = (await cancel).json;
+    expect(r.targets[0].state).not.toBe("failed");
+    expect(r.targets[1].state).toBe("cancelled");
+  });
+});
+
 describe("what is scheduled (BL-138)", () => {
   it("a server that died while retrying one network blocks cancelling another for a moment, not an hour, and says why", async () => {
     const when = new Date(clock + 24 * 3_600_000).toISOString();
@@ -1002,8 +1127,25 @@ describe("what is scheduled (BL-138)", () => {
     await keep();
     await fs.writeFile(P(".frameback/publications/pub-bad.json"), "{");
     expect((await reopen())).toMatchObject({ changed: true, scheduled: { complete: false, publications: [{ id }] } });
+    await fs.rm(P(".frameback/publications/pub-bad.json"));
     await fs.writeFile(path.join(home, "publish.json"), "{");
-    expect(await reopen()).toMatchObject({ changed: false, scheduled: { complete: false } });
+    expect(await reopen()).toMatchObject({ changed: false, scheduled: { complete: true, publications: [{ id, when, canCancel: false, targets: [{ state: "scheduled" }] }] } });
+  });
+
+  it("reopening does not wait for a busy connections folder", async () => {
+    const id = (await settledPublication((await publish({ when: new Date(clock + 3_600_000).toISOString() })).json.id)).id;
+    vi.stubEnv("FRAMEBACK_PUBLISH_CONNECTION_NEW", "fake:new-key-0123456");
+    try {
+      const lock = path.join(home, "publish-env.json.lock");
+      await fs.writeFile(lock, "");
+      const t = performance.now();
+      const r = await call("POST", "/api/project/final/reopen", { path: PROJECT, file: V01 });
+      expect(performance.now() - t).toBeLessThan(2500); // waiting for that lock takes 3 s
+      expect(r.json.scheduled).toMatchObject({ complete: true, publications: [{ id, canCancel: true }] });
+      await fs.rm(lock);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

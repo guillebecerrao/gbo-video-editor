@@ -1739,6 +1739,8 @@ lock. A record that cannot be read stops new publications (409 `unreadable_recor
   duplicate the person was shown and accepted. A second click cannot use it by accident: the publication the first one
   made is not in its list. The record keeps the list, and a retry of that network inherits it.
 - One network failing does not touch the others. A retry asks for the status first.
+- What decides a send (the network is still `failed`, duplicates, final, date, connection) is checked again under the project
+  lock just before committing it: of two retries of one network, whatever their dates, one goes out.
 
 **"I looked, it did not go out."** `POST /api/project/publish/close {path, id, account, confirm: true}` lets the owner settle one
 network in `checking` (a target with `canClose: true`). The provider is asked first, and its answer wins. Otherwise the network
@@ -1747,8 +1749,8 @@ becomes `failed` / `closed_by_owner`, with `closedByOwner: {at, by}`, and may be
 asking: if it did go out, the network becomes `published` (no retry) and `closedByOwner` stays as history.
 
 **Reopening a final** (§9.9.1) cancels nothing. The answer carries `scheduled: {publications, complete}`: the publications of that
-piece with something scheduled, or dated and in doubt, so the page can offer to cancel them. `complete: false` = some record or
-the connections could not be read: there may be more.
+piece with something scheduled, or dated and in doubt, so the page can offer to cancel them. `complete: false` = some record
+could not be read: there may be more. It comes from the records alone; when the connections cannot be read, `canCancel` is false.
 
 **Status by polling.** No webhooks and no timers: ask `refresh` every `refreshAfter` seconds while a page is open (null = nothing
 in progress). A date far away is asked about every 10 minutes at most.

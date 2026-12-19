@@ -251,7 +251,7 @@ export type PublicationTarget = Publication["targets"][number];
 export interface PublicationView extends Omit<Publication, "targets" | "sender" | "idempotencyKey" | "requestId" | "rev" | "missingSince"> {
   targets: (Omit<PublicationTarget, "state"> & { state: TargetState | "sending"; canRetry: boolean; /** in doubt, and nobody can be sending it: the owner may say it did not go out */ canClose: boolean })[];
   canCancel: boolean;
-  /** the connection is gone, was made again with another key, or has no adapter: what is in progress cannot be checked */
+  /** the connection is gone, was made again with another key, cannot be read or has no adapter: what is in progress cannot be checked */
   connectionMissing: boolean;
   /** `checking` and the provider cannot be asked: look at the network itself */
   unverifiable: boolean;
@@ -291,7 +291,7 @@ export interface PublishDuplicate {
 /** In the answer of POST /api/project/final/reopen: what that piece still has scheduled, or may have. Nothing was cancelled. */
 export interface ScheduledOfPiece {
   publications: PublicationView[];
-  /** false: some record or the connections could not be read, so there may be more */
+  /** false: some record could not be read, so there may be more */
   complete: boolean;
 }
 
