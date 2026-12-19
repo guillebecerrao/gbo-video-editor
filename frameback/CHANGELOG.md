@@ -15,6 +15,21 @@ versioning follows [SemVer](https://semver.org/).
   element in Publish. Filters with counts: needs you, with the agent, no cover, choose a cover, no text. A piece with a
   cover or a text but no video is listed too. New, owner and local only: `pieces[].assets`, `POST /api/project/seen`
   and `GET /media/project/thumb` (PROTOCOL §9.7). `scripts/browser-review-assets.mjs` checks it in WebKit.
+- Edit the post text by hand (BL-137), from the text's review and from Publish, on the desktop and on the phone: one plain
+  field per platform with its counter and limit. Save creates the next version and never changes an existing file; each
+  version says whether the agent or you wrote it. "Save and approve as final" does both; with "Save" the final stays as it
+  is and Publish says a newer version exists. If a version arrives while you edit, nothing is saved or lost: you choose.
+  What you typed survives a reload on that device. Open comments stay, and say so when their text is gone. Owner and local
+  only. Agents learn of it through the existing `review.state` and `review.opened` events with a new `edited` field, and must
+  build on the newest version (PROTOCOL §10.12). Until now Frameback never wrote an asset; post text is the only exception.
+  `scripts/browser-edit-post.mjs` checks it in WebKit.
+- Base for publishing approved finals to social networks (EP-008, BL-132): a neutral provider interface, named connections
+  (`frameback publish connect | list | disconnect`; the key is never an argument and never leaves the user's 0600 file), a
+  record per publication in `.frameback/publications/` and the owner-only routes `/api/publish` and `/api/project/publish`
+  (PROTOCOL §10.11). Only the approved file is sent, checked by its fingerprint; the intent is saved before sending and an
+  answer that was lost is checked with the provider, never sent again blindly. **No provider is available yet** and the app
+  has no button: nothing changes without a connection. Publishing the same file again needs a separate confirmation, the
+  owner can settle what stayed in doubt, and reopening a final says what it has scheduled (BL-138). Approving a final now writes its `sha256` in the manifest (additive).
 - Audio options in a thread: audio files the agent attaches are played in place, one row per option with play/pause,
   waveform, duration and label, instead of a card that opened the picture viewer. Only one plays at a time (starting one
   pauses the review video, and the reverse), switching option continues from the same second to compare A and B, and

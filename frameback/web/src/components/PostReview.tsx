@@ -6,10 +6,14 @@ import { api } from "../api/client";
 import type { ReviewApi } from "../hooks/useReview";
 import { useToasts } from "../hooks/useToasts";
 import { canEdit } from "../lib/comments";
-import { blockCount, blockTarget, blockTitle, commentsByBlock, findTokens, fragmentTarget, locateFragment, pieces, trimSelection, type Mark } from "../lib/postReview";
+import { blockCount, blockTarget, blockTitle, commentsByBlock, findTokens, fragmentTarget, locateFragment, pieces, trimSelection, withMissing, type Mark } from "../lib/postReview";
 import { CATEGORY_ICON, PRIORITY_LABEL } from "../lib/comments";
 import { CommentsPanel } from "./CommentsPanel";
 import { CommentIcon, LockIcon, SendIcon } from "./icons";
+import { useFrame } from "./AppShell";
+import { PostEditor, usePostText } from "./PostEditor";
+import { navigate } from "../lib/routes";
+import { versionOfName, versionLabel } from "../lib/postEdit";
 
 /**
  * Review of the post text (BL-060, EP-004 P4): one card per platform block with the text exactly as written (plain
@@ -42,6 +46,14 @@ export function PostReview({ rid, bundle, review, comments, api: store }: Props)
   const refs = useRef(new Map<string, HTMLElement>());
 
   useEffect(() => { document.title = `${asset?.name ?? review.id} · Frameback`; }, [asset?.name, review.id]);
+
+  // BL-137: the owner edits the text here (a reviewer gets 403 and sees no button). Always the newest version.
+  const inFrame = !!useFrame();
+  const [editing, setEditing] = useState(false);
+  const edit = usePostText(rid, `${editing}|${bundle.versions.length}`);
+  const reviewHref = (id: string) => `${location.pathname}?r=${encodeURIComponent(id)}`;
+  const goTo = (id: string) => { if (inFrame) navigate(reviewHref(id)); else location.assign(reviewHref(id)); };
+  const shownComments = useMemo(() => (asset?.error ? comments : withMissing(blocks, comments)), [asset?.error, blocks, comments]);
 
   const byBlock = useMemo(() => commentsByBlock(blocks, comments), [blocks, comments]);
   const focused = comments.find((c) => c.id === focusId) ?? null;
@@ -136,7 +148,20 @@ export function PostReview({ rid, bundle, review, comments, api: store }: Props)
           {!editable && <div className="pr-locked"><LockIcon /> Comments are locked ({review.state}).</div>}
           {asset?.error && <div className="banner warn" role="alert"><span><strong>Cannot show this post text.</strong> {asset.error.reason}</span></div>}
           {asset && !asset.error && blocks.length === 0 && <p className="muted">This post text is empty.</p>}
-          {blocks.map((b) => (
+          {!editing && (
+            <div className="pr-versions" data-post-versions>
+              {bundle.versions.map((v) => {
+                const n = versionOfName(v.name);
+                const text = <>{n === null ? v.name : versionLabel(n)} <span className="muted">· {v.edited ? (edit ? "edited by you" : "edited by the owner") : "agent"}</span></>;
+                return v.isCurrent ? <span key={v.name} className="pr-version" aria-current="true" title={v.name}>{text}</span>
+                  : v.rid ? <a key={v.name} className="pr-version" title={v.name} href={reviewHref(v.rid)} onClick={(e) => { if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) { e.preventDefault(); goTo(v.rid!); } }}>{text}</a>
+                  : <span key={v.name} className="pr-version" title={v.name}>{text}</span>;
+              })}
+              {edit && <button type="button" className="btn" onClick={() => { setDraft(null); setEditing(true); }} data-edit-text>{edit.hasDraft ? "Continue editing" : "Edit text"}</button>}
+            </div>
+          )}
+          {editing && <PostEditor rid={rid} onClose={() => setEditing(false)} onSaved={(res) => { setEditing(false); if (res.rid && res.rid !== rid) goTo(res.rid); }} />}
+          {!editing && blocks.map((b) => (
             <BlockCard
               key={b.id}
               block={b}
@@ -155,7 +180,7 @@ export function PostReview({ rid, bundle, review, comments, api: store }: Props)
           {draft?.general && <div className="pr-general-composer">{composer(draft)}</div>}
           <CommentsPanel
             rid={rid}
-            comments={comments}
+            comments={shownComments}
             fps={30}
             state={review.state}
             focusId={focusId}

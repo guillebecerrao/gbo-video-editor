@@ -95,6 +95,11 @@ import { mountFileRoutes, sendConfinedFile } from "./files.js";
 import { attachmentFile, attachmentKindOf } from "../core/attachments.js";
 import { mountFinalRoutes, type FinalOptions } from "./finals.js";
 import { mountPackageRoutes } from "./package.js";
+import { mountPostTextRoutes } from "./post-text.js";
+import { mountPublishRoutes } from "./publish/routes.js";
+import { ConnectionStore } from "./publish/connections.js";
+import { builtinProviders } from "./publish/provider.js";
+import { Publisher, type PublisherOptions } from "./publish/publisher.js";
 import { mountFolderRoutes } from "./folders.js";
 import { mountProjectRoutes, type ProjectIndex } from "./projects.js";
 import { mountRequestRoutes, pieceOfReviewDir, projectOfReview, verifyRequestComment } from "./requests.js";
@@ -163,6 +168,8 @@ export interface AppOptions {
   uploads?: UploadOptions;
   /** "Approve as final" (N9): tests inject free space, link and faults */
   finals?: FinalOptions;
+  /** publishing to social networks (BL-132): tests inject the providers, the connections and the times */
+  publish?: Partial<PublisherOptions>;
 }
 
 const COMMENT_ID = /^c-\d{4,}$/;
@@ -712,6 +719,7 @@ export function createApp(opts: AppOptions): express.Express {
   mountUploadRoutes(app, { ...opts.uploads, index });
   mountContextRoutes(app, { index });
   mountFileRoutes(app, { index, registry });
+  const publisher = new Publisher({ connections: new ConnectionStore(), providers: builtinProviders(), ...opts.publish });
   mountFinalRoutes(app, {
     ...opts.finals,
     index,
@@ -724,7 +732,9 @@ export function createApp(opts: AppOptions): express.Express {
       const entry = registry.byVideo(videoAbs);
       if (entry) await applyQueuedFor(entry);
     },
+    scheduledOf: (project, piece) => publisher.scheduledOf(project, piece),
   });
+  mountPostTextRoutes(app, { entryOf, index, registry });
   mountCoverRoutes(app, { index, registry });
   mountMulticamRoutes(app, { entryOf, cacheDir: opts.thumbCacheDir ?? path.join(framebackHome(), "cache", "thumbs"), peaks });
   mountImageThumbRoute(app, { index, cacheDir: opts.thumbCacheDir ?? path.join(framebackHome(), "cache", "thumbs") });
@@ -732,6 +742,7 @@ export function createApp(opts: AppOptions): express.Express {
   mountReelUsageRoute(app, { entryOf, index, registry });
   mountPackageRoutes(app, { index, registry });
   mountPackageRoutes(app, { index, registry });
+  mountPublishRoutes(app, { publisher, index });
   mountAdoptRoutes(app, { index, registry });
   mountFolderRoutes(app, { index });
   mountRequestRoutes(app, { index, registry });

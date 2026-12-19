@@ -58,6 +58,9 @@
  *  POST   /api/reviews/:rid/choice  ChoiceRequest      -> Review   (image-set only, else 400 `invalid_choice`; `variant: null` clears;
  *                                                     a reviewer action (capability `review`, the reviewer may call it); emits `choice.set`;
  *                                                     allowed in every review state; idempotent: the same variant again writes nothing)
+ *  GET    /api/reviews/:rid/post-text               -> PostTextState         (BL-137; post.edit: owner and local; the newest version of the post text)
+ *  POST   /api/reviews/:rid/post-text SavePostTextRequest -> SavePostTextResponse (BL-137; post.edit; writes the next `_post_vNN.md`, never over a file;
+ *                                                     409 newer_version|conflict; 400 heading_line|control_chars|empty_text|unknown_block; 413 too_large)
  *  GET    /media/:rid/asset/:variant                -> the bytes of one variant (`variant` = a letter of `review.subject.variants`,
  *                                                     else 404): only `jpg|jpeg|png|webp` by extension AND magic bytes, never svg,
  *                                                     `X-Content-Type-Options: nosniff`; `post` instead of a letter = the post text
@@ -86,6 +89,16 @@
  *  POST   /api/project/final/keep   FinalReopenRequest -> FinalReopenResponse    (BL-127; undo of reopen; same errors)
  *  GET    /api/project/package?path=[&piece=]      -> PackageResponse            (EP-004 P5; publish.package; one piece, or every piece without `piece`)
  *  GET    /media/project/package?path=&piece=      -> application/zip (store, streamed; only the piece's files in final/<piece>/; 409 no_finals)  (publish.package)
+ *  GET    /api/publish                             -> PublishOverview            (EP-008, types in src/core/publish.ts; publish.social; connections without keys; no network)
+ *  GET    /api/publish/accounts?connection=        -> ProviderAccounts           (asks the provider)
+ *  GET    /api/project/publish?path=[&piece=]      -> ProjectPublishResponse     (from the disk; no network)
+ *  PUT    /api/project/publish/settings PublishSettingsRequest -> ProjectPublishResponse (409 confirm_change)
+ *  POST   /api/project/publish/validate PublishDraft -> PublishCheck            (sends nothing)
+ *  POST   /api/project/publish PublishRequest      -> 202 PublicationView        (200 for a repeated requestId)
+ *  POST   /api/project/publish/refresh {path}      -> ProjectPublishResponse     (asks the provider about what is in progress)
+ *  POST   /api/project/publish/cancel {path, id}   -> PublicationView
+ *  POST   /api/project/publish/retry {path, id, account, when?, allowDuplicates?} -> PublicationView (that network only; 409 choose_date when its date has passed)
+ *  POST   /api/project/publish/close {path, id, account, confirm: true} -> PublicationView (the owner looked: what was in doubt did not go out)
  *  POST   /api/project/adopt/plan  {path}          -> AdoptPlan                  (N10; adopt.plan)
  *  POST   /api/project/adopt/apply AdoptApplyRequest -> AdoptApplyResponse       (N11; local only; 409 plan_stale|conflicts|busy|locked|unfinished)
  *  POST   /api/project/adopt/undo  AdoptUndoRequest  -> AdoptApplyResponse       (N11; local only; 409 stopped = first conflict)
@@ -105,6 +118,7 @@
  * src/server/share.ts: read the review, comment, submit, reopen); anything else is 403. For them `reviewDir` is left
  * out of ReviewSummary and absolute paths are removed from error messages.
  */
+import type { ScheduledOfPiece } from "./publish.js";
 import type { AspectCheck, AssetClass, AssetName, FinalPointer, MediaKind, ProjectLayout, ProjectManifest } from "./project.js";
 import type { Comment, CommentRequest, Review, Script, ScriptStatus, Timeline, VideoInfo, VideoFingerprint, HumanStatus, CommentPatch, NewComment, Event, ImageArtifact, ReviewChoice } from "./schema.js";
 import type { PostBlock, PostProblem } from "./post.js";
@@ -257,7 +271,13 @@ export interface ReviewBundle {
   /** read before the rest: the bundle holds at least every change up to this event */
   lastSeq: number;
   /** sibling versions found next to the video (same stem without _vN suffix), oldest first */
-  versions: { name: string; rid: string | null; isCurrent: boolean }[];
+  versions: {
+    name: string;
+    rid: string | null;
+    isCurrent: boolean;
+    /** BL-137, post text only: the owner wrote this version */
+    edited?: boolean;
+  }[];
   /** set when review.nextVideo exists */
   next: { name: string; url: string } | null;
   /** the previous version's video, found by name (also when archived in entregas/<piece>/anteriores/); null when none or ambiguous */
@@ -295,6 +315,48 @@ export interface AssetVariantView {
 }
 
 /** `ReviewBundle.asset` (BL-057): what the asset viewer needs; null/absent for a video review. */
+/** BL-137: a version of the post text the owner wrote in Frameback (`.owner-edit.json` of its review, PROTOCOL §10.12). */
+export interface OwnerEdit {
+  by: "owner";
+  /** stem of the version it started from (`…_post_v02`) */
+  from: string;
+  at: string;
+}
+
+/** GET /api/reviews/:rid/post-text: the newest version of the text this review is about, ready to edit. */
+export interface PostTextState {
+  /** identifies the text across its versions (for drafts kept on the device); says nothing about where it is */
+  key: string;
+  /** what an edit starts from: always the newest version on disk, whatever version `:rid` is */
+  base: { name: string; version: number; hash: string };
+  edited: OwnerEdit | null;
+  blocks: PostBlock[];
+  /** why the newest version cannot be edited (blocks are empty), or null */
+  error: string | null;
+  /** state of the review of that version, or null when it was never opened */
+  state: Review["state"] | null;
+  /** version approved as final (null: none, or it is not known which) */
+  finalVersion: number | null;
+  /** where "approve as final" finds that version; null outside a project with the template */
+  approve: { path: string; file: string } | null;
+}
+
+/** POST /api/reviews/:rid/post-text. `blocks`: only the ones that changed. 409 when `base` is no longer the newest. */
+export interface SavePostTextRequest {
+  base: { name: string; hash: string };
+  blocks: { id: string; text: string }[];
+}
+
+export interface SavePostTextResponse {
+  /** false: nothing was different, so no version was created (the rest describes the current one) */
+  saved: boolean;
+  name: string;
+  version: number;
+  /** the review of that version (null when it could not be opened; the file is saved) */
+  rid: string | null;
+  approve: { path: string; file: string } | null;
+}
+
 export type AssetView =
   | { kind: "image-set"; artifact: ImageArtifact; variants: AssetVariantView[]; choice: ReviewChoice | null }
   | {
@@ -305,6 +367,8 @@ export type AssetView =
       /** parsed blocks (plain text: the UI never renders them as Markdown or HTML) */
       blocks: PostBlock[];
       warnings: string[];
+      /** BL-137: the owner wrote this version; null = the agent did */
+      edited?: OwnerEdit | null;
       /** the file could not be parsed (`PostProblem` code and reason): blocks are empty */
       error: { code: PostProblem | "missing"; reason: string } | null;
     };
@@ -426,12 +490,16 @@ export const CAPABILITY_ACTIONS = [
   "adopt.undo",
   // publishing package zip of a piece's finals (EP-004 P5)
   "publish.package",
+  // publish a final to social networks and everything around it: connections, accounts, records (EP-008)
+  "publish.social",
   // remote (EP-005)
   "project.create",
   "folder.create",
   "context.write",
   "request.create",
   "devices.manage",
+  /** BL-137: edit the post text by hand: creates its next version, never changes an existing one */
+  "post.edit",
   /** BL-119: see and load sidecars that appeared or changed after the review was created (re-freezes them) */
   "review.sidecars",
   // local-only server functions
@@ -459,11 +527,13 @@ export const CAPABILITY_MATRIX: Readonly<Record<CapabilityAction, Readonly<Recor
   "adopt.apply": { local: true, owner: false, reviewer: false },
   "adopt.undo": { local: true, owner: false, reviewer: false },
   "publish.package": { local: true, owner: true, reviewer: false },
+  "publish.social": { local: true, owner: true, reviewer: false },
   "project.create": { local: true, owner: true, reviewer: false },
   "folder.create": { local: true, owner: true, reviewer: false },
   "context.write": { local: true, owner: true, reviewer: false },
   "request.create": { local: true, owner: true, reviewer: false },
   "devices.manage": { local: true, owner: false, reviewer: false },
+  "post.edit": { local: true, owner: true, reviewer: false },
   "review.sidecars": { local: true, owner: true, reviewer: false },
   "review.register": { local: true, owner: false, reviewer: false },
   "review.video-info": { local: true, owner: false, reviewer: false },
@@ -623,6 +693,8 @@ export interface FinalReopenResponse {
   final: FinalState;
   /** false: it already was in that state (pressed twice, another device); nothing was written */
   changed: boolean;
+  /** BL-138, only when reopening: what the piece has scheduled on social networks, to offer cancelling it */
+  scheduled?: ScheduledOfPiece;
 }
 
 export interface PieceSummary {
@@ -888,6 +960,10 @@ export interface PackageElement {
   /** post only: the blocks of `file` (when `piece` was asked for), or why they cannot be read */
   blocks?: PostBlock[];
   postError?: string;
+  /** BL-137, post only: the owner wrote the current version (`version`) */
+  edited?: OwnerEdit | null;
+  /** BL-137, post only, with a final: a current version newer than the final, which does not replace it until approved */
+  newer?: { file: string; version: number } | null;
 }
 
 /** One file of the zip: where it comes from (always `final/<piece>/…`) and its (sanitized) name inside the zip. */

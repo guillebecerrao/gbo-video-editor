@@ -33,6 +33,7 @@ import {
   PIECE_RE,
   POST_LIMITS,
   assetReviewStem,
+  legacyVersionOf,
   classify,
   listShowcaseDirs,
   flatDirs,
@@ -43,6 +44,7 @@ import {
   pieceDirs,
   publicationDirs,
   ARTIFACTS,
+  readOwnerEdit,
   readReview,
   listComments,
   probeVideo,
@@ -575,6 +577,13 @@ export async function scanPiece(projectReal: string, dp: DiscoveredProject, meta
       el.variants = c.map((x) => variantIdOf(x.asset) ?? "a");
       el.chosen = chosen;
       el.chosenStem = chosenFile ? chosenFile.asset.stem : null;
+    }
+    if (key === "post" && c[0]) {
+      // BL-137: who wrote the current version, and whether it is newer than the final (which stays until another is approved)
+      el.edited = await readOwnerEdit(path.join(path.dirname(c[0].abs), "review", c[0].asset.stem));
+      const from = f ? (dp.manifest?.finals?.[piece] as Record<string, { from?: string } | undefined> | undefined)?.post?.from : null;
+      const finalVersion = from ? legacyVersionOf(path.posix.basename(from)) : null;
+      el.newer = finalVersion != null && c[0].asset.version! > finalVersion ? { file: c[0].rel, version: c[0].asset.version! } : null;
     }
     if (key === "post" && opts.blocks) {
       const src = f ?? c[0];

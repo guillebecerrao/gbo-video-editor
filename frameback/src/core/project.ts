@@ -165,6 +165,8 @@ export const FinalPointer = z.looseObject({
   at: IsoDateTime,
   /** subtitles copied next to the final, when the source had a `.srt` */
   srt: InsideRelPath.optional(),
+  /** BL-132: SHA-256 (hex) of the approved bytes; absent in finals approved before it */
+  sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
 });
 export type FinalPointer = z.infer<typeof FinalPointer>;
 

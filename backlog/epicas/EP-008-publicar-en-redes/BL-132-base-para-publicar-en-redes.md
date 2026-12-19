@@ -5,7 +5,7 @@ tipo: historia
 via: apuesta
 acepta: "Guillermo"
 padre: EP-008
-estado: en-curso
+estado: en-validacion
 creado: 2026-12-19
 actualizado: 2026-12-19
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -24,6 +24,8 @@ resultado: {senal: "ninguna: base de BL-133 y BL-134", revisar: null, observado:
 historial:
   - {estado: aprobado, fecha: 2026-12-19T17:54}
   - {estado: en-curso, fecha: 2026-12-19T17:54}
+  - {estado: en-revision, fecha: 2026-12-19T18:32}
+  - {estado: en-validacion, fecha: 2026-12-19T18:32, por: "orquestador: verificado aparte (2 vueltas) e integrado; sin interfaz, se valida con BL-134"}
 ---
 
 ## Problema / intención
@@ -53,7 +55,7 @@ Adaptador de Zernio, interfaz web, cualquier conexión real.
 - Si se pierde la respuesta y el proveedor no permite buscar la publicación, ¿se ofrece «ya lo revisé, no salió»? Hoy queda en «comprobando».
 - ¿Se puede volver a publicar el mismo archivo en la misma cuenta, con una confirmación extra? Hoy no.
 - Al reabrir una final con algo programado, ¿basta con avisar o se ofrece cancelarlo? Hoy no se cancela.
-- Un proceso local, incluido un agente, cuenta como dueño y podría publicar si hay una conexión. Choca con «publica una persona»: resolver antes de BL-133.
+- Un proceso local, incluido un agente, cuenta como dueño y podría publicar si hay una conexión. Resuelto 2026-12-19: límite aceptado; basta un OK en la interfaz.
 
 ## Registro
 
@@ -62,3 +64,4 @@ Adaptador de Zernio, interfaz web, cualquier conexión real.
 - 2026-12-19 — retrabajo 1: verificación independiente: bloqueado. 4 altas (conexión recreada con otra clave, reintento que marca como fallidas redes dudosas, emisor reconocido solo por PID, final reabierta con marca ilegible o ausente), 3 medias y 3 bajas. Resistieron roles, CSRF, SIGKILL y peticiones concurrentes
 - 2026-12-19 — be7d650 corrige los 10 hallazgos (informe del trabajador: 1902 tests pasados, 0 fallos). En segunda verificación independiente.
 - 2026-12-19 — Guillermo acepta las cuatro recomendaciones de las preguntas abiertas: confirmación que un agente no pueda dar al publicar desde el Mac (por ejemplo Touch ID; falta diseñarla, también cómo proteger la clave), salida manual de «comprobando», volver a publicar con confirmación extra, y avisar y ofrecer cancelar lo programado al reabrir.
+- 2026-12-19 — corrige la línea anterior: Guillermo no quiere una confirmación especial; basta un OK en la interfaz. Las otras tres recomendaciones quedan aceptadas.

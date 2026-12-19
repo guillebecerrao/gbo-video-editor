@@ -71,6 +71,11 @@ const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
   // publishing package of a piece (EP-004 P5): status per element and the zip of its finals
   [["GET"], /^\/api\/project\/package\/?$/, "publish.package"],
   [["GET"], /^\/media\/project\/package\/?$/, "publish.package"],
+  // publish to social networks (EP-008, BL-132): connections, accounts, records and every action; never a reviewer
+  [["GET"], /^\/api\/publish(\/accounts)?\/?$/, "publish.social"],
+  [["GET", "POST"], /^\/api\/project\/publish\/?$/, "publish.social"],
+  [["PUT"], /^\/api\/project\/publish\/settings\/?$/, "publish.social"],
+  [["POST"], /^\/api\/project\/publish\/(validate|refresh|cancel|retry|close)\/?$/, "publish.social"],
   // adopt the template (N10/N11): plan for owner and local, apply/undo local only
   [["POST"], /^\/api\/project\/adopt\/plan\/?$/, "adopt.plan"],
   [["POST"], /^\/api\/project\/adopt\/apply\/?$/, "adopt.apply"],
@@ -87,6 +92,8 @@ const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
   // late or changed sidecars of a review (BL-119): see them and load them (re-freeze + re-anchor), owner and local only
   [["GET"], new RegExp(`^/api/reviews/${SEG}/sidecars/?$`), "review.sidecars"],
   [["POST"], new RegExp(`^/api/reviews/${SEG}/sidecars/reload/?$`), "review.sidecars"],
+  // BL-137: edit the post text (creates its next version); owner and local only
+  [["GET", "POST"], new RegExp(`^/api/reviews/${SEG}/post-text/?$`), "post.edit"],
   // BL-123: the owner's first open of a review (seenAt); owner and local only, never a reviewer
   [["POST"], new RegExp(`^/api/reviews/${SEG}/seen/?$`), "review.open"],
   // BL-126: stretches of a long video used by other pieces; it names other pieces, so never a reviewer

@@ -13,7 +13,7 @@ tamano: S          # XS | S | M | L
 riesgo: medio          # bajo | medio | alto
 puntaje: null
 toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
-depende_de: []
+depende_de: [BL-133]
 asignacion: {carril: null, agente: null, worktree: null, rama: null}
 lote: null
 trazabilidad: {objetivo: null, origen: "EP-008, aprobado por Guillermo, 2026-12-19", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)

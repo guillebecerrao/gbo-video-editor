@@ -30,10 +30,10 @@ export function videoPointer(dp: DiscoveredProject, piece: string): FinalPointer
 const isPlainFile = async (abs: string) => !!(await fsp.lstat(abs).catch(() => null))?.isFile();
 
 /** Where the approved version is now: the pointer's `from`, or the same name in another folder of the piece (archived). */
-async function currentSource(projectAbs: string, dp: DiscoveredProject, piece: string, from: string): Promise<string> {
+export async function currentSource(projectAbs: string, dp: DiscoveredProject, piece: string, from: string, artifact = "video"): Promise<string> {
   if (!checkRelPath(from).ok || (await isPlainFile(path.join(projectAbs, ...from.split("/"))))) return from;
   const name = path.posix.basename(from);
-  for (const dir of pieceSearchDirs(dp.layout, piece, "video")) {
+  for (const dir of pieceSearchDirs(dp.layout, piece, artifact)) {
     const rel = `${dir}/${name}`;
     if (await isPlainFile(path.join(projectAbs, ...rel.split("/")))) return rel;
   }

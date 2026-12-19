@@ -36,7 +36,7 @@
  */
 import { constants as FS, promises as fsp } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import path from "node:path";
 import express, { type Express, type Request, type Response } from "express";
 import { z } from "zod";
@@ -65,6 +65,7 @@ import {
   type DiscoveredProject,
   type FinalPointer,
   type FinalReopenResponse,
+  type ScheduledOfPiece,
   type FinalState,
 } from "../core/index.js";
 import { newestVersion, readFinalState, reviewDirOf } from "./final-state.js";
@@ -103,7 +104,7 @@ export interface FinalOptions {
   };
 }
 
-const NO_LINK = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EXDEV", "EMLINK"]);
+export const NO_LINK = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EXDEV", "EMLINK"]);
 const errno = (e: unknown) => (e as NodeJS.ErrnoException)?.code ?? "";
 
 async function statfsFree(dir: string): Promise<number> {
@@ -111,7 +112,7 @@ async function statfsFree(dir: string): Promise<number> {
   return Number(st.bavail) * Number(st.bsize);
 }
 
-async function fsyncDir(dir: string): Promise<void> {
+export async function fsyncDir(dir: string): Promise<void> {
   let fh: FileHandle | undefined;
   try {
     fh = await fsp.open(dir, FS.O_RDONLY);
@@ -123,7 +124,7 @@ async function fsyncDir(dir: string): Promise<void> {
   }
 }
 
-async function lstatOrNull(p: string) {
+export async function lstatOrNull(p: string) {
   try {
     return await fsp.lstat(p);
   } catch (e) {
@@ -133,7 +134,7 @@ async function lstatOrNull(p: string) {
 }
 
 /** `rel` (inside the project) as a plain directory: no symlink on any segment. Creates missing segments if asked. */
-async function plainDir(projectReal: string, rel: string, create: boolean): Promise<string | null> {
+export async function plainDir(projectReal: string, rel: string, create: boolean): Promise<string | null> {
   let cur = projectReal;
   for (const seg of rel.split("/")) {
     cur = path.join(cur, seg);
@@ -293,8 +294,8 @@ async function makePlan(projectAbs: string, dp: DiscoveredProject, file: string)
 
 // ----------------------------------------------------------------- commit ----
 
-/** Copies `src` into a new hidden temp file in `dir` (O_EXCL|O_NOFOLLOW), fsynced. Returns its path and inode. */
-async function copyToTemp(src: string, dir: string, name: string, expect: { ino: number; size: number } | null, fault?: () => Promise<void> | void): Promise<string> {
+/** Copies `src` into a new hidden temp file in `dir` (O_EXCL|O_NOFOLLOW), fsynced. Returns its path and the SHA-256 of the bytes copied. */
+async function copyToTemp(src: string, dir: string, name: string, expect: { ino: number; size: number } | null, fault?: () => Promise<void> | void): Promise<{ tmp: string; sha256: string }> {
   const tmp = path.join(dir, `.${name}.${randomBytes(8).toString("hex")}.tmp`);
   const input = await fsp.open(src, FS.O_RDONLY | FS.O_NOFOLLOW | FS.O_NONBLOCK);
   let out: FileHandle | undefined;
@@ -303,10 +304,12 @@ async function copyToTemp(src: string, dir: string, name: string, expect: { ino:
     if (!st.isFile() || (expect && (st.ino !== expect.ino || st.size !== expect.size))) throw new FinalError(409, "conflict", "the file changed while approving; try again");
     out = await fsp.open(tmp, FS.O_WRONLY | FS.O_CREAT | FS.O_EXCL | FS.O_NOFOLLOW, 0o644);
     const buf = Buffer.allocUnsafe(1024 * 1024);
+    const hash = createHash("sha256");
     let pos = 0;
     for (;;) {
       const { bytesRead } = await input.read(buf, 0, buf.length, pos);
       if (bytesRead === 0) break;
+      hash.update(buf.subarray(0, bytesRead));
       let off = 0;
       while (off < bytesRead) off += (await out.write(buf, off, bytesRead - off, pos + off)).bytesWritten;
       pos += bytesRead;
@@ -316,7 +319,7 @@ async function copyToTemp(src: string, dir: string, name: string, expect: { ino:
     await out.sync();
     await out.close();
     out = undefined;
-    return tmp;
+    return { tmp, sha256: hash.digest("hex") };
   } catch (e) {
     await out?.close().catch(() => undefined);
     await fsp.unlink(tmp).catch(() => undefined);
@@ -340,7 +343,7 @@ async function linkNoReplace(tmp: string, target: string, linkFn: (a: string, b:
   await fsp.rename(tmp, target);
 }
 
-async function writeFileSynced(file: string, data: string): Promise<void> {
+export async function writeFileSynced(file: string, data: string): Promise<void> {
   const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${randomBytes(6).toString("hex")}.tmp`);
   const fh = await fsp.open(tmp, FS.O_WRONLY | FS.O_CREAT | FS.O_EXCL | FS.O_NOFOLLOW, 0o644);
   try {
@@ -361,7 +364,7 @@ async function writeFileSynced(file: string, data: string): Promise<void> {
 }
 
 /** Reads the manifest under the lock (fresh, not the index's copy). Regular file only. */
-async function readManifestRaw(file: string): Promise<{ text: string; raw: Record<string, unknown> }> {
+export async function readManifestRaw(file: string): Promise<{ text: string; raw: Record<string, unknown> }> {
   const st = await lstatOrNull(file);
   if (!st || st.isSymbolicLink() || !st.isFile()) throw new FinalError(409, "template_required", "Adopt the template first: the project manifest is missing");
   if (st.size > MAX_MANIFEST_BYTES) throw new FinalError(409, "invalid_manifest", "the project manifest is too large");
@@ -470,9 +473,9 @@ export async function approveFinal(projectAbs: string, dp: DiscoveredProject, in
   const temps: string[] = [];
   try {
     // copy outside the lock (temps are private, hidden names): the lock is held only for the commit
-    const mainTmp = await copyToTemp(plan0.srcAbs, finalDir, path.basename(plan0.toRel), plan0.srcStat, () => opts.faults?.copy?.("main"));
+    const { tmp: mainTmp, sha256 } = await copyToTemp(plan0.srcAbs, finalDir, path.basename(plan0.toRel), plan0.srcStat, () => opts.faults?.copy?.("main"));
     temps.push(mainTmp);
-    const srtTmp = plan0.srtSrcAbs ? await copyToTemp(plan0.srtSrcAbs, finalDir, path.basename(plan0.srtRel!), null, () => opts.faults?.copy?.("srt")) : null;
+    const srtTmp = plan0.srtSrcAbs ? (await copyToTemp(plan0.srtSrcAbs, finalDir, path.basename(plan0.srtRel!), null, () => opts.faults?.copy?.("srt"))).tmp : null;
     if (srtTmp) temps.push(srtTmp);
 
     return await serialize(projectReal, () =>
@@ -528,7 +531,7 @@ export async function approveFinal(projectAbs: string, dp: DiscoveredProject, in
           if (prevDirAbs) await fsyncDir(prevDirAbs);
 
           // 3. the manifest pointer (unknown keys kept)
-          const pointer: FinalPointer = { file: plan.toRel, from: plan.fromRel, at: at.toISOString(), ...(plan.srtRel ? { srt: plan.srtRel } : {}) };
+          const pointer: FinalPointer = { file: plan.toRel, from: plan.fromRel, at: at.toISOString(), ...(plan.srtRel ? { srt: plan.srtRel } : {}), sha256 };
           const raw = manifest.raw;
           const finals = { ...((raw.finals as Record<string, Record<string, unknown>> | undefined) ?? {}) };
           finals[plan.piece] = { ...(finals[plan.piece] ?? {}), [plan.artifact]: pointer };
@@ -674,6 +677,8 @@ export interface FinalRoutesOptions extends FinalOptions {
   afterApprove?: (info: { abs: string; dp: DiscoveredProject; piece: string; artifact: string; from: string }) => Promise<void>;
   /** BL-127: the review of this video (absolute) is `reviewing` again (a cover change queued meanwhile is applied, BL-105) */
   afterReopen?: (videoAbs: string) => Promise<void>;
+  /** BL-138: what the piece has scheduled on social networks, told when its final is reopened. Never throws */
+  scheduledOf?: (project: { abs: string; dp: DiscoveredProject }, piece: string) => Promise<ScheduledOfPiece>;
 }
 
 const Body = z.object({
@@ -733,7 +738,7 @@ export function mountFinalRoutes(app: Express, opts: FinalRoutesOptions): void {
         if (!found) return;
         const out = await (action === "reopen" ? reopenFinal : keepFinal)(found.abs, found.dp, { file: body.data.file, principal });
         if (out.changed) await opts.afterReopen?.(path.join(found.abs, ...out.final.source.split("/"))).catch(() => undefined);
-        res.json(out);
+        res.json(action === "reopen" && opts.scheduledOf ? { ...out, scheduled: await opts.scheduledOf(found, out.piece) } : out);
       })().catch((e) => fail(e, res, next));
     });
   }

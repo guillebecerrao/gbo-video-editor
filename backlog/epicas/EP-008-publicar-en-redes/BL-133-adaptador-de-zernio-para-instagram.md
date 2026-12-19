@@ -5,7 +5,7 @@ tipo: historia
 via: apuesta
 acepta: "Guillermo"
 padre: EP-008
-estado: aprobado
+estado: en-curso
 creado: 2026-12-19
 actualizado: 2026-12-19
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -13,8 +13,8 @@ tamano: M          # XS | S | M | L
 riesgo: alto          # bajo | medio | alto
 puntaje: null
 toca: ["frameback/src", "frameback/docs"]              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
-depende_de: [BL-131, BL-132]
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+depende_de: [BL-132, BL-138]
+asignacion: {carril: null, agente: "general-purpose", worktree: "../frameback-bl132", rama: "bl-133-zernio"}
 lote: null
 trazabilidad: {objetivo: null, origen: "EP-008, aprobado por Guillermo, 2026-12-19", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -23,6 +23,7 @@ release: null
 resultado: {senal: "una final publicada desde Frameback en las tres redes", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: aprobado, fecha: 2026-12-19T17:54}
+  - {estado: en-curso, fecha: 2026-12-19T19:49}
 ---
 
 ## Problema / intención
@@ -48,3 +49,4 @@ X, LinkedIn, otros proveedores.
 ## Registro
 
 - 2026-12-19 — creado (EP-008, aprobado por Guillermo, 2026-12-19).
+- 2026-12-19 — orquestador: se construye primero contra la documentación oficial y un servidor de prueba, con `connect zernio` habilitado. Así existe el comando para guardar la clave, y BL-131 (cuenta real) confirma los campos con el adaptador ya hecho.

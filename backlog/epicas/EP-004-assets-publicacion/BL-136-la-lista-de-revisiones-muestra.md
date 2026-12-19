@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Guillermo"
 padre: EP-004
-estado: en-curso
+estado: en-revision
 creado: 2026-12-19
 actualizado: 2026-12-19
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,7 @@ historial:
   - {estado: propuesto, fecha: 2026-12-19T18:25}
   - {estado: aprobado, fecha: 2026-12-19T18:29, por: "Guillermo, 2026-12-19"}
   - {estado: en-curso, fecha: 2026-12-19T18:29}
+  - {estado: en-revision, fecha: 2026-12-19T19:00}
 ---
 
 ## Problema / intención
@@ -68,3 +69,5 @@ Pedir covers para varias piezas a la vez desde la lista. Cambios en el contrato 
 - 2026-12-19 — creado (pedido de Guillermo, 2026-12-19, con una lista de 25 piezas).
 - 2026-12-19 — revisado en el código: cada pedido ya guarda pieza, artefacto y estado (`pedidos/<id>.status.json`, PROTOCOL §11.2), y Publish ya conoce el cover y los textos de cada pieza. Falta llevarlo a la lista. Depende de que el agente escriba «tomado» y «listo» en cada pedido. Lo ya visto se guarda hoy por navegador; hay que pasarlo al servidor, como en BL-123.
 - 2026-12-19 — Guillermo aprueba y pide distinguir «hay covers» de «hay uno elegido», el cambio de cover ya elegido y el trabajo pedido por comentario sobre el elegido.
+- 2026-12-19 — construido (caf1007). Capturas miradas: estados claros, pero la fila es más alta que antes; no se instala sin BL-139. Los tests que fallaron lo hicieron por tiempo con la máquina muy cargada; se repite la suite al integrar. Al integrar hay choques simples en CHANGELOG.md y core/index.ts.
+- 2026-12-19 — orquestador: elegir un cover sigue contando como «needs you» hasta Process review (es un paso real del dueño). «Keep v01» solo lo registra Frameback: el agente no pone covers por su cuenta.
