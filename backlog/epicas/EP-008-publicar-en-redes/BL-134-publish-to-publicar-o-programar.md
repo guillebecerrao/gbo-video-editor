@@ -38,6 +38,10 @@ La pantalla, en escritorio y teléfono. Diseño: EP-008 (EPICA.md).
 - [ ] El resumen muestra video, conexión, cuentas y hora, y avisa que el video queda en una URL pública y que puede no poder borrarse.
 - [ ] Estado por red con enlace o motivo, y reintento solo de la red que falló.
 - [ ] La pieza muestra qué versión está publicada y dónde, también tras reabrir la final.
+- [ ] El texto de cada red se puede ajustar ahí mismo antes de confirmar. Se registra exactamente lo enviado y se ofrece guardarlo también en los textos de la pieza (BL-137).
+- [ ] Si la fecha programada ya pasó al reintentar, se pide ahora o una fecha nueva.
+- [ ] «Ya lo revisé, no salió» cuando no se pudo confirmar el resultado; volver a publicar el mismo archivo pide una confirmación extra.
+- [ ] Reabrir una final con algo programado avisa y ofrece cancelarlo.
 - [ ] Funciona en el ancho de un teléfono.
 
 ## Fuera de alcance

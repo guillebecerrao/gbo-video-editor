@@ -60,3 +60,5 @@ Adaptador de Zernio, interfaz web, cualquier conexión real.
 - 2026-12-19 — creado (EP-008, aprobado por Guillermo, 2026-12-19).
 - 2026-12-19 — construido en la rama (db42091, 7108dc9). El trabajador informa 1884 tests pasados y 0 fallos. En verificación independiente.
 - 2026-12-19 — retrabajo 1: verificación independiente: bloqueado. 4 altas (conexión recreada con otra clave, reintento que marca como fallidas redes dudosas, emisor reconocido solo por PID, final reabierta con marca ilegible o ausente), 3 medias y 3 bajas. Resistieron roles, CSRF, SIGKILL y peticiones concurrentes
+- 2026-12-19 — be7d650 corrige los 10 hallazgos (informe del trabajador: 1902 tests pasados, 0 fallos). En segunda verificación independiente.
+- 2026-12-19 — Guillermo acepta las cuatro recomendaciones de las preguntas abiertas: confirmación que un agente no pueda dar al publicar desde el Mac (por ejemplo Touch ID; falta diseñarla, también cómo proteger la clave), salida manual de «comprobando», volver a publicar con confirmación extra, y avisar y ofrecer cancelar lo programado al reabrir.
