@@ -81,34 +81,29 @@ export function summarize(list: AgentRequestView[]): string {
 /** When a request reached its current state: the status file's mtime (server clock), else the agent's `at`. */
 export const changedAt = (r: AgentRequestView): string | null => r.stateChangedAt ?? r.stateAt ?? null;
 
-/** Without a marker on this device, a `done` older than this is not news. */
+/** Without a marker, a `done` older than this is not news. */
 export const FRESH_MS = 3 * 24 * 3600_000;
 
 const SEEN_KEY = (project: string) => `frameback:requests-seen:${project}`;
 
 /**
- * The per-device "last seen" marker of a project's requests: the newest `done` time the user has seen (a server time,
- * so it compares with `changedAt` without clock skew). Kept in localStorage only; null when absent or unavailable.
+ * Before BL-136 the "last seen" marker of a project's requests lived in each browser. Takes the one this browser still
+ * has (and forgets it), to hand it to the server once; null when there is none.
  */
-export function readSeen(project: string, store: Pick<Storage, "getItem"> | null = safeStorage()): string | null {
+export function takeLegacySeen(project: string, store: Pick<Storage, "getItem" | "removeItem"> | null = safeStorage()): string | null {
   try {
     const v = store?.getItem(SEEN_KEY(project)) ?? null;
+    if (v !== null) store?.removeItem(SEEN_KEY(project));
     return v && Number.isFinite(Date.parse(v)) ? v : null;
   } catch {
     return null;
   }
 }
 
-/** Moves the marker forward to `iso` (never back). */
-export function writeSeen(project: string, iso: string | null, store: Pick<Storage, "getItem" | "setItem"> | null = safeStorage()): void {
-  if (!iso || !Number.isFinite(Date.parse(iso))) return;
-  const cur = readSeen(project, store);
-  if (cur && Date.parse(cur) >= Date.parse(iso)) return;
-  try {
-    store?.setItem(SEEN_KEY(project), iso);
-  } catch {
-    /* private mode or full: the notice simply shows again */
-  }
+/** The later of two markers. */
+export function laterIso(a: string | null | undefined, b: string | null | undefined): string | null {
+  if (!a || !b) return a ?? b ?? null;
+  return Date.parse(a) >= Date.parse(b) ? a : b;
 }
 
 function safeStorage(): Storage | null {
@@ -119,14 +114,14 @@ function safeStorage(): Storage | null {
   }
 }
 
-/** A `done` at `at` is news on this device: after the marker; without one, only when recent. */
+/** A `done` at `at` is news: after the marker; without one, only when recent. */
 export function isNews(at: string | null, seen: string | null, now: number = Date.now()): boolean {
   const t = at ? Date.parse(at) : NaN;
   if (!Number.isFinite(t)) return false;
   return seen ? t > Date.parse(seen) : now - t < FRESH_MS;
 }
 
-/** The `done` requests this device has not seen, newest first. */
+/** The `done` requests the owner has not seen, newest first. */
 export function unseenDone(list: AgentRequestView[], seen: string | null, now: number = Date.now()): AgentRequestView[] {
   return list
     .filter((r) => r.state === "done" && isNews(changedAt(r), seen, now))

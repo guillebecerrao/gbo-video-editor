@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ReviewableVideo } from "@core/api";
-import { NOT_TAKEN_FLAG_MS, STATUS_TEXT, formatAge, groupByPiece, isFinalRow, isSuperseded, isUnseen, needsYou, notTaken, pieceView, showGroupHeadings, versionStatus } from "./reviewList";
+import { NOT_TAKEN_FLAG_MS, STATUS_TEXT, formatAge, groupByPiece, isFinalRow, isSuperseded, isUnseen, needsYou, notTaken, pieceView, versionStatus } from "./reviewList";
 
 const row = (file: string, piece: string | null): ReviewableVideo => ({
   file,
@@ -29,12 +29,10 @@ describe("groupByPiece (BL-090)", () => {
     const g = groupByPiece(rows, ["yt", "reel-1-hook"]);
     expect(g.map((x) => x.piece)).toEqual(["yt", "reel-1-hook", "reel-2-consejo", null]);
     expect(g[1].rows.map((r) => r.file)).toEqual(["entregas/reel-1-hook/a_b_reel-1-hook_v02.mp4", "entregas/reel-1-hook/anteriores/a_b_reel-1-hook_v01.mp4"]);
-    expect(showGroupHeadings(g)).toBe(true);
   });
-  it("a legacy project without pieces is one group without heading", () => {
+  it("a legacy project without pieces is one group", () => {
     const g = groupByPiece([row("edit/reel_v3.mp4", null), row("reel_v1.mp4", null)]);
     expect(g).toHaveLength(1);
-    expect(showGroupHeadings(g)).toBe(false);
     expect(groupByPiece([])).toEqual([]);
   });
 });

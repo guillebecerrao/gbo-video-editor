@@ -33,6 +33,8 @@ import {
   readEvents,
   readAttendance,
   tallyComments,
+  isAssetNotice,
+  reviewExists,
   type ReviewTally,
   EVENTS_FILE,
   REVIEW_DIR_NAME,
@@ -61,7 +63,10 @@ import { can } from "./capabilities.js";
 import type { Principal } from "./capabilities.js";
 import type { Registry, RegistryEntry } from "./registry.js";
 import { isTrustedLocal } from "./share.js";
-import { summarizeRequests } from "./requests.js";
+import { assetRequests, summarizeRequests } from "./requests.js";
+import { assetStatusesOf, type StatusReview } from "./asset-status.js";
+import { readPendingState } from "./cover-state.js";
+import { readOwnerSeen } from "./owner-seen.js";
 import { readSeenAt, seenSig } from "./seen.js";
 import { readFinalState } from "./final-state.js";
 
@@ -286,6 +291,8 @@ interface ReviewFacts {
   state: ReviewInfoState;
   round: number;
   approvedFinal: boolean;
+  /** BL-136: what the cover / text status needs (live comments of an asset review; cover changes of a video's) */
+  status: StatusReview;
   /** base name of the video the review points at (`review.json` → video.file) */
   videoName: string;
 }
@@ -293,7 +300,7 @@ type ReviewInfoState = ProjectReviewInfo["state"];
 
 /** Comment counts per review, reused while `events.ndjson` keeps its mtime and size. */
 class ReviewFactsCache {
-  private readonly map = new Map<string, { sig: string; facts: ReviewFacts | null }>();
+  private readonly map = new Map<string, { sig: string; facts: ReviewFacts }>();
 
   async get(reviewDir: string): Promise<ReviewFacts | null> {
     let sig = "none";
@@ -315,16 +322,25 @@ class ReviewFactsCache {
         round: review.round,
         approvedFinal: !!review.approvedFinal,
         videoName: path.posix.basename(review.video.file.split("\\").join("/")),
-        total: comments.length,
+        total: comments.filter((c) => !isAssetNotice(c)).length,
         open: tally.open,
         tally,
         seenAt,
         firstHumanAt: events.find((e) => e.actor === "human")?.at ?? null,
+        status: {
+          id: review.id,
+          choice: (review.subject?.kind === "image-set" && review.choice) || null,
+          seenAt,
+          size: review.video,
+          comments: comments.filter((c) => (review.subject && review.subject.kind !== "video") || c.request?.kind === "cover"),
+        },
       };
     } catch {
       facts = null;
     }
-    this.map.set(reviewDir, { sig, facts });
+    // what could not be read is tried again: repairing the file changes no event
+    if (facts) this.map.set(reviewDir, { sig, facts });
+    else this.map.delete(reviewDir);
     return facts;
   }
 }
@@ -542,7 +558,7 @@ async function listReviewables(
         ? {
             state: info.state,
             round: info.round,
-            counts: { total: info.total, open: info.open, resolved: info.tally.resolved, toVerify: info.tally.toVerify, toAnswer: info.tally.toAnswer, toProcess: info.tally.toProcess },
+            counts: { total: info.total, open: info.open, resolved: info.tally.resolved, toVerify: info.tally.toVerify, toAnswer: info.tally.toAnswer, toProcess: info.tally.toProcess, needsSince: info.tally.needsSince },
             approvedFinal: info.approvedFinal,
             seenAt: info.seenAt,
             firstHumanAt: info.firstHumanAt,
@@ -693,6 +709,33 @@ async function detail(
       declared: meta.declared,
       artifacts,
     };
+  });
+
+  // BL-136: where the cover and the post text of each piece stand
+  const real = await fsp.realpath(projectAbs).catch(() => projectAbs);
+  const [requests, seen, queue] = await Promise.all([assetRequests(real, dp), readOwnerSeen(real), readPendingState(real)]);
+  const fileByRel = new Map(scan.files.map((f) => [f.rel, f]));
+  const dirsByStem = new Map<string, string[]>();
+  for (const d of scan.reviewDirs) dirsByStem.set(d.stem, [...(dirsByStem.get(d.stem) ?? []), d.stemDir]);
+  const absOfDir = new Map(scan.reviewDirs.map((d) => [d.stemDir, d.abs]));
+  await pool(pieces, 8, async (p) => {
+    const arts = buckets.get(p.id);
+    p.assets = await assetStatusesOf({
+      piece: p,
+      projectAbs: real,
+      files: (k) => arts?.get(k) ?? { current: [], previous: [], final: null },
+      finalFile: (k, rel) => fileByRel.get(rel) ?? finalsByKey.get(`${p.id}/${k}`)?.entry ?? null,
+      review: async (file, stem) => {
+        const beside = `${path.posix.dirname(file)}/${REVIEW_DIR_NAME}/${stem}`;
+        const abs = absOfDir.get(absOfDir.has(beside) ? beside : dirsByStem.get(stem)?.[0] ?? "");
+        if (!abs) return null;
+        return (await facts.get(abs))?.status ?? ((await reviewExists(abs)) ? "unreadable" : null);
+      },
+      rid: (file) => registry.byVideo(path.join(projectAbs, ...file.split("/")))?.rid ?? null,
+      requests,
+      seen,
+      queue,
+    });
   });
 
   const reviewables = await listReviewables(projectAbs, dp, scan, registry, facts);

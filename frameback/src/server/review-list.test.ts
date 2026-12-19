@@ -101,7 +101,7 @@ afterEach(async () => {
 describe("BL-123 · tallies from the existing comment states", () => {
   it("counts total, resolved, to verify, to answer and to process", async () => {
     const d = await detail(await local());
-    expect(row(d, REEL2).review!.counts).toEqual({ total: 4, open: 3, resolved: 1, toVerify: 1, toAnswer: 1, toProcess: 1 });
+    expect(row(d, REEL2).review!.counts).toEqual({ total: 4, open: 3, resolved: 1, toVerify: 1, toAnswer: 1, toProcess: 1, needsSince: expect.any(String) });
     // a submitted review has nothing left to press Process for
     expect(row(d, YT).review!.counts).toMatchObject({ total: 1, open: 1, toProcess: 0 });
   });

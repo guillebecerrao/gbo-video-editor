@@ -28,6 +28,7 @@ import {
   finalCount,
   isReopened,
   packageZipUrl,
+  chosenAfterText,
   statusGlyph,
   statusLong,
   statusText,
@@ -341,6 +342,12 @@ function ElementCard({ projectPath, pkg, layout, el, env, template, asks, onAppr
         </div>
       ) : (
         <p className="muted pp-none">{el.key === "subtitles" ? "No .srt next to the video yet." : "The agent has not produced this yet."}</p>
+      )}
+      {el.chosenAfter && (
+        <div className="pp-newer" role="status">
+          <span><strong>{chosenAfterText(el.chosenAfter)}, not final yet.</strong> The one below is the final.</span>
+          {template === "v1" && el.chosenAfter.file && <button type="button" className="btn" onClick={() => onApprove(el.chosenAfter!.file!)}>Approve {el.chosenAfter.variant.toUpperCase()} as final</button>}
+        </div>
       )}
       {el.edited && !el.newer && <p className="small muted">{el.version != null ? versionLabel(el.version) : "The current version"} was edited by you.</p>}
       {el.newer && (

@@ -2,17 +2,18 @@
  * BL-112: where the agent requests (PROTOCOL §11) and their answers are seen. The project frame polls the list once
  * (`useRequests`, 20 s while visible) and shares it with:
  *   - `AgentRequestsBar`: a strip on every section (not inside an open review): what is open, a link to Requests and
- *     "Ask the agent"; when a request turned Done since this device last looked, it becomes the Done notice, with the
+ *     "Ask the agent"; when a request turned Done since the owner last looked, it becomes the Done notice, with the
  *     agent's note and a link to what was delivered.
  *   - `RequestsSection` (`/p/<project>/requests`): every request with its state chip, the agent's note and the delivery.
- * "Seen" is a per-device marker in localStorage (`readSeen` / `writeSeen`); nothing is written on the server.
+ * "Seen" is one marker per project kept by the server (BL-136), the same on every device of the owner.
  * Read only: no button here starts or runs anything. Owner / local only (`request.create`), as the routes it reads.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AgentRequestView, AgentRequestsResponse, PieceSummary } from "@core/api";
 import {
-  KIND_LABELS, STATE_LABELS, changedAt, deliveryOf, latestDone, readSeen, splitRequests, summarize, unseenDone, writeSeen, type Delivery,
+  KIND_LABELS, STATE_LABELS, changedAt, deliveryOf, laterIso, latestDone, splitRequests, summarize, takeLegacySeen, unseenDone, type Delivery,
 } from "../lib/agentRequests";
+import { api } from "../api/client";
 import { formatRoute, onLinkClick } from "../lib/routes";
 import { RequestSheet } from "./RequestSheet";
 
@@ -22,7 +23,7 @@ export interface ProjectRequests {
   data: AgentRequestsResponse | null;
   error: string | null;
   reload: () => Promise<void>;
-  /** the device's marker for this project (re-read after `markSeen`) */
+  /** what finished up to then was seen by the owner, on any device */
   seen: string | null;
   markSeen: (iso: string | null) => void;
   /** BL-114: a place shows these requests (the shared poll goes to 5 s while one is open); absent outside the frame */
@@ -31,18 +32,16 @@ export interface ProjectRequests {
   pieces?: PieceSummary[];
 }
 
-/** The marker of `project` in state, so the bar, the nav dot and the section agree after a "seen". */
-export function useSeen(project: string | null): { seen: string | null; markSeen: (iso: string | null) => void } {
-  const [seen, setSeen] = useState<string | null>(() => (project ? readSeen(project) : null));
-  useEffect(() => { setSeen(project ? readSeen(project) : null); }, [project]);
-  return {
-    seen,
-    markSeen: (iso) => {
-      if (!project) return;
-      writeSeen(project, iso);
-      setSeen(readSeen(project));
-    },
-  };
+/** The marker of `project`: the server's (it comes with the requests), moved on at once by `markSeen` here. */
+export function useSeen(project: string | null, fromServer: string | null | undefined): { seen: string | null; markSeen: (iso: string | null) => void } {
+  const [here, setHere] = useState<{ project: string; at: string } | null>(null);
+  const mark = useCallback((iso: string | null) => {
+    if (!project || !iso) return;
+    setHere((h) => ({ project, at: laterIso(h?.project === project ? h.at : null, iso)! }));
+    api.markProjectSeen({ path: project, requests: iso }).catch(() => {}); // not saved: the notice shows again later
+  }, [project]);
+  useEffect(() => { if (project) mark(takeLegacySeen(project)); }, [project, mark]);
+  return { seen: laterIso(fromServer, here?.project === project ? here?.at : null), markSeen: mark };
 }
 
 export const routesOf = (project: string) => ({
@@ -112,11 +111,12 @@ export function RequestsSection({ projectPath, reqs, pieces }: { projectPath: st
   const [asking, setAsking] = useState(false);
   const closeSheet = useCallback(() => setAsking(false), []); // BL-117: a stable onClose for the sheet's Modal
   // what was news when the section opened stays marked "New" while it is on screen; the marker moves on at once
-  const [opened] = useState(() => reqs.seen);
+  const opened = useRef<{ at: string | null } | null>(null);
+  if (!opened.current && reqs.data) opened.current = { at: reqs.seen };
   const list = reqs.data?.requests ?? [];
   const latest = latestDone(list);
   useEffect(() => { if (latest) reqs.markSeen(latest); }, [latest]); // eslint-disable-line react-hooks/exhaustive-deps
-  const news = useMemo(() => new Set(unseenDone(list, opened).map((r) => r.id)), [list, opened]);
+  const news = useMemo(() => new Set(unseenDone(list, opened.current?.at ?? null).map((r) => r.id)), [list]);
   const { open, finished } = splitRequests(list);
   const routes = routesOf(projectPath);
 

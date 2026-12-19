@@ -51,3 +51,5 @@ const ANIM_GLYPHS: Record<string, ReactElement> = {
   other: <path d="M6 1.6 7.3 4.7l3.2.3-2.4 2.1.8 3.2L6 8.7 3.1 10.3l.8-3.2L1.5 5l3.2-.3z" />,
 };
 export const AnimKindIcon = ({ kind }: { kind: string }) => <svg {...A}>{ANIM_GLYPHS[kind] ?? ANIM_GLYPHS.other}</svg>;
+
+export const SearchIcon = () => <svg {...base}><circle cx="7" cy="7" r="4.2" /><path d="m10.2 10.2 3.3 3.3" /></svg>;

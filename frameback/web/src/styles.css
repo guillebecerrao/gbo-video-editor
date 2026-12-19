@@ -1224,10 +1224,8 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .project-list a { display: flex; flex-direction: column; gap: 2px; min-height: 44px; justify-content: center; padding: 10px 14px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--bg-2); color: var(--text); text-decoration: none; }
 .project-list a:hover { background: var(--bg-3); border-color: var(--accent); }
 @media (max-width: 700px) { .page { padding: 16px max(16px, env(safe-area-inset-right)) 16px max(16px, env(safe-area-inset-left)); } }
-/* Review list (BL-086): the videos of the project that can be reviewed. Rows are buttons, >= 44px, never overflow. */
+/* Lists of reviews (the covers of a piece) and their chips; the Review list itself is in ReviewQueue.css. Rows are buttons, >= 44px, never overflow. */
 .review-list-hint { margin: -4px 0 14px; font-size: 13px; }
-.review-group + .review-group { margin-top: 18px; }
-.review-group-title { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--text-2); font-family: var(--mono, ui-monospace, monospace); }
 .review-row { width: 100%; display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 10px 14px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--bg-2); color: var(--text); font: inherit; text-align: left; cursor: pointer; box-sizing: border-box; }
 .review-row:hover:not(:disabled) { background: var(--bg-3); border-color: var(--accent); }
 .review-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -1244,37 +1242,13 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .review-chip--closed, .review-chip--off { color: var(--text-3); }
 .review-chip--open { color: #fff; background: var(--mark); border-color: var(--mark); }
 .review-chip--new { color: var(--text-2); border-style: dashed; }
-/* BL-123 / BL-122: one block per piece; the current version on top, earlier ones folded; seen, needs-you, final, agent. */
-.review-list-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -4px 0 16px; font-size: 13px; }
-.review-group { padding: 10px; margin: 0 -10px; border-radius: 12px; border: 1px solid transparent; }
-.review-group + .review-group { margin-top: 10px; }
-.review-group.is-flagged { border-color: var(--danger); background: rgba(255, 107, 107, 0.06); }
-.review-group-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 8px; }
-.review-group-head .review-group-title { margin: 0; }
-.review-group-note { font-size: 12px; }
-.review-group.is-done .review-row:not(.is-folded) { border-color: rgba(76, 195, 138, 0.55); }
 .review-chip--final { color: var(--ok); border-color: var(--ok); background: rgba(76, 195, 138, 0.12); }
 .review-chip--reopened { color: var(--warn); border-color: var(--warn); background: rgba(242, 184, 75, 0.1); }
-.review-chip--needs { color: #1a1205; background: var(--warn); border-color: var(--warn); }
-.review-chip--unseen { color: var(--accent-2); border-color: var(--accent); }
-.review-chip--waiting { color: var(--warn); border-color: var(--warn); }
-.review-chip--late { color: #fff; background: var(--danger); border-color: var(--danger); }
-.review-chip--missing, .review-chip--unreviewed { color: var(--text-3); }
-.review-counts { white-space: nowrap; font-size: 12px; }
-.review-row.is-unseen { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
-.review-row.is-unseen .review-row-name { font-weight: 700; }
-.review-row.is-folded { min-height: 44px; background: transparent; }
-.review-unseen-dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
 .review-rows { grid-template-columns: minmax(0, 1fr); } /* a long name never widens the column past the screen */
-.review-earlier { margin-top: 6px; }
-.review-earlier > summary { min-height: 36px; display: flex; align-items: center; gap: 4px; padding: 4px 6px; font-size: 12px; color: var(--text-2); cursor: pointer; list-style: revert; }
-.review-earlier > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
-.review-earlier > ul { margin-top: 6px; padding-left: 12px; border-left: 1px solid var(--line-2); }
-.review-agent { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.review-agent i { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); flex: none; }
-.review-agent--listening i { background: var(--ok); }
-.review-agent--unknown i { background: var(--warn); }
-.review-agent--none { color: var(--text-3); }
+@media (max-width: 520px) {
+  .review-row { flex-direction: column; align-items: stretch; gap: 6px; }
+  .review-row-tags { max-width: none; justify-content: flex-start; }
+}
 /* "← Reviews" back to the list (desktop top bar and phone) */
 .back-to-list { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 8px; border-radius: 8px; color: var(--text-2); text-decoration: none; font-size: 13px; white-space: nowrap; flex: none; }
 .back-to-list:hover { color: var(--text); background: var(--bg-3); }
@@ -1292,10 +1266,6 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .topbar .counts span { white-space: nowrap; }
 .state-final { color: var(--ok); border-color: rgba(76, 195, 138, 0.5); background: rgba(76, 195, 138, 0.1); }
 .state-reopened { color: var(--warn); border-color: rgba(242, 184, 75, 0.5); background: rgba(242, 184, 75, 0.1); }
-@media (max-width: 520px) {
-  .review-row { flex-direction: column; align-items: stretch; gap: 6px; }
-  .review-row-tags { max-width: none; justify-content: flex-start; }
-}
 /* -------------------------------------------------------------------- files ---- */
 /* EP-006 §7 (BL-048). Desktop: list + preview pane. Phone portrait: list, preview as a full-screen sheet.
    Phone landscape: preview with the media on the left and facts/actions on the right. Touch targets >= 44px. */

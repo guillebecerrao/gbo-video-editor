@@ -56,6 +56,9 @@ const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
   [["POST"], /^\/api\/project\/open-review\/?$/, "review.open"],
   [["GET"], /^\/api\/project\/files\/?$/, "files.read"],
   [["GET"], /^\/media\/project\/file\/?$/, "files.read"],
+  // BL-136: small pictures of covers for the Review list; what the owner saw or settled there (owner and local only)
+  [["GET"], /^\/media\/project\/thumb\/?$/, "files.read"],
+  [["POST"], /^\/api\/project\/seen\/?$/, "review.open"],
   // resumable upload to raw/ (N7); DELETE aborts the caller's own session (removes only its `.part`)
   [["POST"], /^\/api\/project\/uploads\/?$/, "upload.raw"],
   [["GET", "PUT", "DELETE"], new RegExp(`^/api/uploads/${SEG}/?$`), "upload.raw"],
