@@ -87,15 +87,15 @@ export type ProviderAccounts = z.infer<typeof ProviderAccounts>;
 export type PublishAccount = ProviderAccounts["accounts"][number];
 
 /**
- * - `sending`: being uploaded right now (only in answers, never on disk)
+ * - `sending`: being uploaded right now by the server that answers (never on disk)
  * - `checking`: the intent was saved and the answer is not known: it may or may not be published
  */
 export const TARGET_STATES = ["checking", "scheduled", "publishing", "published", "failed", "cancelled"] as const;
 export type TargetState = (typeof TARGET_STATES)[number];
 
 /**
- * `rejected` the provider or the network said no · `reconnect` the account must be connected again · `not_sent` nothing
- * arrived at the provider · `file_changed` the file was not the approved one while it was read
+ * All of them certain. `rejected` the provider or the network said no · `reconnect` the account must be connected again · `not_sent` nothing
+ * arrived at the provider · `file_changed` the file was not the approved one, and the adapter is certain it stopped in time
  */
 export const TARGET_ERRORS = ["rejected", "reconnect", "not_sent", "file_changed"] as const;
 const TargetError = z.object({ code: z.enum(TARGET_ERRORS), message: z.string().max(500) });
@@ -175,16 +175,21 @@ export const PublishRequest = PublishDraft.extend({
 }).strict();
 export type PublishRequest = z.infer<typeof PublishRequest>;
 
+/** Which connection it really is: the name may be reused with another key. Random, never derived from the key. */
+export const CONNECTION_ID = /^con-[0-9a-f]{24}$/;
+const ConnectionId = z.string().regex(CONNECTION_ID);
+
 /** `.frameback/publish.json` — what the project remembers. Never a key. */
 export const PublishSettings = z.object({
   connection: ConnectionName,
+  connectionId: ConnectionId,
   profile: Ref.nullable(),
   accounts: z.array(Ref).max(20),
 });
 export type PublishSettings = z.infer<typeof PublishSettings>;
 
 /** PUT /api/project/publish/settings. Another connection or profile than the saved one needs `confirmChange`. */
-export const PublishSettingsRequest = PublishSettings.extend({ path: PATH, confirmChange: z.boolean().optional() }).strict();
+export const PublishSettingsRequest = PublishSettings.omit({ connectionId: true }).extend({ path: PATH, confirmChange: z.boolean().optional() }).strict();
 
 const MediaRecord = z.object({ file: z.string().max(4096), sha256: Sha, size: z.number() });
 
@@ -198,6 +203,7 @@ export const Publication = z.object({
   by: z.enum(["local", "owner"]),
   piece: z.string(),
   connection: ConnectionName,
+  connectionId: ConnectionId,
   provider: z.string(),
   /** `from`: the approved version */
   video: MediaRecord.extend({ from: z.string(), approvedAt: z.string() }),
@@ -209,8 +215,8 @@ export const Publication = z.object({
   ref: Ref.nullable(),
   /** changes on every write */
   rev: z.number().int(),
-  /** the process sending it and since when: tells an upload in progress from one that was cut; null = nobody is */
-  sender: z.object({ pid: z.number().int(), at: z.string() }).nullable(),
+  /** the server process sending it (a random id per process) and since when; null = nobody is */
+  sender: z.object({ id: z.string(), at: z.string() }).nullable(),
   /** first time the provider answered that what is being checked is not there (or failed); believed the second time */
   missingSince: z.string().nullable(),
   /** this one sends again the failed network of another publication */
@@ -230,7 +236,7 @@ export type PublicationTarget = Publication["targets"][number];
 export interface PublicationView extends Omit<Publication, "targets" | "sender" | "idempotencyKey" | "requestId" | "rev" | "missingSince"> {
   targets: (Omit<PublicationTarget, "state"> & { state: TargetState | "sending"; canRetry: boolean })[];
   canCancel: boolean;
-  /** the connection is gone or has no adapter: what is in progress cannot be checked */
+  /** the connection is gone, was made again with another key, or has no adapter: what is in progress cannot be checked */
   connectionMissing: boolean;
   /** `checking` and the provider cannot be asked: look at the network itself */
   unverifiable: boolean;
@@ -241,7 +247,7 @@ export interface PublicationView extends Omit<Publication, "targets" | "sender" 
 /** GET /api/project/publish and POST …/refresh */
 export interface ProjectPublishResponse {
   path: string;
-  /** `available: false`: the connection it names is gone; the owner must choose */
+  /** `available: false`: that connection is gone or was made again; the owner must choose */
   settings: (PublishSettings & { available: boolean }) | null;
   /** newest first */
   publications: PublicationView[];
@@ -268,4 +274,4 @@ export type PublishErrorCode =
   | "no_final" | "final_reopened" | "final_changed" | "final_unverifiable"
   | "no_connection" | "confirm_change" | "provider_unavailable" | "provider_error" | "reconnect"
   | "problems" | "already_published" | "request_reused" | "unreadable_record"
-  | "not_supported" | "not_failed" | "not_scheduled";
+  | "choose_date" | "not_supported" | "not_failed" | "not_scheduled";

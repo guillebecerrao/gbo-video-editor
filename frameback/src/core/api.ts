@@ -94,7 +94,7 @@
  *  POST   /api/project/publish PublishRequest      -> 202 PublicationView        (200 for a repeated requestId)
  *  POST   /api/project/publish/refresh {path}      -> ProjectPublishResponse     (asks the provider about what is in progress)
  *  POST   /api/project/publish/cancel {path, id}   -> PublicationView
- *  POST   /api/project/publish/retry {path, id, account} -> PublicationView      (that network only)
+ *  POST   /api/project/publish/retry {path, id, account, when?} -> PublicationView (that network only; 409 choose_date when its date has passed)
  *  POST   /api/project/adopt/plan  {path}          -> AdoptPlan                  (N10; adopt.plan)
  *  POST   /api/project/adopt/apply AdoptApplyRequest -> AdoptApplyResponse       (N11; local only; 409 plan_stale|conflicts|busy|locked|unfinished)
  *  POST   /api/project/adopt/undo  AdoptUndoRequest  -> AdoptApplyResponse       (N11; local only; 409 stopped = first conflict)

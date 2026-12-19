@@ -53,9 +53,46 @@ describe("ConnectionStore", () => {
   it("from the environment: wins over the file, never written; a bad one says which, not its value", async () => {
     const store = new ConnectionStore(home, { FRAMEBACK_PUBLISH_CONNECTION_MY_BRAND: `fake:${KEY}` });
     await store.add({ name: "my-brand", provider: "fake", key: "saved-key-1" });
-    expect(await store.all()).toEqual([{ name: "my-brand", provider: "fake", key: KEY, source: "env" }]);
+    expect(await store.all()).toEqual([{ id: expect.stringMatching(/^con-[0-9a-f]{24}$/), name: "my-brand", provider: "fake", key: KEY, source: "env" }]);
     expect(await fs.readFile(file(), "utf8")).not.toContain(KEY);
     await expect(new ConnectionStore(home, { FRAMEBACK_PUBLISH_CONNECTION_X: KEY }).all()).rejects.toThrow(/^(?!.*canary).*CONNECTION_X/s);
+  });
+});
+
+describe("the identity of a connection", () => {
+  it("is random, kept while the key is, and new when it is made again or its key is replaced", async () => {
+    const store = new ConnectionStore(home, {});
+    const ids = new Set<string>();
+    const id = async () => (await store.get("brand"))!.id;
+    await store.add({ name: "brand", provider: "fake", key: KEY });
+    ids.add(await id());
+    expect(await id()).toBe([...ids][0]);
+    await store.add({ name: "brand", provider: "fake", key: KEY }, { replace: true });
+    ids.add(await id());
+    await store.remove("brand");
+    await store.add({ name: "brand", provider: "fake", key: KEY });
+    ids.add(await id());
+    expect(ids.size).toBe(3);
+  });
+
+  it("from the environment: the same key keeps it across restarts and servers, another key has another", async () => {
+    const id = async (key: string, provider = "fake") => (await new ConnectionStore(home, { FRAMEBACK_PUBLISH_CONNECTION_BRAND: `${provider}:${key}` }).get("brand"))!.id;
+    const [a, b] = await Promise.all([id(KEY), id(KEY)]);
+    expect(a).toBe(b);
+    const other = await id("another-key-0123");
+    expect(other).not.toBe(a);
+    expect(await id(KEY, "other")).not.toBe(a);
+    expect([await id(KEY), await id("another-key-0123")]).toEqual([a, other]);
+    const f = path.join(home, "publish-env.json");
+    // full of old ones, and ours the oldest: it is not the one that goes
+    const saved = JSON.parse(await fs.readFile(f, "utf8"));
+    const old = Array.from({ length: 250 }, (_, i) => ({ id: `con-${String(i).padStart(24, "0")}`, salt: "s", hash: String(i) }));
+    await fs.writeFile(f, JSON.stringify({ version: 1, ids: [...saved.ids, ...old] }));
+    const both = await new ConnectionStore(home, { FRAMEBACK_PUBLISH_CONNECTION_BRAND: `fake:${KEY}`, FRAMEBACK_PUBLISH_CONNECTION_NEW: "fake:new-key-01234" }).all();
+    expect(both.map((c) => c.id)).toEqual([a, expect.stringMatching(/^con-/)]);
+    expect(JSON.parse(await fs.readFile(f, "utf8")).ids).toHaveLength(200);
+    expect((await fs.stat(f)).mode & 0o777).toBe(0o600);
+    expect(await fs.readFile(f, "utf8")).not.toMatch(/canary|another-key/);
   });
 });
 
@@ -110,11 +147,20 @@ describe("frameback publish (CLI)", () => {
     for (const extra of [[KEY], ["--key", KEY], [`--key=${KEY}`]]) {
       const r = run(["connect", "fake", "--name", "brand", ...extra], { input: KEY, fake: true });
       expect(r.status).toBe(1);
-      expect(r.all).toMatch(/Never write the key/);
+      expect(r.all).toMatch(/Never write a key/);
       expect(r.all).not.toContain(KEY);
     }
     await expect(fs.stat(file())).rejects.toThrow();
   }, 90_000);
+
+  it("a key in the wrong place is never repeated", () => {
+    for (const args of [[KEY], [`--key=${KEY}`], ["--key", KEY], ["help", KEY], ["list", KEY], ["list", `--key=${KEY}`], ["disconnect", "brand", KEY], ["disconnect", `--key=${KEY}`], ["disconnect", KEY]]) {
+      const r = run(args);
+      expect(r.status, args.join(" ")).toBe(1);
+      if (args[0] !== "help") expect(r.all).toMatch(/^frameback: /);
+      expect(r.all).not.toContain(KEY);
+    }
+  }, 120_000);
 
   it("there is no command to publish", () => {
     const help = run(["--help"]).all;

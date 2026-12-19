@@ -46,7 +46,7 @@ import { serveCommand } from "./serve.js";
 import { installService, printStatus, systemEnv, uninstallService, validatePort } from "./service.js";
 import { formatDevices, pairCommand } from "./devices.js";
 import { DEFAULT_DEVICE_TTL_DAYS, DeviceStore, MAX_DEVICE_TTL_DAYS, parseDeviceTtlDays } from "../server/devices.js";
-import { connectCommand, disconnectCommand, listCommand } from "./publish.js";
+import { connectCommand, disconnectCommand, exactArgs, listCommand } from "./publish.js";
 import { ConnectionStore } from "../server/publish/connections.js";
 import { checkScriptFile, printFrozenScript } from "./script.js";
 import { MAX_SHARE_TTL_HOURS, parseShareTtl } from "../server/share.js";
@@ -289,29 +289,42 @@ devices
 
 const publish = program.command("publish").description("optional: the connections Frameback may publish approved finals with (publishing itself is done by you, in the app)");
 const publishDeps = () => ({ store: new ConnectionStore(), out });
+// anything unexpected reaches exactArgs, which refuses it without repeating it (commander would): it may be a key
+const quiet = (c: Command) => c.allowUnknownOption().allowExcessArguments();
 
-publish
-  .command("connect")
+quiet(publish).helpCommand(true).action(
+  action(async (_o: unknown, cmd: Command) => {
+    if (cmd.args.length) exactArgs(cmd.args, 0, "connect | list | disconnect");
+    cmd.help();
+  }),
+);
+
+quiet(publish.command("connect"))
   .argument("<provider>", "publishing provider")
   .description("save a named connection; its key is asked for without showing it, or read from stdin (never an argument)")
   .option("--name <connection>", "name of the connection, e.g. my-brand (required)")
-  .option("--replace", "change the key of an existing connection")
-  // anything unexpected reaches connectCommand, which refuses it without repeating it: it may be a key
-  .allowUnknownOption()
-  .allowExcessArguments()
+  .option("--replace", "change the key of an existing connection; the projects that use it choose it again")
   .action(action((_provider: string, o: { name?: string; replace?: boolean }, cmd: Command) => connectCommand(cmd.args, o, publishDeps())));
 
-publish
-  .command("list")
+quiet(publish.command("list"))
   .description("list the connections (never their keys)")
   .option("--json", "print the list as JSON")
-  .action(action((o: { json?: boolean }) => listCommand(o, publishDeps())));
+  .action(
+    action(async (o: { json?: boolean }, cmd: Command) => {
+      exactArgs(cmd.args, 0, "list [--json]");
+      await listCommand(o, publishDeps());
+    }),
+  );
 
-publish
-  .command("disconnect")
+quiet(publish.command("disconnect"))
   .argument("<connection>", "name from `publish list`")
   .description("remove a connection and its key from this computer")
-  .action(action((name: string) => disconnectCommand(name, publishDeps())));
+  .action(
+    action(async (name: string, _o: unknown, cmd: Command) => {
+      exactArgs(cmd.args, 1, "disconnect <connection>");
+      await disconnectCommand(name, publishDeps());
+    }),
+  );
 
 program
   .command("watch")

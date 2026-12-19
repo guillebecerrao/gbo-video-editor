@@ -60,9 +60,13 @@ export interface PublishCliDeps {
   out: (line: string) => void;
 }
 
+/** Refuses a command that is not exactly `count` words, without repeating it: one of them is probably a key. */
+export function exactArgs(args: string[], count: number, usage: string): void {
+  if (args.length !== count) throw new Error(`usage: frameback publish ${usage}. Never write a key in the command: \`connect\` asks for it, or reads it from stdin. If you just did, replace that key at the provider`);
+}
+
 export async function connectCommand(args: string[], o: { name?: string; replace?: boolean }, deps: PublishCliDeps): Promise<void> {
-  // the extra words are not repeated: one of them is probably the key
-  if (args.length !== 1) throw new Error("usage: frameback publish connect <provider> --name <connection>. Never write the key in the command: it is asked for, or read from stdin. If you just did, replace that key at the provider");
+  exactArgs(args, 1, "connect <provider> --name <connection>");
   const providers = deps.providers ?? builtinProviders();
   const id = args[0];
   if (Object.hasOwn(PLANNED_PROVIDERS, id)) throw new Error(`${PLANNED_PROVIDERS[id]} is not available yet: this version of Frameback has no adapter for it. Nothing was saved`);

@@ -131,10 +131,13 @@ Optional. Without a connection Frameback asks no provider and opens no connectio
   connections cannot be changed over HTTP, so not from a phone either. What a provider answers is stripped of the key, in its
   usual encodings, before it is stored or shown, and an unexpected error is replaced by a fixed sentence. Tests look for the key
   in every response, log, event and project file. Prefer a key limited to the profiles you use and with an expiry date.
+- **A connection is its key, not its name.** Each one has a random id, new when it is made again or its key is replaced. What was
+  sent with another key is never asked, retried or cancelled with the new one, and the project asks you to choose again. For
+  keys in the environment, `$FRAMEBACK_HOME/publish-env.json` (0600) recognises the same key by a salted hash, not the key.
 - **Who publishes.** The owner, also from a paired device or with the owner link. A reviewer link gets 403 on every route and
   learns no connection, account or publication. There is no MCP tool and no CLI command that publishes.
 - **What is published.** Only the file approved as final, checked by its SHA-256 before and during the upload; never through a
-  symlink, never a reopened final. The hash is in the project manifest: it protects against a file that changed by mistake or
+  symlink, never a reopened final, nor one whose review cannot be read to tell. The hash is in the project manifest: it protects against a file that changed by mistake or
   behind your back, not against someone who can write both the file and the manifest.
 - **Adapters** are part of the package, in a closed list. Nothing is loaded from a project. The fake one exists only with
   `FRAMEBACK_FAKE_PROVIDER=1`, which prints a warning at start.
@@ -150,6 +153,8 @@ Limits you should know:
   connections. The confirmation always names the connection and the accounts: read it.
 - **A copied project** carries its publication records (account names, texts, links), but never a key. The check against
   publishing twice looks at one project: the same video in two projects can be published twice.
+- **In doubt, it waits.** When it cannot be known whether something went out (a cut answer, another server on the same folder,
+  a replaced key), the network stays in `checking` with no retry: look at the provider.
 - **What left is not under Frameback's control.** A provider may keep the file at a public address, and many posts can only be
   deleted in the network's own app. Disconnecting does not cancel what is already scheduled.
 

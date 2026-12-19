@@ -10,10 +10,10 @@ import { constants as FS, promises as fsp } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
-import { checkRelPath, classify, parseManifest, type ArtifactKey, type DiscoveredProject, type FinalPointer } from "../../core/index.js";
-import { currentSource, readFinalState } from "../final-state.js";
+import { FINAL_REOPENED_FILE, REVIEW_DIR_NAME, checkRelPath, classify, parseManifest, pieceSearchDirs, readEvents, readFinalReopened, readReview, type ArtifactKey, type DiscoveredProject, type FinalPointer } from "../../core/index.js";
+import { currentSource } from "../final-state.js";
 import { openedInside } from "../files.js";
-import { plainDir, readManifestRaw } from "../finals.js";
+import { lstatOrNull, plainDir, readManifestRaw } from "../finals.js";
 import type { MediaFile } from "./provider.js";
 
 export class PublishError extends Error {
@@ -86,6 +86,51 @@ async function openPlain(projectReal: string, rel: string): Promise<FileHandle |
 }
 
 /**
+ * Refuses a final that was reopened for changes (§9.9.1), and one that may have been: the mark lives in the review folder of
+ * the approved version, so without a readable review there is no way to know. Stricter than `readFinalState` on purpose,
+ * which reads a missing or damaged mark as "not reopened" for the other screens. Every place the review can be is
+ * looked at: a video moved to the archive may have left its review, mark included, where it was.
+ */
+async function assertNotReopened(projectReal: string, dp: DiscoveredProject, piece: string, pointer: FinalPointer): Promise<void> {
+  const reopened = new PublishError(409, "final_reopened", "this final was reopened for changes: approve a version again before publishing");
+  const unknown = (why: string) => new PublishError(409, "final_unverifiable", `cannot tell whether this final was reopened for changes: ${why}. Put its review folder back next to the video (or open the video in Review if it never had one), or approve a new version`);
+  const stem = path.posix.basename(pointer.from, path.posix.extname(pointer.from));
+  let found = false;
+  for (const dir of new Set([path.posix.dirname(pointer.from), ...pieceSearchDirs(dp.layout, piece, "video")])) {
+    const abs = await plainDir(projectReal, path.posix.join(dir, REVIEW_DIR_NAME, stem), false).catch(() => {
+      throw unknown("its review is not a plain folder");
+    });
+    if (!abs) continue;
+    found = true;
+    await readReview(abs).catch(() => {
+      throw unknown("its review cannot be read");
+    });
+    const mark = await readFinalReopened(abs);
+    if (mark?.approvedAt === pointer.at) throw reopened;
+    if (!mark && (await lstatOrNull(path.join(abs, FINAL_REOPENED_FILE)))) throw unknown("the mark in its review is damaged");
+    // the mark may have been lost; the events of the review tell the same story
+    const last = (await readEvents(abs)).filter((e) => (e.type === "review.final_reopened" || e.type === "review.final_kept") && e.data?.approvedAt === pointer.at).at(-1);
+    if (last?.type === "review.final_reopened") throw reopened;
+  }
+  if (!found) throw unknown("its review folder is missing");
+}
+
+/** SHA-256 of the version a final was copied from; null when there is none to trust (gone, or the final itself). */
+async function sourceHash(projectReal: string, dp: DiscoveredProject, piece: string, artifact: ArtifactKey, from: string, final: FileHandle, hashes: HashCache, cachedOnly: boolean): Promise<string | null> {
+  const rel = await currentSource(projectReal, dp, piece, from, artifact);
+  const { class: cls, asset } = classify(rel, { layout: dp.layout, template: dp.template });
+  if ((cls !== "current" && cls !== "previous") || asset?.piece !== piece || asset.artifact !== artifact) return null;
+  const src = await openPlain(projectReal, rel).catch(() => null);
+  if (!src) return null;
+  try {
+    const [a, b] = [await src.stat(), await final.stat()];
+    return a.dev === b.dev && a.ino === b.ino ? null : await hashes.of(src, cachedOnly);
+  } finally {
+    await src.close();
+  }
+}
+
+/**
  * Opens the approved final of `artifact`, or throws why it cannot be published. `cachedOnly`: for the second check, under
  * the project lock: a file that was not hashed just before counts as changed instead of being read again.
  */
@@ -103,8 +148,7 @@ export async function openApproved(projectAbs: string, dp: DiscoveredProject, pi
   const cls = lex.ok ? classify(lex.rel, { layout: dp.layout, template: dp.template }) : null;
   if (!lex.ok || cls?.class !== "final" || cls.asset?.piece !== piece || cls.asset.artifact !== artifact || cls.asset.sidecar)
     throw new PublishError(409, "no_final", `the manifest does not point to a final ${what} of this piece`);
-  if (artifact === "video" && (await readFinalState(projectReal, fresh, piece))?.reopened)
-    throw new PublishError(409, "final_reopened", "this final was reopened for changes: approve a version again before publishing");
+  if (artifact === "video") await assertNotReopened(projectReal, dp, piece, pointer);
 
   const opened = await openPlain(projectReal, lex.rel);
   if (!opened) throw new PublishError(409, "no_final", `the approved ${what} is missing from the final folder`);
@@ -114,9 +158,8 @@ export async function openApproved(projectAbs: string, dp: DiscoveredProject, pi
     const sha256 = await hashes.of(fh, cachedOnly);
     let expected = pointer.sha256 ?? null;
     if (!expected) {
-      const src = await openPlain(projectReal, await currentSource(projectReal, fresh, piece, pointer.from, artifact)).catch(() => null);
-      expected = src ? await hashes.of(src, cachedOnly).finally(() => src.close()) : null;
-      if (!expected) throw new PublishError(409, "final_unverifiable", `this ${what} was approved before Frameback kept its fingerprint and the version it came from is gone: approve a version again`);
+      expected = await sourceHash(projectReal, fresh, piece, artifact, pointer.from, fh, hashes, cachedOnly);
+      if (!expected) throw new PublishError(409, "final_unverifiable", `this ${what} was approved before Frameback kept its fingerprint and cannot be compared with the version it came from: approve a new version`);
     }
     if (!sha256 || sha256 !== expected) throw new PublishError(409, "final_changed", `the ${what} in the final folder is not the one that was approved: approve a version again`);
 

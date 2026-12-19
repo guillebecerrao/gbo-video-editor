@@ -16,7 +16,7 @@ const Path = z.object({ path: z.string().min(1).max(4096) });
 const Id = z.string().regex(/^pub-[0-9a-f]{24}$/);
 const RefreshBody = Path.strict();
 const CancelBody = Path.extend({ id: Id }).strict();
-const RetryBody = CancelBody.extend({ account: z.string().min(1).max(200) }).strict();
+const RetryBody = CancelBody.extend({ account: z.string().min(1).max(200), when: PublishDraft.shape.when.removeDefault().optional() }).strict();
 
 function parse<S extends z.ZodType>(schema: S, body: unknown): z.infer<S> {
   const r = schema.safeParse(body);
@@ -84,6 +84,6 @@ export function mountPublishRoutes(app: Express, opts: PublisherOptions & { inde
   }));
   app.post("/api/project/publish/retry", json, route(async (req, res) => {
     const body = parse(RetryBody, req.body);
-    await inProject(res, body.path, (p) => publisher.retry(p, body.id, body.account, by(req, res)));
+    await inProject(res, body.path, (p) => publisher.retry(p, body.id, body.account, by(req, res), body.when));
   }));
 }

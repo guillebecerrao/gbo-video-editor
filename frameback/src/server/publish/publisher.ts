@@ -5,7 +5,10 @@
  * - The record, with its idempotency key and every network in `checking`, is on disk BEFORE the adapter is called. Nothing
  *   in this file calls `publish` for a record that already exists.
  * - An answer that does not arrive (cut, timeout, dead process) leaves `checking`. Only the provider can settle it: by its
- *   `ref`, or by the key (`find`). "Not there" is believed the second time, at least `settleMs` after the first.
+ *   `ref`, or by the key (`find`). "Not there" is believed the second time, at least `settleMs` after the first, and
+ *   never while another server may still be uploading (its deadline has not passed: there is no way to know it died).
+ * - A network goes to `failed` only with certainty that nothing went out, because `failed` offers a retry.
+ * - What was sent with a connection is asked, retried and cancelled with that one (its id), never with its name.
  * - The same approved bytes are not sent again to an account where they are, or may be, published.
  * - Decisions are taken under the project lock, re-reading the records and the final; provider calls run outside it.
  *
@@ -75,25 +78,19 @@ interface Plan {
   close(): Promise<void>;
 }
 
-const pidAlive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EPERM";
-  }
-};
-
 const open = (t: PublicationTarget) => t.state === "checking" || t.state === "publishing" || t.state === "scheduled";
 
-/** Takes the provider's answer into `rec`. False when a failure of something in `checking` still has to be confirmed. */
+/**
+ * Takes the provider's answer into `rec`. `settled: false`: the answer may be older than what is in `checking` (a retry),
+ * so its "failed" or "cancelled" is not believed yet; then it returns false.
+ */
 function merge(rec: Publication, result: ProviderResult, settled: boolean): boolean {
   rec.ref ??= result.ref;
   let sure = true;
   for (const t of rec.targets) {
     const r = result.targets.find((x) => x.account === t.account);
     if (!r || t.state === "published" || t.state === "cancelled") continue;
-    if (t.state === "checking" && r.state === "failed" && !settled) {
+    if (t.state === "checking" && (r.state === "failed" || r.state === "cancelled") && !settled) {
       sure = false;
       continue;
     }
@@ -104,14 +101,17 @@ function merge(rec: Publication, result: ProviderResult, settled: boolean): bool
   return sure;
 }
 
-const failChecking = (rec: Publication, error: NonNullable<PublicationTarget["error"]>) => {
-  for (const t of rec.targets) if (t.state === "checking") Object.assign(t, { state: "failed", error });
+/** Only with certainty that nothing went out. `account`: the only network the certainty is about. */
+const failChecking = (rec: Publication, error: NonNullable<PublicationTarget["error"]>, account?: string) => {
+  for (const t of rec.targets) if (t.state === "checking" && (!account || t.account === account)) Object.assign(t, { state: "failed", error });
 };
 
 export class Publisher {
   private readonly timing: PublishTiming;
   private readonly now: () => number;
   private readonly hashes = new HashCache();
+  /** this server among all that may share the folder; a PID is not enough (containers repeat them) */
+  private readonly self = randomUUID();
   /** publications this process is sending right now */
   private readonly sending = new Set<string>();
   private readonly asked = new Map<string, number>();
@@ -167,15 +167,15 @@ export class Publisher {
   async project({ abs, dp }: ProjectRef, piece?: string, errors = new Map<string, PublishError>()): Promise<ProjectPublishResponse> {
     const projectReal = await fsp.realpath(abs);
     const [settings, { records, unreadable }, connections] = await Promise.all([readSettings(projectReal), readRecords(projectReal), this.connections()]);
-    const usable = (name: string, provider?: string) => connections.some((c) => c.name === name && (!provider || c.provider === provider) && this.opts.providers.has(c.provider));
+    const usable = (id: string) => connections.some((c) => c.id === id && this.opts.providers.has(c.provider));
     const shown = records.filter((r) => !piece || r.piece === piece);
-    const waits = shown.filter((r) => usable(r.connection, r.provider) && this.canAsk(r)).map((r) => this.every(r));
+    const waits = shown.filter((r) => usable(r.connectionId) && this.canAsk(r)).map((r) => this.every(r));
     return {
       path: dp.path,
-      settings: settings && { ...settings, available: usable(settings.connection) },
+      settings: settings && { ...settings, available: usable(settings.connectionId) },
       publications: shown.map((r) => {
         const e = errors.get(r.id);
-        return { ...this.view(r, !usable(r.connection, r.provider)), ...(e ? { refreshError: { code: e.code, message: e.message } } : {}) };
+        return { ...this.view(r, !usable(r.connectionId)), ...(e ? { refreshError: { code: e.code, message: e.message } } : {}) };
       }),
       unreadable,
       refreshAfter: waits.length ? Math.max(1, Math.ceil(Math.min(...waits) / 1000)) : null,
@@ -186,20 +186,24 @@ export class Publisher {
     const { sender: _s, idempotencyKey: _k, requestId: _r, rev: _v, missingSince: _m, targets, ...rest } = rec;
     const provider = this.opts.providers.get(rec.provider);
     const sending = this.isSending(rec);
+    const busy = this.maybeSending(rec);
     return {
       ...rest,
-      targets: targets.map((t) => ({ ...t, state: t.state === "checking" && sending ? "sending" : t.state, canRetry: t.state === "failed" && !sending && !connectionMissing })),
-      canCancel: !connectionMissing && !sending && !!provider?.cancel && !!rec.ref && targets.some((t) => t.state === "scheduled"),
+      targets: targets.map((t) => ({ ...t, state: t.state === "checking" && sending ? "sending" : t.state, canRetry: t.state === "failed" && !busy && !connectionMissing })),
+      canCancel: !connectionMissing && !busy && !!provider?.cancel && !!rec.ref && targets.some((t) => t.state === "scheduled"),
       connectionMissing,
       unverifiable: !sending && !rec.ref && !!provider && !provider.find && targets.some((t) => t.state === "checking"),
     };
   }
 
-  /** Is some process uploading it now? Another process counts while it lives and its deadline has not passed. */
+  /** Is this server sending it? Once its result is on disk (no `sender`) it is not. */
   private isSending(rec: Publication): boolean {
-    if (this.sending.has(rec.id)) return true;
-    const s = rec.sender;
-    return !!s && s.pid !== process.pid && this.now() - Date.parse(s.at) < this.timing.sendMs + this.timing.settleMs && pidAlive(s.pid);
+    return rec.sender?.id === this.self && this.sending.has(rec.id);
+  }
+
+  /** Is this server sending it, or may another one be? Another one counts until its deadline: it cannot be known to be dead. */
+  private maybeSending(rec: Publication): boolean {
+    return this.isSending(rec) || (!!rec.sender && rec.sender.id !== this.self && this.now() - Date.parse(rec.sender.at) < this.timing.sendMs + this.timing.settleMs);
   }
 
   /** Is there something to ask the provider about this publication? (Also while it is being sent: the page wants the news.) */
@@ -234,14 +238,14 @@ export class Publisher {
     });
   }
 
-  async saveSettings({ abs, dp }: ProjectRef, next: PublishSettings, confirmChange = false): Promise<ProjectPublishResponse> {
-    await this.connection(next.connection);
+  async saveSettings({ abs, dp }: ProjectRef, next: Omit<PublishSettings, "connectionId">, confirmChange = false): Promise<ProjectPublishResponse> {
+    const { connection } = await this.connection(next.connection);
     const projectReal = await fsp.realpath(abs);
     await this.locked(projectReal, async () => {
       const old = await readSettings(projectReal);
-      if (old && !confirmChange && (old.connection !== next.connection || old.profile !== next.profile))
+      if (old && !confirmChange && (old.connectionId !== connection.id || old.profile !== next.profile))
         throw new PublishError(409, "confirm_change", "this project already publishes with another connection or profile: confirm the change", { connection: old.connection, profile: old.profile });
-      await writeSettings(projectReal, { connection: next.connection, profile: next.profile, accounts: next.accounts });
+      await writeSettings(projectReal, { connection: connection.name, connectionId: connection.id, profile: next.profile, accounts: next.accounts });
     });
     return this.project({ abs, dp });
   }
@@ -252,7 +256,7 @@ export class Publisher {
     const { connection, provider } = await this.connection(draft.connection);
     const projectReal = await fsp.realpath(abs);
     const settings = await readSettings(projectReal);
-    if (settings?.connection !== draft.connection) throw new PublishError(409, "no_connection", "choose the connection of this project first", { connection: settings?.connection ?? null });
+    if (settings?.connectionId !== connection.id) throw new PublishError(409, "no_connection", "choose the connection of this project first", { connection: settings?.connection ?? null });
     const video = await openApproved(abs, dp, draft.piece, "video", this.hashes);
     let cover: ApprovedFile | null = null;
     const close = async () => {
@@ -277,8 +281,9 @@ export class Publisher {
       const problems = localProblems({ draft, settings, accounts, capabilities: provider.capabilities(), video: { size: video.size, duration: info?.duration ?? null }, now: this.now() });
       const { records } = await readRecords(projectReal);
       for (const t of draft.targets) {
-        const earlier = records.find((r) => r.provider === provider.id && r.piece === draft.piece && r.video.sha256 !== video.sha256 && r.targets.some((x) => x.account === t.account && x.state === "published"));
-        if (earlier) problems.push({ account: t.account, code: "earlier_version", message: "an earlier version of this piece is already published on this account and stays there", blocking: false });
+        const others = records.filter((r) => r.provider === provider.id && r.piece === draft.piece && r.video.sha256 !== video.sha256).flatMap((r) => r.targets.filter((x) => x.account === t.account));
+        if (others.some(open)) problems.push({ account: t.account, code: "other_version_in_progress", message: "another version of this piece is scheduled, on its way or in doubt on this account: both may be published", blocking: false });
+        if (others.some((x) => x.state === "published")) problems.push({ account: t.account, code: "earlier_version", message: "an earlier version of this piece is already published on this account and stays there", blocking: false });
       }
       if (provider.validate && !problems.some((p) => p.blocking)) problems.push(...(await this.ask(connection, z.array(PublishProblem).max(100), (ctx) => provider.validate!(ctx, outgoing))));
       return {
@@ -317,8 +322,9 @@ export class Publisher {
   private repeated(records: Publication[], req: PublishRequest): Publication | null {
     const rec = records.find((r) => r.requestId === req.requestId);
     if (!rec) return null;
-    const same = (p: { piece: string; connection: string; targets: PublishDraft["targets"] }, sha: string, when: string | null) =>
-      JSON.stringify([p.piece, p.connection, sha, when, p.targets.map((t) => [t.account, t.text, t.title ?? null, t.options])]);
+    const coverOf = (c: Publication["cover"] | PublishDraft["cover"]) => c && (c.kind === "frame" ? c.at : [c.artifact, c.sha256]);
+    const same = (p: Pick<Publication | PublishRequest, "piece" | "connection" | "cover"> & { targets: PublishDraft["targets"] }, sha: string, when: string | null) =>
+      JSON.stringify([p.piece, p.connection, sha, when, coverOf(p.cover), p.targets.map((t) => [t.account, t.text, t.title ?? null, t.options])]);
     if (same(rec, rec.video.sha256, rec.when) !== same(req, req.sha256, req.when && new Date(req.when).toISOString()))
       throw new PublishError(409, "request_reused", "this confirmation was already used for another publication");
     return rec;
@@ -349,7 +355,7 @@ export class Publisher {
           if (t) throw new PublishError(409, "already_published", `this video is already ${t.state === "published" ? "published" : "on its way"} on ${t.accountName}`, { id: r.id, account: t.account });
         }
         const settings = await readSettings(projectReal);
-        if (settings?.connection !== req.connection || settings.profile !== plan.outgoing.profile) throw new PublishError(409, "no_connection", "the connection of this project changed meanwhile: check it again");
+        if (settings?.connectionId !== plan.connection.id || settings.profile !== plan.outgoing.profile) throw new PublishError(409, "no_connection", "the connection of this project changed meanwhile: check it again");
         // still the approved one, and not reopened meanwhile (approving and reopening take this same lock)
         for (const [file, artifact] of [[video, "video"], [cover, req.cover?.kind === "image" ? req.cover.artifact : null]] as const) {
           if (!file || !artifact) continue;
@@ -367,6 +373,7 @@ export class Publisher {
           by,
           piece: req.piece,
           connection: plan.connection.name,
+          connectionId: plan.connection.id,
           provider: plan.provider.id,
           video: check.video,
           cover: check.cover,
@@ -374,7 +381,7 @@ export class Publisher {
           idempotencyKey: randomUUID(),
           ref: null,
           rev: 1,
-          sender: { pid: process.pid, at },
+          sender: { id: this.self, at },
           missingSince: null,
           retryOf,
           targets: req.targets.map((t) => {
@@ -409,17 +416,21 @@ export class Publisher {
       const result = await askProvider(plan.connection.key, ProviderResult, this.timing.sendMs, (ctx) => plan.provider.publish(ctx, plan.outgoing, rec.idempotencyKey));
       finish = (r) => void merge(r, result, true);
     } catch (e) {
-      if (plan.video.changed || plan.cover?.changed) finish = (r) => failChecking(r, { code: "file_changed", message: "the final changed while it was being uploaded; nothing was published" });
+      // only ProviderError is certain that nothing went out, also when the file changed
+      if (e instanceof ProviderError && (plan.video.changed || plan.cover?.changed)) finish = (r) => failChecking(r, { code: "file_changed", message: "the final changed while it was being uploaded; nothing was published" });
       else if (e instanceof ProviderError) finish = (r) => failChecking(r, { code: e.code, message: e.message });
       else finish = () => undefined; // unknown: it stays in `checking` until the provider says
     }
-    await this.finish(projectReal, rec.id, finish);
+    await this.finish(projectReal, rec, finish);
     await plan.close();
   }
 
-  private async finish(projectReal: string, id: string, change: (rec: Publication) => void): Promise<void> {
+  /** Saves how the sending that `started` announced ended. If it is no longer the current one, others settled it: no change. */
+  private async finish(projectReal: string, started: Publication, change: (rec: Publication) => void): Promise<void> {
+    const { id, sender } = started;
     try {
       await this.update(projectReal, id, null, (r) => {
+        if (r.sender?.id !== sender?.id || r.sender?.at !== sender?.at) return;
         change(r);
         r.sender = null;
       });
@@ -434,9 +445,9 @@ export class Publisher {
   // ---------------------------------------------------- after it was sent ----
 
   private async ownConnection(rec: Publication): Promise<{ connection: Connection; provider: PublishProvider }> {
-    const found = await this.connection(rec.connection);
-    if (found.provider.id !== rec.provider) throw new PublishError(409, "no_connection", `'${rec.connection}' is now a connection of another provider`);
-    return found;
+    const connection = (await this.connections()).find((c) => c.id === rec.connectionId);
+    if (!connection) throw new PublishError(409, "no_connection", `the connection '${rec.connection}' this was sent with is gone, or was made again with another key: look at the provider`);
+    return this.connection(connection.name);
   }
 
   /** Asks the provider how `rec` is and saves the answer. `rec` back unchanged when it cannot be asked. */
@@ -449,12 +460,14 @@ export class Publisher {
     } else if (provider.find) found = await this.ask(connection, ProviderResult.nullable(), (ctx) => provider.find!(ctx, rec.idempotencyKey));
     else return rec;
     return this.update(projectReal, rec.id, rec.rev, (r) => {
-      const settled = !!r.missingSince && this.now() - Date.parse(r.missingSince) >= this.timing.settleMs;
+      const busy = this.maybeSending(r);
+      const settled = !busy && !!r.missingSince && this.now() - Date.parse(r.missingSince) >= this.timing.settleMs;
       let sure = true;
       if (found) sure = merge(r, found, settled);
       else if (settled) failChecking(r, { code: "not_sent", message: "it did not reach the provider; nothing was published" });
       else sure = !r.targets.some((t) => t.state === "checking");
-      r.missingSince = sure ? null : r.missingSince ?? new Date(this.now()).toISOString();
+      r.missingSince = sure || busy ? null : r.missingSince ?? new Date(this.now()).toISOString();
+      if (!r.targets.some((t) => t.state === "checking")) r.sender = null; // whoever was sending it, it arrived
     });
   }
 
@@ -482,29 +495,34 @@ export class Publisher {
     const { connection, provider } = await this.ownConnection(rec);
     if (!provider.cancel) throw new PublishError(409, "not_supported", "this provider cannot cancel: do it at the provider");
     const ref = rec.ref;
-    if (!ref || this.isSending(rec) || !rec.targets.some((t) => t.state === "scheduled")) throw new PublishError(409, "not_scheduled", "nothing is scheduled in this publication");
+    if (!ref || this.maybeSending(rec) || !rec.targets.some((t) => t.state === "scheduled")) throw new PublishError(409, "not_scheduled", "nothing is scheduled in this publication");
     const result = await this.ask(connection, ProviderResult, (ctx) => provider.cancel!(ctx, ref));
-    return this.view(await this.update(projectReal, id, null, (r) => void merge(r, result, true)));
+    return this.view(await this.update(projectReal, id, null, (r) => void merge(r, result, false)));
   }
 
-  /** Sends again ONE failed network: in place when the provider can, else as a new publication with that network only. */
-  async retry(project: ProjectRef, id: string, account: string, by: "local" | "owner"): Promise<PublicationView> {
+  /**
+   * Sends again ONE failed network: in place when the provider can, else as a new publication with that network only.
+   * `when` as in a publication; left out, it keeps the original date, and if that has passed the person must say.
+   */
+  async retry(project: ProjectRef, id: string, account: string, by: "local" | "owner", when?: string | null): Promise<PublicationView> {
     const projectReal = await fsp.realpath(project.abs);
     const notFailed = () => new PublishError(409, "not_failed", "this network did not fail, or is already being sent again");
     const failed = (r: Publication) => r.targets.find((t) => t.account === account && t.state === "failed");
     let rec = await readRecord(projectReal, id);
-    if (!failed(rec) || this.isSending(rec)) throw notFailed();
+    if (!failed(rec) || this.maybeSending(rec)) throw notFailed();
     const { connection, provider } = await this.ownConnection(rec);
     rec = await this.consult(projectReal, rec); // it may have gone out after all
     const target = failed(rec);
     if (!target) return this.view(rec);
 
-    const inPlace = !!provider.retry && !!rec.ref;
+    const overdue = !!rec.when && Date.parse(rec.when) <= this.now();
+    if (overdue && when === undefined) throw new PublishError(409, "choose_date", "the date of this publication has passed: choose now or another date", { when: rec.when });
+    // the provider repeats what it has: another date needs a new publication
+    const inPlace = !!provider.retry && !!rec.ref && (when === undefined || (when === null && (overdue || !rec.when)));
     if (!inPlace) {
       const { network: _n, accountName: _a, state: _s, url: _u, error: _e, ...content } = target;
       const cover = rec.cover?.kind === "image" ? { kind: "image" as const, artifact: rec.cover.artifact as "cover-9x16", sha256: rec.cover.sha256 } : rec.cover;
-      const when = rec.when && Date.parse(rec.when) > this.now() ? rec.when : null;
-      const req: PublishRequest = { path: project.dp.path, piece: rec.piece, connection: rec.connection, cover, when, targets: [content], sha256: rec.video.sha256, requestId: randomUUID(), confirm: true };
+      const req: PublishRequest = { path: project.dp.path, piece: rec.piece, connection: rec.connection, cover, when: when === undefined ? rec.when : when, targets: [content], sha256: rec.video.sha256, requestId: randomUUID(), confirm: true };
       return (await this.publish(project, req, by, rec.id)).publication;
     }
 
@@ -519,7 +537,7 @@ export class Publisher {
       if (records.some((r) => r.id !== id && r.provider === rec.provider && r.video.sha256 === rec.video.sha256 && r.targets.some((t) => t.account === account && t.state !== "failed" && t.state !== "cancelled")))
         throw new PublishError(409, "already_published", `this video is already published or on its way on ${target.accountName}`);
       Object.assign(failed(r)!, { state: "checking", error: null });
-      r.sender = { pid: process.pid, at: new Date(this.now()).toISOString() };
+      r.sender = { id: this.self, at: new Date(this.now()).toISOString() };
       r.missingSince = null;
       this.sending.add(id);
       mine = true;
@@ -531,11 +549,11 @@ export class Publisher {
     let finish: (r: Publication) => void = () => undefined;
     try {
       const result = await askProvider(connection.key, ProviderResult, this.timing.askMs, (ctx) => provider.retry!(ctx, ref, account, `${started.idempotencyKey}-${started.rev}`));
-      finish = (r) => void merge(r, result, true);
+      finish = (r) => void merge(r, result, false); // a "failed" here may be the old one: the next refreshes confirm it
     } catch (e) {
-      if (e instanceof ProviderError) finish = (r) => failChecking(r, { code: e.code, message: e.message });
+      if (e instanceof ProviderError) finish = (r) => failChecking(r, { code: e.code, message: e.message }, account);
     }
-    await this.finish(projectReal, id, finish);
+    await this.finish(projectReal, started, finish);
     return this.view(await readRecord(projectReal, id));
   }
 }

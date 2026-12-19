@@ -7,6 +7,7 @@
  *   come from `MediaFile.open()`, which fails when they are not the approved ones.
  * - It throws `ProviderError` ONLY when it is certain that nothing was published. Anything else it throws (a cut
  *   connection, a timeout, a bug) means "unknown": the publication stays in `checking` and is never sent again blindly.
+ * - It passes `ctx.signal` to everything it waits for and stops when it is aborted: after the deadline nothing may be sent.
  * - It never retries `publish` by itself unless the provider guarantees that the same key is the same publication.
  * - Its answers are data: validated, stripped of the key and cut before they are stored or shown (`askProvider`).
  */
@@ -110,14 +111,17 @@ function cleanDeep(v: unknown, key: string): unknown {
 export async function askProvider<S extends z.ZodType>(key: string, schema: S, timeoutMs: number, call: (ctx: ProviderContext) => Promise<unknown>): Promise<z.infer<S>> {
   const abort = new AbortController();
   let timer: NodeJS.Timeout | undefined;
+  const deadline = Date.now() + timeoutMs;
   try {
     const answer = await Promise.race([
       call({ key, signal: abort.signal }),
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => {
+        // by the clock, not by a long timer: timers stop while the computer sleeps, and other servers count on this deadline
+        timer = setInterval(() => {
+          if (Date.now() < deadline) return;
           reject(new ProviderUnknownError());
           abort.abort();
-        }, timeoutMs);
+        }, Math.min(1000, timeoutMs));
       }),
     ]);
     return schema.parse(cleanDeep(answer, key)) as z.infer<S>;
@@ -125,6 +129,6 @@ export async function askProvider<S extends z.ZodType>(key: string, schema: S, t
     if (e instanceof ProviderError) throw new ProviderError(e.code, redactPaths(cleanText(e.message, key, 500)));
     throw new ProviderUnknownError();
   } finally {
-    clearTimeout(timer);
+    clearInterval(timer);
   }
 }

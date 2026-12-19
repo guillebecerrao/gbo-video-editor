@@ -197,7 +197,8 @@ frameback publish list
 frameback publish disconnect my-brand
 ```
 
-You can have several connections, also of the same provider; each project remembers which one it uses. Keys stay in
+You can have several connections, also of the same provider; each project remembers which one it uses, and asks you to
+choose again if you replace its key. Keys stay in
 `~/.frameback/publish.json` (0600), or in `FRAMEBACK_PUBLISH_CONNECTION_<NAME>=<provider>:<key>`. Publishing will always be
 done by you in the app: no command and no MCP tool does it. Contract: [PROTOCOL §10.11](docs/PROTOCOL.md); limits, worth
 reading before you connect anything: [SECURITY.md](SECURITY.md).
