@@ -7,6 +7,14 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- Cover and post text in the Review list (BL-136): under each piece's video, the small picture of its cover (or
+  thumbnail) and the state of its text. The decision (no cover, choose a cover, chosen, final) and the work in progress
+  (requested and for how long, agent working, new options, declined with its reason) are shown apart, so a chosen cover
+  with a change requested still reads as chosen. It also says when the chosen cover is not in the current video yet.
+  After a new round the earlier choice stays until you choose again or press "Keep". Pressing a state opens that
+  element in Publish. Filters with counts: needs you, with the agent, no cover, choose a cover, no text. A piece with a
+  cover or a text but no video is listed too. New, owner and local only: `pieces[].assets`, `POST /api/project/seen`
+  and `GET /media/project/thumb` (PROTOCOL §9.7). `scripts/browser-review-assets.mjs` checks it in WebKit.
 - Audio options in a thread: audio files the agent attaches are played in place, one row per option with play/pause,
   waveform, duration and label, instead of a card that opened the picture viewer. Only one plays at a time (starting one
   pauses the review video, and the reverse), switching option continues from the same second to compare A and B, and
@@ -36,6 +44,12 @@ versioning follows [SemVer](https://semver.org/).
   the project detail's review rows carry `seenAt`, `firstHumanAt`, the comment tallies and `agent` (presence and a
   Process review nobody took). All additive (PROTOCOL §9.7).
 - "← Reviews" in the review's top bar, on the desktop and on the phone, back to the list the video was opened from.
+
+### Changed
+
+- Whether you have seen a finished request is kept by the server, the same on the computer and the phone, instead of in
+  each browser (BL-136). What a browser had is handed over once.
+- Asking for a cover or a text no longer counts as a comment to process on the video (BL-136).
 
 ### Fixed
 

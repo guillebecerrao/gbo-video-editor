@@ -157,7 +157,7 @@ try {
     const sec = (piece) => page.locator(`section.review-group[data-piece="${piece}"]`);
 
     check(`${tag}: one block per piece (8)`, (await page.locator("section.review-group[data-piece]:not([data-piece=''])").count()) === 8);
-    const tops = await page.locator("section.review-group > ul > li").count();
+    const tops = await page.locator("section.review-group > ul.review-rows > li").count();
     check(`${tag}: one version on top per piece`, tops === 8, String(tops));
     check(`${tag}: earlier versions folded (closed <details>)`, (await page.locator("details.review-earlier:not([open])").count()) === 8);
     check(`${tag}: reel 'Earlier versions (4)'`, (await sec("reel").locator("details.review-earlier > summary").innerText()).includes("Earlier versions (4)"));

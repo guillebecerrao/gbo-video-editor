@@ -1,6 +1,7 @@
 /** BL-105: pure helpers shared by the package scan and the cover routes (kept apart from cover.ts to avoid an import cycle). */
 import { promises as fsp } from "node:fs";
 import path from "node:path";
+import { framebackDirIsPlain, writeFramebackJson } from "./frameback-dir.js";
 import { COVER_ARTIFACTS, Timeline, parseAssetName, ratioOfSize, type AspectRatio, type Comment } from "../core/index.js";
 
 export type CoverArtifactName = (typeof COVER_ARTIFACTS)[number];
@@ -32,6 +33,22 @@ export function coverArtifactForVideo(name: string, width: number | null | undef
 /** The open cover request of an artifact on a video review's comments (at most one: a new choice replaces it). */
 export function openCoverComment(comments: readonly Comment[], artifact: string): Comment | null {
   return comments.find((c) => c.request?.kind === "cover" && OPEN.has(c.human.status) && (c.request.artifact ?? artifact) === artifact) ?? null;
+}
+
+type CarriedCover = { cover: string | null; coverFrames: number } | null;
+const carriedCache = new Map<string, { sig: string; value: CarriedCover }>();
+
+/** `readCarriedCover`, reused while the sidecar keeps its mtime and size: the Review list asks for every piece (BL-136). */
+export async function carriedCoverOf(videoAbs: string): Promise<CarriedCover> {
+  const st = await fsp.lstat(`${videoAbs.slice(0, videoAbs.length - path.extname(videoAbs).length)}.timeline.json`).catch(() => null);
+  if (!st) return null;
+  const sig = `${st.mtimeMs}:${st.size}`;
+  const hit = carriedCache.get(videoAbs);
+  if (hit?.sig === sig) return hit.value;
+  const value = await readCarriedCover(videoAbs);
+  if (carriedCache.size >= 1000) carriedCache.clear();
+  carriedCache.set(videoAbs, { sig, value });
+  return value;
 }
 
 /** The cover a video carries, from its timeline sidecar (`cover`, `coverFrames`): null without a sidecar. Read only. */
@@ -126,16 +143,11 @@ export async function readPendingCovers(projectReal: string): Promise<Record<str
 /** Sets (or, with null, clears) the queued change of a piece. Serialized per project; atomic write. Throws `PendingStoreError`. */
 export function setPendingCover(projectReal: string, piece: string, value: PendingCover | null): Promise<void> {
   const run = (queue.get(projectReal) ?? Promise.resolve()).catch(() => undefined).then(async () => {
-    const dir = path.join(projectReal, FRAMEBACK);
-    const st = await fsp.lstat(dir).catch(() => null);
-    if (st && (st.isSymbolicLink() || !st.isDirectory())) throw new PendingStoreError("the project's .frameback is not a plain folder: nothing was written");
+    if (!(await framebackDirIsPlain(projectReal))) throw new PendingStoreError("the project's .frameback is not a plain folder: nothing was written");
     const all = await readPendingCovers(projectReal);
     if (value) all[piece] = value;
     else delete all[piece];
-    if (!st) await fsp.mkdir(dir).catch((e: NodeJS.ErrnoException) => (e.code === "EEXIST" ? undefined : Promise.reject(e)));
-    const tmp = `${pendingPath(projectReal)}.${process.pid}.${Date.now()}.tmp`;
-    await fsp.writeFile(tmp, JSON.stringify(all, null, 2), { flag: "wx" });
-    await fsp.rename(tmp, pendingPath(projectReal));
+    await writeFramebackJson(projectReal, COVER_PENDING_FILE, all);
   });
   queue.set(projectReal, run);
   return run;

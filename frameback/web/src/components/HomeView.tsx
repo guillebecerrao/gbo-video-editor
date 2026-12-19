@@ -7,7 +7,7 @@ import type { ProjectsResponse, ProjectSummary } from "@core/api";
 import { ApiError, api } from "../api/client";
 import { byActivity, filterProjects, isPending, projectChips, timeAgo } from "../lib/home";
 import { formatRoute, onLinkClick } from "../lib/routes";
-import { readSeen, requestsChip } from "../lib/agentRequests";
+import { requestsChip } from "../lib/agentRequests";
 import { NewProjectButton } from "./NewProjectSheet";
 
 const DEBOUNCE_MS = 150;
@@ -161,8 +161,8 @@ function ProjectCard({ p }: { p: ProjectSummary }) {
   const files = formatRoute(p.path, "files");
   const chips = projectChips(p);
   const pending = isPending(p);
-  // BL-112: the agent's requests at a glance; "Agent: done" until this device has seen them (local marker)
-  const agent = requestsChip(p.requests, readSeen(p.path));
+  // BL-112: the agent's requests at a glance; "Agent: done" until the owner has seen them, on any device
+  const agent = requestsChip(p.requests, p.requests?.seenAt ?? null);
   const requests = formatRoute(p.path, "requests");
   const ago = timeAgo(p.activityAt);
   return (

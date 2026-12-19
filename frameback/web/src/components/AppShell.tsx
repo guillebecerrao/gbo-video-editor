@@ -2,10 +2,10 @@
  * The project frame (EP-006 N4): router for `/` and `/p/<path>/<section>/…`, left rail or bottom bar, and the
  * sections. The review view itself is NOT changed: it is rendered by `renderReview` inside the frame.
  */
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
-import type { AgentRequestView, FinalState, ProjectDetail, ProjectSummary, ProjectsResponse, ReviewableVideo } from "@core/api";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
+import type { AgentRequestView, FinalState, PieceSummary, ProjectDetail, ProjectSummary, ProjectsResponse, ReviewableVideo } from "@core/api";
 import { FINAL_CHANGED, REOPENED, finalSourceOf, stillFinal } from "../lib/finalState";
-import { STATUS_TEXT, formatAge, groupByPiece, isUnseen, needsYou, pieceView, showGroupHeadings, versionStatus, type PieceView } from "../lib/reviewList";
+import { FILTER_LABEL, LIST_FILTERS, STATUS_TEXT, formatAge, groupByPiece, inFilter, isListFilter, isUnseen, needsYou, pieceView, piecesWithAssets, showGroupHeadings, versionStatus, type ListFilter, type PieceView } from "../lib/reviewList";
 import { api } from "../api/client";
 import { usePhoneLayout } from "../hooks/usePhoneLayout";
 import { navMode, type NavMode } from "../lib/layout";
@@ -20,7 +20,8 @@ import { HomeView } from "./HomeView";
 import { useRequests } from "./RequestSheet";
 import { finishedSince } from "../lib/requestLive";
 import { AgentRequestsBar, RequestsSection, useSeen, type ProjectRequests } from "./RequestsView";
-import { unseenDone } from "../lib/agentRequests";
+import { changedAt, laterIso, unseenDone } from "../lib/agentRequests";
+import { AssetRows } from "./AssetRows";
 import { CoverList } from "./CoverReviewList";
 
 export interface NavItem {
@@ -164,6 +165,7 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
   const rid = search.get("r");
   // BL-051: bumped after "Approve as final" (and once for a review opened after the facts were read)
   const [tick, setTick] = useState(0);
+  const refresh = useCallback(() => setTick((t) => t + 1), []); // stable: the list's 30 s timer must not restart on every render
   // re-read the project when the section or the open review changes, so the Review list shows reviews just opened
   const detailState = useProjectDetail(projectPath, route.kind === "project" ? `${route.section}|${rid ?? ""}|${tick}` : String(tick));
   const detail = detailState?.detail ?? null;
@@ -191,9 +193,16 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
     return () => { live = false; };
   }, []);
   const polled = useRequests(projectPath ?? "", mayAsk && !!projectPath);
-  const { seen, markSeen } = useSeen(projectPath);
+  const { seen, markSeen } = useSeen(projectPath, polled.data?.seenAt);
   const reqs: ProjectRequests = { allowed: mayAsk, data: polled.data, error: polled.error, reload: polled.reload, seen, markSeen, watch: polled.watch };
   const hasNews = useMemo(() => unseenDone(polled.data?.requests ?? [], seen).length > 0, [polled.data, seen]);
+
+  // BL-136: the package of a piece shows the answers to its requests (a refusal and its reason): opening it marks them seen
+  const answersOf = route.kind === "project" && route.section === "publish" && !rid && route.rest.length === 1 ? route.rest[0] : null;
+  const lastAnswer = (polled.data?.requests ?? []).reduce<string | null>((at, r) => (r.state === "done" || r.state === "declined" ? laterIso(at, changedAt(r)) : at), null);
+  useEffect(() => {
+    if (projectPath && answersOf && lastAnswer) void api.markProjectSeen({ path: projectPath, piece: answersOf }).catch(() => {});
+  }, [projectPath, answersOf, lastAnswer]);
 
   const items: NavItem[] = useMemo(() => {
     const out: NavItem[] = [{ id: "home", label: "Projects", href: HOME, icon: HomeIcon, current: route.kind === "home" }];
@@ -247,7 +256,7 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
     if (finishedSince(lastReqs.current, next)) setTick((t) => t + 1);
     lastReqs.current = next;
   }, [polled.data]);
-  const ctx: FrameContext = { mode, homeHref: HOME, project: summary, piece, pieces, items, reviewFile, approvedFiles, finalState, refresh: () => setTick((t) => t + 1), requests: projectPath ? { ...reqs, pieces: detail?.pieces } : null };
+  const ctx: FrameContext = { mode, homeHref: HOME, project: summary, piece, pieces, items, reviewFile, approvedFiles, finalState, refresh, requests: projectPath ? { ...reqs, pieces: detail?.pieces } : null };
 
   // g p → Projects, g 1/2/3/4 → Review / Publish / Files / Requests. Capture phase so the `1/2/3` of the layout never also fires.
   const itemsRef = useRef(items);
@@ -300,7 +309,7 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
       />
     );
   } else if (route.section === "review") {
-    body = <ReviewSection project={route.project} piece={urlPiece} rid={rid} v={search.get("v")} list={search.get("list") === "1"} detail={detail} loadError={detailState?.error ?? null} renderReview={renderReview} />;
+    body = <ReviewSection project={route.project} piece={urlPiece} rid={rid} v={search.get("v")} list={search.get("list") === "1"} show={search.get("show")} detail={detail} loadError={detailState?.error ?? null} renderReview={renderReview} />;
   } else if (route.section === "requests") {
     // BL-112: the requests, their state and the agent's notes, apart from the form
     body = <RequestsSection key={route.project} projectPath={route.project} reqs={reqs} pieces={detail?.pieces} />;
@@ -386,6 +395,8 @@ interface ReviewSectionProps {
   v: string | null;
   /** `?list=1`: show the list even when a single live review would open directly */
   list: boolean;
+  /** `?show=<filter>`: the filter of the list (BL-136), in the URL so coming back keeps it */
+  show: string | null;
   detail: ProjectDetail | null;
   loadError: string | null;
   renderReview: (rid: string) => ReactNode;
@@ -395,7 +406,7 @@ interface ReviewSectionProps {
  * Review: the existing review view for `?r=`; the review of a piece (`/review/<piece>`, opened on demand); otherwise
  * the list of what can be reviewed (BL-086) — or, when the project has a single live review, that review directly.
  */
-function ReviewSection({ project, piece, rid, v, list, detail, loadError, renderReview }: ReviewSectionProps) {
+function ReviewSection({ project, piece, rid, v, list, show, detail, loadError, renderReview }: ReviewSectionProps) {
   const [error, setError] = useState<string | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
   const wanted = useMemo(() => {
@@ -449,9 +460,11 @@ function ReviewSection({ project, piece, rid, v, list, detail, loadError, render
   if (wanted || direct) return <div className="page"><p className="muted">Opening the review…</p></div>;
   return (
     <ReviewList
+      project={project}
       rows={rows}
-      pieceOrder={detail.pieces.map((p) => p.id)}
-      pieceLabels={new Map(detail.pieces.map((p) => [p.id, p.label ?? p.id]))}
+      pieces={detail.pieces}
+      filter={isListFilter(show) ? show : null}
+      onFilter={(f) => navigate(`${reviewListHref(project)}${f ? `&show=${f}` : ""}`, { replace: true })}
       opening={opening}
       onOpen={(r) => {
         setOpening(r.file);
@@ -475,9 +488,10 @@ const LIST_REFRESH_MS = 30_000;
  * BL-086 / BL-090 / BL-123 / BL-122: the videos of the project, one block per piece. The version to act on is on top;
  * archived and delivered versions are folded under it. Each version says whether the owner opened it, its comments
  * (total, resolved, what needs the owner), and "Final ✓" when it is the approved final; each piece says who attends it
- * and flags a Process review nobody took.
+ * and flags a Process review nobody took. BL-136: under the video, its cover and its post text, each with its own
+ * decision and its own work in progress, and filters to pick the next piece.
  */
-function ReviewList({ rows, pieceOrder, pieceLabels, opening, onOpen }: { rows: ReviewableVideo[]; pieceOrder: string[]; pieceLabels: Map<string, string>; opening: string | null; onOpen: (r: ReviewableVideo) => void }) {
+function ReviewList({ project, rows, pieces: pieceInfo, filter, onFilter, opening, onOpen }: { project: string; rows: ReviewableVideo[]; pieces: PieceSummary[]; filter: ListFilter | null; onFilter: (f: ListFilter | null) => void; opening: string | null; onOpen: (r: ReviewableVideo) => void }) {
   const frame = useFrame();
   const refresh = frame?.refresh;
   const [now, setNow] = useState(() => Date.now());
@@ -489,35 +503,48 @@ function ReviewList({ rows, pieceOrder, pieceLabels, opening, onOpen }: { rows: 
     }, LIST_REFRESH_MS);
     return () => window.clearInterval(id);
   }, [refresh]);
-  const groups = groupByPiece(rows, pieceOrder);
+  const infoOf = new Map(pieceInfo.map((p) => [p.id, p]));
+  const groups = groupByPiece(rows, pieceInfo.map((p) => p.id), piecesWithAssets(pieceInfo));
   const headings = showGroupHeadings(groups);
-  const views = groups.map((g) => pieceView(g, now));
-  const totals = views.reduce(
-    (t, v) => ({ needs: t.needs + v.needsYou, unseen: t.unseen + (v.current ? (isUnseen(v.current) ? 1 : 0) : v.unseen), waiting: t.waiting + (v.notTaken ? 1 : 0), done: t.done + (v.done ? 1 : 0) }),
-    { needs: 0, unseen: 0, waiting: 0, done: 0 },
+  const all = groups.map((g) => pieceView(g, now, infoOf.get(g.piece ?? "")?.assets));
+  const views = filter ? all.filter((v) => inFilter(v, filter)) : all;
+  const totals = all.reduce(
+    (t, v) => ({ unseen: t.unseen + (v.current ? (isUnseen(v.current) ? 1 : 0) : v.unseen), waiting: t.waiting + (v.notTaken ? 1 : 0), done: t.done + (v.done ? 1 : 0) }),
+    { unseen: 0, waiting: 0, done: 0 },
   );
-  const pieces = views.filter((v) => v.piece !== null).length;
+  const pieces = all.filter((v) => v.piece !== null).length;
   return (
     <div className="page review-list">
       <h2>Review</h2>
-      {rows.length === 0 ? (
+      {all.length === 0 ? (
         <p className="muted">There is no video to review in this project yet. Videos in the project folder, in <code>edit/</code> or in the deliveries show up here.</p>
       ) : (
-        <p className="review-list-summary" aria-live="polite">
-          {totals.needs > 0 ? <span className="review-chip review-chip--needs">{totals.needs} need{totals.needs === 1 ? "s" : ""} you</span> : <span className="muted">Nothing waits on you</span>}
-          {totals.unseen > 0 && <span className="review-chip review-chip--unseen">{totals.unseen} not opened</span>}
-          {totals.waiting > 0 && <span className="review-chip review-chip--waiting">{totals.waiting} Process not taken</span>}
-          {pieces > 1 && <span className="muted">{totals.done} of {pieces} pieces final</span>}
-        </p>
+        <>
+          <div className="review-filters" role="group" aria-label="Show">
+            <FilterChip label="All" count={all.length} on={filter === null} onClick={() => onFilter(null)} />
+            {LIST_FILTERS.map((f) => {
+              const count = all.filter((v) => inFilter(v, f)).length;
+              // the two that say whose turn it is always show; the rest only with something to show
+              if (!count && f !== filter && f !== "needs" && f !== "agent") return null;
+              return <FilterChip key={f} label={FILTER_LABEL[f]} count={count} on={filter === f} tone={f} onClick={() => onFilter(filter === f ? null : f)} />;
+            })}
+          </div>
+          <p className="review-list-summary" aria-live="polite">
+            {totals.unseen > 0 && <span className="review-chip review-chip--unseen">{totals.unseen} not opened</span>}
+            {totals.waiting > 0 && <span className="review-chip review-chip--waiting">{totals.waiting} Process not taken</span>}
+            {pieces > 1 && <span className="muted">{totals.done} of {pieces} videos final</span>}
+          </p>
+        </>
       )}
+      {filter && views.length === 0 && <p className="muted">{filter === "needs" ? "Nothing waits on you." : "No piece here now."}</p>}
       {views.map((v) => {
-        const label = v.piece === null ? "Other videos" : pieceLabels.get(v.piece) ?? v.piece;
+        const label = v.piece === null ? "Other videos" : infoOf.get(v.piece)?.label ?? v.piece;
         return (
-          <section key={v.piece ?? "\u0000"} className={`review-group${v.done ? " is-done" : ""}${v.notTaken?.flagged ? " is-flagged" : ""}`} aria-label={headings ? label : undefined} data-piece={v.piece ?? ""}>
+          <section key={v.piece ?? "\u0000"} className={`review-group${v.done && v.needsYou === 0 ? " is-done" : ""}${v.notTaken?.flagged ? " is-flagged" : ""}`} aria-label={headings ? label : undefined} data-piece={v.piece ?? ""}>
             {headings && (
               <header className="review-group-head">
                 <h3 className="review-group-title">{label}</h3>
-                {v.done && <span className="review-chip review-chip--final">Final ✓</span>}
+                {v.done && <span className="review-chip review-chip--final">Video: Final ✓</span>}
                 {v.reopened && <span className="review-chip review-chip--reopened">{REOPENED}</span>}
                 {v.reopened && <span className="muted review-group-note">{stillFinal(v.reopened.version)}</span>}
                 {!v.done && !v.reopened && v.finalEarlier && <span className="muted review-group-note">Final: v{v.finalEarlier.version ?? "?"}</span>}
@@ -530,9 +557,11 @@ function ReviewList({ rows, pieceOrder, pieceLabels, opening, onOpen }: { rows: 
                 {!v.done && v.agent && <AgentAttends agent={v.agent} />}
               </header>
             )}
+            {v.piece !== null && v.shown.length === 0 && <p className="muted review-no-video">No video yet</p>}
             <ul className="project-list review-rows">
               {v.shown.map((r) => <ReviewRow key={r.file} r={r} opening={opening} onOpen={onOpen} />)}
             </ul>
+            {v.piece !== null && <AssetRows project={project} piece={v.piece} assets={v.assets} now={now} onChanged={() => refresh?.()} />}
             {v.earlier.length > 0 && (
               <details className="review-earlier">
                 <summary>
@@ -548,6 +577,14 @@ function ReviewList({ rows, pieceOrder, pieceLabels, opening, onOpen }: { rows: 
         );
       })}
     </div>
+  );
+}
+
+function FilterChip({ label, count, on, tone, onClick }: { label: string; count: number; on: boolean; tone?: ListFilter; onClick: () => void }) {
+  return (
+    <button type="button" className={`review-filter${tone === "needs" && count > 0 ? " is-needs" : ""}`} aria-pressed={on} onClick={onClick} data-filter={tone ?? "all"}>
+      {label} <span className="review-filter-count">{count}</span>
+    </button>
   );
 }
 

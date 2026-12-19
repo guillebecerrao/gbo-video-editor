@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentRequestView, FileEntry, PieceSummary } from "@core/api";
-import { CONTEXT_ONLY_LABEL, CONTEXT_ONLY_TEXT, FRESH_MS, MAX_TEXT_BYTES, deliveryOf, requestReadiness, isNews, latestDone, readSeen, requestsChip, sessionPrompt, splitRequests, summarize, textBytes, unseenDone, writeSeen } from "./agentRequests";
+import { CONTEXT_ONLY_LABEL, CONTEXT_ONLY_TEXT, FRESH_MS, MAX_TEXT_BYTES, deliveryOf, requestReadiness, isNews, laterIso, latestDone, requestsChip, sessionPrompt, splitRequests, summarize, takeLegacySeen, textBytes, unseenDone } from "./agentRequests";
 
 const r = (state: AgentRequestView["state"]): AgentRequestView => ({ id: "x", file: "contexto/pedidos/x.md", kind: "other", created: null, refs: [], pieces: [], text: "", textTruncated: false, state, stateAt: null, note: null, agent: null });
 
@@ -58,17 +58,17 @@ describe("BL-112 · state at a glance", () => {
     expect(splitRequests(list)).toMatchObject({ open: [{ id: "d" }], finished: [{ id: "a" }, { id: "b" }, { id: "c" }] });
   });
 
-  it("the marker lives per project in local storage and only moves forward", () => {
-    const st = mem();
-    expect(readSeen("p", st)).toBeNull();
-    writeSeen("p", "2026-12-18T10:00:00Z", st);
-    writeSeen("p", "2026-12-17T10:00:00Z", st);
-    writeSeen("p", "not a date", st);
-    expect(readSeen("p", st)).toBe("2026-12-18T10:00:00Z");
-    expect(readSeen("q", st)).toBeNull();
-    const broken = { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); } };
-    expect(readSeen("p", broken)).toBeNull();
-    expect(() => writeSeen("p", "2026-12-18T10:00:00Z", broken)).not.toThrow();
+  it("BL-136: the marker this browser kept is taken once, to hand it to the server", () => {
+    const kept = new Map([["frameback:requests-seen:p", "2026-12-18T10:00:00Z"], ["frameback:requests-seen:bad", "not a date"]]);
+    const st = { getItem: (k: string) => kept.get(k) ?? null, removeItem: (k: string) => void kept.delete(k) };
+    expect(takeLegacySeen("p", st)).toBe("2026-12-18T10:00:00Z");
+    expect(takeLegacySeen("p", st)).toBeNull();
+    expect(takeLegacySeen("bad", st)).toBeNull();
+    expect(kept.size).toBe(0);
+    expect(takeLegacySeen("p", { getItem: () => { throw new Error("denied"); }, removeItem: () => {} })).toBeNull();
+    expect(laterIso("2026-12-18T10:00:00Z", "2026-12-18T09:00:00.000Z")).toBe("2026-12-18T10:00:00Z");
+    expect(laterIso(null, "2026-12-18T09:00:00.000Z")).toBe("2026-12-18T09:00:00.000Z");
+    expect(laterIso(undefined, null)).toBeNull();
   });
 
   it("the Home chip: done news first, then open requests, else nothing", () => {

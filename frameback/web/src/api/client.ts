@@ -132,6 +132,9 @@ export const api = {
   presence: (rid: string) => request<ReviewPresence>("GET", `${r(rid)}/presence`),
   /** BL-123: the owner opened this review (first open only). Owner / local; a reviewer link gets 403. */
   markSeen: (rid: string) => request<ReviewSeenResponse>("POST", `${r(rid)}/seen`),
+  /** BL-136: what the owner saw or settled in a project, the same on every device. Owner / local. */
+  markProjectSeen: (body: { path: string } & ({ requests: string } | { piece: string } | { keep: { piece: string; artifact: string; version: number } })) =>
+    request<{ requestsSeenAt: string | null }>("POST", "/api/project/seen", body),
   reopen: (rid: string) => request<Review>("POST", `${r(rid)}/reopen`),
   videoInfo: (rid: string, info: Partial<Omit<VideoInfo, "file">>) => request<Review>("POST", `${r(rid)}/video-info`, info),
   /** BL-118: the multicam lanes of a review; null when it has none (or they cannot be read). */

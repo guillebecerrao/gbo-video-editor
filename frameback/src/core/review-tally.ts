@@ -22,7 +22,13 @@ export interface ReviewTally {
   toProcess: number;
 }
 
-type TallyComment = Pick<Comment, "human" | "agent" | "thread" | "carriedFrom">;
+type TallyComment = Pick<Comment, "human" | "agent" | "thread" | "carriedFrom"> & Partial<Pick<Comment, "request">>;
+
+/**
+ * BL-136: the live notice of an asset request (PROTOCOL §10.9) sits in the video's review but is work on a cover or a
+ * text: the request file counts, for its asset. A `cover` request is not one: it re-renders the video.
+ */
+export const isAssetNotice = (c: Partial<Pick<Comment, "request">>): boolean => !!c.request?.requestId && c.request.kind !== "cover";
 
 const isLiveForHuman = (c: TallyComment) => c.human.status === "open" || c.human.status === "reopened";
 
@@ -43,8 +49,12 @@ export function tallyComments(comments: readonly TallyComment[], state: ReviewSt
   const out: ReviewTally = { total: 0, open: 0, resolved: 0, toVerify: 0, toAnswer: 0, toProcess: 0 };
   for (const c of comments) {
     if (c.human.status === "deleted") continue;
-    out.total++;
     const live = isLiveForHuman(c);
+    if (isAssetNotice(c)) {
+      if (live && awaitsAnswer(c)) out.toAnswer++; // the question can only be answered here
+      continue;
+    }
+    out.total++;
     if (live) out.open++;
     const verify = awaitsVerification(c);
     if (verify) out.toVerify++;

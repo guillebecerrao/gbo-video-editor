@@ -3,7 +3,7 @@
  * order (declared first, then by id), and the rows without a piece last ("Other videos"). Rows keep their order
  * (most recent first) inside each group. Pure.
  */
-import type { ReviewableVideo } from "@core/api";
+import type { AssetStatus, PieceSummary, ReviewableVideo } from "@core/api";
 import { REOPENED } from "./finalState";
 
 export interface ReviewGroup {
@@ -12,8 +12,9 @@ export interface ReviewGroup {
   rows: ReviewableVideo[];
 }
 
-export function groupByPiece(rows: ReviewableVideo[], pieceOrder: string[] = []): ReviewGroup[] {
-  const groups = new Map<string | null, ReviewableVideo[]>();
+/** `alsoPieces`: pieces listed even without a video (BL-136: a cover or a text came first, or was asked for). */
+export function groupByPiece(rows: ReviewableVideo[], pieceOrder: string[] = [], alsoPieces: string[] = []): ReviewGroup[] {
+  const groups = new Map<string | null, ReviewableVideo[]>(alsoPieces.map((p) => [p, []]));
   for (const r of rows) {
     const k = r.piece ?? null;
     (groups.get(k) ?? groups.set(k, []).get(k)!).push(r);
@@ -116,18 +117,21 @@ export function formatAge(ms: number): string {
 
 export interface PieceView {
   piece: string | null;
-  /** the version to act on (top of the group); null for "Other videos" (every row shown flat) */
+  /** BL-136: its cover(s) and its post text, apart from the video */
+  assets: AssetStatus[];
+  /** the version to act on (top of the group); null for "Other videos" (every row shown flat) and for a piece without a video */
   current: ReviewableVideo | null;
   /** archived and delivered-with-a-next versions (and any other older one), folded under the current, newest first */
   earlier: ReviewableVideo[];
   /** the rows shown unfolded */
   shown: ReviewableVideo[];
-  /** the piece is done: its current version is the approved final */
+  /** the video is done: its current version is the approved final (the cover and the text may not be) */
   done: boolean;
   /** the version that stays the final while the owner has it reopened for changes (BL-127): it may be the current one or an earlier one */
   reopened: ReviewableVideo | null;
   /** an earlier version is the final but a newer one is on top */
   finalEarlier: ReviewableVideo | null;
+  /** what waits on the owner: in the video's comments, the cover and the text */
   needsYou: number;
   unseen: number;
   /** who attends the piece's current review (listener names), and its presence */
@@ -142,10 +146,14 @@ const byVersionDesc = (a: ReviewableVideo, b: ReviewableVideo) =>
  * One piece of the Review list: the current version on top (the newest one that is not archived nor delivered; else the
  * newest not archived; else the newest), the rest folded under it. Rows without a piece stay flat (no "current").
  */
-export function pieceView(group: ReviewGroup, now: number): PieceView {
+export function pieceView(group: ReviewGroup, now: number, assets: AssetStatus[] = []): PieceView {
   const rows = [...group.rows];
   if (group.piece === null) {
-    return { piece: null, current: null, earlier: [], shown: rows, done: false, reopened: null, finalEarlier: null, needsYou: rows.reduce((n, r) => n + needsYou(r).total, 0), unseen: rows.filter(isUnseen).length, agent: null, notTaken: null };
+    return { piece: null, assets: [], current: null, earlier: [], shown: rows, done: false, reopened: null, finalEarlier: null, needsYou: rows.reduce((n, r) => n + needsYou(r).total, 0), unseen: rows.filter(isUnseen).length, agent: null, notTaken: null };
+  }
+  const assetNeeds = assets.reduce((n, a) => n + a.needs, 0);
+  if (rows.length === 0) {
+    return { piece: group.piece, assets, current: null, earlier: [], shown: [], done: false, reopened: null, finalEarlier: null, needsYou: assetNeeds, unseen: 0, agent: null, notTaken: null };
   }
   const sorted = rows.sort(byVersionDesc);
   const current = sorted.find((r) => !isSuperseded(r) && !r.missing) ?? sorted.find((r) => !ARCHIVED_DIR.test(r.dir)) ?? sorted[0];
@@ -154,15 +162,53 @@ export function pieceView(group: ReviewGroup, now: number): PieceView {
   const agent = current.review?.agent ? { presence: current.review.agent.presence, listeners: current.review.agent.listeners } : null;
   return {
     piece: group.piece,
+    assets,
     current,
     earlier,
     shown: [current],
     done,
     reopened: sorted.find(isReopenedRow) ?? null,
     finalEarlier: done ? null : earlier.find(isFinalRow) ?? null,
-    needsYou: needsYou(current).total,
+    needsYou: needsYou(current).total + assetNeeds,
     unseen: sorted.filter(isUnseen).length,
     agent,
     notTaken: notTaken(current, now),
   };
+}
+
+// ---------------------------------------------------------------- BL-136: filters ----
+
+/** A piece without a video is listed when something exists or was asked for; a bare declared piece is not. */
+export function piecesWithAssets(pieces: readonly PieceSummary[]): string[] {
+  return pieces.filter((p) => p.assets?.some((a) => a.decision !== "none" || a.waiting || a.working || a.declined || a.answered)).map((p) => p.id);
+}
+
+export const LIST_FILTERS = ["needs", "agent", "no-cover", "choose-cover", "no-text"] as const;
+export type ListFilter = (typeof LIST_FILTERS)[number];
+export const FILTER_LABEL: Record<ListFilter, string> = {
+  needs: "Needs you",
+  agent: "With the agent",
+  "no-cover": "No cover",
+  "choose-cover": "Choose a cover",
+  "no-text": "No text",
+};
+export const isListFilter = (v: string | null): v is ListFilter => (LIST_FILTERS as readonly (string | null)[]).includes(v);
+
+/** Does the piece belong to a filter? Rows without a piece ("Other videos") only have a video to look at. */
+export function inFilter(v: PieceView, f: ListFilter): boolean {
+  const covers = v.assets.filter((a) => a.artifact !== "post");
+  const videos = v.current ? [v.current] : v.shown;
+  switch (f) {
+    case "needs":
+      // a delivered version nobody opened has no comments yet, and still waits on the owner
+      return v.needsYou > 0 || videos.some((r) => isUnseen(r) && !isDoneRow(r) && !isSuperseded(r));
+    case "agent":
+      return videos.some((r) => !r.missing && (r.review?.state === "submitted" || r.review?.state === "processing")) || v.assets.some((a) => a.waiting || a.working);
+    case "no-cover":
+      return covers[0]?.decision === "none" && !covers.some((a) => a.decision === "options");
+    case "choose-cover":
+      return covers.some((a) => a.decision === "options");
+    case "no-text":
+      return v.assets.some((a) => a.artifact === "post" && a.decision === "none");
+  }
 }

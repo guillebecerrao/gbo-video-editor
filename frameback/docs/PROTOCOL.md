@@ -1050,6 +1050,31 @@ Served only when a root is configured (`frameback serve --root <dir>` or `FRAMEB
   `<reviewDir>/.owner.json` (`{ "seenAt": "ISO" }`, written atomically, never through a symlink, ≤ 4 KB read); it moves
   with the review dir when a version is archived, writes no event (agents are not woken) and never touches `final/` or
   the project manifest. The project frame calls it when the owner opens a review.
+- **Cover and post text of each piece (BL-136; additive, read-only):** `pieces[].assets` of the project detail, one entry
+  per cover (first the one that fits the video) and one for the `post`, with the decision and the work in progress apart
+  (`assetStatus`, `src/core/asset-status.ts`):
+  - `decision`: `none`, `options` (covers, none chosen; `options` = how many), `review` (a text not final), `chosen`,
+    `final` or `unknown` (with `why`: something could not be read; never shown as finished). `version` and `variant` are
+    those of the decided one. The latest choice counts, also from a round already in `anteriores/`.
+  - Work: `news` (`{version, count, seen}`, a delivery the owner has not opened, or not settled when there was already a
+    decision), `waiting` (`{since, change}`, asked and not taken), `working` (`{change}`), `declined` (`{note, file}`),
+    `answered` (`done` without a new version), `unreadable` (the state of a request cannot be read), `toVerify`,
+    `toAnswer`. A request counts once, also when its notice comment is in the video review (§10.9).
+  - `inVideo` (covers): `carried`, `next` (it goes in the next version), `not-yet`, `without` or `unknown`.
+  - `thumb` (`{file, mtimeMs, option}`; `option: true` = one of several, not chosen), `open` (`{file, rid}`, the round to
+    open; `null` = the piece's package) and `needs` (how many things wait on the owner; they count in the piece's
+    "needs you", also when its video is final).
+  - The notice comments of asset requests no longer count in the video review's `total`, `open`, `resolved`, `toVerify`
+    and `toProcess`; a question asked in their thread still counts in `toAnswer`.
+- `POST /api/project/seen {path, requests | piece | keep}` → `{requestsSeenAt}` (BL-136). Capability `review.open`, like
+  the one above; a reviewer link gets 403. What the owner saw or settled, the same on every device. Exactly one of:
+  `requests` (ISO time: finished requests up to then were seen; it never goes back nor into the future), `piece` (the
+  answers to its asset requests were seen) and `keep` (`{piece, artifact, version}`: that round was looked at and the
+  earlier decision stands). Kept in `.frameback/owner-seen.json` (atomic, never through a symlink); agents ignore it and
+  no event is written.
+- `GET /media/project/thumb?path=&file=` → a JPEG of at most 240 px of a cover of the showcase (BL-136), made with ffmpeg
+  and cached in Frameback's home, never in the project. Capability `files.read` (a reviewer link gets 403); 404 when the
+  file is not a cover or a picture, or there is no ffmpeg.
 - `POST /api/project/open-review { path, file }` → `OpenReviewResponse` (the review summary without `reviewDir`).
   Registers only videos classified `current` or `previous` (not sidecars, covers, `_final`, raw, workshop), a video with
   a free versioned name (`reel_v6.mp4`, what `adopt` moved without renaming) directly in a piece folder
@@ -1748,9 +1773,10 @@ A 30 s reel from the street interview: hook in the first 2 s, captions, end with
   a regular file (a symlink, a folder, a larger file or invalid JSON shows as *unreadable status*).
 - Frameback only reads it (`GET /api/project/requests?path=` → newest first, at most 100) and shows Pending / Taken /
   Done / Declined. It never writes or deletes it. (BL-112) Each listed request also carries `stateChangedAt`, the
-  sidecar's mtime, and the project summary carries `requests: {open, done, lastDoneAt}`; both are read-only and, like
-  every project route, owner / local only (a review link gets 403). Whether the user has seen a `done` is kept per
-  device in the browser, never in the project. (BL-114) The list also carries `listening`: `true` when an agent session
+  sidecar's mtime, and the project summary carries `requests: {open, done, lastDoneAt, seenAt}`; both are read-only and, like
+  every project route, owner / local only (a review link gets 403). Up to when the owner has seen what finished is one
+  marker per project, the same on every device (`seenAt` here and in the list; `POST /api/project/seen`, §9.7, BL-136).
+  (BL-114) The list also carries `listening`: `true` when an agent session
   listens right now to a review of the project (a live `watch` / MCP heartbeat, §7 presence), so a pending request
   shows "the session will take it now" or "no agent session is listening; the next session will take it". Read only.
 

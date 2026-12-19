@@ -58,6 +58,7 @@ import { principalOf, resolveProject, sendError, type ProjectIndex } from "./pro
 import { piecesOf, scanPiece } from "./package.js";
 import { resolveBaseVideo } from "./base-video.js";
 import { pieceBaseOf } from "./piece-base.js";
+import { readOwnerSeen } from "./owner-seen.js";
 import type { Registry } from "./registry.js";
 
 /** The folder inside the project's context folder. */
@@ -76,6 +77,8 @@ export const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const MAX_LISTENING_REVIEWS = 50;
 /** Requests listed per answer (newest first). */
 export const MAX_LISTED = 100;
+/** BL-136: asset requests looked at for the Review list (newest first). */
+const MAX_ASSET_REQUESTS = 1000;
 const LISTED_TEXT = 2000;
 const NOTE_MAX = 2000;
 
@@ -376,6 +379,67 @@ async function readSmallStat(abs: string, max: number): Promise<{ src: string; m
 /** `<context>/pedidos`, relative to the project. */
 export const requestsDirOf = (dp: DiscoveredProject) => `${dp.layout.context}/${REQUESTS_DIR}`;
 
+/** One request file and what the agent wrote back; null when it is not one of ours (a symlink, a folder, a huge file). */
+async function readRequest(dir: string, rel: string, kind: AgentRequestKind): Promise<AgentRequestView | null> {
+  const id = path.posix.basename(rel, ".md");
+  const src = await readSmall(path.join(dir, `${id}.md`), MAX_REQUEST_FILE_BYTES);
+  if (src === null) return null;
+  const parsed = parseRequestFile(src);
+  const h = parsed?.header ?? {};
+  const body = parsed?.text ?? "";
+  const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, MAX_REFS) : []);
+  const status = await readSmallStat(path.join(dir, `${id}.status.json`), MAX_STATUS_BYTES);
+  const statusSrc = status?.src ?? null;
+  const statusExists = statusSrc === null ? await fsp.lstat(path.join(dir, `${id}.status.json`)).then(() => true, () => false) : true;
+  const st = statusSrc !== null ? parseStatus(statusSrc) : statusExists ? { state: "invalid" as const, stateAt: null, note: "the status file cannot be read (too large, a folder or a link)", agent: null } : { state: "pending" as const, stateAt: null, note: null, agent: null };
+  return {
+    id,
+    file: rel,
+    kind,
+    created: typeof h.created === "string" ? h.created.slice(0, 64) : null,
+    refs: strings(h.refs),
+    pieces: strings(h.pieces),
+    asset: assetOf(h.asset),
+    text: body.slice(0, LISTED_TEXT),
+    textTruncated: body.length > LISTED_TEXT,
+    ...st,
+    stateChangedAt: status ? new Date(status.mtimeMs).toISOString() : null,
+  };
+}
+
+const requestCache = new Map<string, { sig: string; view: AgentRequestView | null }>();
+
+/**
+ * BL-136: every request about an asset (cover, thumbnail, post text) of a project, for the Review list. A request file
+ * never changes and its state is one small file, so a view is reused while both keep their mtime and size. [] without a
+ * requests folder; null when that folder cannot be read (the caller says "unknown").
+ */
+export async function assetRequests(projectReal: string, dp: DiscoveredProject): Promise<AgentRequestView[] | null> {
+  const lex = checkRelPath(requestsDirOf(dp));
+  if (!lex.ok) return null;
+  try {
+    const dir = await plainDir(projectReal, lex.rel, false);
+    if (!dir) return [];
+    const names = (await fsp.readdir(dir)).filter((n) => REQUEST_FILE_RE.test(n)).sort().reverse().slice(0, MAX_ASSET_REQUESTS);
+    const sigOf = (f: string) => fsp.lstat(f).then((s) => `${s.mtimeMs}:${s.size}`, () => "-");
+    const views = await Promise.all(
+      names.map(async (n) => {
+        const abs = path.join(dir, n);
+        const sig = `${await sigOf(abs)}|${await sigOf(`${abs.slice(0, -3)}.status.json`)}`;
+        const hit = requestCache.get(abs);
+        if (hit?.sig === sig) return hit.view;
+        const view = await readRequest(dir, `${lex.rel}/${n}`, REQUEST_FILE_RE.exec(n)![2] as AgentRequestKind);
+        if (requestCache.size >= 5000) requestCache.clear();
+        requestCache.set(abs, { sig, view });
+        return view;
+      }),
+    );
+    return views.filter((v): v is AgentRequestView => !!v?.asset?.artifact && v.pieces.length === 1);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * BL-112: the requests of a project at a glance (Home card): open (pending + taken), done, and the mtime of the newest
  * `done` status file. Read-only; never follows a symlink; at most MAX_LISTED requests (newest first) are looked at.
@@ -394,7 +458,7 @@ export async function summarizeRequests(projectReal: string, dp: DiscoveredProje
   const all = await fsp.readdir(dir).catch(() => [] as string[]);
   const names = all.filter((n) => REQUEST_FILE_RE.test(n)).sort().reverse().slice(0, MAX_LISTED);
   const present = new Set(all);
-  const out: AgentRequestsSummary = { open: 0, done: 0, lastDoneAt: null };
+  const out: AgentRequestsSummary = { open: 0, done: 0, lastDoneAt: null, seenAt: (await readOwnerSeen(projectReal)).requests };
   let last = 0;
   for (const n of names) {
     const id = n.slice(0, -3);
@@ -704,7 +768,7 @@ export function mountRequestRoutes(app: Express, opts: RequestRoutesOptions): vo
       const projectReal = await fsp.realpath(found.abs);
       const rel = dirOf(found.dp);
       const lex = checkRelPath(rel);
-      const out: AgentRequestsResponse = { path: found.dp.path, dir: lex.ok ? lex.rel : rel, requests: [], truncated: false, listening: await listeningIn(projectReal) };
+      const out: AgentRequestsResponse = { path: found.dp.path, dir: lex.ok ? lex.rel : rel, requests: [], truncated: false, listening: await listeningIn(projectReal), seenAt: (await readOwnerSeen(projectReal)).requests };
       if (!lex.ok) return res.json(out);
       let dir: string | null;
       try {
@@ -719,30 +783,8 @@ export function mountRequestRoutes(app: Express, opts: RequestRoutesOptions): vo
         .sort((a, b) => (a.m[1] === b.m[1] ? Number(b.m[3] ?? 1) - Number(a.m[3] ?? 1) || b.n.localeCompare(a.n) : a.m[1] < b.m[1] ? 1 : -1));
       out.truncated = names.length > MAX_LISTED;
       for (const { n, m } of names.slice(0, MAX_LISTED)) {
-        const id = n.slice(0, -3);
-        const src = await readSmall(path.join(dir, n), MAX_REQUEST_FILE_BYTES);
-        if (src === null) continue; // a symlink, a folder or a huge file: not one of ours
-        const parsed = parseRequestFile(src);
-        const h = parsed?.header ?? {};
-        const body = parsed?.text ?? "";
-        const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, MAX_REFS) : []);
-        const status = await readSmallStat(path.join(dir, `${id}.status.json`), MAX_STATUS_BYTES);
-        const statusSrc = status?.src ?? null;
-        const statusExists = statusSrc === null ? await fsp.lstat(path.join(dir, `${id}.status.json`)).then(() => true, () => false) : true;
-        const st = statusSrc !== null ? parseStatus(statusSrc) : statusExists ? { state: "invalid" as const, stateAt: null, note: "the status file cannot be read (too large, a folder or a link)", agent: null } : { state: "pending" as const, stateAt: null, note: null, agent: null };
-        out.requests.push({
-          id,
-          file: `${lex.rel}/${n}`,
-          kind: m[2] as AgentRequestKind,
-          created: typeof h.created === "string" ? h.created.slice(0, 64) : null,
-          refs: strings(h.refs),
-          pieces: strings(h.pieces),
-          asset: assetOf(h.asset),
-          text: body.slice(0, LISTED_TEXT),
-          textTruncated: body.length > LISTED_TEXT,
-          ...st,
-          stateChangedAt: status ? new Date(status.mtimeMs).toISOString() : null,
-        });
+        const view = await readRequest(dir, `${lex.rel}/${n}`, m[2] as AgentRequestKind);
+        if (view) out.requests.push(view);
       }
       res.json(out);
     }),

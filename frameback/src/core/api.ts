@@ -94,6 +94,8 @@
  *  POST   /api/projects  CreateProjectRequest      -> 201 CreateProjectResponse  (EP-005 R3; project.create; 409 conflict + `suggestion`)
  *  POST   /api/project/requests CreateAgentRequest -> 201 AgentRequestView    (EP-005 R5; request.create; writes contexto/pedidos/<iso>_<kind>.md, never runs anything; 429 rate_limited)
  *  GET    /api/project/requests?path=             -> AgentRequestsResponse      (EP-005 R5; projects.read; state read from <request>.status.json)
+ *  POST   /api/project/seen {path, requests? | piece? | keep?} -> {requestsSeenAt}  (BL-136; review.open; .frameback/owner-seen.json)
+ *  GET    /media/project/thumb?path=&file=        -> a small JPEG of a cover / thumbnail (BL-136; files.read; 404 without ffmpeg)
  * Errors use { error, code } with `code` from ProjectErrorCode. Who may call what: CAPABILITY_MATRIX below
  * (enforced by src/server/capabilities.ts). Normative manifest/naming/classification: src/core/project.ts, PROTOCOL §9.
  *
@@ -106,7 +108,9 @@
 import type { AspectCheck, AssetClass, AssetName, FinalPointer, MediaKind, ProjectLayout, ProjectManifest } from "./project.js";
 import type { Comment, CommentRequest, Review, Script, ScriptStatus, Timeline, VideoInfo, VideoFingerprint, HumanStatus, CommentPatch, NewComment, Event, ImageArtifact, ReviewChoice } from "./schema.js";
 import type { PostBlock, PostProblem } from "./post.js";
+import type { AssetStatus } from "./asset-status.js";
 
+export type { AssetStatus };
 export type { Comment, Review, Script, ScriptStatus, Timeline, VideoInfo, HumanStatus, CommentPatch, NewComment, Event };
 
 // ------------------------------------------------------------ late sidecars (BL-119) ----
@@ -540,6 +544,8 @@ export interface AgentRequestsSummary {
   done: number;
   /** mtime of the newest `done` status file; null when none is done */
   lastDoneAt: string | null;
+  /** BL-136: the owner saw what finished up to then, on any device (`.frameback/owner-seen.json`); null = never recorded */
+  seenAt?: string | null;
 }
 
 export interface ProjectsRoot {
@@ -628,6 +634,11 @@ export interface PieceSummary {
   /** declared in the manifest (true) or deduced from file names (false) */
   declared: boolean;
   artifacts: ArtifactState[];
+  /**
+   * BL-136: where the piece's cover (first: the one that fits its video; then any other that exists or was asked for) and
+   * its post text (last) stand: decision and work in progress, apart. See src/core/asset-status.ts.
+   */
+  assets?: AssetStatus[];
 }
 
 /** A review that lives next to a project video (`<dir>/review/<stem>/`). */
@@ -1146,4 +1157,6 @@ export interface AgentRequestsResponse {
    * PROTOCOL §7). Absent from older servers. A pending request then reaches it; otherwise the next session takes it.
    */
   listening?: boolean;
+  /** BL-136: the owner saw what finished up to then, on any device; null = never recorded. Absent from older servers */
+  seenAt?: string | null;
 }

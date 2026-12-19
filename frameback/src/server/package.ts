@@ -48,6 +48,7 @@ import {
   probeVideo,
   variantIdOf,
   type AssetName,
+  type Comment,
   type DiscoveredProject,
   type PackageElement,
   type PackageElementKey,
@@ -60,7 +61,7 @@ import {
 import { can } from "./capabilities.js";
 import { baseOf, pieceBaseOf } from "./piece-base.js";
 import { readFinalState } from "./final-state.js";
-import { coverArtifactForVideo, openCoverComment, readCarriedCover, readPendingState } from "./cover-state.js";
+import { carriedCoverOf, coverArtifactForVideo, openCoverComment, readPendingState, type CoverArtifactName, type PendingRead } from "./cover-state.js";
 import { contentDisposition, openedInside } from "./files.js";
 import { principalOf, resolveProject, sendError, type ProjectIndex } from "./projects.js";
 import type { Registry } from "./registry.js";
@@ -442,6 +443,52 @@ export async function piecesOf(projectReal: string, dp: DiscoveredProject): Prom
   return [...out.values()];
 }
 
+const sizes = new Map<string, { sig: string; size: { width: number; height: number } | null }>();
+/** The size of a video without a review, by ffprobe; kept while the file keeps its mtime and size (BL-136: asked per piece). */
+async function probedSize(videoAbs: string): Promise<{ width: number; height: number } | null> {
+  const st = await fsp.lstat(videoAbs).catch(() => null);
+  if (!st) return null;
+  const sig = `${st.mtimeMs}:${st.size}`;
+  const hit = sizes.get(videoAbs);
+  if (hit?.sig === sig) return hit.size;
+  const i = await probeVideo(videoAbs);
+  const size = i?.width && i.height ? { width: i.width, height: i.height } : null;
+  if (sizes.size >= 1000) sizes.clear();
+  if (size) sizes.set(videoAbs, { sig, size }); // a failed probe is tried again
+  return size;
+}
+
+/**
+ * BL-105: which cover fits a piece's current video, which one it carries, and whether a change is pending. Used by the
+ * package and by the Review list (BL-136), so both say the same. `reviewed`: the video facts of its review, if it has one.
+ */
+export async function videoCoverOf(v: {
+  piece: string;
+  videoAbs: string;
+  reviewed: { width?: number | null; height?: number | null } | null;
+  comments: () => Promise<Comment[]>;
+  queue: PendingRead;
+  chosenStem: (artifact: CoverArtifactName) => string | null;
+}): Promise<NonNullable<PackageElement["cover"]>> {
+  const carried = await carriedCoverOf(v.videoAbs);
+  // the cover that fits is decided by the video's aspect ratio (its review's probe, else ffprobe; the name's ratio only when neither has a size, BL-109)
+  const size = v.reviewed?.width && v.reviewed.height ? { width: v.reviewed.width, height: v.reviewed.height } : await probedSize(v.videoAbs);
+  const artifact = coverArtifactForVideo(path.basename(v.videoAbs), size?.width, size?.height); // BL-109: measured first, the name's when unknown
+  const open = v.reviewed && artifact ? openCoverComment(await v.comments(), artifact) : null;
+  const entry = v.queue.pending[v.piece] ?? null;
+  const queued = entry && !entry.dropped && entry.artifact === artifact ? entry : null;
+  return {
+    artifact,
+    size,
+    carries: carried?.cover ?? null,
+    coverFrames: carried?.coverFrames ?? 0,
+    wanted: artifact ? v.chosenStem(artifact) : null,
+    pending: open ? { basedOn: (open.request as { basedOn: string | null }).basedOn, commentId: open.id } : null,
+    queued: queued ? { basedOn: queued.basedOn } : null,
+    queuedProblem: v.queue.problem ?? (entry?.dropped ? `The queued cover change was dropped (${entry.dropped}); choose the cover again.` : null),
+  };
+}
+
 export interface ScanOptions {
   registry: Registry;
   /** include the post blocks (one piece asked for) */
@@ -540,30 +587,16 @@ export async function scanPiece(projectReal: string, dp: DiscoveredProject, meta
   const video = elements.find((e) => e.key === "video");
   const curVideo = currentOf("video")[0];
   if (video && curVideo) {
-    const carried = await readCarriedCover(curVideo.abs);
-    let pending: NonNullable<PackageElement["cover"]>["pending"] = null;
     const vdir = path.join(path.dirname(curVideo.abs), "review", curVideo.asset.stem);
     const vrev = await reviewAt(vdir);
-    // the cover that fits is decided by the video's aspect ratio (its review's probe, else ffprobe; the name's ratio only when neither has a size, BL-109)
-    const size = vrev?.video.width && vrev.video.height ? { width: vrev.video.width, height: vrev.video.height } : await probeVideo(curVideo.abs).then((i) => (i?.width && i.height ? { width: i.width, height: i.height } : null));
-    const artifact = coverArtifactForVideo(curVideo.asset.name, size?.width, size?.height); // BL-109: measured first, the name's when unknown
-    if (vrev && artifact) {
-      const open = openCoverComment(await listComments(vdir).catch(() => []), artifact);
-      if (open) pending = { basedOn: (open.request as { basedOn: string | null }).basedOn, commentId: open.id };
-    }
-    const { pending: queuedAll, problem } = await readPendingState(projectReal);
-    const queuedEntry = queuedAll[piece] ?? null;
-    const queued = queuedEntry && !queuedEntry.dropped ? queuedEntry : null;
-    video.cover = {
-      artifact,
-      size,
-      carries: carried?.cover ?? null,
-      coverFrames: carried?.coverFrames ?? 0,
-      wanted: artifact ? elements.find((e) => e.key === artifact)?.chosenStem ?? null : null,
-      pending,
-      queued: queued && queued.artifact === artifact ? { basedOn: queued.basedOn } : null,
-      queuedProblem: problem ?? (queuedEntry?.dropped ? `The queued cover change was dropped (${queuedEntry.dropped}); choose the cover again.` : null),
-    };
+    video.cover = await videoCoverOf({
+      piece,
+      videoAbs: curVideo.abs,
+      reviewed: vrev?.video ?? null,
+      comments: () => listComments(vdir).catch(() => []),
+      queue: await readPendingState(projectReal),
+      chosenStem: (artifact) => elements.find((e) => e.key === artifact)?.chosenStem ?? null,
+    });
   }
 
   const entries: PackageZipEntry[] = [];
