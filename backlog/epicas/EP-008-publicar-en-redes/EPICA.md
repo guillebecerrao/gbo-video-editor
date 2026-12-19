@@ -152,3 +152,5 @@ aún (ver Conexiones). 4, sí: Instagram, TikTok y YouTube primero; X y LinkedIn
   confirmación especial («son solo redes sociales»). Se mantienen las buenas prácticas: publicar no existe por MCP ni por
   CLI, la clave vive en un archivo 0600 y nunca llega al navegador. Límite aceptado y escrito en SECURITY: un programa que
   corra en el Mac con su usuario podría publicar o leer la clave. Aceptó también las otras tres recomendaciones.
+- 2026-12-19 — Guillermo confirmó seguir con la API de Zernio y no instalar su MCP: publica él, desde Frameback, con su OK. El MCP
+  publica desde una conversación, su documentación no describe una confirmación y Frameback no registraría lo enviado.
