@@ -7,10 +7,10 @@ Regla del perfil: a Guillermo se le explica con contexto, no en clave.
 2. Nada más: no hay aprobaciones pendientes para editar. El servicio, la herramienta `frameback` de las sesiones y gbo-video están en la misma versión.
 
 ## Estado
-- **Servicio:** Frameback en el puerto 4749 es un servicio del Mac (launchd dev.frameback.serve) desde ../frameback-rc27 (main posterior a 0.2.0: arreglo del pedido, transcripción, multicámara, lista de revisiones por pieza (BL-122, BL-123), opciones de audio en los comentarios (BL-125), carril de Reels y pantalla del teléfono (BL-126, BL-120) y reabrir una final (BL-127); aún sin publicar en npm. La CLI global es una copia de este mismo build). Comprobado: desde el tailnet → 401, desde 127.0.0.1 → 200 (owner local, esperado), 2 dispositivos vinculados, sin errores.
+- **Servicio:** Frameback en el puerto 4749 es un servicio del Mac (launchd dev.frameback.serve) desde ../frameback-rc28 (2026-12-19: lista de Review por turno con covers y textos (BL-136, BL-139), edición de textos (BL-137) y base para publicar en redes sin conexiones (BL-132, BL-138)). Comprobado: 127.0.0.1 → 200, tailnet sin vincular → 401, archivos web nuevos, 2 dispositivos vinculados. Para volver atrás: ../frameback-rc27.
   - Para volver atrás: `node ../frameback-rc26/frameback/dist/cli/index.js service install --root …/video-creation --share tailscale --port 4749`. Puede fallar una vez con EIO de launchd; se reintenta (BL-110).
   - No borrar rc27 (en uso), rc26 (rollback), rc24 (la usa un `frameback open` de una sesión de edición; se puede quitar cuando termine) ni frameback-estable (sesiones pares).
-- **CLI global:** `/opt/homebrew/bin/frameback` es una copia del build rc27, idéntica a la del servicio (comprobado byte a byte, 2026-12-19). Informa 0.2.0 porque la versión no ha subido desde npm. Al actualizar el servicio, reinstalarla también (procedimiento en PERFIL → Entornos). Los `watch` que ya corrían siguen con el código anterior y se saltan `review.final_reopened` y `review.final_kept` hasta que se rearmen con su mismo cursor y sin `--tail`.
+- **CLI global:** `/opt/homebrew/bin/frameback` es una copia del build rc28, idéntica a la del servicio (comprobado byte a byte, 2026-12-19). Informa 0.2.0 porque la versión no ha subido desde npm. Al actualizar el servicio, reinstalarla también (procedimiento en PERFIL → Entornos). Los `watch` que ya corrían siguen con el código anterior y se saltan `review.final_reopened` y `review.final_kept` hasta que se rearmen con su mismo cursor y sin `--tail`.
 - **npm:** frameback 0.2.0 publicado (latest) el 2026-12-18, con la sesión de Guillermo.
 - **GitHub:** main subido, con el tag v0.2.0 (origin/main = 9066351), fast-forward y sin force. Antes del push se limpió la historia no subida de datos privados: la IP del tailnet, la IP de casa y nombres reales de proyectos y personas, reemplazados por ejemplos neutros. Re-escaneo con 0 hits.
   - Queda la rama local `backup/pre-privacy-2026-12-18` con los datos originales: **nunca subirla**. rc21 también apunta a un commit anterior a la limpieza (solo local).
@@ -32,7 +32,7 @@ Desde el MacBook la subida es muy rápida: unos 500 MB en menos de un minuto (Gu
 6. Mergear el PR #15 de gbo-video (video-method): recomienda Frameback 0.2.0 como versión mínima.
 7. PR #17 de gbo-video (video-method): eventos de reabrir una final. Al publicar en npm una versión posterior a 0.2.0, avisar el número a video-method.
 8. EP-008 (publicar en redes): base integrada (BL-132, BL-138). Adaptador de Zernio (BL-133) en la rama bl-133-zernio, worktree ../frameback-bl132, corrigiendo lo que bloqueó la verificación; después, segunda verificación, guardar la clave con el comando y prueba real (BL-131, con permiso antes de cada envío). La pantalla es BL-134.
-9. Actualizar el servicio con BL-136, BL-137 y BL-139 (ya en main): pedir permiso a Guillermo.
+9. (Hecho, 2026-12-19) Servicio y CLI en rc28.
 
 ## Próximo (cuando haya capacidad)
 BL-103 (endurecer avisos de assets) · BL-110 (EIO al reinstalar el servicio) · BL-113 (CLI del PATH vs servicio) · BL-102 (texto del log del servicio) · BL-106 (reordenar proyectos antiguos).
