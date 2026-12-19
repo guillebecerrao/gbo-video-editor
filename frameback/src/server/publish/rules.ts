@@ -51,7 +51,10 @@ export function localProblems({ draft, settings, accounts, capabilities, video, 
       const values: readonly string[] | null = opt.values ?? PUBLISH_OPTIONS[opt.id];
       if (values ? !values.includes(String(value)) : typeof value !== "boolean") problem("invalid_option", `'${id}' has an invalid value`);
     }
-    for (const o of net.options) if (o.required && t.options[o.id] === undefined) problem("option_required", `choose '${o.id}' for this network`);
+    for (const o of net.options) {
+      if (o.confirm && t.options[o.id] !== true) problem("confirmation_required", `this network needs you to confirm '${o.id}'`);
+      else if (o.required && t.options[o.id] === undefined) problem("option_required", `choose '${o.id}' for this network`);
+    }
   }
   return out;
 }

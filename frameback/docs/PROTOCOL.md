@@ -1664,13 +1664,14 @@ fields: older readers drop them.
 ### 10.11 Publishing to social networks — provider, connections and records (EP-008, BL-132)
 
 Optional and off until the user makes a connection. The contract is neutral: types and schemas in `src/core/publish.ts`,
-adapters in `src/server/publish/provider.ts`. **No provider is available yet**: this version ships the common part and a
-fake provider for tests and demos (`FRAMEBACK_FAKE_PROVIDER=1`; it publishes nothing). Networks: `instagram`, `tiktok`,
+adapters in `src/server/publish/provider.ts`. Providers: `zernio` (BL-133, below; not tried with a real account yet) and a
+fake one for tests and demos (`FRAMEBACK_FAKE_PROVIDER=1`; it publishes nothing). Networks: `instagram`, `tiktok`,
 `youtube`.
 
 **Connections.** A connection = a name (`^[a-z0-9][a-z0-9-]{0,39}$`), a provider and its key; several may use one provider.
 `frameback publish connect <provider> --name <connection> [--replace] | list [--json] | disconnect <connection>` edits
-`$FRAMEBACK_HOME/publish.json` (0600). The key is typed without echo or read from stdin. Also
+`$FRAMEBACK_HOME/publish.json` (0600). The key is typed without echo or read from stdin. `connect` lists the accounts with it
+(read only) before saving: a key that is refused or cannot be checked is not saved. Also
 `FRAMEBACK_PUBLISH_CONNECTION_<NAME>=<provider>:<key>` (`MY_BRAND` → `my-brand`), which wins over a saved one; two variables that give one name are an error. No route
 creates a connection or answers a key.
 
@@ -1698,6 +1699,9 @@ gives new ids. So that folder must be writable and kept.
 
 - `when`: ISO date with offset, or null = now. The provider does the scheduling, so this computer may be off by then.
 - `cover`: `{kind: "image", artifact, sha256}` (the approved final of that artifact), `{kind: "frame", at}` (seconds) or null.
+- `options`: the ones of each network in `GET /api/publish`, of `visibility`, `comments`, `duet`, `stitch`, `aiContent`, `commercial`,
+  `madeForKids`, `previewConfirmed`, `consentGiven`. `required: true` = there is no default (`option_required`). `confirm: true` = only
+  `true` will do, and it must come from the person (`confirmation_required`): never fill it in for them.
 - Without `settings` nothing is assumed (409 `no_connection`); a page that names another connection than the project's gets the
   same. A successful request remembers its accounts.
 
@@ -1758,7 +1762,7 @@ piece with something scheduled, or dated and in doubt, so the page can offer to 
 could not be read: there may be more. It comes from the records alone; when the connections cannot be read, `canCancel` is false.
 
 **Status by polling.** No webhooks and no timers: ask `refresh` every `refreshAfter` seconds while a page is open (null = nothing
-in progress). A date far away is asked about every 10 minutes at most.
+in progress). A date far away is asked about every 10 minutes at most; so is, for a day, a published network with no link yet.
 
 **Agents.** An agent may prepare the post text (§10.4). It must not publish: there is no MCP tool and no CLI command for it,
 and an agent must not call these routes. See the limits in [SECURITY.md](../SECURITY.md).
@@ -1766,6 +1770,19 @@ and an agent must not call these routes. See the limits in [SECURITY.md](../SECU
 **Adapters** live in the package, in a closed list; none is loaded from a project or a folder. An adapter throws `ProviderError`
 only when it is certain that nothing was published; anything else is "unknown". It must stop sending when its `signal` is aborted. Its answers are validated and stripped of the
 key before they are stored or shown.
+
+**Zernio** (`src/server/publish/zernio.ts`, its API v2).
+- Order: upload the video and the cover, Zernio's own check of the post, create it. Until the last step nothing exists there, so an
+  earlier failure is certain (`failed`). From it on, only a 4xx with one of Zernio's codes, or a 429 of its own limits, is; a cut, a
+  5xx, a redirect or an unreadable answer stays in `checking`.
+- The idempotency key goes as `Idempotency-Key` (24 h at Zernio) and as the post's `externalId`, which is how `find` looks for it.
+- `validate` asks what the account can do now: visibilities, comments / duet / stitch and longest video of TikTok, and the daily
+  limit of Instagram. Codes: `network_limit`, `visibility_not_allowed`, `option_not_allowed`, `file_type`, `cover_type`, `cover_too_large`.
+- `cancel` deletes the post at Zernio. Refused while a network is on its way, and less than 2 minutes before the date (17 for
+  YouTube, which is uploaded up to 15 minutes early and shows as `publishing` until its date).
+- `retry` repeats one failed network once the others have ended. Where Zernio's reason does not rule out that it went out, the
+  error says to look at the network first.
+- A frame as cover: Instagram and TikTok. An image: the three. YouTube takes videos of up to 3 minutes here (Shorts).
 
 ### 10.12 The owner edits the post text (BL-137)
 

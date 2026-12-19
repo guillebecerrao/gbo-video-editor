@@ -15,12 +15,16 @@ versioning follows [SemVer](https://semver.org/).
   only. Agents learn of it through the existing `review.state` and `review.opened` events with a new `edited` field, and must
   build on the newest version (PROTOCOL §10.12). Until now Frameback never wrote an asset; post text is the only exception.
   `scripts/browser-edit-post.mjs` checks it in WebKit.
+- Zernio adapter (EP-008, BL-133): Instagram Reels, TikTok and YouTube Shorts, now or scheduled, with an image or frame cover.
+  `frameback publish connect zernio --name <connection>` checks the key (read only) before saving it, lists the accounts and
+  recommends a limited key. Built from the documentation of its API v2 and **not tried with a real account yet**. New
+  neutral options: `stitch`, `madeForKids` and TikTok's two confirmations, which only the person can give. A published network
+  without a link is asked about for a day, because TikTok gives it later.
 - Base for publishing approved finals to social networks (EP-008, BL-132): a neutral provider interface, named connections
   (`frameback publish connect | list | disconnect`; the key is never an argument and never leaves the user's 0600 file), a
   record per publication in `.frameback/publications/` and the owner-only routes `/api/publish` and `/api/project/publish`
   (PROTOCOL §10.11). Only the approved file is sent, checked by its fingerprint; the intent is saved before sending and an
-  answer that was lost is checked with the provider, never sent again blindly. **No provider is available yet** and the app
-  has no button: nothing changes without a connection. Publishing the same file again needs a separate confirmation, the
+  answer that was lost is checked with the provider, never sent again blindly. The app has no button yet: nothing changes without a connection. Publishing the same file again needs a separate confirmation, the
   owner can settle what stayed in doubt, and reopening a final says what it has scheduled (BL-138). Approving a final now writes its `sha256` in the manifest (additive).
 - Audio options in a thread: audio files the agent attaches are played in place, one row per option with play/pause,
   waveform, duration and label, instead of a card that opened the picture viewer. Only one plays at a time (starting one

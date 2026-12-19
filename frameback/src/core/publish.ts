@@ -12,8 +12,13 @@ export const PUBLISH_OPTIONS = {
   visibility: ["public", "followers", "friends", "unlisted", "private"],
   comments: null,
   duet: null,
+  stitch: null,
+  madeForKids: null,
   aiContent: null,
   commercial: ["none", "own", "third-party"],
+  /** the person saw exactly what goes out / agrees to send it to the network. Never filled in for them */
+  previewConfirmed: null,
+  consentGiven: null,
 } as const satisfies Record<string, readonly string[] | null>;
 export type PublishOptionId = keyof typeof PUBLISH_OPTIONS;
 export type PublishOptions = Record<string, string | boolean>;
@@ -29,8 +34,9 @@ export interface NetworkCapabilities {
   /** seconds; null = no known limit */
   maxDuration: number | null;
   maxBytes: number | null;
-  /** `values` narrows the choices of PUBLISH_OPTIONS; `required` = the owner must choose, there is no default */
-  options: { id: PublishOptionId; required: boolean; values?: string[] }[];
+  /** `values` narrows the choices of PUBLISH_OPTIONS; `required` = the owner must choose, there is no default;
+   *  `confirm` = only a yes of the person will do */
+  options: { id: PublishOptionId; required: boolean; values?: string[]; confirm?: boolean }[];
 }
 
 export interface ProviderCapabilities {

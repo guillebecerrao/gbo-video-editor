@@ -16,6 +16,7 @@ import type { z } from "zod";
 import type { ProviderAccounts, ProviderCapabilities, ProviderResult, ProviderView, PublishNetwork, PublishOptions, PublishProblem } from "../../core/index.js";
 import { redactPaths } from "../redact.js";
 import { FakeProvider } from "./fake.js";
+import { ZernioProvider } from "./zernio.js";
 
 export interface ProviderContext {
   key: string;
@@ -32,6 +33,8 @@ export interface MediaFile {
 
 export interface OutgoingPublication {
   video: MediaFile;
+  /** seconds; null = it could not be read */
+  duration: number | null;
   cover: { kind: "image"; file: MediaFile } | { kind: "frame"; at: number } | null;
   /** ISO; null = now */
   when: string | null;
@@ -43,7 +46,10 @@ export interface PublishProvider {
   readonly id: string;
   readonly label: string;
   capabilities(): ProviderCapabilities;
+  /** read only: `connect` also uses it to check a key */
   listAccounts(ctx: ProviderContext): Promise<ProviderAccounts>;
+  /** what the person should know about this key (too many permissions, no expiry), for `connect`; read only, optional */
+  keyAdvice?(ctx: ProviderContext): Promise<string[]>;
   /** problems the provider sees before sending; optional */
   validate?(ctx: ProviderContext, publication: OutgoingPublication): Promise<PublishProblem[]>;
   /** uploads the files and creates the publication, now or scheduled; `key` is the idempotency key */
@@ -71,16 +77,13 @@ export class ProviderUnknownError extends Error {
   }
 }
 
-/** Planned adapters: `connect` explains instead of saying "unknown". */
-export const PLANNED_PROVIDERS: Readonly<Record<string, string>> = Object.freeze({ zernio: "Zernio" });
-
 export type Providers = ReadonlyMap<string, PublishProvider>;
 
 export const FAKE_PROVIDER_ENV = "FRAMEBACK_FAKE_PROVIDER";
 
 /** The adapters of this build. The fake one exists only with `FRAMEBACK_FAKE_PROVIDER=1` (tests and demos). */
 export function builtinProviders(env: NodeJS.ProcessEnv = process.env): Providers {
-  const list: PublishProvider[] = [];
+  const list: PublishProvider[] = [new ZernioProvider()];
   if (env[FAKE_PROVIDER_ENV] === "1") list.push(new FakeProvider());
   return new Map(list.map((p) => [p.id, p]));
 }

@@ -96,7 +96,8 @@ const open = (t: PublicationTarget) => t.state === "checking" || t.state === "pu
 /** Closed by the owner without the provider's word: a decision, not a certainty, so the provider is still asked. */
 const closed = (t: PublicationTarget) => t.state === "failed" && t.error?.code === "closed_by_owner";
 const inDoubt = (t: PublicationTarget) => t.state === "checking" || closed(t);
-const pending = (t: PublicationTarget) => open(t) || closed(t);
+/** Some networks give the link of what was published some time later. */
+const LINK_MS = 24 * 60 * 60_000;
 
 const sameName = (a: string, b: string) => a.trim().replace(/^@/, "").toLowerCase() === b.trim().replace(/^@/, "").toLowerCase();
 
@@ -293,13 +294,14 @@ export class Publisher {
 
   /** Is there something to ask the provider about this publication? (Also while it is being sent: the page wants the news.) */
   private canAsk(rec: Publication): boolean {
-    if (!rec.targets.some(pending)) return false;
+    const noLink = (t: PublicationTarget) => t.state === "published" && !t.url && this.now() - Date.parse(rec.updatedAt) < LINK_MS;
+    if (!rec.targets.some((t) => open(t) || closed(t) || noLink(t))) return false;
     return this.isSending(rec) || !!rec.ref || !!this.opts.providers.get(rec.provider)?.find;
   }
 
   private every(rec: Publication): number {
     const left = rec.targets.filter(open);
-    if (!left.length) return this.timing.scheduledEveryMs; // only what the owner closed
+    if (!left.length) return this.timing.scheduledEveryMs; // only what the owner closed, or a link to come
     const later = left.every((t) => t.state === "scheduled") && !!rec.when && Date.parse(rec.when) > this.now();
     return later ? Math.max(this.timing.everyMs, Math.min(this.timing.scheduledEveryMs, Date.parse(rec.when!) - this.now())) : this.timing.everyMs;
   }
@@ -363,6 +365,7 @@ export class Publisher {
       const when = draft.when && new Date(draft.when).toISOString();
       const outgoing: OutgoingPublication = {
         video,
+        duration: info?.duration ?? null,
         cover: draft.cover?.kind === "frame" ? { kind: "frame", at: draft.cover.at } : cover && { kind: "image", file: cover },
         when,
         profile: settings.profile,

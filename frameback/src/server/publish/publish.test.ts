@@ -796,8 +796,8 @@ describe("connections of a project", () => {
   });
 
   it("the fake provider needs FRAMEBACK_FAKE_PROVIDER=1; its saved connection is useless without it", async () => {
-    for (const env of [{}, { FRAMEBACK_FAKE_PROVIDER: "" }, { FRAMEBACK_FAKE_PROVIDER: "true" }, { FRAMEBACK_FAKE_PROVIDER: "0" }]) expect([...builtinProviders(env).keys()]).toEqual([]);
-    expect([...builtinProviders({ FRAMEBACK_FAKE_PROVIDER: "1" }).keys()]).toEqual(["fake"]);
+    for (const env of [{}, { FRAMEBACK_FAKE_PROVIDER: "" }, { FRAMEBACK_FAKE_PROVIDER: "true" }, { FRAMEBACK_FAKE_PROVIDER: "0" }]) expect([...builtinProviders(env).keys()]).toEqual(["zernio"]);
+    expect([...builtinProviders({ FRAMEBACK_FAKE_PROVIDER: "1" }).keys()]).toEqual(["zernio", "fake"]);
     await restart(null);
     expect((await call("GET", "/api/publish")).json).toEqual({ connections: [{ name: "brand", provider: "fake", source: "file", available: false }], providers: [] });
     expect((await publish()).json.code).toBe("provider_unavailable");

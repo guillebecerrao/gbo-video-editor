@@ -2,15 +2,19 @@
  * `frameback publish connect | list | disconnect` (EP-008, BL-132): the user's publishing connections. Publishing itself has
  * no command on purpose: a person does it in the app, after seeing what goes out and where.
  *
+ * `connect` asks the provider for the accounts of the key (read only) before saving it: a wrong key is not saved.
+ *
  * The key is read from the terminal without echo, or from stdin; never from an argument (arguments end up in the shell
  * history and in the process list), and it is never printed.
  */
 import type { ReadStream } from "node:tty";
-import { CONNECTION_NAME } from "../core/index.js";
-import { ConnectionStore } from "../server/publish/connections.js";
-import { PLANNED_PROVIDERS, builtinProviders, type Providers } from "../server/publish/provider.js";
+import { z } from "zod";
+import { CONNECTION_NAME, ProviderAccounts } from "../core/index.js";
+import { ConnectionStore, assertKey } from "../server/publish/connections.js";
+import { askProvider, builtinProviders, type Providers } from "../server/publish/provider.js";
 
 const MAX_INPUT = 8192;
+const ASK_MS = 60_000;
 
 /** One line typed without echo (a terminal), or all of stdin (a pipe). Trimmed. */
 export async function readSecret(input: NodeJS.ReadStream, prompt: string, err: (text: string) => void): Promise<string> {
@@ -69,13 +73,25 @@ export async function connectCommand(args: string[], o: { name?: string; replace
   exactArgs(args, 1, "connect <provider> --name <connection>");
   const providers = deps.providers ?? builtinProviders();
   const id = args[0];
-  if (Object.hasOwn(PLANNED_PROVIDERS, id)) throw new Error(`${PLANNED_PROVIDERS[id]} is not available yet: this version of Frameback has no adapter for it. Nothing was saved`);
-  if (!providers.has(id)) throw new Error(`unknown provider. ${providers.size ? `Available: ${[...providers.keys()].join(", ")}` : "This version of Frameback has none available yet"}`);
+  const provider = providers.get(id);
+  if (!provider) throw new Error(`unknown provider. Available: ${[...providers.keys()].join(", ")}`);
   if (!o.name || !CONNECTION_NAME.test(o.name)) throw new Error("give the connection a name with --name: lower case letters, digits and '-', at most 40");
-  const key = await readSecret(deps.input ?? process.stdin, `Key for ${providers.get(id)!.label} (it is not shown): `, deps.err ?? ((t) => void process.stderr.write(t)));
+  const key = await readSecret(deps.input ?? process.stdin, `Key for ${provider.label} (it is not shown): `, deps.err ?? ((t) => void process.stderr.write(t)));
   if (!key) throw new Error("no key was given; nothing was saved");
+  assertKey(key);
+  const found = await askProvider(key, ProviderAccounts, ASK_MS, (ctx) => provider.listAccounts(ctx)).catch((e) => {
+    throw new Error(`the key could not be checked: ${(e as Error).message}. Nothing was saved`);
+  });
+  const advice = provider.keyAdvice ? await askProvider(key, z.array(z.string()).max(20), ASK_MS, (ctx) => provider.keyAdvice!(ctx)).catch(() => ["The permissions of this key could not be checked."]) : [];
   await deps.store.add({ name: o.name, provider: id, key }, { replace: o.replace });
   deps.out(`Saved the connection '${o.name}'. Choose it in each project that should publish with it.`);
+  if (!found.accounts.length) deps.out(`No Instagram, TikTok or YouTube account was found with this key: connect them at ${provider.label}.`);
+  else deps.out("Accounts found:");
+  for (const a of found.accounts) {
+    const profile = found.profiles.find((p) => p.id === a.profile)?.name;
+    deps.out(`  ${a.network}  ${a.name}${profile ? `  (${profile})` : ""}${a.status === "reconnect" ? `  -> connect it again at ${provider.label}` : ""}`);
+  }
+  for (const line of advice) deps.out(`Note: ${line}`);
 }
 
 export async function listCommand(o: { json?: boolean }, deps: PublishCliDeps): Promise<void> {
