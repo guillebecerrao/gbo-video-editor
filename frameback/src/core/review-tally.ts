@@ -1,0 +1,57 @@
+/**
+ * BL-123: what a review's comments ask of the owner, for the Review list. Pure (no fs: the web UI may import it), and
+ * built only on the existing comment states (PROTOCOL §3, §7): nothing new is stored.
+ *
+ * - `resolved`: the human is done with it (verified / resolved by hand) or the agent applied it and nothing is left to
+ *   verify on this version.
+ * - `toVerify`: carried over from the previous version, applied there, still `open` here: the owner checks it (§7 "verify").
+ * - `toAnswer`: the agent asked and the human has not answered (same rule as `isUnansweredQuestion` in store.ts, BL-073).
+ * - `toProcess`: comments the owner wrote on a review still `reviewing` that no agent touched yet (agent `pending`): they
+ *   reach the agent when the owner presses Process review.
+ */
+import type { Comment, ReviewState } from "./schema.js";
+
+export interface ReviewTally {
+  /** live comments (deleted ones excluded) */
+  total: number;
+  /** human status open | reopened */
+  open: number;
+  resolved: number;
+  toVerify: number;
+  toAnswer: number;
+  toProcess: number;
+}
+
+type TallyComment = Pick<Comment, "human" | "agent" | "thread" | "carriedFrom">;
+
+const isLiveForHuman = (c: TallyComment) => c.human.status === "open" || c.human.status === "reopened";
+
+/** Carried from the previous version, applied there, waiting for the human to verify or reopen it (UI: "verify"). */
+export function awaitsVerification(c: TallyComment): boolean {
+  return c.carriedFrom != null && c.human.status === "open" && (c.agent.status === "applied" || c.agent.appliedIn != null);
+}
+
+/** The agent asked something the human has not answered yet (BL-073; the same rule as `isUnansweredQuestion`). */
+export function awaitsAnswer(c: Pick<Comment, "thread" | "agent">): boolean {
+  const last = c.thread[c.thread.length - 1];
+  if (last?.author === "human") return false;
+  if (c.agent.status === "needs_info") return true;
+  return last?.author === "agent" && last.asks === true;
+}
+
+export function tallyComments(comments: readonly TallyComment[], state: ReviewState): ReviewTally {
+  const out: ReviewTally = { total: 0, open: 0, resolved: 0, toVerify: 0, toAnswer: 0, toProcess: 0 };
+  for (const c of comments) {
+    if (c.human.status === "deleted") continue;
+    out.total++;
+    const live = isLiveForHuman(c);
+    if (live) out.open++;
+    const verify = awaitsVerification(c);
+    if (verify) out.toVerify++;
+    if (c.human.status === "verified" || c.human.status === "resolved_by_human" || (c.agent.status === "applied" && !verify)) out.resolved++;
+    if (live && awaitsAnswer(c)) out.toAnswer++;
+    // untouched by any agent: still `pending` and no agent message in its thread
+    if (state === "reviewing" && live && !verify && c.carriedFrom == null && c.agent.status === "pending" && !c.thread.some((m) => m.author === "agent")) out.toProcess++;
+  }
+  return out;
+}

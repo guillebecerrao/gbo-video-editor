@@ -4,7 +4,7 @@
  */
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import type { AgentRequestView, ProjectDetail, ProjectSummary, ProjectsResponse, ReviewableVideo } from "@core/api";
-import { groupByPiece, showGroupHeadings } from "../lib/reviewList";
+import { STATUS_TEXT, formatAge, groupByPiece, isUnseen, needsYou, pieceView, showGroupHeadings, versionStatus, type PieceView } from "../lib/reviewList";
 import { api } from "../api/client";
 import { usePhoneLayout } from "../hooks/usePhoneLayout";
 import { navMode, type NavMode } from "../lib/layout";
@@ -174,6 +174,11 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
   const lastPiece = useRef(new Map<string, string>());
   if (projectPath && piece) lastPiece.current.set(projectPath, piece);
   const navPiece = piece ?? (projectPath ? lastPiece.current.get(projectPath) ?? null : null);
+
+  // BL-123: the owner opened this review (first open only, recorded on the server; the frame is owner / local only)
+  useEffect(() => {
+    if (rid) void api.markSeen(rid).catch(() => {});
+  }, [rid]);
 
   // BL-112: the agent requests of the project, polled once here for the bar, the nav dot and the Requests section
   const [mayAsk, setMayAsk] = useState(false);
@@ -437,6 +442,7 @@ function ReviewSection({ project, piece, rid, v, list, detail, loadError, render
     <ReviewList
       rows={rows}
       pieceOrder={detail.pieces.map((p) => p.id)}
+      pieceLabels={new Map(detail.pieces.map((p) => [p.id, p.label ?? p.id]))}
       opening={opening}
       onOpen={(r) => {
         setOpening(r.file);
@@ -446,14 +452,6 @@ function ReviewSection({ project, piece, rid, v, list, detail, loadError, render
   );
 }
 
-const STATE_TEXT: Record<NonNullable<ReviewableVideo["review"]>["state"], string> = {
-  reviewing: "In review",
-  submitted: "Sent to the agent",
-  processing: "Agent working",
-  delivered: "New version delivered",
-  closed: "Closed",
-};
-
 function when(iso: string | null): string {
   if (!iso) return "";
   const d = new Date(iso);
@@ -461,52 +459,124 @@ function when(iso: string | null): string {
   return d.toLocaleString(undefined, { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }), hour: "2-digit", minute: "2-digit" });
 }
 
-/** BL-086: the videos of the project that can be reviewed, most recent first, grouped by piece (BL-090). A row opens the editor. */
-function ReviewList({ rows, pieceOrder, opening, onOpen }: { rows: ReviewableVideo[]; pieceOrder: string[]; opening: string | null; onOpen: (r: ReviewableVideo) => void }) {
+/** The list re-reads the project this often while it is on screen (presence, a Process review nobody took, BL-122). */
+const LIST_REFRESH_MS = 30_000;
+
+/**
+ * BL-086 / BL-090 / BL-123 / BL-122: the videos of the project, one block per piece. The version to act on is on top;
+ * archived and delivered versions are folded under it. Each version says whether the owner opened it, its comments
+ * (total, resolved, what needs the owner), and "Final ✓" when it is the approved final; each piece says who attends it
+ * and flags a Process review nobody took.
+ */
+function ReviewList({ rows, pieceOrder, pieceLabels, opening, onOpen }: { rows: ReviewableVideo[]; pieceOrder: string[]; pieceLabels: Map<string, string>; opening: string | null; onOpen: (r: ReviewableVideo) => void }) {
+  const frame = useFrame();
+  const refresh = frame?.refresh;
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      setNow(Date.now());
+      refresh?.();
+    }, LIST_REFRESH_MS);
+    return () => window.clearInterval(id);
+  }, [refresh]);
   const groups = groupByPiece(rows, pieceOrder);
   const headings = showGroupHeadings(groups);
+  const views = groups.map((g) => pieceView(g, now));
+  const totals = views.reduce(
+    (t, v) => ({ needs: t.needs + v.needsYou, unseen: t.unseen + (v.current ? (isUnseen(v.current) ? 1 : 0) : v.unseen), waiting: t.waiting + (v.notTaken ? 1 : 0), done: t.done + (v.done ? 1 : 0) }),
+    { needs: 0, unseen: 0, waiting: 0, done: 0 },
+  );
+  const pieces = views.filter((v) => v.piece !== null).length;
   return (
     <div className="page review-list">
       <h2>Review</h2>
       {rows.length === 0 ? (
         <p className="muted">There is no video to review in this project yet. Videos in the project folder, in <code>edit/</code> or in the deliveries show up here.</p>
       ) : (
-        <p className="muted review-list-hint">Pick a video to open it in the editor. A video without a review gets one when you open it.</p>
+        <p className="review-list-summary" aria-live="polite">
+          {totals.needs > 0 ? <span className="review-chip review-chip--needs">{totals.needs} need{totals.needs === 1 ? "s" : ""} you</span> : <span className="muted">Nothing waits on you</span>}
+          {totals.unseen > 0 && <span className="review-chip review-chip--unseen">{totals.unseen} not opened</span>}
+          {totals.waiting > 0 && <span className="review-chip review-chip--waiting">{totals.waiting} Process not taken</span>}
+          {pieces > 1 && <span className="muted">{totals.done} of {pieces} pieces final</span>}
+        </p>
       )}
-      {groups.map((g) => (
-        <section key={g.piece ?? "\u0000"} className="review-group" aria-label={headings ? (g.piece ?? "Other videos") : undefined}>
-          {headings && <h3 className="review-group-title">{g.piece ?? "Other videos"}</h3>}
-          <ul className="project-list review-rows">
-            {g.rows.map((r) => {
-              const meta = [r.dir ? `${r.dir}/` : "project folder", r.version != null ? `v${r.version}` : null, when(r.activityAt)].filter(Boolean).join(" · ");
-              const busy = opening === r.file;
-              return (
-                <li key={r.file}>
-                  <button type="button" className="review-row" disabled={!r.openable || opening !== null} onClick={() => onOpen(r)} aria-busy={busy || undefined} title={r.missing ? "The video of this review is no longer in the project" : r.file}>
-                    <span className="review-row-main">
-                      <strong className="review-row-name">{r.name}</strong>
-                      <span className="muted review-row-meta">{meta}</span>
-                    </span>
-                    <span className="review-row-tags">
-                      {r.missing ? (
-                        <span className="review-chip review-chip--off">Video missing</span>
-                      ) : r.review ? (
-                        <>
-                          <span className={`review-chip review-chip--${r.review.state}`}>{STATE_TEXT[r.review.state]}</span>
-                          {r.review.counts.open > 0 ? <span className="review-chip review-chip--open">{r.review.counts.open} open</span> : <span className="muted review-row-count">{r.review.counts.total} comments</span>}
-                        </>
-                      ) : (
-                        <span className="review-chip review-chip--new">Not reviewed yet</span>
-                      )}
-                      {busy && <span className="muted">Opening…</span>}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ))}
+      {views.map((v) => {
+        const label = v.piece === null ? "Other videos" : pieceLabels.get(v.piece) ?? v.piece;
+        return (
+          <section key={v.piece ?? "\u0000"} className={`review-group${v.done ? " is-done" : ""}${v.notTaken?.flagged ? " is-flagged" : ""}`} aria-label={headings ? label : undefined} data-piece={v.piece ?? ""}>
+            {headings && (
+              <header className="review-group-head">
+                <h3 className="review-group-title">{label}</h3>
+                {v.done && <span className="review-chip review-chip--final">Final ✓</span>}
+                {!v.done && v.finalEarlier && <span className="muted review-group-note">Final: v{v.finalEarlier.version ?? "?"}</span>}
+                {v.needsYou > 0 && <span className="review-chip review-chip--needs">{v.needsYou} need{v.needsYou === 1 ? "s" : ""} you</span>}
+                {v.notTaken && (
+                  <span className={`review-chip ${v.notTaken.flagged ? "review-chip--late" : "review-chip--waiting"}`} role={v.notTaken.flagged ? "alert" : undefined} title={`Process review sent ${when(v.notTaken.since)}; no agent has picked it up yet`}>
+                    {v.notTaken.flagged ? "⚠ " : ""}Process not taken · {formatAge(v.notTaken.ageMs)}
+                  </span>
+                )}
+                {!v.done && v.agent && <AgentAttends agent={v.agent} />}
+              </header>
+            )}
+            <ul className="project-list review-rows">
+              {v.shown.map((r) => <ReviewRow key={r.file} r={r} opening={opening} onOpen={onOpen} />)}
+            </ul>
+            {v.earlier.length > 0 && (
+              <details className="review-earlier">
+                <summary>
+                  Earlier versions ({v.earlier.length})
+                  {v.earlier.some(isUnseen) && <span className="muted"> · {v.earlier.filter(isUnseen).length} not opened</span>}
+                </summary>
+                <ul className="project-list review-rows">
+                  {v.earlier.map((r) => <ReviewRow key={r.file} r={r} opening={opening} onOpen={onOpen} folded />)}
+                </ul>
+              </details>
+            )}
+          </section>
+        );
+      })}
     </div>
+  );
+}
+
+function AgentAttends({ agent }: { agent: NonNullable<PieceView["agent"]> }) {
+  if (agent.presence === "none") return <span className="review-agent review-agent--none" title="No agent session listens to this version">No agent</span>;
+  const names = agent.listeners.join(", ");
+  return (
+    <span className={`review-agent review-agent--${agent.presence}`} title={agent.presence === "listening" ? `Listening now: ${names}` : `Maybe listening (an older watcher): ${names}`}>
+      <i aria-hidden /> {names}
+    </span>
+  );
+}
+
+function ReviewRow({ r, opening, onOpen, folded = false }: { r: ReviewableVideo; opening: string | null; onOpen: (r: ReviewableVideo) => void; folded?: boolean }) {
+  const meta = [r.dir ? `${r.dir}/` : "project folder", r.version != null ? `v${r.version}` : null, when(r.activityAt)].filter(Boolean).join(" · ");
+  const busy = opening === r.file;
+  const status = versionStatus(r);
+  const unseen = isUnseen(r);
+  const need = needsYou(r);
+  const c = r.review?.counts;
+  const needTitle = [need.verify ? `${need.verify} to verify` : "", need.answer ? `${need.answer} to answer` : "", need.process ? "Process review pending" : ""].filter(Boolean).join(" · ");
+  return (
+    <li>
+      <button type="button" className={`review-row${unseen ? " is-unseen" : ""}${folded ? " is-folded" : ""}`} disabled={!r.openable || opening !== null} onClick={() => onOpen(r)} aria-busy={busy || undefined} title={r.missing ? "The video of this review is no longer in the project" : r.file} data-status={status}>
+        <span className="review-row-main">
+          <strong className="review-row-name">{unseen && <span className="review-unseen-dot" aria-label="Not opened yet" title="You have not opened this version yet" />}{r.name}</strong>
+          <span className="muted review-row-meta">{meta}</span>
+        </span>
+        <span className="review-row-tags">
+          {status !== "unreviewed" || !unseen ? <span className={`review-chip review-chip--${status}`}>{STATUS_TEXT[status]}</span> : null}
+          {unseen && <span className="review-chip review-chip--new">{r.review ? "Not opened" : "Not reviewed yet"}</span>}
+          {c && (
+            <span className="review-counts muted" aria-label="Comments">
+              {c.total} comment{c.total === 1 ? "" : "s"}{c.resolved != null && c.total > 0 ? ` · ${c.resolved} resolved` : ""}
+            </span>
+          )}
+          {need.total > 0 && <span className="review-chip review-chip--needs" title={needTitle}>{need.total} need{need.total === 1 ? "s" : ""} you</span>}
+          {busy && <span className="muted">Opening…</span>}
+        </span>
+      </button>
+    </li>
   );
 }

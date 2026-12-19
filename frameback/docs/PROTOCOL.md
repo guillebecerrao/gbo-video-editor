@@ -17,6 +17,7 @@ For a reviewed video `<dir>/<stem>.<ext>` the review lives in:
   snapshots/<id>.jpg   # optional frame snapshot per comment (region drawn on it)
   events.ndjson        # append-only event log, one JSON Event per line
   .cursors/<name>.json # agent read cursors, also their presence heartbeat (§7 "watch semantics", "Presence")
+  .owner.json          # optional, Frameback only: { "seenAt": "ISO" }, the owner's first open (BL-123, §9.7); agents ignore it
   .lock/               # transient lock directory (mkdir-based); ignore
 ```
 
@@ -1014,6 +1015,28 @@ Served only when a root is configured (`frameback serve --root <dir>` or `FRAMEB
   plus the videos open-review accepts that have no review yet. A `path` that is not an indexed project is 404; a lexically unsafe one is 400; a symlink out of the root
   is 403. Symlinks inside the showcase folders and `review/` directories that leave the project are never followed or
   listed.
+- **Review list facts (BL-123, BL-122; additive, optional fields of each `reviewables[]` row, read-only):**
+  - `isFinal` (on the row, also without a review): the row's file is the `from` of its piece's current final pointer
+    (§9.9, BL-107). The list shows such a version as **Final ✓**, never by its review `state`: approving does not change
+    the state (`review.final_approved`, §4), so a final keeps `state: "reviewing"`. `review.isFinal` says the same.
+  - `review.counts` adds `resolved`, `toVerify`, `toAnswer` and `toProcess`, computed only from the existing comment
+    states (`tallyComments`, `src/core/review-tally.ts`): resolved = human `verified` / `resolved_by_human`, or agent
+    `applied` with nothing left to verify; toVerify = carried over, applied, still `open` (§7 "verify"); toAnswer = an
+    unanswered question (§3, BL-073); toProcess = on a `reviewing` review, live comments no agent touched yet (agent
+    `pending`, no agent message). "Needs you" in the UI = toVerify + toAnswer + 1 when toProcess > 0; a final or a
+    superseded version (in `anteriores/`, or `delivered` / `closed`) asks for nothing.
+  - `review.seenAt`: the owner's first open (below), `null` when never recorded; `review.firstHumanAt`: the time of the
+    review's first human event (a version someone already worked on is not "new").
+  - `review.agent` (reviews `reviewing` / `submitted` / `processing` only): `{ presence, listeners, notTakenSince }`.
+    `presence` and `listeners` (the cursor names of the consumers alive now, `--cursor <name>`; `name?` for an old
+    watcher of unknown liveness) come from §7 "Presence". `notTakenSince` is the time of the last `review.submitted`
+    when the review is still `submitted` and no agent event followed it: a Process review nobody took. The UI shows its
+    age per piece and flags it after 10 minutes.
+- `POST /api/reviews/:rid/seen` → `{ seenAt, first }` (BL-123). Capability `review.open`: the owner (paired device or
+  owner link) and the local client; a reviewer link gets 403 and never marks anything. Records the FIRST open only, in
+  `<reviewDir>/.owner.json` (`{ "seenAt": "ISO" }`, written atomically, never through a symlink, ≤ 4 KB read); it moves
+  with the review dir when a version is archived, writes no event (agents are not woken) and never touches `final/` or
+  the project manifest. The project frame calls it when the owner opens a review.
 - `POST /api/project/open-review { path, file }` → `OpenReviewResponse` (the review summary without `reviewDir`).
   Registers only videos classified `current` or `previous` (not sidecars, covers, `_final`, raw, workshop), a video with
   a free versioned name (`reel_v6.mp4`, what `adopt` moved without renaming) directly in a piece folder

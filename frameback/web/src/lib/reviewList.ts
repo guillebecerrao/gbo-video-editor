@@ -27,3 +27,131 @@ export function groupByPiece(rows: ReviewableVideo[], pieceOrder: string[] = [])
 export function showGroupHeadings(groups: ReviewGroup[]): boolean {
   return groups.some((g) => g.piece !== null);
 }
+
+// ------------------------------------------------------------ BL-123 / BL-122 ----
+
+/** A Process review waiting longer than this for an agent gets a warning flag on its piece (BL-122). */
+export const NOT_TAKEN_FLAG_MS = 10 * 60_000;
+
+const ARCHIVED_DIR = /(^|\/)anteriores(\/|$)/;
+
+/** Archived by the producer (`anteriores/`) or delivered / closed (a newer version took over): not actionable. */
+export function isSuperseded(r: ReviewableVideo): boolean {
+  return ARCHIVED_DIR.test(r.dir) || r.review?.state === "delivered" || r.review?.state === "closed";
+}
+
+/** BL-107/BL-123: the pointer decides; the review state never does (approving keeps the state `reviewing`). */
+export const isFinalRow = (r: ReviewableVideo): boolean => !!(r.isFinal ?? r.review?.isFinal);
+
+export type VersionStatus = "final" | "missing" | "unreviewed" | NonNullable<ReviewableVideo["review"]>["state"];
+
+/** The one status the list shows for a version: Final first, then a missing video, then the review state. */
+export function versionStatus(r: ReviewableVideo): VersionStatus {
+  if (isFinalRow(r)) return "final";
+  if (r.missing) return "missing";
+  return r.review ? r.review.state : "unreviewed";
+}
+
+export const STATUS_TEXT: Record<VersionStatus, string> = {
+  final: "Final ✓",
+  missing: "Video missing",
+  unreviewed: "Not reviewed yet",
+  reviewing: "In review",
+  submitted: "Sent to the agent",
+  processing: "Agent working",
+  delivered: "New version delivered",
+  closed: "Closed",
+};
+
+/** Never opened by the owner: no recorded first open and no human activity on it (or no review at all). */
+export function isUnseen(r: ReviewableVideo): boolean {
+  if (r.missing) return false;
+  if (!r.review) return true;
+  return !r.review.seenAt && !r.review.firstHumanAt;
+}
+
+export interface NeedsYou {
+  verify: number;
+  answer: number;
+  /** the owner wrote comments that reach the agent only when they press Process review */
+  process: boolean;
+  total: number;
+}
+
+/** What waits on the owner in this version. A final or a superseded version asks for nothing. */
+export function needsYou(r: ReviewableVideo): NeedsYou {
+  const c = r.review?.counts;
+  if (!c || isFinalRow(r) || isSuperseded(r) || r.missing) return { verify: 0, answer: 0, process: false, total: 0 };
+  const verify = c.toVerify ?? 0;
+  const answer = c.toAnswer ?? 0;
+  const process = r.review!.state === "reviewing" && (c.toProcess ?? 0) > 0;
+  return { verify, answer, process, total: verify + answer + (process ? 1 : 0) };
+}
+
+/** Process review sent and not taken by any agent (BL-122): since when, and whether it passed the flag threshold. */
+export function notTaken(r: ReviewableVideo, now: number, flagMs = NOT_TAKEN_FLAG_MS): { since: string; ageMs: number; flagged: boolean } | null {
+  const since = r.review?.agent?.notTakenSince;
+  if (!since || isSuperseded(r)) return null;
+  const ageMs = Math.max(0, now - Date.parse(since));
+  return { since, ageMs, flagged: ageMs >= flagMs };
+}
+
+/** `3 min`, `2 h 05 min`, `1 d 4 h`: the age of a waiting Process review. */
+export function formatAge(ms: number): string {
+  const min = Math.floor(ms / 60_000);
+  if (min < 1) return "< 1 min";
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `${h} h ${String(min % 60).padStart(2, "0")} min`;
+  return `${Math.floor(h / 24)} d ${h % 24} h`;
+}
+
+export interface PieceView {
+  piece: string | null;
+  /** the version to act on (top of the group); null for "Other videos" (every row shown flat) */
+  current: ReviewableVideo | null;
+  /** archived and delivered-with-a-next versions (and any other older one), folded under the current, newest first */
+  earlier: ReviewableVideo[];
+  /** the rows shown unfolded */
+  shown: ReviewableVideo[];
+  /** the piece is done: its current version is the approved final */
+  done: boolean;
+  /** an earlier version is the final but a newer one is on top */
+  finalEarlier: ReviewableVideo | null;
+  needsYou: number;
+  unseen: number;
+  /** who attends the piece's current review (listener names), and its presence */
+  agent: { presence: "listening" | "unknown" | "none"; listeners: string[] } | null;
+  notTaken: ReturnType<typeof notTaken>;
+}
+
+const byVersionDesc = (a: ReviewableVideo, b: ReviewableVideo) =>
+  (b.version ?? -1) - (a.version ?? -1) || (b.activityAt ?? "").localeCompare(a.activityAt ?? "") || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0);
+
+/**
+ * One piece of the Review list: the current version on top (the newest one that is not archived nor delivered; else the
+ * newest not archived; else the newest), the rest folded under it. Rows without a piece stay flat (no "current").
+ */
+export function pieceView(group: ReviewGroup, now: number): PieceView {
+  const rows = [...group.rows];
+  if (group.piece === null) {
+    return { piece: null, current: null, earlier: [], shown: rows, done: false, finalEarlier: null, needsYou: rows.reduce((n, r) => n + needsYou(r).total, 0), unseen: rows.filter(isUnseen).length, agent: null, notTaken: null };
+  }
+  const sorted = rows.sort(byVersionDesc);
+  const current = sorted.find((r) => !isSuperseded(r) && !r.missing) ?? sorted.find((r) => !ARCHIVED_DIR.test(r.dir)) ?? sorted[0];
+  const earlier = sorted.filter((r) => r !== current);
+  const done = isFinalRow(current);
+  const agent = current.review?.agent ? { presence: current.review.agent.presence, listeners: current.review.agent.listeners } : null;
+  return {
+    piece: group.piece,
+    current,
+    earlier,
+    shown: [current],
+    done,
+    finalEarlier: done ? null : earlier.find(isFinalRow) ?? null,
+    needsYou: needsYou(current).total,
+    unseen: sorted.filter(isUnseen).length,
+    agent,
+    notTaken: notTaken(current, now),
+  };
+}

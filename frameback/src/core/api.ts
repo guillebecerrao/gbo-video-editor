@@ -33,6 +33,7 @@
  *                                                     events.ndjson (stat ~250 ms); heartbeat comment every 15 s.
  *  GET    /api/reviews/:rid/waveform?buckets=N     -> Waveform | 404 (needs ffmpeg; optional)
  *  GET    /api/reviews/:rid/presence               -> ReviewPresence (BL-077: is an agent listening, how far it read)
+ *  POST   /api/reviews/:rid/seen                   -> ReviewSeenResponse (BL-123: the owner opened it; review.open; first open only)
  *  GET    /media/:rid/video                         -> the video bytes, with HTTP Range support
  *  GET    /media/:rid/snapshots/:id.jpg             -> snapshot image
  *  GET    /media/:rid/attachments/:id/:message/:index[?download=1] -> a file the agent attached to thread message
@@ -198,6 +199,12 @@ export interface ReviewPresence {
   attention: PresenceAttention | null;
   /** server time the presence was computed at */
   at: string;
+}
+
+/** BL-123: answer of POST /api/reviews/:rid/seen. `seenAt` is the FIRST open; `first` = this call recorded it. */
+export interface ReviewSeenResponse {
+  seenAt: string;
+  first: boolean;
 }
 
 export interface Health {
@@ -588,6 +595,17 @@ export interface ProjectDetail {
   reviewables: ReviewableVideo[];
 }
 
+/**
+ * BL-122: who attends a review and whether its Process review waits for an agent, from presence (§7) and the events.
+ * `notTakenSince`: the review is `submitted` and no agent event followed the last `review.submitted` (ISO of that submit).
+ */
+export interface ReviewAttendance {
+  presence: PresenceStatus;
+  /** cursor names of the consumers that listen right now (alive heartbeat); `--cursor <name>` names them */
+  listeners: string[];
+  notTakenSince: string | null;
+}
+
 /** One row of the Review section (BL-086). */
 export interface ReviewableVideo {
   /** the video, relative to the project */
@@ -605,7 +623,28 @@ export interface ReviewableVideo {
   /** registered review id (open with `?r=`), null when it has to be opened first */
   rid: string | null;
   /** the existing review, null for a video without one */
-  review: { state: Review["state"]; round: number; counts: { total: number; open: number }; approvedFinal?: boolean; isFinal?: boolean } | null;
+  review: {
+    state: Review["state"];
+    round: number;
+    /**
+     * `total` / `open` as always; BL-123 adds (optional, additive) what the comments ask of the owner, from the existing
+     * comment states only (`tallyComments`, src/core/review-tally.ts): `resolved`, `toVerify`, `toAnswer`, `toProcess`.
+     */
+    counts: { total: number; open: number; resolved?: number; toVerify?: number; toAnswer?: number; toProcess?: number };
+    approvedFinal?: boolean;
+    isFinal?: boolean;
+    /** BL-123: when the OWNER first opened this review (`<reviewDir>/.owner.json`); null = never recorded. Owner / local only */
+    seenAt?: string | null;
+    /** BL-123: time of the review's first human event (comment, status, submit…); a review that has one was opened before */
+    firstHumanAt?: string | null;
+    /** BL-122: who attends this review and whether its Process review is waiting for an agent (live reviews only) */
+    agent?: ReviewAttendance;
+  } | null;
+  /**
+   * BL-123: this version IS its piece's current final (the manifest pointer's `from`, BL-107), also for a row without a
+   * review. The list shows it as "Final ✓", never by its review state (approving does not change the state, §9.9).
+   */
+  isFinal?: boolean;
   /** the review exists but its video is gone */
   missing: boolean;
   /** it can be opened from the UI (rid set, or open-review accepts the file) */

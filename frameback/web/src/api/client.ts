@@ -4,7 +4,8 @@ import type {
   AdoptApplyRequest, AdoptApplyResponse, AdoptPlan, AdoptUndoRequest, ContextNoteRequest, ContextNoteResponse,
   AgentRequestView, AgentRequestsResponse, CreateAgentRequest,
   CreateFolderRequest, CreateFolderResponse, CreateProjectRequest, CreateProjectResponse, FoldersResponse, WhoAmI,
-  Comment, CommentPatch, CreateCommentRequest, HumanStatus, OpenReviewRequest, OpenReviewResponse, PackageResponse, ProjectDetail, ProjectsResponse, Review, ReviewBundle, ReviewPresence, ReviewSummary, ReloadSidecarsResult, SidecarsStatus, ScriptVersionDoc, ScriptVersionList, VideoInfo, VideoStatus, Waveform, MulticamView,
+  Comment, CommentPatch, CreateCommentRequest, HumanStatus, OpenReviewRequest, OpenReviewResponse, PackageResponse, ProjectDetail, ProjectsResponse, Review, ReviewBundle, ReviewPresence,
+  ReviewSeenResponse, ReviewSummary, ReloadSidecarsResult, SidecarsStatus, ScriptVersionDoc, ScriptVersionList, VideoInfo, VideoStatus, Waveform, MulticamView,
 } from "@core/api";
 
 import { filesListUrl } from "../lib/files";
@@ -119,6 +120,8 @@ export const api = {
   choose: (rid: string, variant: string | null) => request<Review>("POST", `${r(rid)}/choice`, { variant }),
   /** BL-077: is an agent listening to this review, and how far it has read. */
   presence: (rid: string) => request<ReviewPresence>("GET", `${r(rid)}/presence`),
+  /** BL-123: the owner opened this review (first open only). Owner / local; a reviewer link gets 403. */
+  markSeen: (rid: string) => request<ReviewSeenResponse>("POST", `${r(rid)}/seen`),
   reopen: (rid: string) => request<Review>("POST", `${r(rid)}/reopen`),
   videoInfo: (rid: string, info: Partial<Omit<VideoInfo, "file">>) => request<Review>("POST", `${r(rid)}/video-info`, info),
   /** BL-118: the multicam lanes of a review; null when it has none (or they cannot be read). */

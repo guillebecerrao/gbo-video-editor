@@ -47,6 +47,7 @@ import {
   type Health,
   type ReviewBundle,
   type ReviewPresence,
+  type ReviewSeenResponse,
   type RegisterReviewResponse,
   type ReviewSummary,
   type Waveform,
@@ -101,6 +102,7 @@ import { applyQueuedCover, mountCoverRoutes, recordCoverChange } from "./cover.j
 import { mountUploadRoutes, type UploadOptions } from "./uploads.js";
 import { mountContextRoutes } from "./context.js";
 import { streamEvents } from "./sse.js";
+import { markSeen } from "./seen.js";
 import { mountMulticamRoutes, withoutPeakData } from "./multicam.js";
 import { PeakCache } from "./peaks-cache.js";
 import { AssetHttpError, assertFitsSubject, assetVersions, buildAssetView, isAssetReview, mountAssetRoutes } from "./assets.js";
@@ -484,6 +486,14 @@ export function createApp(opts: AppOptions): express.Express {
   app.get("/api/reviews/:rid/presence", route(async (req, res) => {
     const presence: ReviewPresence = await readPresence(entryOf(req).reviewDir);
     res.json(presence);
+  }));
+
+  // BL-123: the owner opened this review (first open only; `.owner.json` next to it). Capability review.open: a reviewer
+  // link gets 403 from the middleware (the route is outside its allowlist), so it never marks anything as seen.
+  app.post("/api/reviews/:rid/seen", route(async (req, res) => {
+    const entry = await registry.refresh(entryOf(req));
+    const seen: ReviewSeenResponse = await markSeen(entry.reviewDir);
+    res.json(seen);
   }));
 
   app.get("/api/reviews/:rid/timeline", route(async (req, res) => {

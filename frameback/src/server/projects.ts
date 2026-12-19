@@ -30,6 +30,10 @@ import {
   checkRelPath,
   readReview,
   listComments,
+  readEvents,
+  readAttendance,
+  tallyComments,
+  type ReviewTally,
   EVENTS_FILE,
   REVIEW_DIR_NAME,
   type ArtifactKey,
@@ -57,6 +61,7 @@ import type { Principal } from "./capabilities.js";
 import type { Registry, RegistryEntry } from "./registry.js";
 import { isTrustedLocal } from "./share.js";
 import { summarizeRequests } from "./requests.js";
+import { readSeenAt, seenSig } from "./seen.js";
 
 /** Projects per page of `GET /api/projects`. */
 export const PROJECTS_PAGE = 200;
@@ -270,6 +275,12 @@ async function scanProject(projectAbs: string, dp: DiscoveredProject): Promise<P
 interface ReviewFacts {
   total: number;
   open: number;
+  /** BL-123: what the comments ask of the owner (existing comment states only) */
+  tally: ReviewTally;
+  /** BL-123: the owner's first open (`.owner.json`), null = never recorded */
+  seenAt: string | null;
+  /** BL-123: the first human event of the review */
+  firstHumanAt: string | null;
   state: ReviewInfoState;
   round: number;
   approvedFinal: boolean;
@@ -290,12 +301,24 @@ class ReviewFactsCache {
     } catch {
       /* no events yet */
     }
+    sig += `|${await seenSig(reviewDir)}`; // BL-123: the owner's first open changes no event
     const hit = this.map.get(reviewDir);
     if (hit && hit.sig === sig) return hit.facts;
     let facts: ReviewFacts | null = null;
     try {
-      const [review, comments] = await Promise.all([readReview(reviewDir), listComments(reviewDir)]);
-      facts = { state: review.state, round: review.round, approvedFinal: !!review.approvedFinal, videoName: path.posix.basename(review.video.file.split("\\").join("/")), total: comments.length, open: comments.filter((c) => c.human.status === "open" || c.human.status === "reopened").length };
+      const [review, comments, events, seenAt] = await Promise.all([readReview(reviewDir), listComments(reviewDir), readEvents(reviewDir), readSeenAt(reviewDir)]);
+      const tally = tallyComments(comments, review.state);
+      facts = {
+        state: review.state,
+        round: review.round,
+        approvedFinal: !!review.approvedFinal,
+        videoName: path.posix.basename(review.video.file.split("\\").join("/")),
+        total: comments.length,
+        open: tally.open,
+        tally,
+        seenAt,
+        firstHumanAt: events.find((e) => e.actor === "human")?.at ?? null,
+      };
     } catch {
       facts = null;
     }
@@ -303,6 +326,8 @@ class ReviewFactsCache {
     return facts;
   }
 }
+
+const LIVE_STATES = new Set<ReviewInfoState>(["reviewing", "submitted", "processing"]);
 
 const iso = (ms: number | null): string | null => (ms == null ? null : new Date(ms).toISOString());
 
@@ -507,7 +532,18 @@ async function listReviewables(
       // BL-090: a free (legacy) name in a piece folder belongs to that folder's piece
       piece: asset?.piece ?? locateShowcaseDir(dir, dp.layout)?.piece ?? null,
       rid,
-      review: info ? { state: info.state, round: info.round, counts: { total: info.total, open: info.open }, approvedFinal: info.approvedFinal } : null,
+      review: info
+        ? {
+            state: info.state,
+            round: info.round,
+            counts: { total: info.total, open: info.open, resolved: info.tally.resolved, toVerify: info.tally.toVerify, toAnswer: info.tally.toAnswer, toProcess: info.tally.toProcess },
+            approvedFinal: info.approvedFinal,
+            seenAt: info.seenAt,
+            firstHumanAt: info.firstHumanAt,
+            // BL-122: presence and a Process review nobody took, for the reviews still going on (not delivered / closed)
+            ...(!r.missing && r.reviewDir && LIVE_STATES.has(info.state) ? { agent: await readAttendance(r.reviewDir, info.state).catch(() => undefined) } : {}),
+          }
+        : null,
       missing: r.missing,
       openable: !r.missing && (rid !== null || isReviewableVideo(rel, opts) || isReviewableAsset(rel, opts)),
       activityAt: iso(sortMs || null),
@@ -617,7 +653,11 @@ async function detail(
   const reviewables = await listReviewables(projectAbs, dp, scan, registry, facts);
   // BL-107: "is the final" comes ONLY from the current pointer's `from` (the review mark is history); read-only
   const approvedFroms = new Set(pieces.flatMap((p) => p.artifacts.map((a) => a.final?.from).filter((f): f is string => !!f)));
-  for (const r of reviewables) if (r.review) r.review.isFinal = approvedFroms.has(r.file);
+  // BL-123: on every row (also one without a review), so the list can show "Final ✓" from the pointer, not the review state
+  for (const r of reviewables) {
+    if (approvedFroms.has(r.file)) r.isFinal = true;
+    if (r.review) r.review.isFinal = approvedFroms.has(r.file);
+  }
   const reviews: ProjectReviewInfo[] = reviewables
     .filter((r) => r.review && !r.missing)
     .map((r) => ({ file: r.file, rid: r.rid, state: r.review!.state, counts: r.review!.counts, approvedFinal: !!r.review!.approvedFinal, isFinal: !!r.review!.isFinal }));
