@@ -42,3 +42,4 @@ historial:
 - 2026-12-19 — creado (verificación BL-122/123, 2026-12-19).
 
 Con carga alta (por ejemplo un render de Remotion), 2 o 3 tests vencen a los 5 s, tanto en main como en las ramas. Por separado pasan. Subir el timeout de esos archivos o hacerlos más livianos, para que un rojo signifique algo.
+- 2026-12-19 — Además, cuando el test de la CLI vence por tiempo deja vivo su proceso `watch` (visto en dos carriles). El test debe cerrar siempre a sus hijos.
