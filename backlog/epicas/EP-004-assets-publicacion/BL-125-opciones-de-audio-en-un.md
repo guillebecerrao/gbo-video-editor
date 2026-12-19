@@ -42,6 +42,7 @@ historial:
 ## Registro
 
 - 2026-12-19 — creado (Guillermo, 2026-12-19).
+- 2026-12-19 — construido en feat/bl125-audio-options: las opciones de audio se reproducen en el hilo (una fila por opción con reproducir/pausar, onda, duración y nombre); suena una sola cosa a la vez, también frente al video de la revisión; al cambiar de opción sigue en el mismo punto; «Choose» responde «sobre» ese archivo y la fila queda marcada. Cada mezcla se dibuja por tipo (miniaturas, reproductores, filas de archivo). Ruta nueva y aditiva para la onda (PROTOCOL §3.2), con el límite y la caché de decodificación de BL-118. Sin onda, barra de progreso simple. Prueba en navegador: `scripts/browser-audio-options.mjs` (WebKit, escritorio e iPhone emulado; falta un iPhone real).
 
 ## Contexto
 A veces el agente ofrece en un comentario opciones de audio para elegir. Hoy la interfaz usa el mismo componente que para las imágenes: una tarjeta con ♪ y el visor de comparación visual. El contrato ya distingue el tipo (`attachments[].kind: audio`, PROTOCOL §3.2), así que el cambio es de interfaz.

@@ -92,7 +92,7 @@ import {
 import { capabilitiesOf, mayCall, type Principal } from "./capabilities.js";
 import { mountAdoptRoutes } from "./adopt.js";
 import { mountFileRoutes, sendConfinedFile } from "./files.js";
-import { attachmentFile } from "../core/attachments.js";
+import { attachmentFile, attachmentKindOf } from "../core/attachments.js";
 import { mountFinalRoutes, type FinalOptions } from "./finals.js";
 import { mountPackageRoutes } from "./package.js";
 import { mountFolderRoutes } from "./folders.js";
@@ -515,12 +515,13 @@ export function createApp(opts: AppOptions): express.Express {
     res.json(await updateVideoInfo(entryOf(req).reviewDir, VideoInfoBody.parse(req.body)));
   }));
 
+  const waveformBuckets = (req: Request) => Math.min(4000, Math.max(50, parseInt(String(req.query.buckets ?? "1000"), 10) || 1000));
+
   app.get("/api/reviews/:rid/waveform", route(async (req, res) => {
     const entry = entryOf(req);
     if (isAssetReview(await readReview(entry.reviewDir))) throw new HttpError(404, "an asset review has no waveform");
-    const buckets = Math.min(4000, Math.max(50, parseInt(String(req.query.buckets ?? "1000"), 10) || 1000));
     const fine = await peaks.get(entry.videoPath);
-    const waveform = fine ? windowsToWaveform(fine, buckets) : null;
+    const waveform = fine ? windowsToWaveform(fine, waveformBuckets(req)) : null;
     if (!waveform) throw new HttpError(404, "waveform unavailable (ffmpeg missing or no audio track)");
     res.json(waveform);
   }));
@@ -646,19 +647,37 @@ export function createApp(opts: AppOptions): express.Express {
     await sendRegisteredFile(res, p.snapshot(entry.reviewDir, m[1]));
   }));
 
+  const attachmentAddress = (req: Request) => {
+    const id = commentId(req);
+    if (!/^\d{1,4}$/.test(String(req.params.message)) || !/^\d{1,3}$/.test(String(req.params.index))) throw new HttpError(400, "invalid attachment address");
+    return { id, message: Number(req.params.message), index: Number(req.params.index) };
+  };
+  const openAttachment = async (reviewDir: string, at: ReturnType<typeof attachmentAddress>) => {
+    const found = await attachmentFile(reviewDir, at.id, at.message, at.index);
+    if (!found.ok) throw new HttpError(found.status === 400 ? 404 : found.status, found.status === 403 ? "outside the project" : "not found", found.status === 403 ? "outside_root" : "not_found");
+    return found;
+  };
+
   // BL-089: a file the agent attached to a thread message. Addressed by position (comment, message, index), never by a
   // path from the client; the stored path is re-validated now (inside the attachment root, not hidden, no symlink
   // escape) and served with the Files content policy. A reviewer reaches only the reviews in their scope (entryOf: 404).
   app.get("/media/:rid/attachments/:id/:message/:index", route(async (req, res) => {
     const entry = entryOf(req);
-    const id = commentId(req);
-    const message = Number(req.params.message), index = Number(req.params.index);
-    if (!/^\d{1,4}$/.test(String(req.params.message)) || !/^\d{1,3}$/.test(String(req.params.index))) throw new HttpError(400, "invalid attachment address");
+    const address = attachmentAddress(req);
     res.setHeader("X-Content-Type-Options", "nosniff");
     if (!res.getHeader("Cache-Control")) res.setHeader("Cache-Control", "private, no-cache");
-    const found = await attachmentFile(entry.reviewDir, id, message, index);
-    if (!found.ok) throw new HttpError(found.status === 400 ? 404 : found.status, found.status === 403 ? "outside the project" : "not found", found.status === 403 ? "outside_root" : "not_found");
+    const found = await openAttachment(entry.reviewDir, address);
     await sendConfinedFile(req, res, found.root, found.abs, path.basename(found.rel));
+  }));
+
+  // BL-125: the peaks of an attached audio file. Same address and checks as its bytes; decoded through the shared cache
+  // (global limit, timeout, one decode per file). Audio by file name only: the kind stored by the agent starts no decode.
+  app.get("/api/reviews/:rid/comments/:id/attachments/:message/:index/waveform", route(async (req, res) => {
+    const found = await openAttachment(entryOf(req).reviewDir, attachmentAddress(req));
+    const fine = attachmentKindOf(found.rel) === "audio" ? await peaks.get(found.abs) : null;
+    const waveform = fine ? windowsToWaveform(fine, waveformBuckets(req)) : null;
+    if (!waveform) throw new HttpError(404, "waveform unavailable (not an audio file, or ffmpeg missing)");
+    res.json(waveform);
   }));
 
   for (const direction of ["next", "previous"] as const) {

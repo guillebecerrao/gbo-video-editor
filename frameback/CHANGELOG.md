@@ -7,6 +7,12 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- Audio options in a thread: audio files the agent attaches are played in place, one row per option with play/pause,
+  waveform, duration and label, instead of a card that opened the picture viewer. Only one plays at a time (starting one
+  pauses the review video, and the reverse), switching option continues from the same second to compare A and B, and
+  "Choose" answers the agent about that file. Mixed sets are drawn by type: pictures and videos as thumbnails, audio as
+  players, text and documents as rows. `GET /api/reviews/:rid/comments/:id/attachments/:message/:index/waveform` serves
+  the peaks (additive, PROTOCOL §3.2); without ffmpeg the row shows a plain progress bar.
 - Review list of a project, one block per piece: the version to act on is on top and the archived or delivered ones
   are folded under it. Each version says whether you opened it (versions you never opened stand out), how many comments
   it has, how many are resolved and how many need you (verify what was applied, answer a question, press Process

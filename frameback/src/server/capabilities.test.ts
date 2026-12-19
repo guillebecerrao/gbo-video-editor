@@ -109,6 +109,10 @@ describe("routeAction / mayCall — the route check before every route (BL-045)"
     ["GET", "/media/r1/asset/B", undefined],
     ["POST", "/media/r1/asset/b", undefined],
     ["GET", "/api/reviews/r1/choice", undefined],
+    // BL-125: peaks of an attached audio file, by position only
+    ["GET", "/api/reviews/r1/comments/c-0001/attachments/0/1/waveform", "review"],
+    ["POST", "/api/reviews/r1/comments/c-0001/attachments/0/1/waveform", undefined],
+    ["GET", "/api/reviews/r1/comments/c-0001/attachments/0/a.mp3/waveform", undefined],
     // unmapped: denied to remote principals
     ["GET", "/api/anything", undefined],
     ["DELETE", "/api/project", undefined],

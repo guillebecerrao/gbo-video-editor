@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { CATEGORIES, PRIORITIES, type Category, type Comment, type CommentPatch, type HumanStatus, type Priority, type ReviewState, type Script } from "@core/schema";
+import { CATEGORIES, PRIORITIES, type Attachment, type Category, type Comment, type CommentPatch, type HumanStatus, type Priority, type ReviewState, type Script } from "@core/schema";
 import { snapshotUrl } from "../api/client";
 import {
   AGENT_LABEL, CATEGORY_ICON, FILTERS, PRIORITY_LABEL, canEdit, filterCounts, hasUnansweredQuestion, isAnsweredWaiting, isCarriedOpen, isStale, matchesFilter,
@@ -12,7 +12,8 @@ import { CheckIcon, EditIcon, RegionIcon, TrashIcon } from "./icons";
 import { Modal } from "./Modal";
 import { ProposalView } from "./ProposalView";
 import { canAcceptInState, isCurrentProposal } from "../lib/script-proposals";
-import { findAttachment, hidesBody, isAgentOpened } from "../lib/attachments";
+import { findAttachment, hidesBody, isAgentOpened, type AttachmentAddress } from "../lib/attachments";
+import { answeredPath, attachmentGroup } from "../lib/audioOptions";
 import { AboutChip, AttachmentViewer, ThreadAttachments, type ViewerTarget } from "./Attachments";
 
 interface PanelProps {
@@ -187,6 +188,16 @@ function CommentCard({ comment: c, rid, fps, state, focused, onFocus, onPatch, o
   const [zoom, setZoom] = useState(false);
   /** BL-089: the attachment (or the compare grid of a message) open over the review */
   const [viewing, setViewing] = useState<ViewerTarget | null>(null);
+  const cardRef = useRef<HTMLElement>(null);
+  const replyAbout = c.human.status === "deleted" ? null : (text: string, a: Attachment) => onReply(c.id, text, { path: a.path });
+  /** BL-125: an audio option lives in the thread, so "About B" goes to its row; the rest opens in the viewer */
+  const openAbout = (at: AttachmentAddress) => {
+    const a = c.thread[at.message]?.attachments?.[at.index];
+    if (!a || attachmentGroup(a) !== "audio") return setViewing(at);
+    const row = cardRef.current?.querySelector<HTMLElement>(`[data-audio-option="${at.message}/${at.index}"]`);
+    row?.scrollIntoView({ block: "nearest" });
+    row?.querySelector("button")?.focus({ preventScroll: true });
+  };
   const agentOpened = isAgentOpened(c);
   const editable = canEdit(state) && !agentOpened;
   const stale = isStale(c);
@@ -200,6 +211,7 @@ function CommentCard({ comment: c, rid, fps, state, focused, onFocus, onPatch, o
 
   return (
     <article
+      ref={cardRef}
       data-comment={c.id}
       data-general={general ? "" : undefined}
       className={`card st-${c.agent.status}${focused ? " focused" : ""}${question ? " ask" : ""}${done ? " done" : ""}${general ? " general" : ""}`}
@@ -317,11 +329,12 @@ function CommentCard({ comment: c, rid, fps, state, focused, onFocus, onPatch, o
             const aboutAt = m.about ? findAttachment(c.thread, m.about.path) : null;
             return (
               <li key={i} className={`msg ${m.author}${m.asks ? " asks" : ""}${m.attachments?.length ? " has-files" : ""}`}>
-                {m.about && <AboutChip label={m.about.label || m.about.path.split("/").pop() || m.about.path} onOpen={aboutAt ? () => setViewing(aboutAt) : undefined} />}
+                {m.about && <AboutChip label={m.about.label || m.about.path.split("/").pop() || m.about.path} onOpen={aboutAt ? () => openAbout(aboutAt) : undefined} />}
                 <strong>{m.author === "agent" ? (m.asks ? "Agent asks" : "Agent") : "You"}</strong> {m.text}
                 {m.author === "agent" && m.attachments && m.attachments.length > 0 && (
                   <ThreadAttachments
-                    rid={rid} commentId={c.id} message={i} items={m.attachments}
+                    rid={rid} commentId={c.id} message={i} items={m.attachments} asks={m.asks === true}
+                    answered={answeredPath(c.thread, i)} onReplyAbout={replyAbout}
                     onOpen={(at) => setViewing(at === "compare" ? { message: i, compare: true } : at)}
                   />
                 )}
@@ -333,7 +346,7 @@ function CommentCard({ comment: c, rid, fps, state, focused, onFocus, onPatch, o
       {viewing && (
         <AttachmentViewer
           rid={rid} commentId={c.id} thread={c.thread} target={viewing} onTarget={setViewing} onClose={() => setViewing(null)}
-          onReplyAbout={c.human.status === "deleted" ? null : (text, a) => onReply(c.id, text, { path: a.path })}
+          onReplyAbout={replyAbout}
         />
       )}
       {answeredWaiting && !replying && !editing && <p className="muted small answered-line"><CheckIcon /> Answered, waiting for the agent.</p>}

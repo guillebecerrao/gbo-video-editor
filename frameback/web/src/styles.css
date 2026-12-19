@@ -1590,6 +1590,52 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .att-about b { color: var(--text); font-weight: 600; }
 .att-about:disabled { cursor: default; }
 
+/* groups of a mixed set (BL-125): pictures, players, files */
+.att-block { gap: 8px; }
+.att-visuals, .att-files { display: grid; gap: 4px; }
+.att-file {
+  display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 10px; text-align: left; border-radius: 8px;
+  border: 1px solid var(--line-2); background: var(--bg-3); color: var(--text); font-size: 12px; min-width: 0;
+}
+.att-file:hover { border-color: var(--accent); }
+.att-file .att-glyph { font-size: 16px; }
+.att-file-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
+/* audio options (BL-125) */
+.ao-list { display: grid; gap: 6px; }
+.ao-row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; padding: 6px 8px;
+  border: 1px solid var(--line-2); border-radius: 10px; background: var(--bg-3);
+}
+.ao-row.active { border-color: var(--accent); background: var(--accent-bg); }
+.ao-row.answered { border-color: var(--ok); }
+.ao-play {
+  width: 36px; height: 36px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%;
+  background: var(--accent); color: #0a0e1c;
+}
+.ao-play:hover:not(:disabled) { background: var(--accent-2); }
+.ao-main { min-width: 0; display: grid; gap: 2px; }
+.ao-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; }
+.ao-label { color: var(--text); font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.ao-answered { display: inline-flex; align-items: center; gap: 3px; color: var(--ok); font-size: 11px; white-space: nowrap; }
+.ao-wave { position: relative; height: 30px; cursor: pointer; touch-action: pan-y; border-radius: 4px; }
+.ao-wave:focus-within:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ao-wave input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; pointer-events: none; }
+.ao-bars { position: absolute; inset: 3px 0; width: 100%; height: calc(100% - 6px); fill: var(--text-3); }
+.ao-bars.on { fill: var(--accent-2); }
+.ao-bar { position: absolute; left: 0; right: 0; top: calc(50% - 2px); height: 4px; border-radius: 2px; background: var(--line-2); overflow: hidden; }
+.ao-bar > span { display: block; height: 100%; background: var(--accent-2); }
+.ao-head-line { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--text); pointer-events: none; }
+.ao-time { flex: none; margin-left: auto; font-size: 11px; color: var(--text-2); }
+.ao-failed a { color: var(--accent-2); }
+.ao-row .att-reply { grid-column: 1 / -1; }
+@media (pointer: coarse) {
+  .ao-play { width: 44px; height: 44px; }
+  .ao-wave { height: 44px; }
+  .ao-row .ao-choose { height: 44px; padding: 0 12px; font-size: 13px; }
+  .att-file { min-height: 44px; }
+}
+
 /* the viewer over the review (portal on body) */
 .att-layer {
   position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 3vh 3vw;
