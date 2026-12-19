@@ -1,0 +1,53 @@
+---
+id: BL-122
+titulo: "Proyectos con varias piezas: estado de atención por pieza y un watch del proyecto completo"
+tipo: historia
+via: evidencia
+acepta: "Guillermo"
+padre: EP-007
+estado: propuesto
+creado: 2026-12-19
+actualizado: 2026-12-19
+valor: {estrategico: null, urgencia: null, habilita: null}
+tamano: null          # XS | S | M | L
+riesgo: null          # bajo | medio | alto
+puntaje: null
+toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+depende_de: []
+asignacion: {carril: null, agente: null, worktree: null, rama: null}
+lote: null
+trazabilidad: {objetivo: null, origen: "Guillermo vía sesión gbo-video, 2026-12-19: proyecto con 8 piezas", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
+retrabajos: 0
+prs: []
+release: null
+resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+historial:
+  - {estado: propuesto, fecha: 2026-12-19T00:36}
+---
+
+## Problema / intención
+
+## Resultado esperado
+
+## Criterios de aceptación
+
+- [ ]
+
+## Fuera de alcance
+
+## Preguntas abiertas
+
+## Registro
+
+- 2026-12-19 — creado (Guillermo vía sesión gbo-video, 2026-12-19: proyecto con 8 piezas).
+
+## Contexto
+Un proyecto real con 8 piezas (yt, 7 reels y portadas) atendido por una sola sesión. Dos «Procesar» quedaron unas 2 h sin atender y un comentario unas 4 h. La sesión re-armaba el watch cada 30 min y perdía eventos entre re-armados, y mientras renderizaba una pieza no atendía las demás. gbo-video propone un orquestador por proyecto con un agente por pieza (eso es de la skill gbo-video, en su backlog).
+
+## Lo que ya existe
+`watch` guarda un cursor durable (`.cursors/<name>.json`): reiniciado sin `--tail` ni `--since`, entrega una vez los eventos que llegaron mientras estaba detenido (PROTOCOL §7). Si se re-arma con `--tail`, se pierden.
+
+## Propuesta para Frameback (por refinar con Guillermo)
+- Una vista de estado por pieza en el proyecto: quién la atiende (presencia), comentarios abiertos y si hay un «Procesar» sin atender, con su antigüedad.
+- `frameback watch --project <dir>`: un solo watch para todas las revisiones del proyecto, con cursor durable por revisión, para que un orquestador reparta a los agentes de pieza.
+- Aviso visible cuando un «Procesar» lleva más de N minutos sin que nadie lo tome.
