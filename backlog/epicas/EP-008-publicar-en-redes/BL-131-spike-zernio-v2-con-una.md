@@ -1,0 +1,48 @@
+---
+id: BL-131
+titulo: "Spike: Zernio v2 con una cuenta real (YouTube privado, borrador de TikTok)"
+tipo: historia
+via: apuesta
+acepta: "Guillermo"
+padre: EP-008
+estado: aprobado
+creado: 2026-12-19
+actualizado: 2026-12-19
+valor: {estrategico: null, urgencia: null, habilita: null}
+tamano: S          # XS | S | M | L
+riesgo: medio          # bajo | medio | alto
+puntaje: null
+toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+depende_de: []
+asignacion: {carril: null, agente: null, worktree: null, rama: null}
+lote: null
+trazabilidad: {objetivo: null, origen: "EP-008, aprobado por Guillermo, 2026-12-19", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
+retrabajos: 0
+prs: []
+release: null
+resultado: {senal: "ninguna: informa el adaptador", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+historial:
+  - {estado: aprobado, fecha: 2026-12-19T17:54}
+---
+
+## Problema / intención
+
+Confirmar con la API real lo que la documentación deja abierto, antes de escribir el adaptador. Diseño: EP-008 (EPICA.md).
+
+## Resultado esperado
+
+## Criterios de aceptación
+
+- [ ] Campos exactos de la v2 para listar cuentas, subir, validar, publicar, programar, cancelar y consultar estado, anotados en la épica sin datos de la cuenta.
+- [ ] Un video de prueba subido a YouTube como privado y un borrador enviado a TikTok, cada uno con el visto bueno de Guillermo antes de enviarlo.
+- [ ] Repetir el envío con la misma clave de idempotencia no crea otra publicación.
+
+## Fuera de alcance
+
+Publicar en Instagram (no tiene modo privado). Necesita que Guillermo guarde la clave en el Mac; la clave nunca pasa por el chat.
+
+## Preguntas abiertas
+
+## Registro
+
+- 2026-12-19 — creado (EP-008, aprobado por Guillermo, 2026-12-19).

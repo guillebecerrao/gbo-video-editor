@@ -1,0 +1,50 @@
+---
+id: BL-133
+titulo: "Adaptador de Zernio para Instagram, TikTok y YouTube"
+tipo: historia
+via: apuesta
+acepta: "Guillermo"
+padre: EP-008
+estado: aprobado
+creado: 2026-12-19
+actualizado: 2026-12-19
+valor: {estrategico: null, urgencia: null, habilita: null}
+tamano: M          # XS | S | M | L
+riesgo: alto          # bajo | medio | alto
+puntaje: null
+toca: ["frameback/src", "frameback/docs"]              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+depende_de: [BL-131, BL-132]
+asignacion: {carril: null, agente: null, worktree: null, rama: null}
+lote: null
+trazabilidad: {objetivo: null, origen: "EP-008, aprobado por Guillermo, 2026-12-19", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
+retrabajos: 0
+prs: []
+release: null
+resultado: {senal: "una final publicada desde Frameback en las tres redes", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+historial:
+  - {estado: aprobado, fecha: 2026-12-19T17:54}
+---
+
+## Problema / intención
+
+Primer proveedor real. Diseño: EP-008 (EPICA.md).
+
+## Resultado esperado
+
+## Criterios de aceptación
+
+- [ ] Lista perfiles y cuentas, y avisa las que hay que reconectar.
+- [ ] Publica y programa en Instagram, TikTok y YouTube con texto y cover por red.
+- [ ] Pide las confirmaciones obligatorias de TikTok; no las da por hechas.
+- [ ] Muestra estado y enlace por red.
+- [ ] Solo habla con los dominios fijos del proveedor; no sigue redirecciones con la clave.
+
+## Fuera de alcance
+
+X, LinkedIn, otros proveedores.
+
+## Preguntas abiertas
+
+## Registro
+
+- 2026-12-19 — creado (EP-008, aprobado por Guillermo, 2026-12-19).

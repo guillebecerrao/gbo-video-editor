@@ -1,13 +1,13 @@
 ---
 id: EP-008
 titulo: "Publicar en redes desde Frameback, opcional y con proveedor intercambiable"
-estado: aclarando (diseño propuesto; faltan las respuestas de Guillermo)
+estado: aprobado (diseño aprobado por Guillermo, 2026-12-19)
 via: apuesta
 acepta: "Guillermo"
 creado: 2026-12-19
 origen: "pedido de Guillermo, 2026-12-19"
 spec: null
-items: "se cortan cuando Guillermo apruebe el diseño"
+items: "BL-131 a BL-135"
 resultado: ""
 ---
 
@@ -60,9 +60,18 @@ adaptador de Zernio; los demás quedan como trabajo futuro.
 - Los adaptadores van dentro de Frameback. No se carga código desde el proyecto ni desde una carpeta de plugins.
 - Un adaptador falso, para tests y demos, obliga a que la interfaz sirva para más de un proveedor desde el primer día.
 
+### Conexiones (decisión del 2026-12-19)
+
+- Una **conexión** es un nombre, un proveedor y su clave. Puede haber varias, también del mismo proveedor: por ejemplo,
+  una para la marca personal y otra para una empresa, cada una con su propia cuenta de Zernio.
+- El proyecto recuerda su conexión y, dentro de ella, su perfil. Sin conexión elegida, Frameback pregunta: nunca adivina.
+- La confirmación muestra siempre la conexión y el nombre de cada cuenta. Cambiar la conexión de un proyecto se confirma.
+- Sirve igual con una cuenta de Zernio por marca o con una sola cuenta y un perfil por marca. Esa elección queda abierta.
+- Frameback habla directo con la API del proveedor. No usa MCP, así que no depende de una sesión de agente abierta.
+
 ### Configuración y secretos
 
-- `frameback publish connect <proveedor>` en el Mac. La clave se lee sin mostrarla (nunca como argumento) y se guarda en
+- `frameback publish connect <proveedor> --name <conexión>` en el Mac; también listar y quitar conexiones. La clave se lee sin mostrarla (nunca como argumento) y se guarda en
   la carpeta de datos de Frameback del usuario, con permisos solo para él. También se acepta por variable de entorno.
 - La clave nunca llega al navegador, al proyecto, a los logs ni a los errores. No se puede cambiar desde el teléfono.
 - El adaptador solo habla con los dominios fijos de su proveedor (los de un Postiz propio, los que declare el usuario).
@@ -105,7 +114,7 @@ Zernio, en detalle:
 | Publicar algo equivocado, sin vuelta atrás | Solo finales, resumen con video y cuentas a la vista, confirmación, aviso de que no se puede borrar |
 | Publicar dos veces | Principio 4, más la protección del proveedor |
 | Robo de la clave | Solo en el Mac, nunca en el navegador; clave limitada y con vencimiento |
-| Publicar en la cuenta de otra marca | El proyecto fija su perfil; cambiarlo se confirma |
+| Publicar en la cuenta de otra marca | El proyecto fija su conexión y su perfil; cambiarlos se confirma |
 | Teléfono perdido con sesión vinculada | Vínculos de 15 días y revocables; pregunta 1 |
 | Frameback deja de ser «sin red» | Apagado por defecto; README y SECURITY lo explican |
 
@@ -122,7 +131,7 @@ Zernio, en detalle:
 **Futuro, sin construir:** adaptadores de Postiz y Upload-Post, métricas de lo publicado, cola de horarios, varias
 publicaciones a la vez, editar lo publicado.
 
-## Preguntas para Guillermo (con recomendación)
+## Preguntas para Guillermo (respondidas el 2026-12-19)
 
 1. ¿Publicar también desde el teléfono, o solo desde el Mac? Recomendación: también desde el teléfono, siempre con confirmación.
 2. ¿Programar entra en la primera versión? Recomendación: sí; el proveedor ya lo hace y cambia poco el trabajo.
@@ -130,7 +139,12 @@ publicaciones a la vez, editar lo publicado.
    publicar en la cuenta equivocada.
 4. ¿Empezar por Instagram, TikTok y YouTube, y dejar X y LinkedIn para después? Recomendación: sí.
 
+**Respuestas:** 1, sí, también desde el teléfono con confirmación. 2, sí, programar desde la primera versión. 3, hoy hay una
+sola marca conectada, con Instagram, TikTok y YouTube; para otras marcas se inclina por cuentas separadas, sin decidirlo
+aún (ver Conexiones). 4, sí: Instagram, TikTok y YouTube primero; X y LinkedIn después.
+
 ## Registro
 
 - 2026-12-19 — creada a pedido de Guillermo. Pidió diseñar primero, opcional, sin nada suyo en el código y con un solo
   proveedor construido (Zernio). EP-007 dejaba fuera publicar en redes; esta épica lo retoma.
+- 2026-12-19 — Guillermo aprobó todas las recomendaciones. Se agregan las conexiones con nombre.

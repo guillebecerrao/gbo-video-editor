@@ -31,7 +31,7 @@ Desde el MacBook la subida es muy rápida: unos 500 MB en menos de un minuto (Gu
 5. Spike del despachador (EP-007).
 6. Mergear el PR #15 de gbo-video (video-method): recomienda Frameback 0.2.0 como versión mínima.
 7. PR #17 de gbo-video (video-method): eventos de reabrir una final. Al publicar en npm una versión posterior a 0.2.0, avisar el número a video-method.
-8. EP-008 (publicar en redes): responder las 4 preguntas del diseño en backlog/epicas/EP-008-publicar-en-redes/EPICA.md.
+8. EP-008 (publicar en redes), diseño aprobado. BL-132 (base, sin red real) en construcción. BL-131 espera que exista el comando para guardar la clave de Zernio en el Mac sin pasarla por el chat.
 
 ## Próximo (cuando haya capacidad)
 BL-103 (endurecer avisos de assets) · BL-110 (EIO al reinstalar el servicio) · BL-113 (CLI del PATH vs servicio) · BL-102 (texto del log del servicio) · BL-106 (reordenar proyectos antiguos).

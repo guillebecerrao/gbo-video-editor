@@ -1,0 +1,51 @@
+---
+id: BL-134
+titulo: "Publish to: publicar o programar una final desde Publish"
+tipo: historia
+via: apuesta
+acepta: "Guillermo"
+padre: EP-008
+estado: aprobado
+creado: 2026-12-19
+actualizado: 2026-12-19
+valor: {estrategico: null, urgencia: null, habilita: null}
+tamano: M          # XS | S | M | L
+riesgo: alto          # bajo | medio | alto
+puntaje: null
+toca: ["frameback/web/src"]              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+depende_de: [BL-132]
+asignacion: {carril: null, agente: null, worktree: null, rama: null}
+lote: null
+trazabilidad: {objetivo: null, origen: "EP-008, aprobado por Guillermo, 2026-12-19", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
+retrabajos: 0
+prs: []
+release: null
+resultado: {senal: "Guillermo publica una final sin salir de Frameback", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+historial:
+  - {estado: aprobado, fecha: 2026-12-19T17:54}
+---
+
+## Problema / intención
+
+La pantalla, en escritorio y teléfono. Diseño: EP-008 (EPICA.md).
+
+## Resultado esperado
+
+## Criterios de aceptación
+
+- [ ] «Publish to…» aparece solo al dueño, en una final y con una conexión configurada.
+- [ ] Se eligen cuentas, texto por red, opciones, y ahora o fecha con zona horaria visible.
+- [ ] El resumen muestra video, conexión, cuentas y hora, y avisa que el video queda en una URL pública y que puede no poder borrarse.
+- [ ] Estado por red con enlace o motivo, y reintento solo de la red que falló.
+- [ ] La pieza muestra qué versión está publicada y dónde, también tras reabrir la final.
+- [ ] Funciona en el ancho de un teléfono.
+
+## Fuera de alcance
+
+Métricas, cola de horarios, varias piezas a la vez.
+
+## Preguntas abiertas
+
+## Registro
+
+- 2026-12-19 — creado (EP-008, aprobado por Guillermo, 2026-12-19).
