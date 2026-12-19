@@ -1721,9 +1721,9 @@ lock. A record that cannot be read stops new publications (409 `unreadable_recor
 | State | Means |
 |---|---|
 | `sending` | being uploaded now by the server that answers (on disk, and for another server, it is `checking`) |
-| `checking` | the intent was saved and the result is not known: it may be published |
+| `checking` | the intent was saved and the result is not known: it may be published. With `error.code: unconfirmed` the provider says it failed, for a reason (`error.message`) that does not prove it did not go out |
 | `scheduled`, `publishing`, `published`, `cancelled` | as the provider says |
-| `failed` | certain, with `error.code`: `rejected`, `reconnect`, `not_sent`, `file_changed`; or the owner's word: `closed_by_owner` |
+| `failed` | certain, with `error.code`: `rejected`, `reconnect`, `not_sent`, `file_changed`, `choose_date` (the date passed during the upload); or the owner's word: `closed_by_owner` |
 
 **Never twice by mistake.**
 - The record, with its idempotency key, is on disk before the provider is called, and `publish` is called once per record.
@@ -1745,6 +1745,10 @@ lock. A record that cannot be read stops new publications (409 `unreadable_recor
 - **Publishing it again on purpose** needs, apart from `confirm`, `allowDuplicates: [{account, publication}]` naming each
   duplicate the person was shown and accepted. A second click cannot use it by accident: the publication the first one
   made is not in its list. The record keeps the list, and a retry of that network inherits it.
+- **A failure without proof** (`unconfirmed`) offers no retry and counts as a possible duplicate. It is asked about for 72 hours from
+  `unconfirmedSince`, like what the owner closed, and then no more; `close` settles it at any time, asks once more first, and
+  keeps the provider's reason in its message.
+- Right after a retry in place, a failure may be the old one: it counts only if it still holds 60 s later.
 - One network failing does not touch the others. A retry asks for the status first.
 - What decides a send (the network is still `failed`, duplicates, final, date, connection) is checked again under the project
   lock just before committing it: of two retries of one network, whatever their dates, one goes out.
@@ -1768,7 +1772,7 @@ in progress). A date far away is asked about every 10 minutes at most; so is, fo
 and an agent must not call these routes. See the limits in [SECURITY.md](../SECURITY.md).
 
 **Adapters** live in the package, in a closed list; none is loaded from a project or a folder. An adapter throws `ProviderError`
-only when it is certain that nothing was published; anything else is "unknown". It must stop sending when its `signal` is aborted. Its answers are validated and stripped of the
+only when it is certain that nothing was published; anything else is "unknown". It answers `failed` only with proof, else `checking`, and names the `network` of each result. It must stop sending when its `signal` is aborted. Its answers are validated and stripped of the
 key before they are stored or shown.
 
 **Zernio** (`src/server/publish/zernio.ts`, its API v2).
@@ -1777,11 +1781,13 @@ key before they are stored or shown.
   5xx, a redirect or an unreadable answer stays in `checking`.
 - The idempotency key goes as `Idempotency-Key` (24 h at Zernio) and as the post's `externalId`, which is how `find` looks for it.
 - `validate` asks what the account can do now: visibilities, comments / duet / stitch and longest video of TikTok, and the daily
-  limit of Instagram. Codes: `network_limit`, `visibility_not_allowed`, `option_not_allowed`, `file_type`, `cover_type`, `cover_too_large`.
+  limit of Instagram. Codes: `network_limit`, `visibility_not_allowed`, `option_not_allowed`, `ambiguous_account` (one id in two networks), `file_type`, `cover_type`, `cover_too_large`.
 - `cancel` deletes the post at Zernio. Refused while a network is on its way, and less than 2 minutes before the date (17 for
   YouTube, which is uploaded up to 15 minutes early and shows as `publishing` until its date).
-- `retry` repeats one failed network once the others have ended. Where Zernio's reason does not rule out that it went out, the
-  error says to look at the network first.
+- `retry` repeats one failed network once the others have ended.
+- A failed network is `failed` only for `auth_expired`, `user_content`, `account_issue`, `platform_rejected` or `quota_exhausted`, and
+  never for a timeout. Any other reason, also one not known yet, is `checking` / `unconfirmed`.
+- If the date passes during the upload, the post is not created (Zernio would publish it at once): `failed` / `choose_date`.
 - A frame as cover: Instagram and TikTok. An image: the three. YouTube takes videos of up to 3 minutes here (Shorts).
 
 ### 10.12 The owner edits the post text (BL-137)

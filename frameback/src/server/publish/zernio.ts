@@ -18,8 +18,8 @@ import { pipeline } from "node:stream";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
 import type { ProviderAccounts, ProviderCapabilities, ProviderResult, PublishNetwork, PublishProblem } from "../../core/index.js";
-import { PUBLISH_NETWORKS } from "../../core/index.js";
-import { ProviderError, type MediaFile, type OutgoingPublication, type ProviderContext, type PublishProvider } from "./provider.js";
+import { PUBLISH_NETWORKS, REF_PATTERN } from "../../core/index.js";
+import { ProviderError, cleanText, type MediaFile, type OutgoingPublication, type ProviderContext, type PublishProvider } from "./provider.js";
 
 const MAX_ANSWER = 5 * 1024 * 1024;
 const CALL_MS = 25_000; // under the deadline of an ordinary question, so the reason is known
@@ -46,17 +46,25 @@ const LINK_HOSTS: Record<PublishNetwork, string[]> = { instagram: ["instagram.co
 /** Codes of a 4xx that do not prove that nothing was created. */
 const AMBIGUOUS = new Set(["platform_api_error", "idempotency_conflict", "idempotency_key_reused", "internal_error", "temporarily_unavailable"]);
 const RECONNECT = new Set(["account_disconnected", "account_reconnect_required", "reconnect_required", "account_scope_missing", "account_read_only"]);
-/** Reasons of a failed network after which it cannot have gone out. With the others the network may show it anyway. */
-const FINAL_FAILURES = new Set(["auth_expired", "user_content", "account_issue", "platform_rejected", "quota_exhausted"]);
+/**
+ * The only reasons that prove that a failed network did not go out. With any other (a limit, a transient error of the network or
+ * of Zernio, an unknown one) it may still appear: Instagram documents it, and Zernio sends some of them again by itself.
+ */
+const PROOF = new Set(["auth_expired", "user_content", "account_issue", "platform_rejected", "quota_exhausted"]);
 
-const Id = z.string().regex(/^[A-Za-z0-9._:-]{1,200}$/);
+/** whatever the category says: the network was still working on it */
+const TIMEOUT = /timed?[\s-]*out/i;
+
+const Id = z.string().regex(REF_PATTERN);
 const Page = z.object({ nextCursor: z.string().min(1).max(4096).nullish(), hasMore: z.boolean() });
 const Accounts = z.object({
   data: z.array(z.object({ id: Id, platform: z.string(), profileId: z.string(), username: z.string(), displayName: z.string().nullish(), status: z.string(), isActive: z.boolean(), needsReconnection: z.boolean(), isEnabled: z.boolean() })),
   pagination: Page,
 });
 const Profiles = z.object({ data: z.array(z.object({ id: Id, name: z.string() })), pagination: Page });
-const Upload = z.object({ id: Id, uploadUrl: z.string().max(8192) });
+/** this id is only used to confirm the upload: longer than a reference is fine */
+const UploadId = z.string().regex(/^(?!(?:.*\/)?\.+(?:\/|$))[A-Za-z0-9._:+/=-]{1,1024}$/);
+const Upload = z.object({ id: UploadId, uploadUrl: z.string().max(8192) });
 const Uploaded = z.object({ url: z.url({ protocol: /^https$/ }).max(2048), status: z.literal("completed") });
 const Post = z.object({
   id: Id,
@@ -106,11 +114,20 @@ class Refused extends Error {
     const wait = this.status === 429 ? ` Try again ${this.retryAfter ? `in ${this.retryAfter} s` : "later"}` : "";
     if (this.status === 401 && this.code === "invalid_credentials") return new ProviderError("rejected", "Zernio does not accept the key: it is wrong, revoked or expired. Connect again with a new one");
     if (this.code === "duplicate_content") return new ProviderError("rejected", "Zernio already has this same content for one of these accounts in the last 24 hours: look there before trying again");
-    return new ProviderError(this.code && RECONNECT.has(this.code) ? "reconnect" : "rejected", `Zernio refused it: ${cut(this.message)}${wait}`);
+    return new ProviderError(this.code && RECONNECT.has(this.code) ? "reconnect" : "rejected", `Zernio refused it: ${this.message}${wait}`);
   }
 }
 
-const cut = (text: string, max = 330) => (text.length > max ? `${text.slice(0, max)}…` : text);
+/** The way in for every text of Zernio that is stored or shown: cleaned first, cut after. */
+const textOf = (ctx: ProviderContext, text: string, max = 330) => {
+  const clean = cleanText(text, ctx.key, max + 1);
+  return clean.length > max ? `${clean.slice(0, max)}…` : clean;
+};
+/** One segment of a path, whatever the id brings. */
+const segment = (id: string) => {
+  if (!id || /^\.+$/.test(id)) throw new Error("not an id");
+  return encodeURIComponent(id);
+};
 const extension = (f: MediaFile) => /\.([a-z0-9]+)$/i.exec(f.name)?.[1].toLowerCase() ?? "";
 const isNetwork = (v: string): v is PublishNetwork => (PUBLISH_NETWORKS as readonly string[]).includes(v);
 
@@ -173,6 +190,8 @@ interface CallOptions {
   body?: unknown;
   idempotencyKey?: string;
   totalMs?: number;
+  /** runs just before each attempt; what it throws stops the call */
+  before?: () => void;
   /** wait and repeat when Zernio says "too many requests" and that it changed nothing */
   patient?: boolean;
 }
@@ -216,16 +235,17 @@ export class ZernioProvider implements PublishProvider {
     if (o.idempotencyKey) headers["Idempotency-Key"] = o.idempotencyKey;
     for (let waits = 0; ; waits++) {
       ctx.signal.throwIfAborted();
+      o.before?.();
       const res = await send(url, { method, headers, signal: ctx.signal, body, totalMs: o.totalMs ?? CALL_MS });
       if (res.status >= 200 && res.status < 300) return schema.parse(JSON.parse(res.text)) as z.infer<S>;
-      const e = this.refused(res);
+      const e = this.refused(ctx, res);
       const wait = e.retryAfter ?? 10;
       if (!o.patient || e.status !== 429 || !e.scoped || wait > MAX_WAIT_S || waits >= MAX_WAITS) throw e;
       await sleep(wait * 1000, undefined, { signal: ctx.signal });
     }
   }
 
-  private refused(res: Answer): Refused {
+  private refused(ctx: ProviderContext, res: Answer): Refused {
     let body: unknown = null;
     try {
       body = JSON.parse(res.text);
@@ -234,7 +254,7 @@ export class ZernioProvider implements PublishProvider {
     }
     const error = Failure.safeParse(body).data?.error;
     const after = /^\d{1,6}$/.test(String(res.headers["retry-after"])) ? Number(res.headers["retry-after"]) : null;
-    return new Refused(res.status, error?.code ?? null, error?.message ?? `unexpected answer ${res.status}`, !!error?.details?.scope, after);
+    return new Refused(res.status, error?.code ?? null, error ? textOf(ctx, error.message) : `unexpected answer ${res.status}`, !!error?.details?.scope, after);
   }
 
   /** For questions: a clear refusal is told with its reason; no answer is "unknown". */
@@ -247,7 +267,7 @@ export class ZernioProvider implements PublishProvider {
   }
 
   private post(ctx: ProviderContext, ref: string): Promise<Post> {
-    return this.read(ctx, Post, `/posts/${encodeURIComponent(ref)}`);
+    return this.read(ctx, Post, `/posts/${segment(ref)}`);
   }
 
   // --------------------------------------------------------------- accounts ----
@@ -271,12 +291,12 @@ export class ZernioProvider implements PublishProvider {
       this.pages((cursor) => this.read(ctx, Accounts, "/accounts", { limit: "100", platform: PUBLISH_NETWORKS.join(","), cursor })),
     ]);
     return {
-      profiles: profiles.map((p) => ({ id: p.id, name: p.name.slice(0, 200) })),
+      profiles: profiles.map((p) => ({ id: p.id, name: textOf(ctx, p.name, 190) })),
       accounts: accounts.flatMap((a) => {
         if (!isNetwork(a.platform) || !a.isEnabled) return []; // connected for ads only
         const name = a.platform === "youtube" ? a.displayName || a.username : `@${a.username.replace(/^@/, "")}`;
         // a parked account does not publish either until the owner acts at Zernio
-        return [{ id: a.id, network: a.platform, name: name.slice(0, 200), profile: a.profileId || null, status: a.status === "connected" && a.isActive && !a.needsReconnection ? "connected" as const : "reconnect" as const }];
+        return [{ id: a.id, network: a.platform, name: textOf(ctx, name, 190), profile: a.profileId || null, status: a.status === "connected" && a.isActive && !a.needsReconnection ? "connected" as const : "reconnect" as const }];
       }),
     };
   }
@@ -291,7 +311,7 @@ export class ZernioProvider implements PublishProvider {
     if (extra.length) out.push(`This key can do more than needed (${extra.join(", ")}). Frameback only needs publishing and accounts.`);
     if (apiKeyId) {
       // only a full key may read itself
-      const info = await this.call(ctx, z.object({ expiresAt: z.string().nullable() }), "GET", `/api-keys/${encodeURIComponent(apiKeyId)}`).catch(() => null);
+      const info = await this.call(ctx, z.object({ expiresAt: z.string().nullable() }), "GET", `/api-keys/${segment(apiKeyId)}`).catch(() => null);
       if (!info) out.push("Frameback cannot see whether this key expires. Prefer one with an expiry date.");
       else if (!info.expiresAt) out.push("This key never expires. Prefer one with an expiry date.");
     }
@@ -308,7 +328,7 @@ export class ZernioProvider implements PublishProvider {
       const add = (code: string, message: string, blocking = true) => out.push({ account: t.account, code, message, blocking });
       let limits: z.infer<typeof Limits>;
       try {
-        limits = await this.call(ctx, Limits, "GET", `/accounts/${encodeURIComponent(t.account)}/publishing-limits`);
+        limits = await this.call(ctx, Limits, "GET", `/accounts/${segment(t.account)}/publishing-limits`);
       } catch (e) {
         if (!(e instanceof Refused) || !e.code || e.status >= 500) throw e;
         if (e.status === 429 && e.scoped) throw e.toProviderError();
@@ -357,10 +377,10 @@ export class ZernioProvider implements PublishProvider {
     const type = (what === "video" ? VIDEO_TYPES : IMAGE_TYPES)[ext];
     const up = await this.call(ctx, Upload, "POST", "/media/uploads", { body: { filename: `${what}.${ext}`, contentType: type, size: file.size }, idempotencyKey: `${key}-${what}`, patient: true });
     const url = URL.canParse(up.uploadUrl) ? new URL(up.uploadUrl) : null;
-    if (!url || !this.opts.uploadAllowed(url)) throw new ProviderError("rejected", `Zernio gave an upload address that this version does not accept (${url?.hostname.slice(0, 100) || "unreadable"}); nothing was sent there`);
+    if (!url || !this.opts.uploadAllowed(url)) throw new ProviderError("rejected", `Zernio gave an upload address that this version does not accept (${url ? textOf(ctx, url.hostname, 100) : "unreadable"}); nothing was sent there`);
     const res = await send(url, { method: "PUT", headers: { "Content-Type": type, "Content-Length": file.size }, signal: ctx.signal, body: file.open(), idleMs: UPLOAD_IDLE_MS });
     if (res.status < 200 || res.status >= 300) throw new ProviderError("rejected", `the storage of Zernio refused the file (${res.status}); nothing was published`);
-    return (await this.call(ctx, Uploaded, "POST", `/media/uploads/${encodeURIComponent(up.id)}/complete`, { patient: true })).url;
+    return (await this.call(ctx, Uploaded, "POST", `/media/uploads/${segment(up.id)}/complete`, { patient: true })).url;
   }
 
   private destination(t: OutgoingPublication["targets"][number], cover: OutgoingPublication["cover"], coverUrl: string | null): Record<string, unknown> {
@@ -400,20 +420,23 @@ export class ZernioProvider implements PublishProvider {
       body = {
         mediaItems: [{ type: "video", url: video }],
         platforms: p.targets.map((t) => this.destination(t, p.cover, cover)),
-        // a date that passed during the upload publishes at once, as documented
         ...(p.when ? { scheduledFor: p.when } : { publishNow: true }),
         externalId: key,
       };
       const check = await this.call(ctx, Validation, "POST", "/posts/validations", { body, totalMs: CREATE_MS, patient: true });
       const errors = check.issues.filter((i) => i.severity === "error");
-      if (!check.valid || errors.length) throw new ProviderError("rejected", cut(`Zernio found problems: ${errors.map((i) => `${i.platform}: ${i.message}`).join(" · ") || "no detail"}`, 450));
+      if (!check.valid || errors.length) throw new ProviderError("rejected", textOf(ctx, `Zernio found problems: ${errors.map((i) => `${i.platform}: ${i.message}`).join(" · ") || "no detail"}`, 450));
     } catch (e) {
       // the post does not exist yet, so all of this is certain
       if (e instanceof ProviderError) throw e;
       if (e instanceof Refused) throw e.toProviderError();
       throw new ProviderError("rejected", "the upload to Zernio did not finish; nothing was published");
     }
-    return this.creating(async () => this.result(await this.call(ctx, Post, "POST", "/posts", { body, idempotencyKey: key, totalMs: CREATE_MS, patient: true })));
+    // Zernio publishes a past date at once, and the person did not choose that
+    const before = () => {
+      if (p.when && Date.parse(p.when) <= Date.now()) throw new ProviderError("choose_date", "the date passed before the upload ended; nothing was published. Choose now or another date");
+    };
+    return this.creating(async () => this.result(ctx, await this.call(ctx, Post, "POST", "/posts", { body, idempotencyKey: key, totalMs: CREATE_MS, patient: true, before })));
   }
 
   /** A call that may put something out: only a clear refusal is certain. */
@@ -432,7 +455,7 @@ export class ZernioProvider implements PublishProvider {
     for (let i = 0; i < FIND_PAGES; i++) {
       const page = await this.read(ctx, Posts, "/posts", { externalId: key, includeHidden: "true", limit: "100", cursor });
       const found = page.data.find((x) => x.externalId === key);
-      if (found) return this.result(found);
+      if (found) return this.result(ctx, found);
       if (!page.pagination.hasMore) return null;
       cursor = page.pagination.nextCursor ?? undefined; // an empty page is not the end of the list
       if (!cursor) break;
@@ -441,7 +464,7 @@ export class ZernioProvider implements PublishProvider {
   }
 
   async status(ctx: ProviderContext, ref: string): Promise<ProviderResult> {
-    return this.result(await this.post(ctx, ref));
+    return this.result(ctx, await this.post(ctx, ref));
   }
 
   /**
@@ -450,46 +473,51 @@ export class ZernioProvider implements PublishProvider {
    */
   async cancel(ctx: ProviderContext, ref: string): Promise<ProviderResult> {
     const post = await this.post(ctx, ref);
-    const now = this.result(post);
+    const now = this.result(ctx, post);
     const scheduled = now.targets.filter((t) => t.state === "scheduled");
     if (!scheduled.length) return now;
     if (now.targets.some((t) => t.state === "publishing")) throw new ProviderError("rejected", "part of it is already going out: wait until it ends and cancel the rest, or do it at Zernio");
     for (const leg of post.platforms)
-      if (isNetwork(leg.platform) && scheduled.some((t) => t.account === leg.accountId) && dueAt(post, leg) - Date.now() < CANCEL_MARGIN_MS[leg.platform])
+      if (isNetwork(leg.platform) && stateOf(post, leg) === "scheduled" && dueAt(post, leg) - Date.now() < CANCEL_MARGIN_MS[leg.platform])
         throw new ProviderError("rejected", `it is too close to its time to be sure that ${leg.platform} is cancelled${leg.platform === "youtube" ? " (Zernio uploads to YouTube up to 15 minutes before)" : ""}: look at Zernio`);
     try {
-      await this.call(ctx, z.object({ deleted: z.literal(true) }), "DELETE", `/posts/${encodeURIComponent(ref)}`);
+      await this.call(ctx, z.object({ deleted: z.literal(true) }), "DELETE", `/posts/${segment(ref)}`);
     } catch (e) {
       if (e instanceof Refused && e.certain) throw e.toProviderError();
       // the answer was lost: it was there a moment ago, so if it is not now, it was deleted
-      const gone = await this.call(ctx, Post, "GET", `/posts/${encodeURIComponent(ref)}`).then(() => false, (x) => x instanceof Refused && x.code === "post_not_found");
+      const gone = await this.call(ctx, Post, "GET", `/posts/${segment(ref)}`).then(() => false, (x) => x instanceof Refused && x.code === "post_not_found");
       if (!gone) throw e;
     }
-    return { ref, targets: now.targets.map((t) => (t.state === "scheduled" ? { account: t.account, state: "cancelled" } : t)) };
+    return { ref, targets: now.targets.map((t) => (t.state === "scheduled" ? { account: t.account, network: t.network, state: "cancelled" } : t)) };
   }
 
   async retry(ctx: ProviderContext, ref: string, account: string, _key: string): Promise<ProviderResult> {
     // this call takes no idempotency key: it repeats only what failed, and is sent once
     const post = await this.post(ctx, ref);
-    const now = this.result(post);
-    const target = now.targets.find((t) => t.account === account);
-    if (!target) throw new ProviderError("rejected", "Zernio does not have this account in the publication");
-    if (target.state !== "failed") return now;
+    const now = this.result(ctx, post);
+    const [leg, twin] = post.platforms.filter((l) => l.accountId === account);
+    if (!leg || !isNetwork(leg.platform)) throw new ProviderError("rejected", "Zernio does not have this account in the publication");
+    if (twin) throw new ProviderError("rejected", "Zernio has this account in more than one network: repeat it there");
+    if (leg.status !== "failed") return now; // the person may have closed a failure without proof, so it is not asked for here
     if (post.status !== "failed" && post.status !== "partial") throw new ProviderError("rejected", "Zernio only repeats a network when the others have ended: try again then");
-    const platform = post.platforms.find((l) => l.accountId === account)!.platform;
-    await this.creating(() => this.call(ctx, z.object({ id: z.string() }), "POST", `/posts/${encodeURIComponent(ref)}/retries`, { body: { platforms: [{ platform, accountId: account }] } }));
-    return { ref: post.id, targets: [{ account, state: "publishing" }] };
+    await this.creating(() => this.call(ctx, z.object({ id: z.string() }), "POST", `/posts/${segment(ref)}/retries`, { body: { platforms: [{ platform: leg.platform, accountId: account }] } }));
+    return { ref: post.id, targets: [{ account, network: leg.platform, state: "publishing" }] };
   }
 
   // ---------------------------------------------------------------- answers ----
 
-  private result(post: Post): ProviderResult {
+  private result(ctx: ProviderContext, post: Post): ProviderResult {
     return {
       ref: post.id,
-      targets: post.platforms.flatMap((leg) => {
-        const state = isNetwork(leg.platform) ? stateOf(post, leg) : null;
-        if (!state) return [];
-        return [{ account: leg.accountId, state, url: linkOf(leg), error: state === "failed" ? failureOf(leg) : null }];
+      targets: post.platforms.flatMap((leg): ProviderResult["targets"] => {
+        if (!isNetwork(leg.platform)) return [];
+        const where = { account: leg.accountId, network: leg.platform, url: linkOf(leg) };
+        const state = stateOf(post, leg);
+        if (state !== "failed") return state ? [{ ...where, state, error: null }] : [];
+        const { category, message } = leg.error ?? {};
+        const proven = PROOF.has(category ?? "") && !TIMEOUT.test(message ?? "");
+        const code = !proven ? "unconfirmed" : category === "auth_expired" ? "reconnect" : "rejected";
+        return [{ ...where, state: proven ? "failed" : "checking", error: { code, message: textOf(ctx, message || "the network refused it", 400) } }];
       }),
     };
   }
@@ -527,10 +555,4 @@ function linkOf(leg: Leg): string | null {
   const url = leg.platformPostUrl && leg.platformPostUrl.length <= 2048 && URL.canParse(leg.platformPostUrl) ? new URL(leg.platformPostUrl) : null;
   if (!url || url.protocol !== "https:" || url.username || url.password || url.port) return null;
   return LINK_HOSTS[leg.platform as PublishNetwork].some((h) => url.hostname === h || url.hostname.endsWith(`.${h}`)) ? url.href : null;
-}
-
-function failureOf(leg: Leg): NonNullable<ProviderResult["targets"][number]["error"]> {
-  const category = leg.error?.category ?? "unknown";
-  const message = cut(leg.error?.message || "the network refused it");
-  return { code: category === "auth_expired" ? "reconnect" : "rejected", message: FINAL_FAILURES.has(category) ? message : `${message} (look at the network before sending it again: it may show up anyway)` };
 }

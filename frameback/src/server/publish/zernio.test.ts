@@ -146,7 +146,7 @@ const doubtful = async (p: Promise<unknown>) => expect(await failure(p)).toBeIns
 describe("publishing", () => {
   it("uploads both files as a stream with no key, checks, and creates one post with the options of each network", async () => {
     const r = await publish({ cover: { kind: "image", file: media("client_cover.jpg", Buffer.from("jpg")) }, targets: [{ ...IG, options: { comments: false, aiContent: true } }, { ...TT, options: { ...TT.options, aiContent: true, commercial: "own" } }, { ...YT, options: { ...YT.options, aiContent: true } }] });
-    expect(r).toEqual({ ref: "post-1", targets: ["acc-ig", "acc-tt", "acc-yt"].map((account) => ({ account, state: "publishing", url: null, error: null })) });
+    expect(r).toEqual({ ref: "post-1", targets: [["acc-ig", "instagram"], ["acc-tt", "tiktok"], ["acc-yt", "youtube"]].map(([account, network]) => ({ account, network, state: "publishing", url: null, error: null })) });
     expect(z.hits.map((h) => `${h.method} ${h.path}`)).toEqual([
       "POST /media/uploads", "PUT /storage/video.mp4", "POST /media/uploads/up-video.mp4/complete",
       "POST /media/uploads", "PUT /storage/cover.jpg", "POST /media/uploads/up-cover.jpg/complete",
@@ -282,6 +282,23 @@ describe("what went wrong, and whether it is certain", () => {
     expect(z.count("POST /posts")).toBe(0);
   });
 
+  it("upload ids in base64 and base64url are taken, as one segment", async () => {
+    for (const id of ["dXAtMQ==", "a+b/c=", "a-b_c"]) {
+      z.once["POST /media/uploads"] = (_h, res) => answer(res, 201, { id, uploadUrl: `${z.base}/storage/video.mp4` });
+      z.on[`POST /media/uploads/${encodeURIComponent(id)}/complete`] = (_h, res) => answer(res, 200, { id, url: "https://media.zernio.com/v.mp4", status: "completed" });
+      expect((await publish())!.ref).toMatch(/^post-/);
+    }
+  });
+
+  it("the date passes during the upload, or while waiting for a limit: not created", async () => {
+    z.once["POST /posts/validations"] = (_h, res) => setTimeout(() => answer(res, 200, { valid: true, issues: [] }), 400);
+    await certain(publish({ when: new Date(Date.now() + 300).toISOString() }), /date passed/, "choose_date");
+    expect(z.count("POST /posts")).toBe(0);
+    z.once["POST /posts"] = (_h, res) => refuse(res, 429, "rate_limited", "slow", { scope: "account" }, { "Retry-After": "2" });
+    await certain(publish({ when: new Date(Date.now() + 1500).toISOString() }), /date passed/, "choose_date");
+    expect([z.count("POST /posts"), z.posts.length]).toEqual([1, 0]);
+  });
+
   it("an upload address elsewhere gets nothing, and a redirect is not followed", async () => {
     const other = http.createServer((_q, res) => void (reached++, res.end()));
     let reached = 0;
@@ -316,10 +333,53 @@ describe("following it", () => {
       leg("facebook", "published"),
     ] });
     expect(r.targets).toEqual([
-      { account: "acc-in", state: "published", url: "https://www.instagram.com/reel/abc/", error: null },
-      { account: "acc-ti", state: "failed", url: null, error: { code: "rejected", message: expect.stringMatching(/^timeout waiting \(look at the network/) } },
-      { account: "acc-yo", state: "failed", url: null, error: { code: "reconnect", message: "login expired" } },
+      { account: "acc-in", network: "instagram", state: "published", url: "https://www.instagram.com/reel/abc/", error: null },
+      { account: "acc-ti", network: "tiktok", state: "checking", url: null, error: { code: "unconfirmed", message: "timeout waiting" } },
+      { account: "acc-yo", network: "youtube", state: "failed", url: null, error: { code: "reconnect", message: "login expired" } },
     ]);
+  });
+
+  it("only a closed list of reasons proves that it did not go out", async () => {
+    const state = async (category: unknown, message = "x") => (await seen({ status: "failed", platforms: [leg("tiktok", "failed", { error: { message, category } })] })).targets[0].state;
+    for (const c of ["auth_expired", "user_content", "account_issue", "platform_rejected", "quota_exhausted"]) expect(await state(c), c).toBe("failed");
+    for (const c of ["platform_error", "system_error", "unknown", "user_abuse", "platform_rate_limit", "something_new", null]) expect(await state(c), String(c)).toBe("checking");
+    for (const m of ["timeout waiting for platform response", "Request timed out", "time-out"]) expect(await state("user_content", m), m).toBe("checking");
+    expect((await seen({ status: "failed", platforms: [leg("tiktok", "failed")] })).targets[0].state).toBe("checking");
+  });
+
+  it("the key, whole or in part, is not left by any cut of a text", async () => {
+    const long = `sk_canary_${"aB3xY9kQ7z".repeat(5)}_end0123`;
+    const parts = (text: string) => { for (let i = 0; i + 8 <= long.length; i++) expect(text.toLowerCase()).not.toContain(long.slice(i, i + 8).toLowerCase()); };
+    z.on["GET /profiles"] = (_h, res) => answer(res, 200, { data: [{ id: "pro-a", name: `${"n".repeat(160)}${long}` }], pagination: { hasMore: false } });
+    z.on["GET /accounts"] = (_h, res) => answer(res, 200, { data: [{ ...z.accounts[0], username: `${"u".repeat(160)}${long}` }], pagination: { hasMore: false } });
+    parts(JSON.stringify(await askProvider(long, ProviderAccounts, 5000, (ctx) => provider.listAccounts(ctx))));
+    for (const pad of [0, 270, 300, 320, 330, 400, 440, 470, 495, 505]) for (const text of [long, long.slice(5, 60), encodeURIComponent(long), Buffer.from(long).toString("base64")]) {
+      z.on["GET /posts/post-1"] = (_h, res) => answer(res, 200, { id: "post-1", status: "failed", platforms: [leg("tiktok", "failed", { error: { message: "p".repeat(pad) + text, category: "user_content" } })] });
+      parts(JSON.stringify(await askProvider(long, ProviderResult, 5000, (ctx) => provider.status(ctx, "post-1"))));
+      z.on["GET /posts/post-1"] = (_h, res) => refuse(res, 400, "invalid_field_value", "p".repeat(pad) + text);
+      parts((await failure(askProvider(long, ProviderResult, 5000, (ctx) => provider.status(ctx, "post-1")))).message);
+    }
+    z.on["POST /media/uploads"] = (_h, res) => answer(res, 201, { id: "u", uploadUrl: `https://${"h".repeat(40)}.${long.slice(0, 60)}.example/x` });
+    const e = await failure(askProvider(long, ProviderResult, 5000, (ctx) => provider.publish(ctx, out(), IDEM)));
+    expect(e.message).toMatch(/does not accept/);
+    parts(e.message);
+  });
+
+  it("an id cannot change the path that is asked", async () => {
+    for (const ref of [".", "..", "", "..."]) {
+      await expect(ask((ctx) => provider.status(ctx, ref))).rejects.toThrow();
+      await expect(ask((ctx) => provider.cancel(ctx, ref))).rejects.toThrow();
+    }
+    z.on["GET /posts/post-1"] = (_h, res) => answer(res, 200, { id: "..", status: "scheduled", platforms: [] });
+    await doubtful(ask((ctx) => provider.status(ctx, "post-1")));
+    expect(z.hits.map((h) => h.url.pathname)).toEqual(["/v2/posts/post-1"]);
+  });
+
+  it("the same account id in two networks: each result goes with its network, and a retry does not guess", async () => {
+    const two = [{ accountId: "same", platform: "instagram", status: "published" }, { accountId: "same", platform: "tiktok", status: "failed", error: { category: "user_content" } }];
+    expect((await seen({ status: "partial", platforms: two })).targets.map((t) => [t.network, t.state])).toEqual([["instagram", "published"], ["tiktok", "failed"]]);
+    await certain(ask((ctx) => provider.retry(ctx, "post-1", "same", "k")), /more than one network/);
+    expect(z.count("POST /posts/post-1/retries")).toBe(0);
   });
 
   it("states that are easy to take for another", async () => {
@@ -355,7 +415,7 @@ describe("following it", () => {
   it("cancels what is scheduled, only with time to be sure", async () => {
     const cancel = () => ask((ctx) => provider.cancel(ctx, "post-1"));
     const at = (minutes: number, ...platforms: object[]) => ((z.posts = [{ id: "post-1", status: "scheduled", scheduledFor: new Date(Date.now() + minutes * 60_000).toISOString(), platforms }]), undefined);
-    at(60, leg("instagram", "pending"), leg("youtube", "pending"), leg("tiktok", "failed"));
+    at(60, leg("instagram", "pending"), leg("youtube", "pending"), leg("tiktok", "failed", { error: { category: "user_content" } }));
     expect(states(await cancel())).toEqual({ "acc-in": "cancelled", "acc-yo": "cancelled", "acc-ti": "failed" });
     expect(z.posts).toEqual([]);
     at(10, leg("youtube", "pending"));
@@ -378,7 +438,7 @@ describe("following it", () => {
     const retry = () => ask((ctx) => provider.retry(ctx, "post-1", "acc-ti", "k"));
     const post = (status: string, other: string, mine = "failed") => (z.posts = [{ id: "post-1", status, platforms: [leg("instagram", other), leg("tiktok", mine)] }]);
     post("partial", "published");
-    expect(await retry()).toEqual({ ref: "post-1", targets: [{ account: "acc-ti", state: "publishing" }] });
+    expect(await retry()).toEqual({ ref: "post-1", targets: [{ account: "acc-ti", network: "tiktok", state: "publishing" }] });
     expect(z.last("POST /posts/post-1/retries").json).toEqual({ platforms: [{ platform: "tiktok", accountId: "acc-ti" }] });
     post("publishing", "processing");
     await certain(retry(), /when the others have ended/);

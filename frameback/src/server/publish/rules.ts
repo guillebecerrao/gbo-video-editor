@@ -21,7 +21,11 @@ export function localProblems({ draft, settings, accounts, capabilities, video, 
     const problem = (code: string, message: string, blocking = true) => add(t.account, code, message, blocking);
     if (seen.has(t.account)) problem("repeated_account", "this account is there twice");
     seen.add(t.account);
-    const account = accounts.accounts.find((a) => a.id === t.account);
+    const [account, twin] = accounts.accounts.filter((a) => a.id === t.account);
+    if (twin) {
+      problem("ambiguous_account", "the provider gives this account in more than one network: Frameback cannot tell which one it is");
+      continue;
+    }
     if (!account) {
       problem("unknown_account", "this account is not in the connection");
       continue;

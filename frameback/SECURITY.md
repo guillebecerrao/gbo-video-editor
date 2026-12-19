@@ -135,7 +135,7 @@ Optional. Without a connection Frameback asks no provider and opens no connectio
 - **The key** is kept only in `$FRAMEBACK_HOME/publish.json` (0600, in clear: whoever can read your files can read it) or in the
   environment of the server. It is typed without echo or read from stdin, and refused as an argument. No route answers it;
   connections cannot be changed over HTTP, so not from a phone either. What a provider answers is stripped of the key, in its
-  usual encodings, before it is stored or shown, and an unexpected error is replaced by a fixed sentence. Tests look for the key
+  usual encodings and also of any 8 characters in a row of it, before it is cut, stored or shown, and an unexpected error is replaced by a fixed sentence. Tests look for the key
   in every response, log, event and project file. Prefer a key limited to the profiles you use and with an expiry date; `connect` says when yours can do more than needed.
 - **A connection is its key, not its name.** Each one has a random id, new when it is made again or its key is replaced. What was
   sent with another key is never asked, retried or cancelled with the new one, and the project asks you to choose again. For
@@ -171,7 +171,7 @@ Limits you should know:
   connections. The confirmation always names the connection and the accounts: read it.
 - **A copied project** carries its publication records (account names, texts, links), but never a key. The check against
   publishing twice looks at one project: the same video in two projects can be published twice.
-- **In doubt, it waits.** When it cannot be known whether something went out (a cut answer, another server on the same folder,
+- **In doubt, it waits.** When it cannot be known whether something went out (a cut answer, a failure that the provider cannot prove, another server on the same folder,
   a replaced key), the network stays in `checking` with no retry. Only the owner can say "I looked, it did not go out", and the
   record keeps that it was their decision. If they are wrong, a retry publishes it twice.
 - **What left is not under Frameback's control.** A provider may keep the file at a public address, and many posts can only be

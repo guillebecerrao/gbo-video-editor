@@ -5,6 +5,9 @@
  * - It is part of this package. Nothing is ever loaded from a project, a folder of plugins or the configuration.
  * - It talks only to the fixed hosts of its provider, follows no redirect to another host, and reads no file: the bytes
  *   come from `MediaFile.open()`, which fails when they are not the approved ones.
+ * - It answers `failed` for a network ONLY with proof that it did not go out; otherwise `checking`, with the reason.
+ * - It passes every text of the provider through `cleanText` before cutting or joining it.
+ * - It creates nothing once `when` has passed: `ProviderError("choose_date")`.
  * - It throws `ProviderError` ONLY when it is certain that nothing was published. Anything else it throws (a cut
  *   connection, a timeout, a bug) means "unknown": the publication stays in `checking` and is never sent again blindly.
  * - It passes `ctx.signal` to everything it waits for and stops when it is aborted: after the deadline nothing may be sent.
@@ -65,7 +68,7 @@ export interface PublishProvider {
 
 /** The provider (or the adapter, before sending) said no, and nothing was published by this call. */
 export class ProviderError extends Error {
-  constructor(public code: "rejected" | "reconnect", message: string) {
+  constructor(public code: "rejected" | "reconnect" | "choose_date", message: string) {
     super(message);
   }
 }
@@ -92,10 +95,34 @@ export function providerView(p: PublishProvider): ProviderView {
   return { id: p.id, label: p.label, ...p.capabilities(), validate: !!p.validate, cancel: !!p.cancel, retry: !!p.retry, find: !!p.find };
 }
 
-/** Text from outside, safe to store and show: without the key (in any usual spelling), paths or control characters. */
+/** this many characters in a row of the key are removed too: a text may bring only a part of it */
+const KEY_PART = 8;
+const MAX_TEXT = 64 * 1024;
+/** upper and lower case are one (a host name comes in lower case); every character keeps its position */
+const fold = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+
+/**
+ * Text from outside, safe to store and show: without control characters nor the key, whole or in part, in any usual spelling.
+ * It cleans first and cuts last; whoever cuts before calling it only has `KEY_PART` as protection.
+ */
 export function cleanText(text: string, key: string, max = 2048): string {
-  let out = text;
-  for (const k of [key, encodeURIComponent(key), Buffer.from(key).toString("base64"), Buffer.from(key).toString("base64url")]) out = out.split(k).join("[key]");
+  const raw = text.slice(0, MAX_TEXT);
+  const folded = fold(raw);
+  const size = Math.min(KEY_PART, key.length);
+  const parts = new Set<string>();
+  for (const k of [key, encodeURIComponent(key), Buffer.from(key).toString("base64"), Buffer.from(key).toString("base64url")].map(fold))
+    for (let i = 0; i + size <= k.length; i++) parts.add(k.slice(i, i + size));
+  let out = "";
+  let from = 0; // what is before it is already in `out`
+  for (let i = 0; i + size <= raw.length; i++) {
+    if (!parts.has(folded.slice(i, i + size))) continue;
+    let end = i + size;
+    while (end < raw.length && parts.has(folded.slice(end - size + 1, end + 1))) end++;
+    out += `${raw.slice(from, i)}[key]`;
+    from = end;
+    i = end - 1;
+  }
+  out += raw.slice(from);
   // eslint-disable-next-line no-control-regex
   return out.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]+/g, " ").slice(0, max);
 }
