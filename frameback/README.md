@@ -141,7 +141,7 @@ FRAMEBACK_VIDEOS=/path/to/videos docker compose up -d --build
 ## Webhook push (optional)
 
 By default an agent learns about new feedback by watching `events.ndjson` (`frameback watch`, MCP). If you would rather
-have Frameback call you, set a webhook; it is **off unless configured** and the only outbound request Frameback can make:
+have Frameback call you, set a webhook; it is **off unless configured**:
 
 | Variable | Meaning |
 |----------|---------|
@@ -184,6 +184,23 @@ function verify(headers, rawBody, secret) {
 ```
 
 <!-- Screenshot / GIF of the review UI: add docs/media/frameback.gif and embed it here before announcing. -->
+
+## Publish to social networks (optional, in progress)
+
+Frameback is getting a way to publish a piece you approved as final to Instagram, TikTok and YouTube through a provider of
+your choice. This version has the common base only: **no provider is available yet** (`frameback publish connect zernio`
+says so) and there is no button in the app. Without a connection nothing changes and nothing leaves your computer.
+
+```sh
+frameback publish connect <provider> --name my-brand   # asks for the key without showing it, or reads it from stdin
+frameback publish list
+frameback publish disconnect my-brand
+```
+
+You can have several connections, also of the same provider; each project remembers which one it uses. Keys stay in
+`~/.frameback/publish.json` (0600), or in `FRAMEBACK_PUBLISH_CONNECTION_<NAME>=<provider>:<key>`. Publishing will always be
+done by you in the app: no command and no MCP tool does it. Contract: [PROTOCOL §10.11](docs/PROTOCOL.md); limits, worth
+reading before you connect anything: [SECURITY.md](SECURITY.md).
 
 ## Reach Frameback from your other devices
 
@@ -348,7 +365,7 @@ Not using Claude Code? Point any agent at [`docs/INTEGRATION.md`](docs/INTEGRATI
 ## Privacy
 
 Everything runs on your machine. The server binds to `127.0.0.1`, serves only the videos you opened (and, with
-`serve --root`, the projects under that root), and the review data lives in a `review/` folder next to each video. There is no telemetry, no account, and no network access, unless you opt in to the webhook push (see above).
+`serve --root`, the projects under that root), and the review data lives in a `review/` folder next to each video. There is no telemetry, no account, and no network access, unless you opt in to the webhook push or to a publishing connection (see above).
 
 ## Roadmap
 
@@ -400,5 +417,6 @@ Run `frameback <command> --help` for every option. Targets (`<target>`) are a vi
 | `service install --root dir [--share tailscale\|lan] [--port n]` / `service status` / `service uninstall` | Run `serve` as a per-user service that starts at login and restarts (launchd / systemd --user) |
 | `devices pair [--name n] [--days n] [--port n] [--network tailscale\|lan]` | Print a one-time pairing link (stderr, 10 min) for one of your devices |
 | `devices list [--json]` / `devices revoke <id>\|--all` | List / remove paired devices (removal applies on the next request) |
+| `publish connect <provider> --name <connection> [--replace]` / `publish list [--json]` / `publish disconnect <connection>` | Publishing connections (optional); the key is asked for, never an argument |
 | `mcp [--root dir]` | Run the MCP server on stdio |
 | `skill install [--dest dir]` | Install the Claude Code skill |

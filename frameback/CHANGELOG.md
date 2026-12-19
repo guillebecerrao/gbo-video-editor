@@ -7,6 +7,12 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- Base for publishing approved finals to social networks (EP-008, BL-132): a neutral provider interface, named connections
+  (`frameback publish connect | list | disconnect`; the key is never an argument and never leaves the user's 0600 file), a
+  record per publication in `.frameback/publications/` and the owner-only routes `/api/publish` and `/api/project/publish`
+  (PROTOCOL §10.11). Only the approved file is sent, checked by its fingerprint; the intent is saved before sending and an
+  answer that was lost is checked with the provider, never sent again blindly. **No provider is available yet** and the app
+  has no button: nothing changes without a connection. Approving a final now writes its `sha256` in the manifest (additive).
 - Audio options in a thread: audio files the agent attaches are played in place, one row per option with play/pause,
   waveform, duration and label, instead of a card that opened the picture viewer. Only one plays at a time (starting one
   pauses the review video, and the reverse), switching option continues from the same second to compare A and B, and

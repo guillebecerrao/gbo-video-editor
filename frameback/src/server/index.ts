@@ -8,6 +8,9 @@ import { fileURLToPath } from "node:url";
 import { createApp } from "./app.js";
 import { Registry } from "./registry.js";
 import { DeviceStore, framebackHome } from "./devices.js";
+import { ConnectionStore } from "./publish/connections.js";
+import { FAKE_PROVIDER_ENV, builtinProviders } from "./publish/provider.js";
+import type { PublisherOptions } from "./publish/publisher.js";
 import { GIB, parseMaxUploadGb } from "./uploads.js";
 import {
   DEFAULT_SHARE_TTL_HOURS,
@@ -48,6 +51,8 @@ export interface StartServerOptions {
   maxUploadGb?: number;
   /** folder of the user's paired-device registry (BL-065) and personal app icon (BL-092, `icon/`); default FRAMEBACK_HOME or ~/.frameback */
   devicesHome?: string;
+  /** tests: providers, connections and times of publishing (BL-132) */
+  publish?: Partial<PublisherOptions>;
 }
 
 export interface RunningServer {
@@ -121,8 +126,11 @@ export async function startServer(opts: StartServerOptions = {}): Promise<Runnin
   const projectsRoot = opts.root ?? (process.env.FRAMEBACK_ROOT || undefined);
   // I3: the chain's manifest search stops at the projects root (a manifest planted above it is never used)
   const liftCeiling = projectsRoot ? addChainCeiling(await fs.realpath(projectsRoot).catch(() => path.resolve(projectsRoot))) : () => {};
+  const providers = builtinProviders();
+  if (providers.has("fake")) console.error(`frameback: ${FAKE_PROVIDER_ENV}=1: the fake publishing provider is available (it publishes nothing; for tests and demos only).`);
   const app = createApp({
     registry,
+    publish: { providers, connections: new ConnectionStore(opts.devicesHome ?? framebackHome()), ...opts.publish },
     webDir: opts.serveWeb === false ? undefined : findWebDir(),
     dev: opts.dev,
     share: cfg,

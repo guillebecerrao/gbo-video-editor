@@ -46,6 +46,8 @@ import { serveCommand } from "./serve.js";
 import { installService, printStatus, systemEnv, uninstallService, validatePort } from "./service.js";
 import { formatDevices, pairCommand } from "./devices.js";
 import { DEFAULT_DEVICE_TTL_DAYS, DeviceStore, MAX_DEVICE_TTL_DAYS, parseDeviceTtlDays } from "../server/devices.js";
+import { connectCommand, disconnectCommand, listCommand } from "./publish.js";
+import { ConnectionStore } from "../server/publish/connections.js";
 import { checkScriptFile, printFrozenScript } from "./script.js";
 import { MAX_SHARE_TTL_HOURS, parseShareTtl } from "../server/share.js";
 import { DEFAULT_MAX_UPLOAD_GB, MAX_UPLOAD_GB_CAP, parseMaxUploadGb } from "../server/uploads.js";
@@ -284,6 +286,32 @@ devices
       out(`Removed ${id}. It needs a new pairing link to come back.`);
     }),
   );
+
+const publish = program.command("publish").description("optional: the connections Frameback may publish approved finals with (publishing itself is done by you, in the app)");
+const publishDeps = () => ({ store: new ConnectionStore(), out });
+
+publish
+  .command("connect")
+  .argument("<provider>", "publishing provider")
+  .description("save a named connection; its key is asked for without showing it, or read from stdin (never an argument)")
+  .option("--name <connection>", "name of the connection, e.g. my-brand (required)")
+  .option("--replace", "change the key of an existing connection")
+  // anything unexpected reaches connectCommand, which refuses it without repeating it: it may be a key
+  .allowUnknownOption()
+  .allowExcessArguments()
+  .action(action((_provider: string, o: { name?: string; replace?: boolean }, cmd: Command) => connectCommand(cmd.args, o, publishDeps())));
+
+publish
+  .command("list")
+  .description("list the connections (never their keys)")
+  .option("--json", "print the list as JSON")
+  .action(action((o: { json?: boolean }) => listCommand(o, publishDeps())));
+
+publish
+  .command("disconnect")
+  .argument("<connection>", "name from `publish list`")
+  .description("remove a connection and its key from this computer")
+  .action(action((name: string) => disconnectCommand(name, publishDeps())));
 
 program
   .command("watch")

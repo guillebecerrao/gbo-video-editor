@@ -1,0 +1,271 @@
+/**
+ * Publishing an approved final to social networks (EP-008, BL-132; PROTOCOL §10.11): the neutral contract shared by the
+ * provider adapters, the server and the web UI. No provider name, field or limit lives here. No Node dependencies.
+ */
+import { z } from "zod";
+
+export const PUBLISH_NETWORKS = ["instagram", "tiktok", "youtube"] as const;
+export type PublishNetwork = (typeof PUBLISH_NETWORKS)[number];
+
+/** Every option a network may have, described by Frameback; an adapter translates them. `null` = yes / no. */
+export const PUBLISH_OPTIONS = {
+  visibility: ["public", "followers", "friends", "unlisted", "private"],
+  comments: null,
+  duet: null,
+  aiContent: null,
+  commercial: ["none", "own", "third-party"],
+} as const satisfies Record<string, readonly string[] | null>;
+export type PublishOptionId = keyof typeof PUBLISH_OPTIONS;
+export type PublishOptions = Record<string, string | boolean>;
+
+/** What a provider can do on one network. */
+export interface NetworkCapabilities {
+  network: PublishNetwork;
+  schedule: boolean;
+  cover: ("image" | "frame")[];
+  /** characters (code points); null = the network has no title */
+  titleMax: number | null;
+  textMax: number;
+  /** seconds; null = no known limit */
+  maxDuration: number | null;
+  maxBytes: number | null;
+  /** `values` narrows the choices of PUBLISH_OPTIONS; `required` = the owner must choose, there is no default */
+  options: { id: PublishOptionId; required: boolean; values?: string[] }[];
+}
+
+export interface ProviderCapabilities {
+  networks: NetworkCapabilities[];
+  /** accounts are grouped in profiles (one per brand) and the project must choose one */
+  profiles: boolean;
+  /** the uploaded file ends up at a public address of the provider: the confirmation says so */
+  publicUpload: boolean;
+}
+
+/** Capabilities as the UI sees them: the optional operations are derived from what the adapter implements. */
+export interface ProviderView extends ProviderCapabilities {
+  id: string;
+  label: string;
+  /** checks before sending; without it only Frameback's own rules apply */
+  validate: boolean;
+  cancel: boolean;
+  /** retries one network in place; without it Frameback sends a new publication for that network only */
+  retry: boolean;
+  /** can be asked whether an unanswered publication arrived; without it `checking` cannot be settled by Frameback */
+  find: boolean;
+}
+
+export interface ConnectionView {
+  name: string;
+  provider: string;
+  source: "file" | "env";
+  /** false: this Frameback has no adapter for the provider */
+  available: boolean;
+}
+
+/** GET /api/publish */
+export interface PublishOverview {
+  connections: ConnectionView[];
+  /** providers of those connections only */
+  providers: ProviderView[];
+}
+
+export const REF_PATTERN = /^[A-Za-z0-9._:-]{1,200}$/;
+const Ref = z.string().regex(REF_PATTERN);
+
+export const ProviderAccounts = z.object({
+  profiles: z.array(z.object({ id: Ref, name: z.string().max(200) })).max(500),
+  accounts: z.array(z.object({
+    id: Ref,
+    network: z.enum(PUBLISH_NETWORKS),
+    name: z.string().max(200),
+    profile: Ref.nullable(),
+    /** `reconnect`: the owner must sign in again at the provider */
+    status: z.enum(["connected", "reconnect"]),
+  })).max(500),
+});
+export type ProviderAccounts = z.infer<typeof ProviderAccounts>;
+export type PublishAccount = ProviderAccounts["accounts"][number];
+
+/**
+ * - `sending`: being uploaded right now (only in answers, never on disk)
+ * - `checking`: the intent was saved and the answer is not known: it may or may not be published
+ */
+export const TARGET_STATES = ["checking", "scheduled", "publishing", "published", "failed", "cancelled"] as const;
+export type TargetState = (typeof TARGET_STATES)[number];
+
+/**
+ * `rejected` the provider or the network said no · `reconnect` the account must be connected again · `not_sent` nothing
+ * arrived at the provider · `file_changed` the file was not the approved one while it was read
+ */
+export const TARGET_ERRORS = ["rejected", "reconnect", "not_sent", "file_changed"] as const;
+const TargetError = z.object({ code: z.enum(TARGET_ERRORS), message: z.string().max(500) });
+
+const HttpsUrl = z.string().max(2048).refine((v) => {
+  try {
+    const u = new URL(v);
+    return u.protocol === "https:" && !u.username && !u.password;
+  } catch {
+    return false;
+  }
+}, "must be an https URL");
+
+/** Answer of publish, find, status, cancel and retry. An account left out keeps the state it had. */
+export const ProviderResult = z.object({
+  ref: Ref,
+  targets: z.array(z.object({
+    account: Ref,
+    state: z.enum(["scheduled", "publishing", "published", "failed", "cancelled"]),
+    url: HttpsUrl.nullish(),
+    error: TargetError.nullish(),
+  })).max(50),
+});
+export type ProviderResult = z.infer<typeof ProviderResult>;
+
+export const PublishProblem = z.object({
+  /** null = the whole publication */
+  account: Ref.nullable(),
+  code: z.string().regex(/^[a-z_]{1,40}$/),
+  message: z.string().max(500),
+  /** false = a warning: the owner may publish anyway */
+  blocking: z.boolean(),
+});
+export type PublishProblem = z.infer<typeof PublishProblem>;
+
+const Sha = z.string().regex(/^[0-9a-f]{64}$/);
+const PATH = z.string().min(1).max(4096);
+export const CONNECTION_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const ConnectionName = z.string().regex(CONNECTION_NAME, "must be lower case letters, digits and '-', at most 40");
+// plain text: TAB, LF and CR are the only control characters
+// eslint-disable-next-line no-control-regex
+const Text = z.string().max(20_000).refine((v) => !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/.test(v), "must not contain control characters");
+
+export const PublishCover = z.discriminatedUnion("kind", [
+  /** the approved final of that artifact */
+  z.object({ kind: z.literal("image"), artifact: z.enum(["cover-9x16", "cover-4x5", "thumb-16x9"]), sha256: Sha.optional() }).strict(),
+  z.object({ kind: z.literal("frame"), at: z.number().min(0).max(86_400) }).strict(),
+]);
+
+const DraftTarget = z.object({
+  account: Ref,
+  text: Text,
+  title: Text.optional(),
+  options: z.record(z.string().max(40), z.union([z.boolean(), z.string().max(40)])).default({}),
+}).strict();
+
+/** POST /api/project/publish/validate */
+export const PublishDraft = z.object({
+  path: PATH,
+  piece: z.string().min(1).max(80),
+  connection: ConnectionName,
+  cover: PublishCover.nullable().default(null),
+  /** null = now */
+  when: z.iso.datetime({ offset: true }).nullable().default(null),
+  targets: z.array(DraftTarget).min(1).max(20),
+}).strict();
+export type PublishDraft = z.infer<typeof PublishDraft>;
+
+/**
+ * POST /api/project/publish. `sha256` (and the cover's) is what the confirmation showed; `requestId` is made by the client
+ * once per confirmation: sending it again returns the same publication instead of a second one.
+ */
+export const PublishRequest = PublishDraft.extend({
+  sha256: Sha,
+  requestId: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/),
+  confirm: z.literal(true),
+}).strict();
+export type PublishRequest = z.infer<typeof PublishRequest>;
+
+/** `.frameback/publish.json` — what the project remembers. Never a key. */
+export const PublishSettings = z.object({
+  connection: ConnectionName,
+  profile: Ref.nullable(),
+  accounts: z.array(Ref).max(20),
+});
+export type PublishSettings = z.infer<typeof PublishSettings>;
+
+/** PUT /api/project/publish/settings. Another connection or profile than the saved one needs `confirmChange`. */
+export const PublishSettingsRequest = PublishSettings.extend({ path: PATH, confirmChange: z.boolean().optional() }).strict();
+
+const MediaRecord = z.object({ file: z.string().max(4096), sha256: Sha, size: z.number() });
+
+/** `.frameback/publications/<id>.json` — one per publication, saved before anything is sent. */
+export const Publication = z.object({
+  schemaVersion: z.literal(1),
+  id: z.string().regex(/^pub-[0-9a-f]{24}$/),
+  requestId: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  by: z.enum(["local", "owner"]),
+  piece: z.string(),
+  connection: ConnectionName,
+  provider: z.string(),
+  /** `from`: the approved version */
+  video: MediaRecord.extend({ from: z.string(), approvedAt: z.string() }),
+  cover: z.union([MediaRecord.extend({ kind: z.literal("image"), artifact: z.string() }), z.object({ kind: z.literal("frame"), at: z.number() })]).nullable(),
+  when: z.string().nullable(),
+  /** what makes the provider treat a repeated send as the same one */
+  idempotencyKey: z.string(),
+  /** the provider's id of the publication; null until it answers */
+  ref: Ref.nullable(),
+  /** changes on every write */
+  rev: z.number().int(),
+  /** the process sending it and since when: tells an upload in progress from one that was cut; null = nobody is */
+  sender: z.object({ pid: z.number().int(), at: z.string() }).nullable(),
+  /** first time the provider answered that what is being checked is not there (or failed); believed the second time */
+  missingSince: z.string().nullable(),
+  /** this one sends again the failed network of another publication */
+  retryOf: z.string().nullable(),
+  targets: z.array(DraftTarget.extend({
+    network: z.enum(PUBLISH_NETWORKS),
+    /** visible name of the account when it was published */
+    accountName: z.string(),
+    state: z.enum(TARGET_STATES),
+    url: z.string().nullable(),
+    error: TargetError.nullable(),
+  })).min(1),
+});
+export type Publication = z.infer<typeof Publication>;
+export type PublicationTarget = Publication["targets"][number];
+
+export interface PublicationView extends Omit<Publication, "targets" | "sender" | "idempotencyKey" | "requestId" | "rev" | "missingSince"> {
+  targets: (Omit<PublicationTarget, "state"> & { state: TargetState | "sending"; canRetry: boolean })[];
+  canCancel: boolean;
+  /** the connection is gone or has no adapter: what is in progress cannot be checked */
+  connectionMissing: boolean;
+  /** `checking` and the provider cannot be asked: look at the network itself */
+  unverifiable: boolean;
+  /** why the last refresh could not ask the provider */
+  refreshError?: { code: string; message: string };
+}
+
+/** GET /api/project/publish and POST …/refresh */
+export interface ProjectPublishResponse {
+  path: string;
+  /** `available: false`: the connection it names is gone; the owner must choose */
+  settings: (PublishSettings & { available: boolean }) | null;
+  /** newest first */
+  publications: PublicationView[];
+  /** record files that cannot be read; while there is one, nothing new is published (it could be a duplicate) */
+  unreadable: string[];
+  /** seconds until it is worth asking for a refresh; null = nothing in progress */
+  refreshAfter: number | null;
+}
+
+/** POST …/validate */
+export interface PublishCheck {
+  ok: boolean;
+  problems: PublishProblem[];
+  connection: string;
+  provider: string;
+  publicUpload: boolean;
+  video: { file: string; from: string; sha256: string; size: number; approvedAt: string };
+  cover: Publication["cover"];
+  when: string | null;
+  accounts: PublishAccount[];
+}
+
+export type PublishErrorCode =
+  | "no_final" | "final_reopened" | "final_changed" | "final_unverifiable"
+  | "no_connection" | "confirm_change" | "provider_unavailable" | "provider_error" | "reconnect"
+  | "problems" | "already_published" | "request_reused" | "unreadable_record"
+  | "not_supported" | "not_failed" | "not_scheduled";

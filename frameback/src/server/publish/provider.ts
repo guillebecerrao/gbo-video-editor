@@ -1,0 +1,130 @@
+/**
+ * The neutral interface of a publishing provider (EP-008, BL-132; PROTOCOL §10.11) and the closed list of adapters.
+ *
+ * Rules for an adapter
+ * - It is part of this package. Nothing is ever loaded from a project, a folder of plugins or the configuration.
+ * - It talks only to the fixed hosts of its provider, follows no redirect to another host, and reads no file: the bytes
+ *   come from `MediaFile.open()`, which fails when they are not the approved ones.
+ * - It throws `ProviderError` ONLY when it is certain that nothing was published. Anything else it throws (a cut
+ *   connection, a timeout, a bug) means "unknown": the publication stays in `checking` and is never sent again blindly.
+ * - It never retries `publish` by itself unless the provider guarantees that the same key is the same publication.
+ * - Its answers are data: validated, stripped of the key and cut before they are stored or shown (`askProvider`).
+ */
+import type { Readable } from "node:stream";
+import type { z } from "zod";
+import type { ProviderAccounts, ProviderCapabilities, ProviderResult, ProviderView, PublishNetwork, PublishOptions, PublishProblem } from "../../core/index.js";
+import { redactPaths } from "../redact.js";
+import { FakeProvider } from "./fake.js";
+
+export interface ProviderContext {
+  key: string;
+  signal: AbortSignal;
+}
+
+export interface MediaFile {
+  name: string;
+  size: number;
+  sha256: string;
+  /** a new stream over the approved file; it errors before its last bytes if the content is not the approved one */
+  open(): Readable;
+}
+
+export interface OutgoingPublication {
+  video: MediaFile;
+  cover: { kind: "image"; file: MediaFile } | { kind: "frame"; at: number } | null;
+  /** ISO; null = now */
+  when: string | null;
+  profile: string | null;
+  targets: { account: string; network: PublishNetwork; text: string; title?: string; options: PublishOptions }[];
+}
+
+export interface PublishProvider {
+  readonly id: string;
+  readonly label: string;
+  capabilities(): ProviderCapabilities;
+  listAccounts(ctx: ProviderContext): Promise<ProviderAccounts>;
+  /** problems the provider sees before sending; optional */
+  validate?(ctx: ProviderContext, publication: OutgoingPublication): Promise<PublishProblem[]>;
+  /** uploads the files and creates the publication, now or scheduled; `key` is the idempotency key */
+  publish(ctx: ProviderContext, publication: OutgoingPublication, key: string): Promise<ProviderResult>;
+  /** the publication created with that idempotency key, or null when the provider does not have it; optional */
+  find?(ctx: ProviderContext, key: string): Promise<ProviderResult | null>;
+  status(ctx: ProviderContext, ref: string): Promise<ProviderResult>;
+  /** answers how each network ended: one that was already going out is not `cancelled`; optional */
+  cancel?(ctx: ProviderContext, ref: string): Promise<ProviderResult>;
+  /** sends again one failed network of the same publication; optional */
+  retry?(ctx: ProviderContext, ref: string, account: string, key: string): Promise<ProviderResult>;
+}
+
+/** The provider (or the adapter, before sending) said no, and nothing was published by this call. */
+export class ProviderError extends Error {
+  constructor(public code: "rejected" | "reconnect", message: string) {
+    super(message);
+  }
+}
+
+/** The call failed and its effect is not known. Carries no text of the original error (it could hold the key). */
+export class ProviderUnknownError extends Error {
+  constructor() {
+    super("the provider did not give a clear answer");
+  }
+}
+
+/** Planned adapters: `connect` explains instead of saying "unknown". */
+export const PLANNED_PROVIDERS: Readonly<Record<string, string>> = Object.freeze({ zernio: "Zernio" });
+
+export type Providers = ReadonlyMap<string, PublishProvider>;
+
+export const FAKE_PROVIDER_ENV = "FRAMEBACK_FAKE_PROVIDER";
+
+/** The adapters of this build. The fake one exists only with `FRAMEBACK_FAKE_PROVIDER=1` (tests and demos). */
+export function builtinProviders(env: NodeJS.ProcessEnv = process.env): Providers {
+  const list: PublishProvider[] = [];
+  if (env[FAKE_PROVIDER_ENV] === "1") list.push(new FakeProvider());
+  return new Map(list.map((p) => [p.id, p]));
+}
+
+export function providerView(p: PublishProvider): ProviderView {
+  return { id: p.id, label: p.label, ...p.capabilities(), validate: !!p.validate, cancel: !!p.cancel, retry: !!p.retry, find: !!p.find };
+}
+
+/** Text from outside, safe to store and show: without the key (in any usual spelling), paths or control characters. */
+export function cleanText(text: string, key: string, max = 2048): string {
+  let out = text;
+  for (const k of [key, encodeURIComponent(key), Buffer.from(key).toString("base64"), Buffer.from(key).toString("base64url")]) out = out.split(k).join("[key]");
+  // eslint-disable-next-line no-control-regex
+  return out.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]+/g, " ").slice(0, max);
+}
+
+function cleanDeep(v: unknown, key: string): unknown {
+  if (typeof v === "string") return cleanText(v, key);
+  if (Array.isArray(v)) return v.map((x) => cleanDeep(x, key));
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cleanDeep(x, key)]));
+  return v;
+}
+
+/**
+ * The only way Frameback calls an adapter: with a deadline, the answer validated against `schema` and cleaned, and every
+ * error turned into `ProviderError` (certain, cleaned message) or `ProviderUnknownError` (no detail at all).
+ */
+export async function askProvider<S extends z.ZodType>(key: string, schema: S, timeoutMs: number, call: (ctx: ProviderContext) => Promise<unknown>): Promise<z.infer<S>> {
+  const abort = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const answer = await Promise.race([
+      call({ key, signal: abort.signal }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new ProviderUnknownError());
+          abort.abort();
+        }, timeoutMs);
+      }),
+    ]);
+    return schema.parse(cleanDeep(answer, key)) as z.infer<S>;
+  } catch (e) {
+    if (e instanceof ProviderError) throw new ProviderError(e.code, redactPaths(cleanText(e.message, key, 500)));
+    throw new ProviderUnknownError();
+  } finally {
+    clearTimeout(timer);
+  }
+}
