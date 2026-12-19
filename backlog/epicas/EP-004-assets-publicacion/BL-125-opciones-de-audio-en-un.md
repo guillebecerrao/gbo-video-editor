@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Guillermo"
 padre: EP-004
-estado: propuesto
+estado: aprobado
 creado: 2026-12-19
 actualizado: 2026-12-19
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -23,6 +23,7 @@ release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: propuesto, fecha: 2026-12-19T14:02}
+  - {estado: aprobado, fecha: 2026-12-19T14:15, por: "Guillermo"}
 ---
 
 ## Problema / intención
@@ -47,7 +48,7 @@ A veces el agente ofrece en un comentario opciones de audio para elegir. Hoy la 
 ## Criterios de aceptación (borrador)
 - [ ] Las opciones de audio se escuchan dentro del hilo: botón de reproducir, onda, duración y nombre, sin abrir un visor.
 - [ ] Solo suena una opción a la vez. Al cambiar de opción sigue desde el mismo punto, para comparar A y B.
-- [ ] Si el comentario está anclado a un momento o rango del video, se puede escuchar la opción junto con ese tramo del video (por definir: reemplaza o acompaña al audio original).
+- [ ] (Resuelto por Guillermo, 2026-12-19) No hace falta escuchar la opción junto con el video: el agente ya entrega cada muestra montada sobre la pista de audio donde va a quedar. Basta con reproducirla sola.
 - [ ] Elegir una opción es claro y responde «sobre» ese archivo, como hoy con las imágenes.
 - [ ] El componente depende del tipo de lo ofrecido: imagen, video, audio o texto. Las mezclas de tipos se ven bien.
 - [ ] Funciona en el teléfono (iOS) y en el escritorio.

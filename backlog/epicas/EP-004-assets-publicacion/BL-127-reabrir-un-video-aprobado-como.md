@@ -1,0 +1,60 @@
+---
+id: BL-127
+titulo: "Reabrir un video aprobado como final para hacerle mejoras"
+tipo: historia
+via: evidencia
+acepta: "Guillermo"
+padre: EP-004
+estado: aprobado
+creado: 2026-12-19
+actualizado: 2026-12-19
+valor: {estrategico: null, urgencia: null, habilita: null}
+tamano: null          # XS | S | M | L
+riesgo: null          # bajo | medio | alto
+puntaje: null
+toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+depende_de: []
+asignacion: {carril: null, agente: null, worktree: null, rama: null}
+lote: null
+trazabilidad: {objetivo: null, origen: "Guillermo, 2026-12-19", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
+retrabajos: 0
+prs: []
+release: null
+resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+historial:
+  - {estado: propuesto, fecha: 2026-12-19T14:15}
+  - {estado: aprobado, fecha: 2026-12-19T14:15, por: "Guillermo"}
+---
+
+## Problema / intención
+
+## Resultado esperado
+
+## Criterios de aceptación
+
+- [ ]
+
+## Fuera de alcance
+
+## Preguntas abiertas
+
+## Registro
+
+- 2026-12-19 — creado (Guillermo, 2026-12-19).
+
+## Contexto
+Guillermo aprobó un video como final, lo volvió a ver y quiere mejorarlo. Hoy no hay una forma explícita de reabrirlo. Aprobar una versión posterior ya reemplaza la final y guarda la anterior en `.previous/` (PROTOCOL §9.9).
+
+## Comportamiento (propuesto por el orquestador; Guillermo pidió construirlo de inmediato)
+- En un video final hay un botón «Reopen for changes», con una confirmación corta que explica qué pasa.
+- Al reabrir, la pieza vuelve a estar en revisión: se puede comentar y usar Process review, y el agente prepara la versión siguiente.
+- El archivo en `final/` no se borra ni se mueve: sigue siendo la última final buena hasta que se apruebe otra. La lista dice «Reopened», con la versión final que sigue vigente.
+- Al aprobar la versión nueva, la final anterior pasa a `.previous/`, como hoy.
+- Se puede deshacer («Keep as final») mientras no haya una versión nueva.
+
+## Criterios de aceptación
+- [ ] Reabrir y deshacer funcionan desde la revisión, en el escritorio y en el teléfono; solo el dueño (un revisor recibe 403).
+- [ ] Ningún archivo de `final/` cambia al reabrir ni al deshacer.
+- [ ] La lista de revisiones, Publish y la barra superior muestran el mismo estado, sin contradicciones.
+- [ ] El agente se entera: un evento nuevo en `watch`, documentado en PROTOCOL y aditivo.
+- [ ] Typecheck, tests, build, smoke y un check en Playwright en verde.
