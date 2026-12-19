@@ -1,7 +1,7 @@
 // BL-127: the Review list, Publish, the top bar and the home say the same about a reopened final.
 import { describe, expect, it } from "vitest";
 import type { FinalState, PackageElement, ProjectSummary, ReviewableVideo } from "@core/api";
-import { canKeep, finalSourceOf, stillFinal } from "./finalState";
+import { canKeep, finalSourceOf, stillFinal, unsentCount, unsentText } from "./finalState";
 import { projectChips } from "./home";
 import { finalCount, isReopened, statusGlyph, statusLong, statusText } from "./publishPackage";
 import { STATUS_TEXT, needsYou, pieceView, versionStatus } from "./reviewList";
@@ -46,6 +46,14 @@ describe("finalState", () => {
     expect(statusLong(e)).toBe("Video: reopened, v03 is still the final");
     expect(finalCount({ elements: [e, { key: "post", status: "final", file: null, version: 1 }] })).toEqual({ final: 1, total: 2, text: "1 of 2 final · 1 reopened" });
     expect(statusText({ ...e, finalState: state(null) })).toBe("final");
+  });
+
+  it("comments that go nowhere on a closed final: only those still asking for a change", () => {
+    const c = (human: string, agent = "pending", carriedFrom: unknown = null) => ({ human: { status: human }, agent: { status: agent }, thread: [], carriedFrom }) as never;
+    expect(unsentCount([c("open"), c("reopened"), c("open", "prepared"), c("open", "pending", { review: "x_v02" })])).toBe(4);
+    expect(unsentCount([c("verified"), c("resolved_by_human"), c("deleted"), c("open", "applied"), c("open", "declined"), c("open", "applied", { review: "x_v02" })])).toBe(0);
+    expect(unsentText(1)).toBe("1 comment is not sent: this version is the approved final. Reopen it to send it to the agent.");
+    expect(unsentText(2)).toMatch(/^2 comments are not sent: .* send them to the agent\.$/);
   });
 
   it("the home chip", () => {

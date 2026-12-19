@@ -11,7 +11,8 @@ versioning follows [SemVer](https://semver.org/).
   Process review again, and the agent prepares the next version. The file in `final/` does not change and stays the valid
   final until you approve another version. "Keep as final" undoes it while there is no newer version; comments written
   meanwhile are kept. The Review list, Publish, the top bar and the home say "Reopened" and which final still stands.
-  Owner and local only. New events for agents: `review.final_reopened` and `review.final_kept` (PROTOCOL §9.9.1).
+  You can still comment on a final that is not reopened: a notice next to Process review says those comments are not sent
+  and offers "Reopen for changes". Owner and local only. New events for agents: `review.final_reopened` and `review.final_kept` (PROTOCOL §9.9.1).
 - Review list of a project, one block per piece: the version to act on is on top and the archived or delivered ones
   are folded under it. Each version says whether you opened it (versions you never opened stand out), how many comments
   it has, how many are resolved and how many need you (verify what was applied, answer a question, press Process

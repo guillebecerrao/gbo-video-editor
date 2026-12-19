@@ -10,7 +10,7 @@ import { useFrame } from "./AppShell";
 import { AgentPresence } from "./AgentPresence";
 import { ApproveFinalDialog, TEMPLATE_REQUIRED } from "./ApproveFinalDialog";
 import { ReopenFinalDialog, type ReopenAction } from "./ReopenFinalDialog";
-import { REOPENED, canKeep, stillFinal } from "../lib/finalState";
+import { REOPENED, canKeep, stillFinal, unsentCount, unsentText } from "../lib/finalState";
 
 const CHOOSE_FIRST = "Choose a variant first (star one)";
 import { BackToIcon, ChevronIcon, HelpIcon, MoreIcon, SendIcon } from "./icons";
@@ -99,12 +99,37 @@ export function ReopenedBanner({ bundle, comments }: { bundle: ReviewBundle; com
   );
 }
 
+/** How many comments wait on a final that is not reopened, when Process review is disabled because of it (else 0). */
+function useUnsentOnFinal(bundle: ReviewBundle, review: Review, comments: Comment[]): number {
+  const approved = useApprovedAsFinal(bundle);
+  // a pending cover change keeps Process review enabled on a final (BL-105), and it sends every comment
+  return approved && !bundle.asset && review.state === "reviewing" && !pendingCover(comments) ? unsentCount(comments) : 0;
+}
+
+/**
+ * BL-127: next to the disabled Process review (under the top bar on the desktop, above the action bar on the phone): why
+ * the comments written on a closed final do not go out, and the way to send them.
+ */
+export function UnsentOnFinal({ bundle, review, comments }: { bundle: ReviewBundle; review: Review; comments: Comment[] }) {
+  const r = useReopenFinal(bundle, comments);
+  const n = useUnsentOnFinal(bundle, review, comments);
+  if (n === 0 || r.action !== "reopen") return null;
+  return (
+    <div className="banner info unsent-final" role="status">
+      <span>{unsentText(n)}</span>
+      <button className="btn small" onClick={r.ask}>{r.label}</button>
+      {r.dialog}
+    </div>
+  );
+}
+
 export function TopBar({ bundle, review, comments, live, onProcess, onHelp, compact, presence = null }: TopBarProps) {
   const counts = filterCounts(comments);
   const approvedAsFinal = useApprovedAsFinal(bundle);
   const proc = processState(review.state, approvedAsFinal, !!pendingCover(comments), hasSomethingToProcess(comments));
   const inFrame = !!useFrame()?.project;
   const reopen = useReopenFinal(bundle, comments);
+  const unsent = useUnsentOnFinal(bundle, review, comments);
   if (compact) return <CompactTopBar bundle={bundle} review={review} comments={comments} counts={counts} live={live} onHelp={onHelp} presence={presence} />;
   return (
     <header className={`topbar${inFrame ? " in-frame" : ""}`}>
@@ -115,7 +140,7 @@ export function TopBar({ bundle, review, comments, live, onProcess, onHelp, comp
       <BackToList />
       <Crumb />
       <VersionSwitcher bundle={bundle} />
-      <ReviewStateChip state={review.state} final={approvedAsFinal} standing={reopen.standing} />
+      <ReviewStateChip state={review.state} final={approvedAsFinal} standing={reopen.standing} banner={reopen.reopened} />
       {review.round > 1 && <span className="round" title="Feedback rounds on this version: it went up because the review was reopened">Round {review.round}</span>}
       <div className="counts" aria-label="Comment counts">
         <span title="All comments"><b>{counts.all}</b> {counts.all === 1 ? "comment" : "comments"}</span>
@@ -130,8 +155,8 @@ export function TopBar({ bundle, review, comments, live, onProcess, onHelp, comp
         <i /> {live ? "Live" : "Offline"}
       </span>
       <button className="icon-btn" onClick={onHelp} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><HelpIcon /></button>
-      {/* the reopened final offers its undo (in the banner) instead of approving the same file again */}
-      <ApproveFinalButton bundle={bundle} instead={reopen.action === null ? undefined : (reopen.action === "reopen" || review.state !== "reviewing") && (
+      {/* the reopened final offers its undo (in the banner) instead of approving the same file again; with unsent comments the notice below offers the reopening */}
+      <ApproveFinalButton bundle={bundle} instead={reopen.action === null ? undefined : (reopen.action === "reopen" ? unsent === 0 : review.state !== "reviewing") && (
         <button className="btn big reopen-final" onClick={reopen.ask} title={reopen.action === "reopen" ? "Comment again and have the agent prepare the next version; this one stays the final meanwhile" : "Undo the reopening"}>{reopen.label}</button>
       )} />
       {reopen.dialog}
@@ -143,13 +168,13 @@ export function TopBar({ bundle, review, comments, live, onProcess, onHelp, comp
 }
 
 /** BL-123: the version that is the piece's approved final reads "Final ✓", never its review state ("Reviewing"). */
-function ReviewStateChip({ state, final, standing }: { state: Review["state"]; final: boolean; standing: string | null }) {
+export function ReviewStateChip({ state, final, standing, banner = false }: { state: Review["state"]; final: boolean; standing: string | null; /** this is the reopened version: the banner below says the rest while it is `reviewing` */ banner?: boolean }) {
   if (final) return <span className="state state-final" title={APPROVED_AS_FINAL}>Final ✓</span>;
   // BL-127: "Reopened" on every version of the piece, with the final that still stands; the review state when it says more
   return (
     <>
       {!(standing && state === "reviewing") && <span className={`state state-${state}`}>{STATE_LABEL[state]}</span>}
-      {standing && <span className="state state-reopened" title={standing}>{REOPENED} · {standing}</span>}
+      {standing && <span className="state state-reopened" role="note" title={`${REOPENED} · ${standing}`} aria-label={`${REOPENED} · ${standing}`}>{banner && state === "reviewing" ? REOPENED : `${REOPENED} · ${standing}`}</span>}
     </>
   );
 }
@@ -334,7 +359,7 @@ function CompactTopBar({ bundle, review, comments, counts, live, onHelp, presenc
         {open && (
           <div className="menu overflow-menu" role="menu" aria-label="More">
             <div className="overflow-status">
-              <ReviewStateChip state={review.state} final={approvedAsFinal} standing={reopen.standing} />
+              <ReviewStateChip state={review.state} final={approvedAsFinal} standing={reopen.standing} banner={reopen.reopened} />
               {review.round > 1 && <span className="round">Round {review.round}</span>}
             </div>
             {presence && <div className="overflow-presence"><AgentPresence presence={presence} inline /></div>}

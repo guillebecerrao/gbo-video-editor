@@ -13,7 +13,7 @@ import { MobileTimeline } from "./components/MobileTimeline";
 import { Player } from "./components/Player";
 import { Sheet, type SheetTab } from "./components/Sheet";
 import { Timeline } from "./components/Timeline";
-import { ReopenedBanner, TopBar, processState, useApprovedAsFinal } from "./components/TopBar";
+import { ReopenedBanner, TopBar, UnsentOnFinal, processState, useApprovedAsFinal } from "./components/TopBar";
 import { CoverBanner } from "./components/CoverBanner";
 import { hasSomethingToProcess, pendingCover } from "./lib/videoCover";
 import { useMediaQuery } from "./hooks/useMediaQuery";
@@ -200,7 +200,8 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   const [waveform, setWaveform] = useState<Waveform | null>(null);
   const [showHelp, setShowHelp] = useState(false);
   const [showProcess, setShowProcess] = useState(false);
-  const proc = processState(review.state, useApprovedAsFinal(bundle), !!pendingCover(comments), hasSomethingToProcess(comments)); // BL-100, BL-105
+  const approvedAsFinal = useApprovedAsFinal(bundle);
+  const proc = processState(review.state, approvedAsFinal, !!pendingCover(comments), hasSomethingToProcess(comments)); // BL-100, BL-105
   const [sheetSnap, setSheetSnap] = useState<SheetSnap>("peek");
   const [sheetTab, setSheetTab] = useState("comments");
   const [tlHeight, setTlHeight] = useState(() => readStoredHeight() ?? autoHeight(bundle.timeline?.tracks.length ?? 0, true));
@@ -415,7 +416,8 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
       store.applyComment(created);
       cancelComposing();
       setFocusId(created.id);
-      toasts.info(`Comment ${created.id} sent. The agent can see it now.`);
+      // BL-127: on a closed final it goes out only after reopening (the notice next to Process review offers it)
+      toasts.info(approvedAsFinal && !proc.enabled ? `Comment ${created.id} saved. Reopen this final to send it to the agent.` : `Comment ${created.id} sent. The agent can see it now.`);
     }
   };
 
@@ -630,6 +632,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
         </div>
       )}
       {review.state === "reviewing" && <ReopenedBanner bundle={bundle} comments={comments} />}
+      {(!mobile || landscape) && <UnsentOnFinal bundle={bundle} review={review} comments={comments} />}
       <Banner rid={rid} review={review} bundle={bundle} onReopen={reopen} />
       {mobile ? (
         <>
@@ -653,6 +656,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
           </div>
           {/* BL-030 r2: the phone composer portals to its own surface; mounted here so no sheet change can unmount it. */}
           {editable && composer}
+          {!landscape && !keyboardOpen && <UnsentOnFinal bundle={bundle} review={review} comments={comments} />}
           {!landscape && <ActionBar
             onComment={() => (editable ? startComposing() : lockedHint())}
             onSubmit={() => setShowProcess(true)}

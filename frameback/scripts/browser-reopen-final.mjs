@@ -96,6 +96,13 @@ async function flow({ tag, phone, project }) {
   page.setDefaultTimeout(20000);
   const shot = async (name) => { if (shots) await page.screenshot({ path: path.join(shots, `reopen-${name}-${tag}.png`) }); };
   const visible = (loc) => loc.waitFor({ state: "visible", timeout: 10000 }).then(() => true, () => false);
+  /** the page re-reads its facts after an action: wait for the state it settles on, and fail if it never gets there */
+  const settles = async (fn) => {
+    for (const end = Date.now() + 10000; ; await new Promise((ok) => setTimeout(ok, 100))) {
+      if (await fn()) return true;
+      if (Date.now() > end) return false;
+    }
+  };
   const open = async (pg, piece, v) => {
     const { rid } = await api("POST", "/api/project/open-review", { path: project, file: fileOf(project, piece, v) });
     await pg.goto(`${base}/p/${project}/review/${piece}?r=${encodeURIComponent(rid)}`);
@@ -125,6 +132,11 @@ async function flow({ tag, phone, project }) {
     const n = await page.evaluate(() => document.scrollingElement.scrollWidth - window.innerWidth);
     check(`${tag}: no horizontal overflow (${where})`, n <= 1, String(n));
   };
+  /** the file name of the phone header ends before the agent pill */
+  const headerFits = async (where) => {
+    const [name, pill] = await Promise.all([page.locator(".topbar .video-name").boundingBox(), page.locator(".topbar .presence").boundingBox()]);
+    check(`${tag}: the file name does not run under the agent pill (${where})`, name.width > 40 && name.x + name.width <= pill.x + 0.5, JSON.stringify({ name, pill }));
+  };
   const list = async (piece) => {
     await page.goto(`${base}/p/${project}/review?list=1`);
     const sec = page.locator(`section.review-group[data-piece="${piece}"]`);
@@ -141,7 +153,7 @@ async function flow({ tag, phone, project }) {
   const rid = await open(page, "reel", 1);
   await approve();
   await page.waitForFunction(() => !document.querySelector('[role="dialog"]'));
-  check(`${tag}: approved: the top bar says Final ✓`, (await topState()) === "Final ✓", await topState());
+  check(`${tag}: approved: the top bar says Final ✓`, await settles(async () => (await topState()) === "Final ✓"), await topState());
   check(`${tag}: approved: Process review is off`, await process.isDisabled());
   const before = await frozen();
   // another device on the same review
@@ -154,7 +166,11 @@ async function flow({ tag, phone, project }) {
   await dialog.getByRole("button", { name: "Reopen for changes" }).click();
   const banner = page.locator(".reopened-banner");
   check(`${tag}: reopened: the banner names the final that stands`, (await visible(banner)) && /Reopened for changes\. v01 is still the final/.test(await banner.innerText()));
-  check(`${tag}: reopened: the top bar says Reopened · v01 is still the final`, (await topState()) === "Reopened · v01 is still the final", await topState());
+  check(`${tag}: reopened: the top bar says Reopened (the banner has the rest)`, (await topState()) === "Reopened", await topState());
+  if (!phone) {
+    const chip = page.locator(".topbar .state-reopened");
+    check(`${tag}: …with the full text as title and label`, (await chip.getAttribute("title")) === "Reopened · v01 is still the final" && (await chip.getAttribute("aria-label")) === "Reopened · v01 is still the final");
+  }
   check(`${tag}: the other page follows without a reload`, await visible(other.locator(".reopened-banner")));
   check(`${tag}: nothing to send yet`, await process.isDisabled());
 
@@ -162,10 +178,10 @@ async function flow({ tag, phone, project }) {
   await page.getByLabel("Comment text").fill("Shorter intro, please");
   await page.locator(".composer").getByRole("button", { name: "Send" }).click();
   await page.getByLabel("Comment text").waitFor({ state: "detached" });
-  await page.waitForFunction((name) => [...document.querySelectorAll("button")].some((b) => (b.getAttribute("aria-label") ?? b.textContent).trim() === name && !b.disabled), phone ? "Submit round" : "Process review", { timeout: 10000 }).catch(() => {});
-  check(`${tag}: after a comment, Process review is available`, await process.isEnabled());
+  check(`${tag}: after a comment, Process review is available`, await settles(() => process.isEnabled()));
   await shot("2-reopened");
   await overflow("reopened review");
+  if (phone) await headerFits("reopened review");
   check(`${tag}: final/ and the manifest are byte for byte the same after reopening and commenting`, (await frozen()) === before);
 
   const l1 = await list("reel");
@@ -186,8 +202,24 @@ async function flow({ tag, phone, project }) {
   await shot("5-keep");
   await dialog.getByRole("button", { name: "Keep as final" }).click();
   await banner.waitFor({ state: "detached" });
-  check(`${tag}: kept: Final ✓ again, Process off`, (await topState()) === "Final ✓" && (await process.isDisabled()));
+  check(`${tag}: kept: Final ✓ again, Process off`, await settles(async () => (await topState()) === "Final ✓" && (await process.isDisabled())));
   check(`${tag}: kept: the other page follows`, await other.locator(".reopened-banner").waitFor({ state: "detached", timeout: 10000 }).then(() => true, () => false));
+  // a closed final with a comment that was never sent: say why, next to Process review, and offer the way out
+  const unsent = page.locator(".unsent-final");
+  check(`${tag}: kept: the unsent comment is explained`, (await visible(unsent)) && /1 comment is not sent: this version is the approved final/.test(await unsent.innerText()));
+  const [u, pr] = await Promise.all([unsent.boundingBox(), process.boundingBox()]);
+  const gap = phone ? pr.y - (u.y + u.height) : u.y - (pr.y + pr.height);
+  check(`${tag}: …right next to Process review`, gap >= 0 && gap < 24, String(gap));
+  check(`${tag}: …Reopen for changes is offered there`, await unsent.getByRole("button", { name: "Reopen for changes" }).isVisible());
+  if (!phone) check(`${tag}: …and only there`, (await page.getByRole("button", { name: "Reopen for changes" }).count()) === 1);
+  await overflow("unsent comments");
+  await shot("8-unsent");
+  await unsent.getByRole("button", { name: "Reopen for changes" }).click();
+  await dialog.getByRole("button", { name: "Reopen for changes" }).click();
+  check(`${tag}: …it reopens and Process review can send it`, (await visible(banner)) && await settles(async () => (await process.isEnabled()) && (await unsent.count()) === 0));
+  await banner.getByRole("button", { name: "Keep as final" }).click();
+  await dialog.getByRole("button", { name: "Keep as final" }).click();
+  await banner.waitFor({ state: "detached" });
   const kept = await api("GET", `/api/reviews/${encodeURIComponent(rid)}/comments`);
   check(`${tag}: kept: the comment is still there, open`, kept.length === 1 && kept[0].human.status === "open");
   check(`${tag}: kept: final/ and the manifest are byte for byte the same`, (await frozen()) === before);
@@ -195,6 +227,12 @@ async function flow({ tag, phone, project }) {
   check(`${tag}: kept: the list says Final ✓`, /Final ✓/.test(l2) && !/Reopened/.test(l2), l2);
   const p2 = await publish("reel");
   check(`${tag}: kept: Publish says Final`, /Final/.test(p2) && !/Reopened/.test(p2), p2);
+  await open(page, "reel", 1);
+  await page.getByRole("button", { name: phone ? "Comment here" : /Comment/ }).first().click();
+  await page.getByLabel("Comment text").fill("Louder music");
+  await page.locator(".composer").getByRole("button", { name: "Send" }).click();
+  check(`${tag}: commenting on a closed final is allowed and says it was saved, not sent`, await visible(page.getByText(/^Comment c-\d+ saved\. Reopen this final to send it to the agent\./)));
+  check(`${tag}: …and the notice counts it`, await visible(page.locator(".unsent-final", { hasText: "2 comments are not sent" })));
   await other.close();
 
   // ---- 2. approve → reopen → v02 → approve v02
@@ -220,7 +258,7 @@ async function flow({ tag, phone, project }) {
   check(`${tag}: v02 delivered: the list still names v01 as the final`, /v01 is still the final/.test(l4), l4);
   await open(page, piece, 2);
   await approve();
-  check(`${tag}: v02 approved: Final ✓`, (await topState()) === "Final ✓", await topState());
+  check(`${tag}: v02 approved: Final ✓`, await settles(async () => (await topState()) === "Final ✓"), await topState());
   const l5 = await list(piece);
   check(`${tag}: v02 approved: nothing is reopened`, /Final ✓/.test(l5) && !/Reopened/.test(l5), l5);
   await shot("7-list-done");
