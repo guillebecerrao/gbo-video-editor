@@ -36,6 +36,7 @@ Con 25 piezas hay demasiado scroll: las filas están muy separadas. Guillermo pi
 - [ ] Guillermo elige una propuesta de diseño vista con 25 piezas, en escritorio y teléfono.
 - [ ] Se ven muchas más piezas por pantalla que hoy (cifra por fijar con el diseño).
 - [ ] Lo que espera al dueño se encuentra sin recorrer la lista.
+- [ ] Si se elige otro cover después de un final, la lista y Publish dicen lo mismo: hay un final y otro elegido.
 - [ ] Al volver de una pieza, la lista conserva posición y filtros.
 
 ## Fuera de alcance
