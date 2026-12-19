@@ -13,6 +13,13 @@ versioning follows [SemVer](https://semver.org/).
   "Choose" answers the agent about that file. Mixed sets are drawn by type: pictures and videos as thumbnails, audio as
   players, text and documents as rows. `GET /api/reviews/:rid/comments/:id/attachments/:message/:index/waveform` serves
   the peaks (additive, PROTOCOL §3.2); without ffmpeg the row shows a plain progress bar.
+- Reels lane (BL-126): the timeline of a long video shows which stretches its reels already use, one labelled block per
+  stretch, stacked when several reels use the same moment. Hover (or tap on the phone) says the reel, its version and
+  its status (In review, Final ✓); opening it leads to that reel's review, with a link back to the same moment of the
+  long video. It is computed from the cuts' source times, with nothing new from the producer, and follows each reel's
+  current version. A video is "long" when clearly shorter pieces reuse its material, whatever its name; other timelines
+  do not change. `GET /api/reviews/:rid/reel-usage` is owner and local only: a reviewer link gets 403 (PROTOCOL §9.14).
+  `scripts/browser-reel-usage.mjs` checks it in WebKit.
 - Review list of a project, one block per piece: the version to act on is on top and the archived or delivered ones
   are folded under it. Each version says whether you opened it (versions you never opened stand out), how many comments
   it has, how many are resolved and how many need you (verify what was applied, answer a question, press Process

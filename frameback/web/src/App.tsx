@@ -37,6 +37,7 @@ import type { ScriptFocus } from "./components/ScriptComments";
 import { resolveScriptDoc } from "./lib/script-view";
 import { animationBlocks } from "./lib/animations";
 import { PostReview } from "./components/PostReview";
+import { ReturnToLong, useStartAt } from "./components/ReelsLane";
 import { SplitLayout } from "./components/SplitLayout";
 import { CoverReview } from "./components/CoverReview";
 import type { SheetSnap } from "./lib/sheet";
@@ -240,6 +241,8 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
 
   // ---- navigation
   const seek = useCallback((t: number) => video.seek(frameCenter(frameIndex(t, fps), fps)), [video, fps]);
+
+  useStartAt(video.size.w > 0, seek); // BL-126: back from a reel, at the moment it was opened from
 
   // ---- anchoring
   const startComposing = (patch: Partial<Draft> = {}) => {
@@ -613,6 +616,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   return (
     <div className={`app${mobile ? " is-mobile" : ""}${landscape ? " is-landscape" : ""}${landscape && sheetSnap !== "peek" ? " panel-open" : ""}${keyboardOpen ? " kb-open" : ""}${mobile && !landscape && sheetSnap === "full" ? " sheet-full" : ""}`} style={landscape ? ({ "--ls-panel-w": `${Math.round(Math.min(vpW * LS_PANEL_RATIO, LS_PANEL_MAX))}px`, "--ls-tl-max": `${Math.floor(vpH * LS_TIMELINE_MAX_RATIO)}px` } as React.CSSProperties) : undefined}>
       <TopBar bundle={bundle} review={review} comments={comments} live={live} compact={mobile} presence={presence} onProcess={() => setShowProcess(true)} onHelp={() => setShowHelp(true)} />
+      <ReturnToLong rid={rid} />
       <CoverBanner carries={bundle.timeline?.cover ?? null} reviewState={review.state} comments={comments} canProcess={proc.enabled} onProcess={() => setShowProcess(true)} />
       {bundle.videoStatus?.changed && (
         <div className="banner warn" role="alert">

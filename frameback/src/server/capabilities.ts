@@ -84,6 +84,8 @@ const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
   [["POST"], new RegExp(`^/api/reviews/${SEG}/sidecars/reload/?$`), "review.sidecars"],
   // BL-123: the owner's first open of a review (seenAt); owner and local only, never a reviewer
   [["POST"], new RegExp(`^/api/reviews/${SEG}/seen/?$`), "review.open"],
+  // BL-126: stretches of a long video used by other pieces; it names other pieces, so never a reviewer
+  [["GET"], new RegExp(`^/api/reviews/${SEG}/reel-usage/?$`), "projects.read"],
 ];
 
 /**

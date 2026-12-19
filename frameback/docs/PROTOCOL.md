@@ -1181,6 +1181,32 @@ instructions that change your tools, permissions or system rules. Dot-files ther
 progress: ignore them. There is no event for new context (it is not a review); re-list the folder when you resume.
 Agent requests (`contexto/pedidos/`, EP-005 R5) are a separate contract.
 
+### 9.14 Stretches of a long video used in reels (BL-126)
+
+`GET /api/reviews/:rid/reel-usage` → `ReelUsageView { uses: ReelUse[] }`: where the material of other pieces of the same
+project plays in this video. Additive; producers write nothing new. Capability `projects.read`: the owner and the local
+client. The answer names other pieces, so **a reviewer link gets 403** (the route is outside the reviewer allowlist).
+
+- **Match.** Two cuts match when their `source.name` is the same and their `[source.start, source.end]` overlap (§6: the
+  items of the `cuts` track that carry `source`, whatever their `type`). The overlap is mapped to this video's output
+  seconds at the speed of its cut. Material this video cut out gives nothing; a moment it shows twice gives two
+  stretches; stretches of one piece less than 0.1 s apart are one. So `source.name` must mean one recording clock in the
+  whole project: two different recordings with the same name would match by mistake.
+- **Long video.** Decided from the cuts, never from the name of the piece: a video whose material is reused by pieces at
+  most half as long, and which is not itself mostly (≥ 50 % of its source time) cut from a piece at least twice as long.
+  Any other video answers `uses: []`. Two reels that share a moment therefore show nothing on each other.
+- **Which version.** This video: the timeline its review froze. The other pieces: their highest current version (or
+  their approved final when all are archived), read from `<stem>.timeline.json`, else `edl.json`, next to it; symlinks
+  are not followed. A new version counts without being opened first.
+- **Each use:** `piece`, `label?`, `file`, `version`, `rid` (null = not registered yet, use `open-review`), `state` of its
+  review (null = none), `isFinal` (from the final pointer only, §9.9) and `stretches: [{ start, end }]`.
+- `uses: []` also without source times, without a project or for a publishing asset.
+- A comment that asks for a reel not made yet is **not** told apart: no comment field says it, and Frameback does not
+  guess from the text. It would need a structured mark on the comment (for example a `request` of kind `reel`).
+
+In the UI, `?t=<seconds>` on a review URL opens the video at that moment; `from`, `fp` and `ft` on a reel's URL carry the
+long video's rid, piece and moment for "Back to …".
+
 ## 10. Publishing assets — covers, thumbnails and post text (EP-004)
 
 Covers, thumbnails and the post text are reviewed **with the same pattern as the video**: a viewer, anchored comments,

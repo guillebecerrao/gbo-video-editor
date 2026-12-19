@@ -42,6 +42,7 @@ historial:
 ## Registro
 
 - 2026-12-19 — creado (Guillermo, 2026-12-19).
+- 2026-12-19 — construido en feat/bl126-reel-usage: la idea técnica se confirmó (mismo `source.name` y mismo reloj; gbo-video no tiene que agregar datos). Ruta `reel-usage` solo para dueño y local (403 con enlace de revisor), carril «Reels» en escritorio y teléfono, ida al reel y vuelta al mismo momento. «Largo» = material reusado por piezas que duran como mucho la mitad y que no sale mayormente de otra pieza más larga (PROTOCOL §9.14). Queda fuera el criterio de rangos comentados para reels que aún no existen: hoy esos comentarios son `other` con texto libre; haría falta una marca estructurada en el comentario (p. ej. `request` de tipo `reel`).
 
 ## Contexto
 Al editar un video largo (YouTube), Guillermo saca reels a mano, comentando rangos de tiempo, o los detecta el agente en la primera ejecución. Necesita ver en el timeline del largo qué partes ya se usan en reels y cuáles no. Un mismo tramo puede estar en más de un reel (teaser, extracto, idea).
