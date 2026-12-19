@@ -53,6 +53,7 @@ export function Sheet({ label, id = "sheet", tabs, snap, onSnap, activeTab, onTa
     const dy = e.clientY - d.y;
     // Follow the finger once it is clearly a drag; the page clamps the height to the room available.
     if (Math.abs(dy) > TAP_SLOP) {
+      ref.current.dataset.dragging = ""; // the picture lets go of its minimum height so the sheet can follow
       ref.current.style.transition = "none";
       ref.current.style.flexBasis = `${Math.max(0, d.h - dy)}px`;
     }
@@ -61,6 +62,7 @@ export function Sheet({ label, id = "sheet", tabs, snap, onSnap, activeTab, onTa
     const d = drag.current;
     drag.current = null;
     if (!d || !ref.current) return;
+    delete ref.current.dataset.dragging;
     ref.current.style.flexBasis = "";
     ref.current.style.transition = "";
     onSnap(cancelled ? snap : snapFromDrag(snap, e.clientY - d.y));

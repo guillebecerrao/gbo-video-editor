@@ -43,6 +43,11 @@ versioning follows [SemVer](https://semver.org/).
   before the comment landed after it and replaced the newer state (BL-127). Answers are now ordered by the event they
   belong to: the comment list and every change to a review send `X-Frameback-Seq` (additive; the bundle already had
   `lastSeq`, now read before its data), and a late one never replaces newer comments or review state.
+- Phone: with the timeline open, the picture could shrink to nothing and the mini-map cover Play (a banner, the Reels
+  lane, speaker lanes, a vertical reel). The picture now keeps a minimum height (21 % of the screen, 120 to 180 px; 100 px
+  with the comments half open or the phone sideways) and the controls stay clear. When there is no room, the lanes scroll
+  inside themselves under the mini-map, then the notices scroll and the half-open panel gets shorter (BL-126, BL-120).
+
 - A version approved as final showed "In review" in the Review list (and "Reviewing" in its top bar). The list read the
   review state, which approving never changes; it now reads the final pointer and shows "Final ✓", also for a version
   approved without a review, and the piece reads as done.

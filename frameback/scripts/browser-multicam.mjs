@@ -268,6 +268,7 @@ try {
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     check("phone: no horizontal overflow", overflow <= 0, String(overflow));
     // tap a lane: seeks (the lanes follow the playhead)
+    await page.locator('[data-lane="guest"] .mc-pbody').evaluate((e) => e.scrollIntoView({ block: "start" })); // the lanes scroll inside themselves, above the Range bar (BL-120)
     const box = await page.locator('[data-lane="guest"] .mc-pbody').boundingBox();
     const tBefore = await page.evaluate(() => document.querySelector("video").currentTime);
     await page.touchscreen.tap(box.x + box.width * 0.85, box.y + box.height / 2);

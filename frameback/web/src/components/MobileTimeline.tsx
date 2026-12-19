@@ -188,6 +188,8 @@ export function MobileTimeline(p: Props) {
           <ChevronIcon />
         </button>
       </div>
+      {/* BL-120: what is under the mini-map scrolls in here when the picture needs the room (portrait; sideways the slot scrolls) */}
+      <div className="mt-lanes">
       {open && <Strip
         {...p} width={width} pps={pps} choice={choice} wave={wave} highlight={highlight} range={range} setRange={setRange}
         setHighlight={clearHighlight} animOn={animOn && hasAnim} animSel={animSel} setAnimSel={setAnimSel} setAnimPickT={setAnimPickT} onGrow={scrollSlotDown}
@@ -238,6 +240,7 @@ export function MobileTimeline(p: Props) {
           </>
         )}
       </div>}
+      </div>
       <VideoGestures video={video} />
     </div>
   );
