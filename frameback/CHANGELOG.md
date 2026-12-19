@@ -30,6 +30,8 @@ versioning follows [SemVer](https://semver.org/).
   before the comment landed after it and replaced the newer state (BL-127). Answers are now ordered by the event they
   belong to: the comment list and every change to a review send `X-Frameback-Seq` (additive; the bundle already had
   `lastSeq`, now read before its data), and a late one never replaces newer comments or review state.
+  When a refresh fails, the page keeps asking while it is behind (every 30 s at most), and at once when you come back to
+  the tab or the network returns.
 - A version approved as final showed "In review" in the Review list (and "Reviewing" in its top bar). The list read the
   review state, which approving never changes; it now reads the final pointer and shows "Final ✓", also for a version
   approved without a review, and the piece reads as done.

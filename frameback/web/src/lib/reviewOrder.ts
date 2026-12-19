@@ -16,8 +16,11 @@ export type Verdict =
   /** it misses a local change: drop it and make sure a fresh one is asked for */
   | "behind";
 
-/** After this many repeated requests in a row below what we expect, the server's log went back (recreated review): trust it. */
-const MAX_TRIES = 3;
+/** After this many answers in a row below what we expect, the server's log went back (recreated review): trust the next. */
+const MAX_LOW = 3;
+
+/** Waits before asking again while behind: three quick ones, then slow ones for as long as it takes (the last repeats). */
+const RETRY_MS = [160, 320, 640, 5_000, 10_000, 20_000, 30_000];
 
 export class SeqGate {
   /** seq of the fetched data on screen, and which request brought it */
@@ -29,6 +32,7 @@ export class SeqGate {
   private want = 0;
   private dropped = false;
   private tries = 0;
+  private low = 0;
   private trustFrom = Infinity;
 
   /** An event changed this data. */
@@ -51,16 +55,17 @@ export class SeqGate {
     return Math.max(this.have, this.floor);
   }
 
+  /** Start again with the quick retries. */
   allowRetries(): void {
     this.tries = 0;
+    this.low = 0;
     this.trustFrom = Infinity;
   }
 
-  /** Which retry comes now (1, 2, 3), or null when they ran out. `nextRequest`: the counter that request will get, or less. */
-  nextTry(nextRequest: number): number | null {
-    if (this.tries >= MAX_TRIES) return null;
-    if (++this.tries === MAX_TRIES) this.trustFrom = nextRequest;
-    return this.tries;
+  /** The wait before the next retry. `failed`: no answer came (it says nothing about the log). `nextRequest`: the counter that retry will get, or less. */
+  nextRetry(nextRequest: number, failed: boolean): number {
+    if (!failed && ++this.low === MAX_LOW) this.trustFrom = nextRequest;
+    return RETRY_MS[Math.min(this.tries++, RETRY_MS.length - 1)];
   }
 
   /** `request`: a counter taken when the request started; it breaks the tie between two answers with the same seq. */
