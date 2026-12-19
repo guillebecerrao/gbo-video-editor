@@ -1,5 +1,5 @@
 /**
- * Editing the post text by hand (BL-137, PROTOCOL §10.11): the rules behind PostEditor. What was typed lives only in this
+ * Editing the post text by hand (BL-137, PROTOCOL §10.12): the rules behind PostEditor. What was typed lives only in this
  * browser until it is saved: a draft in localStorage holds the blocks that were touched and the version they started
  * from, so a reload loses nothing and a version that arrived meanwhile is noticed. No DOM (postEdit.test.ts).
  */

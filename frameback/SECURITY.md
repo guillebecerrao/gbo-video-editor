@@ -14,8 +14,9 @@ Frameback is a local tool for a single reviewer.
   user, and at most 2 MB. Paths written inside a script (`video.file`) are never opened. Every script string is shown
   as plain text, never as HTML or Markdown.
 - Review data is plain files in `review/<stem>/` next to each video, stored with relative paths. There is no telemetry,
-  no account and no outbound network access, except the opt-in webhook push
-  (`FRAMEBACK_WEBHOOK_URL`): when set, human events are POSTed to the URL you configured, nowhere else.
+  no account and no outbound network access, with two opt-in exceptions: the webhook push (`FRAMEBACK_WEBHOOK_URL`: when
+  set, human events are POSTed to the URL you configured, nowhere else) and a publishing connection (see "Publishing to
+  social networks"; this version has no provider that opens a connection).
 - Anything that can write to a `review/` folder or call the local server can act as the reviewer or the agent. Do not
   expose the port beyond localhost. In Docker the server listens on `0.0.0.0` inside the container; publish the port on
   `127.0.0.1` only (the provided compose file does). Frameback warns on stderr when `FRAMEBACK_BIND` is not loopback.
@@ -46,6 +47,8 @@ The server knows three principals (EP-006 §9; the matrix is `CAPABILITY_MATRIX`
 | Upload to `raw/`, approve as final, adoption plan (read-only) | yes | yes | yes | no |
 | Create a folder or a project under the root (BL-067) | yes | yes | yes | no |
 | Context notes and uploads, agent requests, publishing package (EP-004/EP-005) | yes | yes | yes | no |
+| Publish a final to social networks, see connections, accounts and publications (EP-008) | yes | yes | yes | no |
+| Add or remove a publishing connection (its key) | CLI on this Mac only (`frameback publish`); no HTTP route | no | no | no |
 | See the variants / post text of a publishing asset review and choose a variant (EP-004) | yes, every review | yes, every review | yes, every review | only the review(s) the link was issued for |
 | Apply/undo an adoption, register arbitrary videos, `video-info`, `/api/share`, `/api/health` | yes | no | no | no |
 | Pair, list or revoke devices | CLI on this Mac only (`frameback devices`); no HTTP route | no | no | no |
@@ -74,9 +77,10 @@ allowlist and scope when it carries only a reviewer key.
 | `POST /api/project/open-review` | `review.open` | yes | yes | no |
 | `GET /api/project/files`, `GET /media/project/file` | `files.read` | yes | yes | no |
 | `POST /api/project/uploads`, `GET/PUT/DELETE /api/uploads/:id` | `upload.raw` | yes | yes | no |
-| `GET /api/reviews/:rid/post-text`, `POST /api/reviews/:rid/post-text` (BL-137: edit the post text, PROTOCOL §10.11) | `post.edit` (not in the reviewer allowlist) | yes | yes | no |
+| `GET /api/reviews/:rid/post-text`, `POST /api/reviews/:rid/post-text` (BL-137: edit the post text, PROTOCOL §10.12) | `post.edit` (not in the reviewer allowlist) | yes | yes | no |
 | `POST /api/project/final`, `POST /api/project/final/reopen`, `POST /api/project/final/keep` | `final.approve` | yes | yes | no |
 | `GET /api/project/package`, `GET /media/project/package` (zip of `final/<piece>/`, sanitized names, no symlinks) | `publish.package` | yes | yes | no |
+| `GET /api/publish`, `GET /api/publish/accounts`, `GET/POST /api/project/publish`, `PUT /api/project/publish/settings`, `POST /api/project/publish/{validate,refresh,cancel,retry}` | `publish.social` | yes | yes | no |
 | `POST /api/project/context` (notes, links) | `context.write` | yes | yes | no |
 | `POST /api/project/requests` / `GET /api/project/requests` | `request.create` / `projects.read` | yes | yes | no |
 | `POST /api/project/adopt/plan` | `adopt.plan` | yes | yes | no |
@@ -124,6 +128,42 @@ owner is not explicitly allowed to call (including unknown ones) is 403.
   the root cannot pull in a video from outside it.
 - Without a root nothing of this applies: no project route answers (404 `no_root`) and Frameback behaves as before.
 
+### Publishing to social networks (EP-008, BL-132)
+
+Optional. Without a connection Frameback asks no provider and opens no connection. Contract: PROTOCOL §10.11.
+
+- **The key** is kept only in `$FRAMEBACK_HOME/publish.json` (0600, in clear: whoever can read your files can read it) or in the
+  environment of the server. It is typed without echo or read from stdin, and refused as an argument. No route answers it;
+  connections cannot be changed over HTTP, so not from a phone either. What a provider answers is stripped of the key, in its
+  usual encodings, before it is stored or shown, and an unexpected error is replaced by a fixed sentence. Tests look for the key
+  in every response, log, event and project file. Prefer a key limited to the profiles you use and with an expiry date.
+- **A connection is its key, not its name.** Each one has a random id, new when it is made again or its key is replaced. What was
+  sent with another key is never asked, retried or cancelled with the new one, and the project asks you to choose again. For
+  keys in the environment, `$FRAMEBACK_HOME/publish-env.json` (0600) recognises the same key by a salted hash, not the key.
+- **Who publishes.** The owner, also from a paired device or with the owner link. A reviewer link gets 403 on every route and
+  learns no connection, account or publication. There is no MCP tool and no CLI command that publishes.
+- **What is published.** Only the file approved as final, checked by its SHA-256 before and during the upload; never through a
+  symlink, never a reopened final, nor one whose review cannot be read to tell. The hash is in the project manifest: it protects against a file that changed by mistake or
+  behind your back, not against someone who can write both the file and the manifest.
+- **Adapters** are part of the package, in a closed list. Nothing is loaded from a project. The fake one exists only with
+  `FRAMEBACK_FAKE_PROVIDER=1`, which prints a warning at start.
+
+Limits you should know:
+
+- **A local process counts as you.** Any program running on this computer, an AI agent included, can call `127.0.0.1` and is the
+  trusted local client. Once a connection exists it could therefore publish, as it can already approve a final. Frameback asks
+  for an explicit `confirm` and tells agents not to do it, but neither is a barrier. If you do not trust what runs on this
+  computer, do not add a connection.
+- **A stolen paired device or owner link can publish** until it is revoked or expires, with the connections that already exist.
+- **Someone who can write in the project** can edit its records: hide that something was published, or choose another of your
+  connections. The confirmation always names the connection and the accounts: read it.
+- **A copied project** carries its publication records (account names, texts, links), but never a key. The check against
+  publishing twice looks at one project: the same video in two projects can be published twice.
+- **In doubt, it waits.** When it cannot be known whether something went out (a cut answer, another server on the same folder,
+  a replaced key), the network stays in `checking` with no retry: look at the provider.
+- **What left is not under Frameback's control.** A provider may keep the file at a public address, and many posts can only be
+  deleted in the network's own app. Disconnecting does not cancel what is already scheduled.
+
 ### Running as a service (`frameback service install`, BL-099)
 
 Opt-in and per user: nothing is installed without the command, and it refuses to run as root. It writes one file
@@ -159,6 +199,7 @@ at login and restarts it after a crash; it has no listener of its own.
 | Asset image (variant) / post text / choice body (EP-004) | 40 MB / 64 KB / 4 KB | 413 / 413 or `too_large` / 413 |
 | Context note or link list / links per note / URL (BL-068) | 64 KB / 50 / 2 048 characters | 413 / 400 / 400 |
 | Agent request text / refs / per paired device (BL-069) | 16 KB / 20 / 30 per hour | 400 `too_large` / 400 / 429 |
+| Publishing: JSON body / networks per publication / text or title / connections (BL-132) | 1 MB / 20 / 20 000 characters / 50 | 413 / 400 / 400 / refused |
 | Zip entries per package (BL-061) | 256 | 413 |
 | Failed key, device or pairing attempts per address | 20 per minute | 429 for the rest of the minute |
 | Paired devices / pending pairing links | 20 / 10 | 409 / the oldest link is dropped |

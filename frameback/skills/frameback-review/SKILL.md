@@ -195,7 +195,7 @@ frameback watch entregas/reel/publicacion/cover-9x16/reel_cover-9x16_a_v02.jpg -
 - `choice.set` (`data.variant`; `review.choice` in `list --json`) is the reviewer's pick, not an approval: take that
   variant forward, and ask before assuming when none is set.
 - Post text: edit a new `_post_v(N+1).md`; keep the `## platform` blocks. Comments on a `quote` name the fragment to change.
-  The owner can also edit the text and save a version (PROTOCOL §10.11; `.owner-edit.json` in its review folder): always start from
+  The owner can also edit the text and save a version (PROTOCOL §10.12; `.owner-edit.json` in its review folder): always start from
   the newest version, keep the owner's wording except where asked, and create your file without overwriting (`set -C` / `wx`); if the number is taken, read it and take the next one.
 - MCP: `frameback_open_asset` + the usual tools (`frameback_get_review` shows `asset`, `choice`, `target`, `request`).
 

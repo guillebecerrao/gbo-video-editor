@@ -19,7 +19,7 @@ For a reviewed video `<dir>/<stem>.<ext>` the review lives in:
   .cursors/<name>.json # agent read cursors, also their presence heartbeat (§7 "watch semantics", "Presence")
   .owner.json          # optional, Frameback only: { "seenAt": "ISO" }, the owner's first open (BL-123, §9.7); agents ignore it
   .final-reopened.json # optional, Frameback only: the owner reopened this version, the approved final, for changes (§9.9.1)
-  .owner-edit.json     # optional, Frameback only: the owner wrote this version of the post text (§10.11)
+  .owner-edit.json     # optional, Frameback only: the owner wrote this version of the post text (§10.12)
   .lock/               # transient lock directory (mkdir-based); ignore
 ```
 
@@ -228,7 +228,7 @@ Every line: `{ "seq": 12, "at": "ISO", "type": "<type>", "review": "<stem>", "co
 
 | type | actor | when | data |
 |------|-------|------|------|
-| `review.opened` | system | review dir created / UI opened | `{ video, subject?, edited? }` (`edited`: the owner wrote this post text, §10.11) |
+| `review.opened` | system | review dir created / UI opened | `{ video, subject?, edited? }` (`edited`: the owner wrote this post text, §10.12) |
 | `comment.created` | human | comment sent | summary: `{ scope, time, region, entity, source, transcript, target, category, action, priority, body, snapshot, revision }` (`scope` is `"video"` for a general comment (§3.1), else null; `time` absent for script-only and general anchors; `target` null when none) |
 | `comment.carried` | system | copied from previous version for verification (no rework!) | `{ from: {review, id, time}, agentStatus, remap: {method, status}, …summary }` |
 | `comment.updated` | human | body/anchor/category/priority edited | `{ fields: [...], …summary }` |
@@ -245,7 +245,7 @@ Every line: `{ "seq": 12, "at": "ISO", "type": "<type>", "review": "<stem>", "co
 | `review.final_kept` | human | the reopening ended without a new version (§9.9.1): stop working on this version; its open comments are kept but not to be applied | `{ file, from, approvedAt, openComments }` |
 | `choice.set` | human | the reviewer chose (or cleared) the variant of an image-set review (§10.5) | `{ variant, previous }` (`variant` null = cleared) |
 | `review.sidecars_reloaded` | human | the owner loaded timeline/script sidecars that appeared or changed after the review was created (§8.10) | `{ timeline: {origin, sourceHash} \| null, script: {scriptId, version, status} \| null, kept, moved: [ids], detached: [ids] }` |
-| `review.state` | agent\|human | processing / delivered / closed (agent); reviewing after reopen (human, `reopened: true`, `round`) | `{ state, nextVideo?, reopened?, round?, edited? }` (`delivered` by `human` with `edited`: the owner saved the next version of a post text, §10.11) |
+| `review.state` | agent\|human | processing / delivered / closed (agent); reviewing after reopen (human, `reopened: true`, `round`) | `{ state, nextVideo?, reopened?, round?, edited? }` (`delivered` by `human` with `edited`: the owner saved the next version of a post text, §10.12) |
 
 ## 5. Agent interface
 
@@ -1112,7 +1112,8 @@ acknowledgeOpen?, dryRun?}` → `ApproveFinalResponse {piece, artifact, final, r
   (pre BL-090) `final/<name>` of the same artifact are moved to `final/<piece>/.previous/<iso>/` (`:` written as `-`; a
   second folder in the same instant gets `-2`; two displaced files with one name: the flat one gets a `legacy-` prefix)
   before the new copy is linked in. `.previous/` is hidden (dot-dir).
-- Then `finals.<piece>.<artifact> = {file, from, at, srt?}` is written to the manifest (other keys kept) and one line is
+- Then `finals.<piece>.<artifact> = {file, from, at, srt?, sha256}` (`sha256`, hex, of the approved bytes; absent in finals
+  approved before BL-132) is written to the manifest (other keys kept) and one line is
   appended to `.frameback/project.log.ndjson`: `{at, actor: "human", principal, action: "final", from, to, srt,
   replaced, moved}`.
 - When the version has a review (`<dir>/review/<stem>/review.json`) it is marked in the same commit: `approvedFinal {at, file}` in
@@ -1486,7 +1487,7 @@ Restricted Markdown (`parsePost`, `src/core/post.ts`):
   name); `watch`, `list`, `show`, `export` and MCP carry `target` (with `variant`), `request` and `choice` (`choice.set`
   events). Text: `#8 comment.created c-0002 [should/framing] cover-9x16/c region(point) "Face too close…"`.
 - Without Frameback the names and files are harmless. Frameback never renames, changes or deletes an asset, and writes only
-  one kind: **the next version of a post text, when the owner saves an edit** (§10.11, BL-137; before that it wrote none).
+  one kind: **the next version of a post text, when the owner saves an edit** (§10.12, BL-137; before that it wrote none).
   Versions of covers and thumbnails come only from the agent.
 
 ### 10.8 Compatibility
@@ -1660,7 +1661,92 @@ final* on a `cover-9x16` / `cover-4x5` / `thumb-16x9`) or choosing "No cover" re
 `generate` / `redo`): `list` skips it and `watch --json` still streams the event. `cover` / `coverFrames` in the sidecar are new optional
 fields: older readers drop them.
 
-### 10.11 The owner edits the post text (BL-137)
+### 10.11 Publishing to social networks — provider, connections and records (EP-008, BL-132)
+
+Optional and off until the user makes a connection. The contract is neutral: types and schemas in `src/core/publish.ts`,
+adapters in `src/server/publish/provider.ts`. **No provider is available yet**: this version ships the common part and a
+fake provider for tests and demos (`FRAMEBACK_FAKE_PROVIDER=1`; it publishes nothing). Networks: `instagram`, `tiktok`,
+`youtube`.
+
+**Connections.** A connection = a name (`^[a-z0-9][a-z0-9-]{0,39}$`), a provider and its key; several may use one provider.
+`frameback publish connect <provider> --name <connection> [--replace] | list [--json] | disconnect <connection>` edits
+`$FRAMEBACK_HOME/publish.json` (0600). The key is typed without echo or read from stdin. Also
+`FRAMEBACK_PUBLISH_CONNECTION_<NAME>=<provider>:<key>` (`MY_BRAND` → `my-brand`), which wins over a saved one. No route
+creates a connection or answers a key.
+
+Each connection has a random `id` (`con-` + 24 hex), not derived from the key; records and settings keep it as `connectionId`.
+Connecting again or `--replace` gives a new one, because the new key may belong to another account. What was sent with the
+old one is then neither asked, retried nor cancelled (`connectionMissing: true`; 409 `no_connection`), it is not marked as
+failed, and the project has to choose its connection again (`settings.available: false`). For a connection from the
+environment, `$FRAMEBACK_HOME/publish-env.json` (0600) keeps the id of each name + provider + key, with a salted hash of
+them instead of the key: the same value keeps its id across restarts, another key gets another, and a new `FRAMEBACK_HOME`
+gives new ids. So that folder must be writable and kept.
+
+**Routes** (capability `publish.social`: local and owner; a reviewer link gets 403). Errors are `{error, code}`.
+
+| Route | Does |
+|---|---|
+| `GET /api/publish` | `{connections: [{name, provider, source, available}], providers}`: each provider's networks, limits, options, and whether it can `validate`, `cancel`, `retry`, `find`. No network |
+| `GET /api/publish/accounts?connection=` | `{profiles, accounts: [{id, network, name, profile, status: connected\|reconnect}]}`; asks the provider |
+| `GET /api/project/publish?path=[&piece=]` | `{settings, publications, unreadable, refreshAfter}` from the disk. No network |
+| `PUT /api/project/publish/settings {path, connection, profile, accounts, confirmChange?}` | what the project remembers; another connection or profile than the saved one → 409 `confirm_change` unless confirmed |
+| `POST /api/project/publish/validate {path, piece, connection, cover, when, targets: [{account, text, title?, options}]}` | `{ok, problems: [{account, code, message, blocking}], video: {file, from, sha256, …}, cover, accounts, publicUpload, when}`; sends nothing |
+| `POST /api/project/publish` the same plus `{sha256, requestId, confirm: true}` | 202 and the publication; the upload goes on in the background. The same `requestId` again → 200 and the same publication; with anything else changed, cover included, 409 `request_reused` |
+| `POST /api/project/publish/refresh {path}` | asks the provider about what is in progress; the same answer as the `GET` |
+| `POST /api/project/publish/cancel {path, id}` | cancels what is still scheduled (409 `not_supported` when the provider cannot) |
+| `POST /api/project/publish/retry {path, id, account, when?}` | sends again that failed network only: in place, or as a new publication (`retryOf`) when the provider cannot or the date is another. Without `when` it keeps the original date; if that has passed, 409 `choose_date`: send null (now) or a new date |
+
+- `when`: ISO date with offset, or null = now. The provider does the scheduling, so this computer may be off by then.
+- `cover`: `{kind: "image", artifact, sha256}` (the approved final of that artifact), `{kind: "frame", at}` (seconds) or null.
+- Without `settings` nothing is assumed (409 `no_connection`); a page that names another connection than the project's gets the
+  same. A successful request remembers its accounts.
+
+**Only the approved file.** The video (and an image cover) is the file the current manifest pointer names in `final/<piece>/`, not
+reopened (409 `final_reopened`), a plain file with no symlink on its path (403), whose SHA-256 is the pointer's `sha256`; for
+a final without one, that of the version it came from (409 `final_changed`; 409 `final_unverifiable` when that version is
+gone or is the final file itself). Whether it was reopened must be known: 409 `final_unverifiable` too when the review of the
+approved version is missing or unreadable, or its mark is damaged; a review left behind in another folder of the piece, and
+the events of the review, count. Other screens keep reading a missing mark as "not reopened". The request carries the `sha256` the person confirmed, so a version approved meanwhile is refused. The bytes are
+hashed again while they are uploaded, and a changed file never arrives complete.
+
+**Records.** `.frameback/publish.json` = `{connection, connectionId, profile, accounts}`. `.frameback/publications/<id>.json` = one
+`Publication`: piece, video (file, `from`, `sha256`), cover, date, connection, provider, the provider's `ref`, the idempotency key
+and, per network, account, text, options, state, link and error. Never a key. Written by Frameback only, under the project
+lock. A record that cannot be read stops new publications (409 `unreadable_record`): it could be the same video.
+
+| State | Means |
+|---|---|
+| `sending` | being uploaded now by the server that answers (on disk, and for another server, it is `checking`) |
+| `checking` | the intent was saved and the result is not known: it may be published |
+| `scheduled`, `publishing`, `published`, `cancelled` | as the provider says |
+| `failed` | certain, with `error.code`: `rejected`, `reconnect`, `not_sent`, `file_changed` |
+
+**Never twice by mistake.**
+- The record, with its idempotency key, is on disk before the provider is called, and `publish` is called once per record.
+- A lost answer, a timeout or a dead process leaves `checking`. Frameback asks the provider by `ref` or by key and never sends
+  on its own. "It is not here" is believed the second time, at least 60 s after the first; then it is `failed` / `not_sent`
+  and the person may retry. A provider that cannot be asked by key leaves it in `checking`, with `unverifiable: true`.
+- The record names the server process that sends it (a random id; a PID repeats between containers). Another server cannot know
+  whether that one died, so it does not conclude `not_sent` nor offer a retry until the upload deadline has passed.
+- `failed` is written only when the provider says so or the adapter is certain. A file that changed during the upload stays in
+  `checking` unless the adapter is certain it stopped in time. A refused retry says nothing about the other networks, and
+  after a retry or a cancel a "failed" or "cancelled" about something in doubt is confirmed like "it is not here".
+- `validate` warns (`other_version_in_progress`) when another version of the piece is scheduled, on its way or in doubt on
+  the same account, and (`earlier_version`) when one is already published there.
+- The same bytes are refused for an account where they are, or may be, published or scheduled (409 `already_published`).
+- One network failing does not touch the others. A retry asks for the status first.
+
+**Status by polling.** No webhooks and no timers: ask `refresh` every `refreshAfter` seconds while a page is open (null = nothing
+in progress). A date far away is asked about every 10 minutes at most.
+
+**Agents.** An agent may prepare the post text (§10.4). It must not publish: there is no MCP tool and no CLI command for it,
+and an agent must not call these routes. See the limits in [SECURITY.md](../SECURITY.md).
+
+**Adapters** live in the package, in a closed list; none is loaded from a project or a folder. An adapter throws `ProviderError`
+only when it is certain that nothing was published; anything else is "unknown". It must stop sending when its `signal` is aborted. Its answers are validated and stripped of the
+key before they are stored or shown.
+
+### 10.12 The owner edits the post text (BL-137)
 
 The owner can correct the text of each platform by hand and save it. **Saving creates the next version**,
 `<base>_post_v(N+1).md`; no existing file changes. It always starts from the **newest version on disk**, whatever version
@@ -1677,13 +1763,13 @@ variants included, and every `review/<base>_post_vNN/` folder. It is written in 
 next delivery, as always.
 
 **Never over a file.** Saves from one base go one at a time, also between two servers (the lock of the base's review), and
-the base is checked again: of two saves from the same version, the second gets `409`. The version is claimed by creating its review folder (exclusive) and the file is linked to its name
-complete, which fails if the name exists. An agent delivering must do the same: **create the file exclusively (`wx`,
+the base is checked again: of two saves from the same version, the second gets `409`. The version is claimed by creating
+its review folder (exclusive) and the file is linked to its name complete, which fails if the name exists. An agent delivering must do the same: **create the file exclusively (`wx`,
 `O_EXCL`, `ln`), never overwrite, and if `_vNN` exists take the next number** after reading what is there.
 
 **Who wrote it.** `<reviewDir>/.owner-edit.json` of the new version = `{"by": "owner", "from": "<stem it started from>",
-"at": <iso>, "sha256": "<of the text>"}`. It counts only while the file is that text. It is created before the text, so whoever sees the file sees the mark, and it moves with the review when it
-is archived. A version without it was written by the agent. The same object is `edited` in the events below, in
+"at": <iso>, "sha256": "<of the text>"}`. It counts only while the file is that text. It is created before
+the text, so whoever sees the file sees the mark, and it moves with the review when it is archived. A version without it was written by the agent. The same object is `edited` in the events below, in
 `ReviewBundle.asset`, and in the package's `post` element; `ReviewBundle.versions[].edited` is `true`.
 
 **What the agent sees** (existing events, one added field):

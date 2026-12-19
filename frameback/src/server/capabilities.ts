@@ -68,6 +68,11 @@ const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
   // publishing package of a piece (EP-004 P5): status per element and the zip of its finals
   [["GET"], /^\/api\/project\/package\/?$/, "publish.package"],
   [["GET"], /^\/media\/project\/package\/?$/, "publish.package"],
+  // publish to social networks (EP-008, BL-132): connections, accounts, records and every action; never a reviewer
+  [["GET"], /^\/api\/publish(\/accounts)?\/?$/, "publish.social"],
+  [["GET", "POST"], /^\/api\/project\/publish\/?$/, "publish.social"],
+  [["PUT"], /^\/api\/project\/publish\/settings\/?$/, "publish.social"],
+  [["POST"], /^\/api\/project\/publish\/(validate|refresh|cancel|retry)\/?$/, "publish.social"],
   // adopt the template (N10/N11): plan for owner and local, apply/undo local only
   [["POST"], /^\/api\/project\/adopt\/plan\/?$/, "adopt.plan"],
   [["POST"], /^\/api\/project\/adopt\/apply\/?$/, "adopt.apply"],

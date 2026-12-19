@@ -1,5 +1,5 @@
 /**
- * Editor of the post text (BL-137, EP-004; PROTOCOL §10.11): one plain text field per platform block. Save creates the
+ * Editor of the post text (BL-137, EP-004; PROTOCOL §10.12): one plain text field per platform block. Save creates the
  * next version; the file that was open never changes. What is typed is kept on this device until it is saved. If a
  * version arrives meanwhile nothing is saved or replaced until the owner says what to do with their text.
  *

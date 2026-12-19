@@ -1,5 +1,5 @@
 /**
- * BL-137 (PROTOCOL §10.11): the owner edits the post text and saves the next version. What is on disk after every save,
+ * BL-137 (PROTOCOL §10.12): the owner edits the post text and saves the next version. What is on disk after every save,
  * what the agent is told, and the attacks: races, symlinks, size, control characters, CSRF, reviewer. Temp projects only.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

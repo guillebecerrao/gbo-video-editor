@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Guillermo"
 padre: EP-004
-estado: en-curso
+estado: en-revision
 creado: 2026-12-19
 actualizado: 2026-12-19
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -17,13 +17,14 @@ depende_de: []
 asignacion: {carril: null, agente: "general-purpose", worktree: "../frameback-bl137", rama: "bl-137-editar-textos"}
 lote: null
 trazabilidad: {objetivo: null, origen: "pedido de Guillermo, 2026-12-19", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
-retrabajos: 0
+retrabajos: 1
 prs: []
 release: null
 resultado: {senal: "los textos finales llevan ediciones del dueño, sin una ronda con el agente por cada ajuste", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: aprobado, fecha: 2026-12-19T18:29}
   - {estado: en-curso, fecha: 2026-12-19T18:29}
+  - {estado: en-revision, fecha: 2026-12-19T18:49}
 ---
 
 ## Problema / intención
@@ -57,3 +58,7 @@ Formato enriquecido, edición entre varias personas a la vez. El ajuste de últi
 ## Registro
 
 - 2026-12-19 — creado (pedido de Guillermo, 2026-12-19).
+- 2026-12-19 — construido (cd33a5d). En verificación independiente. Al integrar, su sección §10.11 del PROTOCOL pasa a §10.12, porque la 10.11 ya es de publicar en redes.
+- 2026-12-19 — orquestador: si el agente trabaja una ronda de ese texto, guardar la termina y el editor lo avisa antes (manda la edición del dueño). Se informa a Guillermo por si prefiere bloquearlo.
+- 2026-12-19 — retrabajo 1: verificación: integrar con dos arreglos. Dos guardados simultáneos pueden salir ambos bien y la vigente omite uno; y una escritura cortada en un disco sin enlaces duros deja una versión truncada
+- 2026-12-19 — aceptado sin arreglar (baja): si el proceso muere justo tras guardar, el agente puede no recibir el evento de que la versión anterior terminó; el texto queda completo.

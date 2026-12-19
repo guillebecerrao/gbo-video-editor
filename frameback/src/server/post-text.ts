@@ -1,5 +1,5 @@
 /**
- * Editing the post text by hand (BL-137, EP-004; PROTOCOL §10.11). The only asset Frameback ever writes, and only when
+ * Editing the post text by hand (BL-137, EP-004; PROTOCOL §10.12). The only asset Frameback ever writes, and only when
  * the owner presses Save: the next `_post_vNN.md`, never a change to an existing file.
  *
  *   GET  /api/reviews/:rid/post-text   -> PostTextState: the newest version of the text, whatever version `:rid` is

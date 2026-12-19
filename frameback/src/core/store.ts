@@ -1309,7 +1309,7 @@ function flagMissingVariant(anchor: Comment["anchor"], subject: ReviewSubject | 
 // ------------------------------------------------------- asset reviews (EP-004) --
 
 /**
- * BL-137 (PROTOCOL §10.11): this version of the post text was written by the owner in Frameback, starting from `from`.
+ * BL-137 (PROTOCOL §10.12): this version of the post text was written by the owner in Frameback, starting from `from`.
  * A file of its own in the review dir: the text to publish stays clean and an older Frameback, which rewrites
  * review.json without the keys it does not know, cannot lose it. It also keeps the `sha256` of that text: a mark left by a
  * save that was cut, or whose file somebody replaced, says nothing about the file that is there.
