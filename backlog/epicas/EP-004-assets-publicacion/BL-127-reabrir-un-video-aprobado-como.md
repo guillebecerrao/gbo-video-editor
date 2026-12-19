@@ -41,6 +41,7 @@ historial:
 ## Registro
 
 - 2026-12-19 — creado (Guillermo, 2026-12-19).
+- 2026-12-19 — bl127: construido en la rama feat/bl127-reopen-final. «Reopen for changes» y «Keep as final» en la revisión (escritorio y teléfono). El estado se guarda en `.final-reopened.json` junto a la revisión, no en `review.json` (una CLI anterior lo borraría al reescribirlo) ni en el manifiesto, y solo cuenta mientras el puntero siga siendo esa misma aprobación. Una sola derivación (`src/server/final-state.ts`) alimenta la lista, Publish, la barra y el inicio. Los comentarios hechos mientras tanto se conservan. Eventos nuevos: `review.final_reopened` y `review.final_kept` (PROTOCOL §9.9.1).
 
 ## Contexto
 Guillermo aprobó un video como final, lo volvió a ver y quiere mejorarlo. Hoy no hay una forma explícita de reabrirlo. Aprobar una versión posterior ya reemplaza la final y guarda la anterior en `.previous/` (PROTOCOL §9.9).

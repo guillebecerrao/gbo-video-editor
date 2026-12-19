@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ReviewBundle, ReviewPresence } from "@core/api";
 import type { Comment, Review } from "@core/schema";
 import { filterCounts } from "../lib/comments";
@@ -9,6 +9,8 @@ import { navigate, onLinkClick } from "../lib/routes";
 import { useFrame } from "./AppShell";
 import { AgentPresence } from "./AgentPresence";
 import { ApproveFinalDialog, TEMPLATE_REQUIRED } from "./ApproveFinalDialog";
+import { ReopenFinalDialog, type ReopenAction } from "./ReopenFinalDialog";
+import { REOPENED, canKeep, stillFinal } from "../lib/finalState";
 
 const CHOOSE_FIRST = "Choose a variant first (star one)";
 import { BackToIcon, ChevronIcon, HelpIcon, MoreIcon, SendIcon } from "./icons";
@@ -49,11 +51,52 @@ export function processState(state: Review["state"], approvedAsFinal: boolean, c
   return { enabled: false, title: "This review was already sent" };
 }
 
-/** Is the version on screen already registered as an approved final of its piece? (false outside the project frame) */
+/** Is the version on screen already registered as an approved final of its piece? (false outside the project frame, and while it is reopened, BL-127) */
 export function useApprovedAsFinal(bundle: ReviewBundle): boolean {
   const frame = useFrame();
   const { file } = approvalFileOf(frame?.reviewFile ?? null, bundle);
-  return !!file && !!frame?.approvedFiles?.includes(file);
+  return !!file && !!frame?.approvedFiles?.includes(file) && !(frame.finalState?.reopened && frame.finalState.source === file);
+}
+
+/**
+ * BL-127: "Reopen for changes" / "Keep as final" for the version on screen. `action`: what is offered now (null: it is
+ * not the final, or a newer version exists and one of them has to be approved). `standing`: "v03 is still the final",
+ * on every version of a piece whose final is reopened.
+ */
+export function useReopenFinal(bundle: ReviewBundle, comments: Comment[]) {
+  const frame = useFrame();
+  const [open, setOpen] = useState<ReopenAction | null>(null);
+  const isVideo = !bundle.asset;
+  const state = isVideo ? frame?.finalState ?? null : null;
+  const file = frame?.reviewFile ?? null;
+  const isSource = !!state && !!file && state.source === file;
+  const action: ReopenAction | null = !isSource || frame?.project?.template !== "v1" ? null : !state.reopened ? "reopen" : canKeep(state) ? "keep" : null;
+  const openComments = comments.filter((c) => c.human.status === "open" || c.human.status === "reopened").length;
+  const dialog = open && frame?.project && file ? (
+    <ReopenFinalDialog action={open} projectPath={frame.project.path} file={file} version={state?.version ?? null} openComments={openComments} onClose={() => setOpen(null)} onChanged={() => frame.refresh?.()} />
+  ) : null;
+  return {
+    action,
+    label: action === "reopen" ? "Reopen for changes" : "Keep as final",
+    /** this version is the final, reopened */
+    reopened: isSource && !!state.reopened,
+    standing: state?.reopened ? stillFinal(state.version) : null,
+    ask: () => setOpen(action),
+    dialog,
+  };
+}
+
+/** BL-127: under the top bar, on the desktop and on the phone, while this version is the reopened final. */
+export function ReopenedBanner({ bundle, comments }: { bundle: ReviewBundle; comments: Comment[] }) {
+  const r = useReopenFinal(bundle, comments);
+  if (!r.reopened) return null;
+  return (
+    <div className="banner info reopened-banner" role="status">
+      <span><strong>{REOPENED} for changes.</strong> {r.standing} until you approve another version.</span>
+      {r.action === "keep" && <button className="btn small" onClick={r.ask}>{r.label}</button>}
+      {r.dialog}
+    </div>
+  );
 }
 
 export function TopBar({ bundle, review, comments, live, onProcess, onHelp, compact, presence = null }: TopBarProps) {
@@ -61,7 +104,8 @@ export function TopBar({ bundle, review, comments, live, onProcess, onHelp, comp
   const approvedAsFinal = useApprovedAsFinal(bundle);
   const proc = processState(review.state, approvedAsFinal, !!pendingCover(comments), hasSomethingToProcess(comments));
   const inFrame = !!useFrame()?.project;
-  if (compact) return <CompactTopBar bundle={bundle} review={review} counts={counts} live={live} onHelp={onHelp} presence={presence} />;
+  const reopen = useReopenFinal(bundle, comments);
+  if (compact) return <CompactTopBar bundle={bundle} review={review} comments={comments} counts={counts} live={live} onHelp={onHelp} presence={presence} />;
   return (
     <header className={`topbar${inFrame ? " in-frame" : ""}`}>
       <div className="brand" aria-label="Frameback">
@@ -71,7 +115,7 @@ export function TopBar({ bundle, review, comments, live, onProcess, onHelp, comp
       <BackToList />
       <Crumb />
       <VersionSwitcher bundle={bundle} />
-      <ReviewStateChip state={review.state} final={approvedAsFinal} />
+      <ReviewStateChip state={review.state} final={approvedAsFinal} standing={reopen.standing} />
       {review.round > 1 && <span className="round" title="Feedback rounds on this version: it went up because the review was reopened">Round {review.round}</span>}
       <div className="counts" aria-label="Comment counts">
         <span title="All comments"><b>{counts.all}</b> {counts.all === 1 ? "comment" : "comments"}</span>
@@ -86,7 +130,11 @@ export function TopBar({ bundle, review, comments, live, onProcess, onHelp, comp
         <i /> {live ? "Live" : "Offline"}
       </span>
       <button className="icon-btn" onClick={onHelp} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><HelpIcon /></button>
-      <ApproveFinalButton bundle={bundle} />
+      {/* the reopened final offers its undo (in the banner) instead of approving the same file again */}
+      <ApproveFinalButton bundle={bundle} instead={reopen.action === null ? undefined : (reopen.action === "reopen" || review.state !== "reviewing") && (
+        <button className="btn big reopen-final" onClick={reopen.ask} title={reopen.action === "reopen" ? "Comment again and have the agent prepare the next version; this one stays the final meanwhile" : "Undo the reopening"}>{reopen.label}</button>
+      )} />
+      {reopen.dialog}
       <button className="btn primary big" onClick={onProcess} disabled={!proc.enabled} title={proc.title}>
         <SendIcon /> Process review
       </button>
@@ -95,9 +143,15 @@ export function TopBar({ bundle, review, comments, live, onProcess, onHelp, comp
 }
 
 /** BL-123: the version that is the piece's approved final reads "Final ✓", never its review state ("Reviewing"). */
-function ReviewStateChip({ state, final }: { state: Review["state"]; final: boolean }) {
+function ReviewStateChip({ state, final, standing }: { state: Review["state"]; final: boolean; standing: string | null }) {
   if (final) return <span className="state state-final" title={APPROVED_AS_FINAL}>Final ✓</span>;
-  return <span className={`state state-${state}`}>{STATE_LABEL[state]}</span>;
+  // BL-127: "Reopened" on every version of the piece, with the final that still stands; the review state when it says more
+  return (
+    <>
+      {!(standing && state === "reviewing") && <span className={`state state-${state}`}>{STATE_LABEL[state]}</span>}
+      {standing && <span className="state state-reopened" title={standing}>{REOPENED} · {standing}</span>}
+    </>
+  );
 }
 
 /**
@@ -214,17 +268,19 @@ function useApproveFinal(bundle: ReviewBundle) {
 }
 
 /** Also the cover-variants view's own control (BL-105 r2), outside any top bar. */
-export function ApproveFinalButton({ bundle }: { bundle: ReviewBundle }) {
+export function ApproveFinalButton({ bundle, instead }: { bundle: ReviewBundle; /** BL-127: what to offer in its place (the final can be reopened) */ instead?: ReactNode }) {
   const a = useApproveFinal(bundle);
   const approved = useApprovedAsFinal(bundle);
   if (!a.available) return null;
   // BL-107: the version that already is the final is not offered again
-  if (approved) return <span className="approved-final-note" role="status">{APPROVED_AS_FINAL}</span>;
+  // (the dialog stays mounted: it shows the result after the approval is registered)
   return (
     <>
-      <button className="btn ok big approve-final" onClick={a.open} disabled={!a.enabled} title={a.enabled ? "Copy this version to the project's final folder" : a.hint}>
-        Approve as final
-      </button>
+      {instead !== undefined ? instead : approved ? <span className="approved-final-note" role="status">{APPROVED_AS_FINAL}</span> : (
+        <button className="btn ok big approve-final" onClick={a.open} disabled={!a.enabled} title={a.enabled ? "Copy this version to the project's final folder" : a.hint}>
+          Approve as final
+        </button>
+      )}
       {a.dialog}
     </>
   );
@@ -232,9 +288,10 @@ export function ApproveFinalButton({ bundle }: { bundle: ReviewBundle }) {
 
 // ------------------------------------------------------------------ phone layout ----
 
-function CompactTopBar({ bundle, review, counts, live, onHelp, presence }: {
+function CompactTopBar({ bundle, review, comments, counts, live, onHelp, presence }: {
   bundle: ReviewBundle;
   review: Review;
+  comments: Comment[];
   counts: ReturnType<typeof filterCounts>;
   live: boolean;
   onHelp: () => void;
@@ -246,6 +303,7 @@ function CompactTopBar({ bundle, review, counts, live, onHelp, presence }: {
   const frame = useFrame();
   const approve = useApproveFinal(bundle);
   const approvedAsFinal = useApprovedAsFinal(bundle);
+  const reopen = useReopenFinal(bundle, comments);
 
   useEffect(() => {
     if (!open) return;
@@ -276,7 +334,7 @@ function CompactTopBar({ bundle, review, counts, live, onHelp, presence }: {
         {open && (
           <div className="menu overflow-menu" role="menu" aria-label="More">
             <div className="overflow-status">
-              <ReviewStateChip state={review.state} final={approvedAsFinal} />
+              <ReviewStateChip state={review.state} final={approvedAsFinal} standing={reopen.standing} />
               {review.round > 1 && <span className="round">Round {review.round}</span>}
             </div>
             {presence && <div className="overflow-presence"><AgentPresence presence={presence} inline /></div>}
@@ -292,7 +350,10 @@ function CompactTopBar({ bundle, review, counts, live, onHelp, presence }: {
                 <it.icon /> {it.label}
               </a>
             ))}
-            {approve.available && !approvedAsFinal && (
+            {reopen.action && (
+              <button className="menu-item" role="menuitem" onClick={() => { setOpen(false); reopen.ask(); }}>↺ {reopen.label}</button>
+            )}
+            {approve.available && !approvedAsFinal && !reopen.action && (
               <button className="menu-item" role="menuitem" disabled={!approve.enabled} onClick={() => { setOpen(false); approve.open(); }} title={approve.enabled ? undefined : approve.hint}>
                 ✓ {approve.enabled ? "Approve as final" : `Approve as final · ${approve.hint}`}
               </button>
@@ -306,6 +367,7 @@ function CompactTopBar({ bundle, review, counts, live, onHelp, presence }: {
         )}
       </div>
       {approve.dialog}
+      {reopen.dialog}
     </header>
   );
 }

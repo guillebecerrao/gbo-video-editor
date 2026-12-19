@@ -1255,6 +1255,7 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .review-group-note { font-size: 12px; }
 .review-group.is-done .review-row:not(.is-folded) { border-color: rgba(76, 195, 138, 0.55); }
 .review-chip--final { color: var(--ok); border-color: var(--ok); background: rgba(76, 195, 138, 0.12); }
+.review-chip--reopened { color: var(--warn); border-color: var(--warn); background: rgba(242, 184, 75, 0.1); }
 .review-chip--needs { color: #1a1205; background: var(--warn); border-color: var(--warn); }
 .review-chip--unseen { color: var(--accent-2); border-color: var(--accent); }
 .review-chip--waiting { color: var(--warn); border-color: var(--warn); }
@@ -1291,6 +1292,7 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .topbar .counts { flex: 0 1 auto; min-width: 0; overflow: hidden; }
 .topbar .counts span { white-space: nowrap; }
 .state-final { color: var(--ok); border-color: rgba(76, 195, 138, 0.5); background: rgba(76, 195, 138, 0.1); }
+.state-reopened { color: var(--warn); border-color: rgba(242, 184, 75, 0.5); background: rgba(242, 184, 75, 0.1); }
 @media (max-width: 520px) {
   .review-row { flex-direction: column; align-items: stretch; gap: 6px; }
   .review-row-tags { max-width: none; justify-content: flex-start; }

@@ -37,6 +37,10 @@ export const EVENT_TYPES = [
   "review.link_repaired",
   /** BL-107: the owner approved this version as the piece's final (PROTOCOL §9.9) */
   "review.final_approved",
+  /** BL-127: the owner reopened the version that is the final, to improve it; final/ is untouched (PROTOCOL §9.9.1) */
+  "review.final_reopened",
+  /** BL-127: the reopening ended without a new version: that final stays (PROTOCOL §9.9.1) */
+  "review.final_kept",
   /** EP-004 (BL-057): the reviewer chose (or cleared) the variant of an image-set review (PROTOCOL §10.5) */
   "choice.set",
   /** BL-119: the owner loaded sidecars that appeared or changed after the review was created (PROTOCOL §8.10) */

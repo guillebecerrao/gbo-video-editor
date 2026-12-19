@@ -1,5 +1,6 @@
 /** Inicio (EP-006 §6, BL-047): pure helpers for the project list — search, chips, relative time. */
 import type { ProjectSummary } from "@core/api";
+import { REOPENED } from "./finalState";
 
 /** Case- and accent-insensitive form (NFD, marks removed), the same one the server uses for `?q=`. */
 export const normalizeText = (s: string): string => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -28,7 +29,9 @@ export function projectChips(p: ProjectSummary): HomeChip[] {
   else if (p.template === "none") out.push({ key: "legacy", text: "No template", tone: "legacy" });
   if (p.currentVersion != null) out.push({ key: "version", text: `v${String(p.currentVersion).padStart(2, "0")} in review`, tone: "review" });
   if ((p.openComments ?? 0) > 0) out.push({ key: "open", text: `${p.openComments} open`, tone: "open" });
-  if (p.hasFinal) out.push({ key: "final", text: "Final ✓", tone: "final" });
+  // BL-127: a reopened final is not done, as in the project's Review list
+  if (p.reopenedFinals) out.push({ key: "reopened", text: REOPENED, tone: "open" });
+  else if (p.hasFinal) out.push({ key: "final", text: "Final ✓", tone: "final" });
   return out;
 }
 

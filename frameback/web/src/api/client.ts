@@ -1,6 +1,6 @@
 /** Thin typed wrapper over the HTTP contract in src/core/api.ts. */
 import type {
-  FilesListResponse, FilesSort, ApproveFinalPreview, ApproveFinalRequest, ApproveFinalResponse,
+  FilesListResponse, FilesSort, ApproveFinalPreview, ApproveFinalRequest, ApproveFinalResponse, FinalReopenRequest, FinalReopenResponse,
   AdoptApplyRequest, AdoptApplyResponse, AdoptPlan, AdoptUndoRequest, ContextNoteRequest, ContextNoteResponse,
   AgentRequestView, AgentRequestsResponse, CreateAgentRequest,
   CreateFolderRequest, CreateFolderResponse, CreateProjectRequest, CreateProjectResponse, FoldersResponse, WhoAmI,
@@ -78,6 +78,9 @@ export const api = {
   /** EP-006 N9: preview (writes nothing) and approval of a versioned file as final (owner / local only). */
   approveFinalPreview: (body: Omit<ApproveFinalRequest, "dryRun" | "acknowledgeOpen">) =>
     request<ApproveFinalPreview>("POST", "/api/project/final", { ...body, dryRun: true }),
+  /** BL-127: reopen the final video for changes, or undo it; `final/` is never touched (owner / local only) */
+  reopenFinal: (body: FinalReopenRequest) => request<FinalReopenResponse>("POST", "/api/project/final/reopen", body),
+  keepFinal: (body: FinalReopenRequest) => request<FinalReopenResponse>("POST", "/api/project/final/keep", body),
   approveFinal: (body: Omit<ApproveFinalRequest, "dryRun">) => request<ApproveFinalResponse>("POST", "/api/project/final", body),
   /** EP-004 P5 (BL-061): the publishing package of one piece (with its post blocks) or of every piece (owner / local only). */
   /** BL-105: the video should carry this cover (`basedOn` = full stem; null = no cover). Owner / local; never renders. */

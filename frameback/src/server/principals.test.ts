@@ -78,6 +78,8 @@ const PROJECT_ROUTES: [string, string][] = [
   ["PUT", "/api/uploads/u1"],
   ["DELETE", "/api/uploads/u1"],
   ["POST", "/api/project/final"],
+  ["POST", "/api/project/final/reopen"],
+  ["POST", "/api/project/final/keep"],
   ["POST", "/api/project/adopt/plan"],
 ];
 

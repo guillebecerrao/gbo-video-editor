@@ -25,11 +25,13 @@ import {
   canApprove,
   chipTarget,
   finalCount,
+  isReopened,
   packageZipUrl,
   statusGlyph,
   statusLong,
   statusText,
 } from "../lib/publishPackage";
+import { REOPENED, stillFinal } from "../lib/finalState";
 import { ApproveFinalDialog, TEMPLATE_REQUIRED_HINT } from "./ApproveFinalDialog";
 import { SaveToPhone } from "./FilesView";
 import { copyText } from "./PostReview";
@@ -136,9 +138,9 @@ export function PackageStrip({ projectPath, pkg, layout }: { projectPath: string
       <ul className="pp-strip" aria-label={`Package of ${pkg.label ?? pkg.piece}`}>
         {pkg.elements.map((e) => (
           <li key={e.key}>
-            <button type="button" className={`pp-chip pp-chip--${e.status}`} onClick={() => open(e)} disabled={busy === e.key} title={statusLong(e)} aria-label={`${statusLong(e)}. Open`}>
+            <button type="button" className={`pp-chip pp-chip--${isReopened(e) ? "reopened" : e.status}`} onClick={() => open(e)} disabled={busy === e.key} title={statusLong(e)} aria-label={`${statusLong(e)}. Open`}>
               <span className="pp-chip-label">{ELEMENT_LABELS[e.key]}</span>
-              <span className="pp-chip-glyph" aria-hidden>{statusGlyph(e.status)}</span>
+              <span className="pp-chip-glyph" aria-hidden>{statusGlyph(e.status, isReopened(e))}</span>
               <span className="pp-chip-state" aria-hidden>{statusText(e)}</span>
             </button>
           </li>
@@ -307,13 +309,15 @@ function ElementCard({ projectPath, pkg, layout, el, env, template, asks, onAppr
     }
   };
   const approvable = canApprove(el, template);
+  const reopened = isReopened(el); // BL-127
   return (
     <section className={`pp-card pp-card--${el.status} pp-card-${el.key}`} aria-label={ELEMENT_LABELS[el.key]}>
       <header className="pp-card-head">
         <h3>{ELEMENT_LABELS[el.key]}</h3>
-        <span className={`pp-badge pp-badge--${el.status}`}>
-          <span aria-hidden>{statusGlyph(el.status)}</span> {el.status === "final" ? "Final" : el.status === "chosen" ? "Chosen" : el.status === "in-review" ? "In review" : "Not produced"}
+        <span className={`pp-badge pp-badge--${reopened ? "reopened" : el.status}`}>
+          <span aria-hidden>{statusGlyph(el.status, reopened)}</span> {reopened ? REOPENED : el.status === "final" ? "Final" : el.status === "chosen" ? "Chosen" : el.status === "in-review" ? "In review" : "Not produced"}
         </span>
+        {reopened && <span className="pp-state muted">{stillFinal(el.finalState!.version)}</span>}
         {el.status !== "final" && el.status !== "missing" && <span className="pp-state muted">{statusText(el)}</span>}
       </header>
       {el.file ? (

@@ -13,7 +13,7 @@ import { MobileTimeline } from "./components/MobileTimeline";
 import { Player } from "./components/Player";
 import { Sheet, type SheetTab } from "./components/Sheet";
 import { Timeline } from "./components/Timeline";
-import { TopBar, processState, useApprovedAsFinal } from "./components/TopBar";
+import { ReopenedBanner, TopBar, processState, useApprovedAsFinal } from "./components/TopBar";
 import { CoverBanner } from "./components/CoverBanner";
 import { hasSomethingToProcess, pendingCover } from "./lib/videoCover";
 import { useMediaQuery } from "./hooks/useMediaQuery";
@@ -629,6 +629,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
           </span>
         </div>
       )}
+      {review.state === "reviewing" && <ReopenedBanner bundle={bundle} comments={comments} />}
       <Banner rid={rid} review={review} bundle={bundle} onReopen={reopen} />
       {mobile ? (
         <>
