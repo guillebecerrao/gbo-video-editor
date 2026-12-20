@@ -187,6 +187,14 @@ describe("frameback MCP server", () => {
     expect(out).toMatchObject({ state: "delivered", nextVideo: "../../final_v2.mp4" });
   });
 
+  it("BL-141: gives the review back with a note when there is nothing to change; it cannot without one", async () => {
+    await S.submitReview(dir);
+    await call("frameback_set_review_state", { review: dir, state: "reviewing" });
+    expect((await S.readReview(dir)).state).toBe("submitted");
+    const out = (await call("frameback_set_review_state", { review: dir, state: "reviewing", note: "Nothing to change." })).json();
+    expect(out).toMatchObject({ state: "reviewing", round: 1 });
+  });
+
   it("wait_for_events returns an event written concurrently", async () => {
     const start = await S.lastSeq(dir);
     const waiting = call("frameback_wait_for_events", { review: video, sinceSeq: start, timeoutSec: 10 });

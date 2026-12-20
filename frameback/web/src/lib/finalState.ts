@@ -4,7 +4,7 @@
  */
 import type { ArtifactState, FinalState } from "@core/api";
 import type { Comment } from "@core/schema";
-import { awaitsVerification } from "@core/review-tally";
+import { awaitsVerification, isOnlyAnswered } from "@core/review-tally";
 
 export const REOPENED = "Reopened";
 
@@ -19,9 +19,9 @@ export const finalSourceOf = (a: Pick<ArtifactState, "final" | "finalState">): s
 /** Can "Keep as final" undo it? Not once a newer version was delivered: then one of them is approved. */
 export const canKeep = (s: FinalState | null | undefined): boolean => !!s?.reopened && !s.reopened.newer;
 
-/** Comments still asking for a change (open, not applied, declined or waiting to be verified): on a closed final they go nowhere. */
+/** Comments still asking for a change (open, not applied, answered as a remark, declined or waiting to be verified): on a closed final they go nowhere. */
 export const unsentCount = (comments: readonly Pick<Comment, "human" | "agent" | "thread" | "carriedFrom">[]): number =>
-  comments.filter((c) => (c.human.status === "open" || c.human.status === "reopened") && !awaitsVerification(c) && c.agent.status !== "applied" && c.agent.status !== "declined").length;
+  comments.filter((c) => (c.human.status === "open" || c.human.status === "reopened") && !awaitsVerification(c) && !isOnlyAnswered(c) && c.agent.status !== "applied" && c.agent.status !== "declined").length;
 
 /** Why the disabled Process review does not send them. */
 export const unsentText = (n: number): string =>
@@ -30,3 +30,10 @@ export const unsentText = (n: number): string =>
 /** Sent on the window when the event stream brings a change of the final (another device, another tab). */
 export const FINAL_CHANGED = "frameback:final-changed";
 export const isFinalEvent = (type: string): boolean => type.startsWith("review.final_");
+
+/** BL-141: the one notice of a review that was sent. "Working" only once an agent took it; on a final, first that it is the final. */
+export function sentNotice(state: "submitted" | "processing", final: boolean): { title: string; text: string; action: string } {
+  const taken = state === "processing";
+  if (final) return { title: "This version is the final.", text: taken ? "It stays the final while the agent is working on what you sent." : "You also sent it to the agent, and no agent has started.", action: "Take it back" };
+  return { title: taken ? "The agent is working on it." : "Sent to the agent. It has not started yet.", text: "You can keep watching and answering questions; comments are locked.", action: "Add more feedback" };
+}

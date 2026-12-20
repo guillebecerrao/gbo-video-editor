@@ -39,6 +39,11 @@ export function needsVerification(c: Comment): boolean {
   return c.carriedFrom != null && c.human.status === "open" && (c.agent.status === "applied" || c.agent.appliedIn != null);
 }
 
+/** BL-141: the human may say whether it is done: what was carried over, and what was asked and applied in this same version. */
+export function canVerify(c: Comment, state: ReviewState): boolean {
+  return needsVerification(c) || (state === "reviewing" && c.human.status === "open" && c.agent.status === "applied" && c.openedBy !== "agent" && !isStale(c));
+}
+
 /** Carried over from a previous version but the agent never applied it, so there is nothing to verify yet. */
 export function isCarriedOpen(c: Comment): boolean {
   return c.carriedFrom != null && c.human.status === "open" && !needsVerification(c);

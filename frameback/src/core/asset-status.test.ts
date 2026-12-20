@@ -200,3 +200,20 @@ describe("post text", () => {
     expect(assetStatus(post({ rounds: [pr(1, 0, { comments: [comment()] })], final: final(1, null, 9, "post") }))).toMatchObject({ decision: "final", waiting: { change: true } });
   });
 });
+
+describe("BL-141: an informative comment is not a change in progress", () => {
+  const work = (agent: Partial<Comment["agent"]>, thread: Comment["thread"] = []) =>
+    assetStatus(facts({ rounds: [round(1, 0, { choice: ["b", 5], comments: [comment({ agent, thread })] })] })).working;
+  const said = [{ author: "agent", at: T(30), text: "Noted, thanks", asks: false }] as Comment["thread"];
+  it("read and answered: nothing is pending", () => {
+    expect(work({ status: "acknowledged", reply: "Noted" })).toBeNull();
+    expect(work({ status: "acknowledged" }, said)).toBeNull();
+  });
+  it("taken, planned or in progress: the agent is on it", () => {
+    expect(work({ status: "acknowledged" })).toEqual({ change: true });
+    expect(work({ status: "acknowledged", plan: "Warmer background", reply: "On it" })).toEqual({ change: true });
+    expect(work({ status: "in_progress", reply: "On it" }, said)).toEqual({ change: true });
+    expect(work({ status: "prepared", reply: "Ready" }, said)).toEqual({ change: true });
+    expect(work({ status: "acknowledged" }, [...said, { author: "human", at: T(31), text: "Then do it" }] as Comment["thread"])).toEqual({ change: true });
+  });
+});

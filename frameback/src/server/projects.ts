@@ -34,6 +34,7 @@ import {
   readAttendance,
   tallyComments,
   isAssetNotice,
+  isCoverDone,
   reviewExists,
   type ReviewTally,
   EVENTS_FILE,
@@ -65,7 +66,7 @@ import type { Registry, RegistryEntry } from "./registry.js";
 import { isTrustedLocal } from "./share.js";
 import { assetRequests, summarizeRequests } from "./requests.js";
 import { assetStatusesOf, type StatusReview } from "./asset-status.js";
-import { readPendingState } from "./cover-state.js";
+import { carriedCoverOf, readPendingState } from "./cover-state.js";
 import { readOwnerSeen } from "./owner-seen.js";
 import { readSeenAt, seenSig } from "./seen.js";
 import { readFinalState } from "./final-state.js";
@@ -345,6 +346,16 @@ class ReviewFactsCache {
   }
 }
 
+/** BL-141: a cover change the video already carries is not a comment left to send. */
+async function withoutDoneCover({ tally, status }: ReviewFacts, videoAbs: string): Promise<Pick<ReviewTally, "toProcess" | "needsSince">> {
+  const { toProcess, needsSince } = tally;
+  const asked = toProcess ? status.comments.filter((c) => c.request?.kind === "cover" && c.carriedFrom == null && c.agent.status === "pending" && (c.human.status === "open" || c.human.status === "reopened") && !c.thread.some((m) => m.author === "agent")) : [];
+  if (!asked.length) return { toProcess, needsSince };
+  const carries = (await carriedCoverOf(videoAbs))?.cover ?? null;
+  const left = toProcess - asked.filter((c) => isCoverDone(c, carries)).length;
+  return { toProcess: left, needsSince: left || tally.toAnswer ? needsSince : null };
+}
+
 const LIVE_STATES = new Set<ReviewInfoState>(["reviewing", "submitted", "processing"]);
 
 const iso = (ms: number | null): string | null => (ms == null ? null : new Date(ms).toISOString());
@@ -544,6 +555,7 @@ async function listReviewables(
     const rid = r.missing ? null : registry.byVideo(path.join(projectAbs, ...rel.split("/")))?.rid ?? null;
     const eventsMs = r.reviewDir ? await mtimeOf(path.join(r.reviewDir, EVENTS_FILE)) : null;
     const sortMs = Math.max(r.mtimeMs ?? 0, eventsMs ?? 0);
+    const toSend = info ? await withoutDoneCover(info, path.join(projectAbs, ...rel.split("/"))) : null;
     out.push({
       file: rel,
       name,
@@ -558,7 +570,7 @@ async function listReviewables(
         ? {
             state: info.state,
             round: info.round,
-            counts: { total: info.total, open: info.open, resolved: info.tally.resolved, toVerify: info.tally.toVerify, toAnswer: info.tally.toAnswer, toProcess: info.tally.toProcess, needsSince: info.tally.needsSince },
+            counts: { total: info.total, open: info.open, resolved: info.tally.resolved, toVerify: info.tally.toVerify, toAnswer: info.tally.toAnswer, ...toSend! },
             approvedFinal: info.approvedFinal,
             seenAt: info.seenAt,
             firstHumanAt: info.firstHumanAt,

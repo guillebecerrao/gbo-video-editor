@@ -1337,7 +1337,8 @@ describe("who may publish", () => {
     ["GET", `/api/project/publish?${q}`],
     ["PUT", "/api/project/publish/settings", {}],
     ["POST", "/api/project/publish", {}],
-    ...["validate", "refresh", "cancel", "retry", "close"].map((a): [string, string, unknown] => ["POST", `/api/project/publish/${a}`, {}]),
+    ["GET", `/api/project/publish/posts?${q}`],
+    ...["validate", "refresh", "cancel", "retry", "close", "metrics", "link", "unlink"].map((a): [string, string, unknown] => ["POST", `/api/project/publish/${a}`, {}]),
   ];
 
   it("a reviewer gets 403 everywhere and learns nothing", async () => {
@@ -1633,6 +1634,14 @@ describe("BL-143: collaborators and tagged people", () => {
     const { signature: _s, ...rec } = JSON.parse(await fs.readFile(file(id), "utf8"));
     await fs.writeFile(file(id), JSON.stringify(rec));
     expect((await list()).publications[0]!.targets[0]!.droppedCollaborators).toBeUndefined();
+  });
+
+  it("a name left out twice in the answer is kept once", async () => {
+    const real = fake.status.bind(fake);
+    fake.status = async (c, ref) => { const r = await real(c, ref); r.targets[0]!.droppedCollaborators = [{ username: "left.out", reason: "one" }, { username: "other", reason: "" }, { username: "left.out", reason: "two" }]; return r; };
+    const id = (await publish({ targets: [{ ...IG, collaborators: ["left.out", "other"] }] })).json.id;
+    await settledPublication(id);
+    expect((await refresh()).publications[0].targets[0].droppedCollaborators).toEqual([{ username: "left.out", reason: "one" }, { username: "other", reason: "" }]);
   });
 
   it("a record signed before this existed still acts: it is followed, signed again and cancelled", async () => {

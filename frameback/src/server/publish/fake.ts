@@ -4,7 +4,7 @@
  * and a collaborator whose name starts with `dropped` is left out by the network.
  */
 import { networkLink } from "../../core/index.js";
-import type { ProviderAccounts, ProviderCapabilities, ProviderResult, PublishProblem } from "../../core/index.js";
+import type { PostMetrics, ProviderAccounts, ProviderCapabilities, ProviderResult, PublishProblem, RecentPosts } from "../../core/index.js";
 import type { OutgoingPublication, ProviderContext, PublishProvider } from "./provider.js";
 
 interface FakePost {
@@ -20,6 +20,14 @@ interface FakePost {
 const PLACES = { instagram: "https://www.instagram.com/reel/", tiktok: "https://www.tiktok.com/@brand/video/", youtube: "https://www.youtube.com/shorts/" };
 const COMMENTS = { id: "comments", required: false } as const;
 const AI = { id: "aiContent", required: false } as const;
+
+/** posts that "somebody made straight at the provider" */
+const DIRECT = [
+  { ref: "fake-direct-1", profile: "brand-a", days: 2, text: "Three review rounds became one. Here is how we did it.", targets: [{ account: "a-ig", network: "instagram" }, { account: "a-tt", network: "tiktok" }] },
+  { ref: "fake-direct-2", profile: "brand-a", days: 9, text: "A tip for your next cut", targets: [{ account: "a-yt", network: "youtube" }] },
+  { ref: "fake-direct-3", profile: "brand-b", days: 1, text: "Another brand", targets: [{ account: "b-ig", network: "instagram" }] },
+] as const;
+const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
 
 export class FakeProvider implements PublishProvider {
   readonly id: string = "fake";
@@ -94,6 +102,24 @@ export class FakeProvider implements PublishProvider {
     const post = this.post(ref);
     for (const t of post.targets) if (t.account === account && t.state === "failed") Object.assign(t, { state: "publishing", error: null });
     return this.answer(post);
+  }
+
+  async metrics(_ctx: ProviderContext, refs: string[]): Promise<PostMetrics> {
+    const known = [...this.posts.map((p) => ({ ref: p.ref, targets: p.targets.filter((t) => t.state === "published") })), ...DIRECT];
+    return {
+      posts: known.filter((p) => refs.includes(p.ref)).flatMap((p) => p.targets.map((t) => {
+        // the same numbers for the same post, and of YouTube only what it gives
+        const n = [...`${p.ref}${t.account}`].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) % 9973, 7);
+        const all = t.network !== "youtube";
+        return { ref: p.ref, account: t.account, network: t.network!, status: "ready" as const, at: new Date(Date.now() - 40 * 60_000).toISOString(), publishedAt: daysAgo("days" in p ? p.days : 1), numbers: { views: n * 3 + 120, likes: n % 400, comments: n % 23, shares: all ? n % 41 : null, saves: all ? n % 67 : null, averageWatch: all ? 4 + (n % 90) / 10 : null } };
+      })),
+    };
+  }
+
+  async recentPosts(_ctx: ProviderContext, profile: string | null): Promise<RecentPosts> {
+    return {
+      posts: DIRECT.filter((p) => !profile || p.profile === profile).map((p) => ({ ref: p.ref, publishedAt: daysAgo(p.days), text: p.text, targets: p.targets.map((t) => ({ ...t, url: `${PLACES[t.network]}${p.ref}/` })) })),
+    };
   }
 
   private post(ref: string): FakePost {

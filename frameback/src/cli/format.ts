@@ -98,7 +98,7 @@ export function formatEventText(ev: Event, reviewDir: string): string {
       detail = `kept as final (${d.file}); ${d.openComments ?? 0} open comment(s) are not to be worked on`;
       break;
     case "review.state":
-      detail = [`state=${d.state}`, d.nextVideo ? `next=${d.nextVideo}` : "", d.reopened ? `reopened round=${d.round}` : ""].filter(Boolean).join(" ") + editedBy(d);
+      detail = [`state=${d.state}`, d.nextVideo ? `next=${d.nextVideo}` : "", d.reopened ? `reopened round=${d.round}` : "", d.returned ? "returned by the agent: nothing to change" : ""].filter(Boolean).join(" ") + editedBy(d);
       break;
   }
   return terminalSafe([...head, detail].filter(Boolean).join(" ")); // BL-063: reviewer text never drives the terminal

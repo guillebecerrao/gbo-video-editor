@@ -1,9 +1,13 @@
 /** BL-105: the cover a video carries / should carry (PROTOCOL §10.10). Pure helpers; Frameback never renders. */
+import { isCoverDone } from "@core/review-tally";
 import type { Comment } from "@core/schema";
 
-/** The open cover change on a video review's comments: what makes "Process review" available on an approved version. */
-export function pendingCover(comments: readonly Pick<Comment, "id" | "request" | "human">[]): { id: string; basedOn: string | null } | null {
-  const c = comments.find((x) => x.request?.kind === "cover" && (x.human.status === "open" || x.human.status === "reopened"));
+/**
+ * The open cover change on a video review's comments: what makes "Process review" available on an approved version. Not one
+ * that the agent applied or that the video (`carries`, from its sidecar) already has (BL-141).
+ */
+export function pendingCover(comments: readonly Pick<Comment, "id" | "request" | "human" | "agent">[], carries?: string | null): { id: string; basedOn: string | null } | null {
+  const c = comments.find((x) => x.request?.kind === "cover" && !isCoverDone(x, carries) && (x.human.status === "open" || x.human.status === "reopened"));
   return c && c.request?.kind === "cover" ? { id: c.id, basedOn: c.request.basedOn } : null;
 }
 
@@ -28,12 +32,6 @@ export function noCoverForRatio(size: { width: number; height: number } | null):
     : "No cover suggested: the size of this video is unknown (is ffprobe installed?).";
 }
 
-/**
- * BL-105 r3: the banner of the video review. A cover change carried from the previous version may already be in this one,
- * so it points at the comment instead of asking for a regeneration (short: it must fit an iPhone).
- */
-export const COVER_IN_COMMENTS = "A cover change is in the comments. If this version already has it, mark that comment Verified.";
-
 /** The sentence of the invitation: never starts anything, it leads to Process review. */
 export function coverInvitation(basedOn: string | null): string {
   return basedOn ? `New cover chosen (${coverLabel(basedOn)}): regenerate the video with it.` : "No cover chosen: regenerate the video without a cover frame.";
@@ -47,6 +45,10 @@ export function coverInvitation(basedOn: string | null): string {
 export function hasSomethingToProcess(comments: readonly Pick<Comment, "human">[]): boolean {
   return comments.some((c) => c.human.status === "open" || c.human.status === "reopened");
 }
+
+/** BL-141: the comments that can be work for the agent: not a cover change already done, nor its own message nobody answered. */
+export const openWork = <C extends Pick<Comment, "id" | "request" | "human" | "agent" | "openedBy" | "thread">>(comments: readonly C[], carries?: string | null): C[] =>
+  comments.filter((c) => !isCoverDone(c, carries) && !(c.openedBy === "agent" && c.thread[c.thread.length - 1]?.author !== "human"));
 
 /** `ia_charla_reel-1-hook_cover-9x16_b_v02` → `Cover change: use cover-9x16 b`; null → `Cover change: no cover`. */
 export function coverChangeLine(basedOn: string | null): string {

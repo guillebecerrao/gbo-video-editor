@@ -3,7 +3,7 @@
  * provider is asked at the pace the server says, only with the page in sight, and never once everything is settled.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ProjectPublishResponse, PublishOverview } from "@core/publish";
+import type { ProjectPublishResponse, PublicationView, PublishOverview } from "@core/publish";
 import { api, ApiError } from "../api/client";
 import { inProgress, problemText, problemsIn, sentence, waitText } from "../lib/publishTo";
 
@@ -45,7 +45,7 @@ export function usePublish(project: string, piece: string): PublishState {
       asked.current = true;
       try {
         const all = await api.publishRefresh(project);
-        if (live) setState((s) => ({ ...s, data: { ...all, publications: all.publications.filter((p) => p.piece === piece) } }));
+        if (live) setState((s) => ({ ...s, data: { ...all, publications: all.publications.filter((p) => p.piece === piece), linked: all.linked.filter((l) => l.piece === piece) } }));
       } catch {
         if (live) plan(AFTER_ERROR_S);
       }
@@ -71,4 +71,22 @@ export function publishErrorText(e: unknown): string {
   if (e.code === "still_sending" && typeof wait === "number") return `Frameback is sending it, or was when it stopped. Try again in ${waitText(wait)}.`;
   const problems = problemsIn(e.body);
   return problems.length ? problems.map(problemText).join(" ") : sentence(e.message);
+}
+
+type OnNetworks = Pick<ProjectPublishResponse, "publications" | "linked">;
+const NOTHING: OnNetworks = { publications: [], linked: [] };
+const known = new Map<string, OnNetworks>();
+
+/**
+ * BL-144: what a project has on social networks, for the Review list: one read of the records on disk each time `when` changes.
+ * The provider is never asked and nothing is written. Empty without access. The last answer is kept, so the list opens with it.
+ */
+export function usePublications(project: string, when: unknown): OnNetworks {
+  const [list, setList] = useState(known.get(project) ?? NOTHING);
+  useEffect(() => {
+    let live = true;
+    api.projectPublish(project).then((d) => { known.set(project, d); if (live) setList(d); }, (e) => { if (live && e instanceof ApiError && e.status === 403) setList(NOTHING); });
+    return () => { live = false; };
+  }, [project, when]);
+  return list;
 }
