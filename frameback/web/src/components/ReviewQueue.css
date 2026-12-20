@@ -67,6 +67,7 @@
 .q-name { display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
 .q-id { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .q-net { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 11px; line-height: 13px; white-space: nowrap; }
+[data-tall] .q-net { white-space: normal; }
 .q-net span { overflow: hidden; text-overflow: ellipsis; }
 .q-net .q-mark { width: 10px; height: 10px; }
 .q-name::after { content: ""; position: absolute; inset: 0; } /* the whole row opens what is next */
@@ -175,7 +176,6 @@ html.fb-composing .piece-bar, .shell:has(.app.sheet-full) .piece-bar { display: 
   .no-assets[data-tall] .q-wait { grid-row: 3; }
   [data-tall] .q-name { grid-column: 2 / 4; } /* the wait goes last, so that the name has the whole width */
   [data-tall] .q-wait { grid-column: 2 / 4; grid-row: 5; justify-self: start; }
-  [data-tall] .q-net { white-space: normal; }
   [data-tall] .q-line2 { display: none; }
   [data-tall] .q-title { -webkit-line-clamp: 2; }
   [data-tall] .q-cell { display: flex; grid-column: 2 / 4; min-height: 0; margin: 0; padding: 0; pointer-events: none; }
