@@ -1703,7 +1703,7 @@ fake one for tests and demos (`FRAMEBACK_FAKE_PROVIDER=1`; it publishes nothing)
 `$FRAMEBACK_HOME/publish.json` (0600). The key is typed without echo or read from stdin. `connect` lists the accounts with it
 (read only) before saving: a key that is refused or cannot be checked is not saved. Also
 `FRAMEBACK_PUBLISH_CONNECTION_<NAME>=<provider>:<key>` (`MY_BRAND` → `my-brand`), which wins over a saved one; two variables that give one name are an error. No route
-creates a connection or answers a key.
+creates a connection or answers a key. A `FRAMEBACK_HOME` inside the projects (in the root or in a project; a hidden folder directly in the root is fine) is refused.
 
 Each connection has a random `id` (`con-` + 24 hex), not derived from the key; records and settings keep it as `connectionId`.
 Connecting again or `--replace` gives a new one, because the new key may belong to another account. What was sent with the
@@ -1723,7 +1723,7 @@ gives new ids. So that folder must be writable and kept.
 | `PUT /api/project/publish/settings {path, connection, profile, accounts, confirmChange?}` | what the project remembers; another connection or profile than the saved one → 409 `confirm_change` unless confirmed |
 | `POST /api/project/publish/validate {path, piece, connection, cover, when, targets: [{account, text, title?, options}]}` | `{ok, problems: [{account, code, message, blocking}], duplicates, video: {file, from, sha256, …}, cover, accounts, publicUpload, when}`; sends nothing |
 | `POST /api/project/publish` the same plus `{sha256, requestId, confirm: true, allowDuplicates?}` | 202 and the publication; the upload goes on in the background. The same `requestId` again → 200 and the same publication; with anything else changed, cover included, 409 `request_reused` |
-| `POST /api/project/publish/refresh {path}` | asks the provider about what is in progress; the same answer as the `GET` |
+| `POST /api/project/publish/refresh {path}` | asks the provider about what is in progress, at most four at a time; the same answer as the `GET` |
 | `POST /api/project/publish/cancel {path, id}` | cancels what is still scheduled (409 `not_supported` when the provider cannot; `not_scheduled`; `still_sending` with `retryAfter` seconds while a server is, or may be, sending part of it) |
 | `POST /api/project/publish/retry {path, id, account, when?, allowDuplicates?}` | sends again that failed network only: in place, or as a new publication (`retryOf`) when the provider cannot or the date is another. Without `when` it keeps the original date; if that has passed, 409 `choose_date`: send null (now) or a new date |
 
@@ -1746,7 +1746,15 @@ hashed again while they are uploaded, and a changed file never arrives complete.
 **Records.** `.frameback/publish.json` = `{connection, connectionId, profile, accounts}`. `.frameback/publications/<id>.json` = one
 `Publication`: piece, video (file, `from`, `sha256`), cover, date, connection, provider, the provider's `ref`, the idempotency key
 and, per network, account, text, options, state, link and error. Never a key. Written by Frameback only, under the project
-lock. A record that cannot be read stops new publications (409 `unreadable_record`): it could be the same video.
+lock, with a `signature`: HMAC-SHA256 of `JSON.stringify(["frameback.publication", <real path of the project>, <the record without signature>])` with the secret of
+`$FRAMEBACK_HOME/publish-signature.json` (0600, made with the first record; 409 `signature_unavailable`, and nothing is sent, if it cannot be read or saved).
+
+A record without a valid signature (made on another computer, changed, copied, or the project was moved or renamed) is answered with `foreign: true`, without links, errors,
+`requestId` nor `retryOf`, and with every `can…` false. `cancel`, `retry` and `close` answer 409 `foreign_record`, and `refresh` does not ask about it. Whatever state it says, it
+counts as a duplicate (`foreign: true`, `certain: false`) to be accepted like any other. So a project synchronised between two computers is followed only on the one
+that published; the other reads it.
+
+A record that cannot be read (also when one of its dates is not an ISO date in UTC) stops new publications (409 `unreadable_record`): it could be the same video.
 
 | State | Means |
 |---|---|
@@ -1803,7 +1811,8 @@ and an agent must not call these routes. See the limits in [SECURITY.md](../SECU
 
 **Adapters** live in the package, in a closed list; none is loaded from a project or a folder. An adapter throws `ProviderError`
 only when it is certain that nothing was published; anything else is "unknown". It answers `failed` only with proof, else `checking`, and names the `network` of each result. It must stop sending when its `signal` is aborted. Its answers are validated and stripped of the
-key before they are stored or shown.
+key before they are stored or shown, and a link is kept only if it is https of its network (instagram.com, tiktok.com, youtube.com, youtu.be). `cancel` and `retry`
+receive the idempotency key of the publication: the adapter must check that the post was created with it before touching it.
 
 **Zernio** (`src/server/publish/zernio.ts`, its API v2).
 - Order: upload the video and the cover, Zernio's own check of the post, create it. Until the last step nothing exists there, so an
@@ -1812,6 +1821,7 @@ key before they are stored or shown.
 - The idempotency key goes as `Idempotency-Key` (24 h at Zernio) and as the post's `externalId`, which is how `find` looks for it.
 - `validate` asks what the account can do now: visibilities, comments / duet / stitch and longest video of TikTok, and the daily
   limit of Instagram. Codes: `network_limit`, `visibility_not_allowed`, `option_not_allowed`, `ambiguous_account` (one id in two networks), `file_type`, `cover_type`, `cover_too_large`.
+- `cancel` and `retry` read the post first and do nothing unless its `externalId` is the key of this publication (409 `provider_error`, or the reason in the network).
 - `cancel` deletes the post at Zernio. Refused while a network is on its way, and less than 2 minutes before the date (17 for
   YouTube, which is uploaded up to 15 minutes early and shows as `publishing` until its date).
 - `retry` repeats one failed network once the others have ended. If the post was deleted at Zernio, the way out is to publish again.

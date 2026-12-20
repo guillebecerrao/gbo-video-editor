@@ -8,6 +8,7 @@ import { execFile } from "node:child_process";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import os from "node:os";
+import { childEnv } from "../core/index.js";
 
 /**
  * Cookie names are `<base>_<cookieId>`: cookies ignore ports, so two Frameback servers on the same host (4748 and 4749)
@@ -306,7 +307,7 @@ const TAILSCALE_BINS = [
 function run(bin: string): Promise<string | null> {
   return new Promise((resolve) => {
     try {
-      execFile(bin, ["status", "--json"], { timeout: 1500, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => resolve(err ? null : stdout));
+      execFile(bin, ["status", "--json"], { timeout: 1500, maxBuffer: 4 * 1024 * 1024, env: childEnv() }, (err, stdout) => resolve(err ? null : stdout));
     } catch {
       resolve(null);
     }

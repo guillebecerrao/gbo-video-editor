@@ -143,6 +143,17 @@ export const PublishProblem = z.object({
 });
 export type PublishProblem = z.infer<typeof PublishProblem>;
 
+/** Where the posts of each network live. CONFIRM with a real account; another address is not kept nor shown. */
+const LINK_HOSTS: Record<PublishNetwork, readonly string[]> = { instagram: ["instagram.com"], tiktok: ["tiktok.com"], youtube: ["youtube.com", "youtu.be"] };
+
+/** A link to a post of `network`, or null when it is not https of that network. For every link stored, read or shown. */
+export function networkLink(network: PublishNetwork, link: string | null | undefined): string | null {
+  if (!link || link.length > 2048 || !URL.canParse(link)) return null;
+  const url = new URL(link);
+  if (url.protocol !== "https:" || url.username || url.password || url.port) return null;
+  return LINK_HOSTS[network]?.some((h) => url.hostname === h || url.hostname.endsWith(`.${h}`)) ? url.href : null;
+}
+
 const Sha = z.string().regex(/^[0-9a-f]{64}$/);
 const PATH = z.string().min(1).max(4096);
 export const CONNECTION_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -214,15 +225,21 @@ export type PublishSettings = z.infer<typeof PublishSettings>;
 /** PUT /api/project/publish/settings. Another connection or profile than the saved one needs `confirmChange`. */
 export const PublishSettingsRequest = PublishSettings.omit({ connectionId: true }).extend({ path: PATH, confirmChange: z.boolean().optional() }).strict();
 
+/** As `toISOString` writes it, which is how every date of a record is written; anything else would not be read the same everywhere. */
+const SavedDate = z.string().refine((v) => {
+  const at = new Date(v);
+  return Number.isFinite(at.getTime()) && at.toISOString() === v;
+}, "must be a date");
+
 const MediaRecord = z.object({ file: z.string().max(4096), sha256: Sha, size: z.number() });
 
-/** `.frameback/publications/<id>.json` — one per publication, saved before anything is sent. */
+/** `.frameback/publications/<id>.json` — one per publication, saved before anything is sent. The file also has its `signature`. */
 export const Publication = z.object({
   schemaVersion: z.literal(1),
   id: PublicationId,
   requestId: z.string(),
-  createdAt: z.string(),
-  updatedAt: z.string(),
+  createdAt: SavedDate,
+  updatedAt: SavedDate,
   by: z.enum(["local", "owner"]),
   piece: z.string(),
   connection: ConnectionName,
@@ -231,7 +248,7 @@ export const Publication = z.object({
   /** `from`: the approved version */
   video: MediaRecord.extend({ from: z.string(), approvedAt: z.string() }),
   cover: z.union([MediaRecord.extend({ kind: z.literal("image"), artifact: z.string() }), z.object({ kind: z.literal("frame"), at: z.number() })]).nullable(),
-  when: z.string().nullable(),
+  when: SavedDate.nullable(),
   /** what makes the provider treat a repeated send as the same one */
   idempotencyKey: z.string(),
   /** the provider's id of the publication; null until it answers */
@@ -239,9 +256,9 @@ export const Publication = z.object({
   /** changes on every write */
   rev: z.number().int(),
   /** the server process sending it (a random id per process), since when and until when it may be; null = nobody is */
-  sender: z.object({ id: z.string(), at: z.string(), until: z.string() }).nullable(),
+  sender: z.object({ id: z.string(), at: SavedDate, until: SavedDate }).nullable(),
   /** first time the provider answered that what is being checked is not there (or failed); believed the second time */
-  missingSince: z.string().nullable(),
+  missingSince: SavedDate.nullable(),
   /** this one sends again the failed network of another publication */
   retryOf: z.string().nullable(),
   /** the publications of the same file that the person accepted repeating */
@@ -256,10 +273,10 @@ export const Publication = z.object({
     url: z.string().nullable(),
     error: TargetError.extend({ code: z.enum([...TARGET_ERRORS, "unconfirmed", "closed_by_owner"]) }).nullable(),
     /** since when the provider says it failed without proof; null = it does not */
-    unconfirmedSince: z.string().nullable().default(null),
+    unconfirmedSince: SavedDate.nullable().default(null),
     /** the owner looked at the network and said it had not gone out; kept even if the provider says otherwise later */
-    closedByOwner: z.object({ at: z.string(), by: z.enum(["local", "owner"]) }).nullable().default(null),
-  })).min(1),
+    closedByOwner: z.object({ at: SavedDate, by: z.enum(["local", "owner"]) }).nullable().default(null),
+  }).transform((t) => ({ ...t, url: networkLink(t.network, t.url) }))).min(1),
 });
 export type Publication = z.infer<typeof Publication>;
 export type PublicationTarget = Publication["targets"][number];
@@ -267,6 +284,11 @@ export type PublicationTarget = Publication["targets"][number];
 export interface PublicationView extends Omit<Publication, "targets" | "sender" | "idempotencyKey" | "rev" | "missingSince"> {
   targets: (Omit<PublicationTarget, "state" | "sends"> & { state: TargetState | "sending"; canRetry: boolean; /** in doubt, and nobody can be sending it: the owner may say it did not go out */ canClose: boolean })[];
   canCancel: boolean;
+  /**
+   * Not made by this Frameback for this project (another computer, a project that was moved or copied, or a forged record): it
+   * cannot be checked nor changed here. Without links, errors, `requestId` nor `retryOf`.
+   */
+  foreign: boolean;
   /** the connection is gone, was made again with another key, cannot be read or has no adapter: what is in progress cannot be checked */
   connectionMissing: boolean;
   /** `checking` and the provider cannot be asked: look at the network itself */
@@ -302,8 +324,9 @@ export interface PublishDuplicate {
   state: TargetState;
   when: string | null;
   url: string | null;
-  /** false: it may be another account (another connection, or the same visible name) */
+  /** false: it may be another account (another connection, or the same visible name), or the record is `foreign` */
   certain: boolean;
+  foreign: boolean;
 }
 
 /** In the answer of POST /api/project/final/reopen: what that piece still has scheduled, or may have. Nothing was cancelled. */
@@ -332,4 +355,4 @@ export type PublishErrorCode =
   | "no_final" | "final_reopened" | "final_changed" | "final_unverifiable"
   | "no_connection" | "confirm_change" | "provider_unavailable" | "provider_error" | "reconnect"
   | "problems" | "already_published" | "request_reused" | "unreadable_record"
-  | "choose_date" | "not_supported" | "not_failed" | "not_scheduled" | "not_in_doubt" | "still_sending";
+  | "choose_date" | "not_supported" | "not_failed" | "not_scheduled" | "not_in_doubt" | "still_sending" | "foreign_record" | "signature_unavailable";

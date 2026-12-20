@@ -2,6 +2,7 @@
 import { execFile, spawn } from "node:child_process";
 import { promises as fs, constants as fsc } from "node:fs";
 import path from "node:path";
+import { childEnv } from "./child-env.js";
 import type { VideoInfo } from "./schema.js";
 import type { Waveform } from "./api.js";
 
@@ -82,7 +83,7 @@ export async function probeVideo(videoPath: string): Promise<Partial<Omit<VideoI
     "-of", "json", videoPath,
   ];
   const stdout = await new Promise<string | null>((resolve) => {
-    execFile(ffprobe, args, { timeout: 15_000, maxBuffer: 1 << 20 }, (err, out) => resolve(err ? null : out));
+    execFile(ffprobe, args, { timeout: 15_000, maxBuffer: 1 << 20, env: childEnv() }, (err, out) => resolve(err ? null : out));
   });
   if (!stdout) return null;
   try {
@@ -187,7 +188,7 @@ function decodePeaks(ffmpeg: string, videoPath: string, timeoutMs: number): Prom
     const child = spawn(
       ffmpeg,
       ["-v", "error", "-nostdin", "-i", videoPath, "-vn", "-ac", "1", "-ar", String(WAVEFORM_RATE), "-f", "s16le", "-"],
-      { stdio: ["ignore", "pipe", "ignore"] },
+      { stdio: ["ignore", "pipe", "ignore"], env: childEnv() },
     );
     decodeStatsState.started++;
     decodeStatsState.lastPid = child.pid ?? 0;

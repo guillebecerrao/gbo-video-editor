@@ -12,14 +12,13 @@
 import { createHash, randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { CONNECTION_ID, CONNECTION_NAME } from "../../core/index.js";
+import { CONNECTION_ENV_PREFIX, CONNECTION_ID, CONNECTION_NAME } from "../../core/index.js";
 import { framebackHome } from "../devices.js";
-import { withFileLock, writePrivateJson } from "../home-file.js";
+import { assertPrivateHome, tightenPrivate, withFileLock, writePrivateJson } from "../home-file.js";
 
 export const CONNECTIONS_FILE = "publish.json";
 export const ENV_IDS_FILE = "publish-env.json";
 const MAX_ENV_IDS = 200;
-export const CONNECTION_ENV_PREFIX = "FRAMEBACK_PUBLISH_CONNECTION_";
 export const MAX_CONNECTIONS = 50;
 const PROVIDER_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 /** printable ASCII without spaces: it cannot break out of an HTTP header */
@@ -54,7 +53,11 @@ const isSaved = (c: unknown): c is Saved => {
 export class ConnectionStore {
   readonly file: string;
 
-  constructor(home: string = framebackHome(), private readonly env: NodeJS.ProcessEnv = process.env) {
+  private readonly env: NodeJS.ProcessEnv;
+
+  /** `root`: the projects root, if there is one; connections are not kept inside it */
+  constructor(readonly home: string = framebackHome(), env: NodeJS.ProcessEnv = process.env, readonly root: string | undefined = env.FRAMEBACK_ROOT || undefined) {
+    this.env = { ...env }; // the process may drop its keys later (`openBrowser`)
     this.file = path.join(home, CONNECTIONS_FILE);
   }
 
@@ -67,6 +70,8 @@ export class ConnectionStore {
       if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
       throw new Error(`cannot read the publishing connections (${(e as NodeJS.ErrnoException).code ?? "error"})`);
     }
+    await assertPrivateHome(this.home, this.root);
+    await tightenPrivate(this.file);
     let list: unknown;
     try {
       list = (JSON.parse(text) as { connections?: unknown } | null)?.connections;
@@ -145,6 +150,7 @@ export class ConnectionStore {
   async add(c: { name: string; provider: string; key: string }, opts: { replace?: boolean } = {}): Promise<void> {
     if (!CONNECTION_NAME.test(c.name)) throw new Error("the connection name must be lower case letters, digits and '-', at most 40");
     assertKey(c.key);
+    await assertPrivateHome(this.home, this.root);
     await withFileLock(this.file, async () => {
       const list = await this.saved();
       const old = list.find((x) => x.name === c.name);

@@ -130,7 +130,7 @@ export async function startServer(opts: StartServerOptions = {}): Promise<Runnin
   if (providers.has("fake")) console.error(`frameback: ${FAKE_PROVIDER_ENV}=1: the fake publishing provider is available (it publishes nothing; for tests and demos only).`);
   const app = createApp({
     registry,
-    publish: { providers, connections: new ConnectionStore(opts.devicesHome ?? framebackHome()), ...opts.publish },
+    publish: { providers, connections: new ConnectionStore(opts.devicesHome ?? framebackHome(), process.env, projectsRoot), ...opts.publish },
     webDir: opts.serveWeb === false ? undefined : findWebDir(),
     dev: opts.dev,
     share: cfg,

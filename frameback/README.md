@@ -211,11 +211,12 @@ Then, in **Publish**, a piece whose video is final has **Publish to…**, on the
    same video on the same account again needs its own yes. If the final changes while you do this, Frameback says so, shows
    the new one and asks you to review again.
 3. Follow each network in the piece: uploading, scheduled, published with its link, or failed with the reason and a retry for
-   that network alone. If the answer was lost it says "Not sure" and never sends it again by itself. If it is the confirmation itself that got no answer, Frameback looks for it by its own
+   that network alone, which first shows what it sends. If the answer was lost it says "Not sure" and never sends it again by itself. If it is the confirmation itself that got no answer, Frameback looks for it by its own
    number and lets you send nothing else of that piece until it can say whether it arrived.
 
 The piece keeps saying which version is published and where, also after you reopen the final; reopening offers to cancel what
-is still scheduled.
+is still scheduled. What was published from another computer, or before the project was moved or renamed, is only shown ("Not made by this
+Frameback"): cancel it at the provider.
 
 You can have several connections, also of the same provider; each project remembers which one it uses, and asks you to
 choose again if you replace its key. Keys stay in

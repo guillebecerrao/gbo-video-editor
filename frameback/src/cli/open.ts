@@ -1,7 +1,7 @@
 /** `frameback open` — start the review server for a video, or attach to one that is already running. */
 import { checkWebhookConfig } from "../core/webhook.js";
 import path from "node:path";
-import open from "open";
+import { openBrowser } from "./browser.js";
 import { devicesNotice } from "./devices.js";
 import { describeAsset, readReview, reviewableAssetName, type Health, type RegisterReviewRequest, type RegisterReviewResponse } from "../core/index.js";
 import { promises as fsp } from "node:fs";
@@ -158,14 +158,6 @@ async function reportAsset(reviewDir: string): Promise<void> {
 function report(carried: number | undefined, warnings: string[] | undefined): void {
   if (carried) console.error(`frameback: carried ${carried} comment(s) from the previous version for verification`);
   for (const warning of warnings ?? []) console.error(`frameback: warning: ${warning}`);
-}
-
-async function openBrowser(url: string): Promise<void> {
-  try {
-    await open(url);
-  } catch (e) {
-    console.error(`frameback: could not open a browser (${(e as Error).message}); open the URL above manually`);
-  }
 }
 
 async function assertAssetFile(file: string): Promise<string> {

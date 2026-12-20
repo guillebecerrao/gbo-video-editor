@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PiecePackage } from "@core/api";
 import { countChars, type PostBlock } from "@core/post";
-import type { NetworkCapabilities, ProjectPublishResponse, ProviderAccounts, ProviderView, PublicationView, PublishAccount, PublishCheck, PublishDraft, PublishNetwork, PublishOverview, PublishProblem } from "@core/publish";
+import { networkLink, type NetworkCapabilities, type ProjectPublishResponse, type ProviderAccounts, type ProviderView, type PublicationView, type PublishAccount, type PublishCheck, type PublishDraft, type PublishNetwork, type PublishOverview, type PublishProblem } from "@core/publish";
 import { api, ApiError, statusOf } from "../api/client";
 import { useComposeSurface } from "../hooks/useComposeSurface";
 import { useMediaQuery } from "../hooks/useMediaQuery";
@@ -20,7 +20,7 @@ import { blockProblem, cleanInput, versionLabel } from "../lib/postEdit";
 import { ELEMENT_LABELS } from "../lib/publishPackage";
 import {
   acceptedOf, accountsOf, attemptOf, changedFinals, changedText, coverKinds, draftOf, duplicateKey, duplicateText, duplicatesIn, finalCovers, fromLocalInput, fullDate, inText, isConfirm, isPast, listOf, networkName, networksOf, onNewFinal,
-  optionChoices, optionLabel, plural, problemText, problemsFor, problemsIn, safeLink, sentence, startCompose, targetStatus, textBlock, textNotFinal, titleBlock, unconfirm, valueLabel, versionOf, whenText, withOption, type Compose,
+  optionChoices, optionLabel, plural, problemText, problemsFor, problemsIn, sentence, startCompose, targetStatus, textBlock, textNotFinal, titleBlock, unconfirm, valueLabel, versionOf, whenText, withOption, type Compose,
 } from "../lib/publishTo";
 import { outboxOf, type Outgoing } from "../lib/publishOutbox";
 import { Modal } from "./Modal";
@@ -680,7 +680,7 @@ function Summary({ projectPath, pkg, draft, check, provider, profile, accepted, 
         return (
           <div key={id} className="warn-box pt-dup" data-duplicate={id}>
             <p><strong>This same video again on {networkName(a?.network ?? "")} {a?.name}?</strong></p>
-            <ul>{mine.map((d) => { const url = safeLink(d.url); return <li key={duplicateKey(d)}>{duplicateText(d, now)}{url && <> <a href={url} target="_blank" rel="noopener noreferrer">Open it</a></>}</li>; })}</ul>
+            <ul>{mine.map((d) => { const url = a && networkLink(a.network, d.url); return <li key={duplicateKey(d)}>{duplicateText(d, now)}{url && <> <a href={url} target="_blank" rel="noopener noreferrer">Open it</a></>}</li>; })}</ul>
             <label className="pt-check"><input type="checkbox" checked={on} onChange={(e) => { const next = new Set(accepted); for (const d of mine) { if (e.target.checked) next.add(duplicateKey(d)); else next.delete(duplicateKey(d)); } onAccept(next); }} /> <span>Yes, publish it there again</span></label>
           </div>
         );

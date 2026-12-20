@@ -60,9 +60,11 @@ export interface PublishProvider {
   /** the publication created with that idempotency key, or null when the provider does not have it; optional */
   find?(ctx: ProviderContext, key: string): Promise<ProviderResult | null>;
   status(ctx: ProviderContext, ref: string): Promise<ProviderResult>;
-  /** answers how each network ended: one that was already going out is not `cancelled`; optional */
-  cancel?(ctx: ProviderContext, ref: string): Promise<ProviderResult>;
-  /** sends again one failed network of the same publication; optional */
+  /**
+   * answers how each network ended: one that was already going out is not `cancelled`; optional. `key`: as in
+   * `publish`; the adapter checks that `ref` was created with it, and touches nothing otherwise */
+  cancel?(ctx: ProviderContext, ref: string, key: string): Promise<ProviderResult>;
+  /** sends again one failed network of the same publication; optional. `key`: as in `cancel` */
   retry?(ctx: ProviderContext, ref: string, account: string, key: string): Promise<ProviderResult>;
 }
 

@@ -14,8 +14,8 @@
  * that is lost while they do. SCREENSHOT_DIR saves the screenshots. Exits 0 on PASS.
  */
 import { execFile, spawn } from "node:child_process";
-import { createHash } from "node:crypto";
-import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { createHash, createHmac } from "node:crypto";
+import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import net from "node:net";
 import os from "node:os";
@@ -221,10 +221,20 @@ async function flow({ tag, phone, project }) {
   // what Zernio answers for a post deleted there; the fake provider cannot
   await page.route("**/api/project/publish/retry", (route) => route.fulfill({ status: 409, contentType: "application/json", body: '{"error":"the provider does not have this post any more: publish it again","code":"provider_error"}' }));
   const retry = row("instagram", "failed").getByRole("button", { name: "Retry on Instagram" });
-  await (await ready(retry)).click();
+  await retry.click();
+  const what = row("instagram", "failed").locator("[data-retry-what]");
+  check("a retry first shows what it sends", await what.innerText().then((x) => ["Instagram @brand.a", "Connection demo-brand", "v01", "Now", "Three rounds became one. #fail"].every((t) => x.includes(t))));
+  await shot("07b-retry");
+  await fits("retry");
+  const send = row("instagram", "failed").getByRole("button", { name: "Send it again" });
+  await send.click();
+  await page.waitForTimeout(300);
+  check("a second press where “Send it again” appears sends nothing", (await row("instagram", "failed").count()) === 1 && (await row("instagram", "failed").getByRole("alert").count()) === 0);
+  await (await ready(send)).click();
+  await row("instagram", "failed").getByRole("alert").waitFor();
   check("a refused retry gives the reason", (await row("instagram", "failed").getByRole("alert").innerText()).includes("publish it again"));
   await page.unroute("**/api/project/publish/retry");
-  await (await ready(retry)).evaluate((b) => { b.click(); b.click(); });
+  await (await ready(send)).evaluate((b) => { b.click(); b.click(); });
   await row("instagram", "published").waitFor();
   check("only the failed network was sent again, once", (await records()).length === 1);
   check("the piece says what is published and where", (await panel.locator("[data-published]").innerText()).includes("v01 is published on Instagram (@brand.a), TikTok (@brand.a) and YouTube (Brand A)"));
@@ -313,12 +323,24 @@ async function flow({ tag, phone, project }) {
   const old = JSON.parse(await readFile(path.join(dir, (await readdir(dir))[0]), "utf8"));
   const video = await readFile(path.join(tmp, "reel-2-tip.mp4"));
   const id = `pub-${"d".repeat(24)}`;
-  await writeFile(path.join(dir, `${id}.json`), JSON.stringify({
-    ...old, id, requestId: "in-doubt-request-1", piece: "reel-2-tip", ref: null, sender: null, missingSince: null, idempotencyKey: "never-arrived", when: new Date(Date.now() - 3_600_000).toISOString(), cover: null, allowDuplicates: [], retryOf: null,
+  const { signature: _s, ...unsigned } = old;
+  const record = {
+    ...unsigned, id, requestId: "in-doubt-request-1", piece: "reel-2-tip", ref: null, sender: null, missingSince: null, idempotencyKey: "never-arrived", when: new Date(Date.now() - 3_600_000).toISOString(), cover: null, allowDuplicates: [], retryOf: null,
     video: { ...old.video, file: `final/reel-2-tip/${base(project)}_reel-2-tip_final.mp4`, from: videoOf(project, "reel-2-tip"), sha256: createHash("sha256").update(video).digest("hex"), size: video.length },
     targets: [{ account: "a-ig", network: "instagram", accountName: "@brand.a", text: "A tip", options: {}, state: "checking", sends: 1, url: null, error: null, closedByOwner: null },
       { account: "a-tt", network: "tiktok", accountName: "@brand.a", text: "A tip", options: { visibility: "private" }, state: "checking", sends: 1, url: null, error: { code: "unconfirmed", message: "the network took too long to answer" }, closedByOwner: null }],
-  }));
+  };
+  // as somebody who can write in the project but has not the secret of this Frameback
+  await writeFile(path.join(dir, `${id}.json`), JSON.stringify({ ...record, targets: record.targets.map((t) => ({ ...t, state: "failed", text: "not yours" })) }));
+  await toPublish("reel-2-tip");
+  await panel.locator("[data-foreign]").waitFor();
+  check("a record not made by this Frameback is only read", (await panel.innerText()).includes("Not made by this Frameback") && (await panel.locator(`[data-publication="${id}"]`).locator("button, a").count()) === 0);
+  await shot("16b-foreign");
+  await fits("foreign");
+  // the same one, signed
+  const { secret } = JSON.parse(await readFile(path.join(tmp, "home", "publish-signature.json"), "utf8"));
+  const signature = createHmac("sha256", Buffer.from(secret, "hex")).update(JSON.stringify(["frameback.publication", await realpath(P(".")), record])).digest("hex");
+  await writeFile(path.join(dir, `${id}.json`), JSON.stringify({ ...record, signature }));
   await toPublish("reel-2-tip");
   const doubt = row("instagram", "checking");
   await doubt.waitFor();
@@ -337,10 +359,8 @@ async function flow({ tag, phone, project }) {
   await doubt.getByRole("button", { name: "Yes, it is not there" }).click();
   const closed = row("instagram", "failed");
   await closed.getByRole("button", { name: /Retry/ }).click();
-  await page.waitForTimeout(300);
-  check("a second press where “Retry” appears sends nothing", (await closed.locator("[data-retry-date]").count()) === 0);
-  await (await ready(closed.getByRole("button", { name: /Retry/ }))).click();
   await closed.locator("[data-retry-date]").waitFor();
+  check("what it sends is shown with the question of its date", (await closed.locator("[data-retry-what]").innerText()).includes("A tip"));
   check("its date has passed: now or another one", (await closed.locator("[data-retry-date]").innerText()).includes("has passed"));
   await shot("18-choose-date");
   await fits("choose date");

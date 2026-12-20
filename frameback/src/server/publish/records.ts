@@ -7,6 +7,7 @@ import path from "node:path";
 import { FRAMEBACK_DIR, Publication, PublishSettings } from "../../core/index.js";
 import { fsyncDir, plainDir, writeFileSynced } from "../finals.js";
 import { PublishError } from "./approved.js";
+import type { RecordSigner } from "./signature.js";
 
 export const SETTINGS_FILE = "publish.json";
 export const PUBLICATIONS_DIR = "publications";
@@ -47,35 +48,46 @@ export async function writeSettings(projectReal: string, settings: PublishSettin
   await writeFileSynced(path.join(dir, SETTINGS_FILE), `${JSON.stringify(settings, null, 2)}\n`);
 }
 
-/** Every record, newest first, and the names of the files that cannot be read. */
-export async function readRecords(projectReal: string): Promise<{ records: Publication[]; unreadable: string[] }> {
+const newestFirst = (a: Publication, b: Publication) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id);
+
+/**
+ * Every record, newest first, and the names of the files that cannot be read. `foreign`: not signed by this Frameback for this
+ * project (`signature.ts`). They may be true, so they count as possible duplicates; nothing is ever done with them.
+ */
+export async function readRecords(projectReal: string, signer: RecordSigner): Promise<{ records: Publication[]; foreign: Publication[]; unreadable: string[] }> {
   const records: Publication[] = [];
+  const foreign: Publication[] = [];
   const unreadable: string[] = [];
   const dir = await plainDir(projectReal, `${FRAMEBACK_DIR}/${PUBLICATIONS_DIR}`, false);
-  if (!dir) return { records, unreadable };
+  if (!dir) return { records, foreign, unreadable };
+  const signed = await signer.verifier(projectReal);
   for (const name of await fsp.readdir(dir)) {
     if (name.startsWith(".") || !name.endsWith(".json")) continue;
     try {
-      const rec = Publication.parse(JSON.parse((await readPlain(path.join(dir, name))) ?? ""));
+      const file = JSON.parse((await readPlain(path.join(dir, name))) ?? "");
+      const rec = Publication.parse(file);
       if (`${rec.id}.json` !== name) throw new Error("name and id differ");
-      records.push(rec);
+      (signed(file) ? records : foreign).push(rec);
     } catch {
       unreadable.push(name);
     }
   }
-  records.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
-  return { records, unreadable: unreadable.sort() };
+  return { records: records.sort(newestFirst), foreign: foreign.sort(newestFirst), unreadable: unreadable.sort() };
 }
 
-export async function readRecord(projectReal: string, id: string): Promise<Publication> {
-  const rec = (await readRecords(projectReal)).records.find((r) => r.id === id);
+/** To act on it: one that is not signed is refused. */
+export async function readRecord(projectReal: string, signer: RecordSigner, id: string): Promise<Publication> {
+  const { records, foreign } = await readRecords(projectReal, signer);
+  const rec = records.find((r) => r.id === id);
+  if (!rec && foreign.some((r) => r.id === id)) throw new PublishError(409, "foreign_record", "this record was not made by this Frameback, or it was changed or moved: nothing can be done with it from here. Look at the network or at the provider");
   if (!rec) throw new PublishError(404, "not_found", "no such publication in this project");
   return rec;
 }
 
-/** On disk (fsynced, folder included) when it returns. */
-export async function writeRecord(projectReal: string, rec: Publication): Promise<void> {
+/** Signed and on disk (fsynced, folder included) when it returns. */
+export async function writeRecord(projectReal: string, signer: RecordSigner, rec: Publication): Promise<void> {
+  const signed = await signer.sign(projectReal, Publication.parse(rec));
   const dir = (await plainDir(projectReal, `${FRAMEBACK_DIR}/${PUBLICATIONS_DIR}`, true))!;
-  await writeFileSynced(path.join(dir, `${rec.id}.json`), `${JSON.stringify(Publication.parse(rec), null, 2)}\n`);
+  await writeFileSynced(path.join(dir, `${rec.id}.json`), `${JSON.stringify(signed, null, 2)}\n`);
   await fsyncDir(dir);
 }

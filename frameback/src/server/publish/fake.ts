@@ -2,6 +2,7 @@
  * A provider that publishes nothing and opens no connection: for tests and demos (`FRAMEBACK_FAKE_PROVIDER=1`). It keeps
  * its "publications" in memory. In a demo, a text with `#fail` makes that network fail once, to see a partial success.
  */
+import { networkLink } from "../../core/index.js";
 import type { ProviderAccounts, ProviderCapabilities, ProviderResult, PublishProblem } from "../../core/index.js";
 import type { OutgoingPublication, ProviderContext, PublishProvider } from "./provider.js";
 
@@ -12,6 +13,8 @@ interface FakePost {
   targets: ProviderResult["targets"];
 }
 
+/** of the real networks, or they would not be shown; there is nothing at these addresses */
+const PLACES = { instagram: "https://www.instagram.com/reel/", tiktok: "https://www.tiktok.com/@brand/video/", youtube: "https://www.youtube.com/shorts/" };
 const COMMENTS = { id: "comments", required: false } as const;
 const AI = { id: "aiContent", required: false } as const;
 
@@ -60,8 +63,8 @@ export class FakeProvider implements PublishProvider {
       when: p.when,
       targets: p.targets.map((t) =>
         t.text.includes("#fail")
-          ? { account: t.account, state: "failed", error: { code: "rejected", message: "the fake network refused it" } }
-          : { account: t.account, state: p.when ? "scheduled" : "publishing" },
+          ? { account: t.account, network: t.network, state: "failed", error: { code: "rejected", message: "the fake network refused it" } }
+          : { account: t.account, network: t.network, state: p.when ? "scheduled" : "publishing" },
       ),
     };
     this.posts.push(post);
@@ -97,7 +100,7 @@ export class FakeProvider implements PublishProvider {
 
   private advance(post: FakePost): FakePost {
     if (!post.when || Date.parse(post.when) <= Date.now())
-      for (const t of post.targets) if (t.state === "publishing" || t.state === "scheduled") Object.assign(t, { state: "published", url: `https://example.com/${t.account}/${post.ref}` });
+      for (const t of post.targets) if (t.state === "publishing" || t.state === "scheduled") Object.assign(t, { state: "published", url: networkLink(t.network!, `${PLACES[t.network!]}${post.ref}/`) });
     return post;
   }
 
