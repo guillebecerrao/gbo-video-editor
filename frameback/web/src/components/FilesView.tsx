@@ -421,8 +421,8 @@ const approvable = (e: FileEntry) =>
 export function Preview({ projectPath, entry, phone, landscape, env, template, onApproved, onClose, onOpenReview, onPrev, onNext, src: srcOverride, downloadUrl, extra, closeLabel }: PreviewProps) {
   const [approving, setApproving] = useState(false);
   const kind = previewKind(entry);
-  const src = srcOverride ?? fileUrl(projectPath, entry.path);
-  const download = downloadUrl ?? fileUrl(projectPath, entry.path, { download: true });
+  const src = srcOverride ?? fileUrl(projectPath, entry);
+  const download = downloadUrl ?? fileUrl(projectPath, entry, { download: true });
   const closeRef = useRef<HTMLButtonElement>(null);
   const [reviewState, setReviewState] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
   const canReview = !!onOpenReview && entry.type === "file" && !!entry.reviewable;

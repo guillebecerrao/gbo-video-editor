@@ -57,6 +57,13 @@ describe("urls", () => {
     expect(fileUrl("p", "raw/Ñuñoa #1.mp4")).toBe("/media/project/file?path=p&file=raw%2F%C3%91u%C3%B1oa+%231.mp4");
     expect(fileUrl("p", "a.mp4", { download: true })).toBe("/media/project/file?path=p&file=a.mp4&download=1");
   });
+  it("a file on disk carries what identifies its content, so a final approved again is another address", () => {
+    const f = { path: "final/a.mp4", size: 10, mtime: "2026-12-19T10:00:00.000Z" };
+    expect(fileUrl("p", { ...f, sha256: "ab" })).toBe(`/media/project/file?path=p&file=final%2Fa.mp4&v=ab-${Date.parse(f.mtime)}-10`);
+    expect(fileUrl("p", { ...f, sha256: "cd" })).not.toBe(fileUrl("p", { ...f, sha256: "ab" }));
+    expect(fileUrl("p", { ...f, mtime: "2026-12-19T10:00:00.001Z" })).not.toBe(fileUrl("p", f));
+    expect(fileUrl("p", { path: "a.mp4", sha256: "ab" })).toBe("/media/project/file?path=p&file=a.mp4&v=ab");
+  });
 });
 
 describe("labels", () => {

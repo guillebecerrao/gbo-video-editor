@@ -8,6 +8,7 @@ import type {
   Comment, CommentPatch, CreateCommentRequest, HumanStatus, OpenReviewRequest, OpenReviewResponse, PackageResponse, ProjectDetail, ProjectsResponse, Review, ReviewBundle, ReviewPresence,
   ReviewSeenResponse, ReviewSummary, ReloadSidecarsResult, SidecarsStatus, ScriptVersionDoc, ScriptVersionList, VideoInfo, VideoStatus, Waveform, MulticamView, ReelUsageView,
 } from "@core/api";
+import type { AllowDuplicates, ProjectPublishResponse, ProviderAccounts, PublicationView, PublishCheck, PublishDraft, PublishOverview, PublishRequest } from "@core/publish";
 
 import { filesListUrl } from "../lib/files";
 import { packageUrl } from "../lib/publishPackage";
@@ -33,6 +34,10 @@ export class ApiError extends Error {
 /** The review's event seq each answer came with (`X-Frameback-Seq`); see lib/reviewOrder.ts. */
 const seqs = new WeakMap<object, number>();
 export const seqOf = (answer: object): number | undefined => seqs.get(answer);
+
+/** The HTTP status each answer came with: publishing answers 202 for a new publication and 200 for one it already had. */
+const statuses = new WeakMap<object, number>();
+export const statusOf = (answer: object): number | undefined => statuses.get(answer);
 
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   let res: Response;
@@ -62,6 +67,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
     throw err;
   }
   const data = (await res.json()) as T;
+  if (typeof data === "object" && data !== null) statuses.set(data, res.status);
   const seq = res.headers.get("X-Frameback-Seq");
   if (seq !== null && typeof data === "object" && data !== null) seqs.set(data, Number(seq));
   return data;
@@ -98,6 +104,21 @@ export const api = {
   setVideoCover: (body: { path: string; piece: string; basedOn: string | null }) =>
     request<{ result: "created" | "updated" | "unchanged"; commentId: string; rid: string }>("POST", "/api/project/cover", body),
   publishPackage: (path: string, piece?: string | null) => request<PackageResponse>("GET", packageUrl(path, piece)),
+  /** EP-008 (BL-134, PROTOCOL §10.11): publishing a final to social networks. Owner / local only: a reviewer gets 403. */
+  publishOverview: () => request<PublishOverview>("GET", "/api/publish"),
+  publishAccounts: (connection: string) => request<ProviderAccounts>("GET", `/api/publish/accounts?connection=${encodeURIComponent(connection)}`),
+  projectPublish: (path: string, piece: string) => request<ProjectPublishResponse>("GET", `/api/project/publish?${new URLSearchParams({ path, piece })}`),
+  publishSettings: (body: { path: string; connection: string; profile: string | null; accounts: string[]; confirmChange?: boolean }) =>
+    request<ProjectPublishResponse>("PUT", "/api/project/publish/settings", body),
+  publishValidate: (body: PublishDraft) => request<PublishCheck>("POST", "/api/project/publish/validate", body),
+  publish: (body: PublishRequest) => request<PublicationView>("POST", "/api/project/publish", body),
+  publishRefresh: (path: string) => request<ProjectPublishResponse>("POST", "/api/project/publish/refresh", { path }),
+  publishCancel: (body: { path: string; id: string }) => request<PublicationView>("POST", "/api/project/publish/cancel", body),
+  /** one failed network; `when`: null = now, left out = the original date */
+  publishRetry: (body: { path: string; id: string; account: string; when?: string | null; allowDuplicates?: AllowDuplicates }) =>
+    request<PublicationView>("POST", "/api/project/publish/retry", body),
+  /** "I checked, it was not posted" */
+  publishClose: (body: { path: string; id: string; account: string }) => request<PublicationView>("POST", "/api/project/publish/close", { ...body, confirm: true }),
   /** EP-006 N10/N11: adopt the template. Plan: owner / local; apply and undo: this computer only. */
   adoptPlan: (path: string) => request<AdoptPlanView>("POST", "/api/project/adopt/plan", { path }),
   adoptApply: (body: AdoptApplyRequest) => request<AdoptApplyResponse>("POST", "/api/project/adopt/apply", body),

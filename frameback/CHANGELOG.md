@@ -7,6 +7,19 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- "Publish to…" (EP-008, BL-134): publish a final to Instagram, TikTok and YouTube, now or on a date, from Publish on the
+  desktop and on the phone. It opens with the accounts of last time, the piece's text and its approved cover; a summary checked by the server shows what
+  goes out, where and when, and one OK sends it. Choices a network obliges you to make are asked, never filled in;
+  publishing the same video again needs its own yes; a double tap or a lost answer never publishes twice, and a press that
+  lands where the publish button has just appeared does nothing. If the final changes meanwhile it says so and asks to review again. The text can be
+  adjusted there and also saved as a new version. Each network then shows its state, its link or its reason, with a retry
+  for that network alone and "I checked, it was not posted" when it stayed in doubt. The piece and the Review list say
+  which version is published and where, and reopening a final offers to cancel what is scheduled. Owner and local only, and
+  nothing is shown without a connection. `scripts/browser-publish-to.mjs` checks it in WebKit with the fake provider.
+  New in `GET /api/project/package`, finals only: `approved` (the version a final came from, and when) and `file.sha256`.
+  If the answer to the OK is lost, or takes more than ten seconds, the dialog stays on that question until the server tells whether it arrived; new for it in
+  `GET /api/project/publish`: `requestId` in each publication, and `preparing`.
+- A final approved again is shown at once in Publish and Files: its address now carries what identifies its content.
 - Review list redesigned to go through many pieces with little scrolling (BL-139): one row per piece with its picture,
   its number and its name without the words every piece shares, and what its video, cover and text say. Grouped by whose
   turn it is (yours first, the longest wait on top) or by number, with filters that always show their count, a search, a
@@ -41,7 +54,7 @@ versioning follows [SemVer](https://semver.org/).
   (`frameback publish connect | list | disconnect`; the key is never an argument and never leaves the user's 0600 file), a
   record per publication in `.frameback/publications/` and the owner-only routes `/api/publish` and `/api/project/publish`
   (PROTOCOL §10.11). Only the approved file is sent, checked by its fingerprint; the intent is saved before sending and an
-  answer that was lost is checked with the provider, never sent again blindly. The app has no button yet: nothing changes without a connection. Publishing the same file again needs a separate confirmation, the
+  answer that was lost is checked with the provider, never sent again blindly. Nothing changes without a connection. Publishing the same file again needs a separate confirmation, the
   owner can settle what stayed in doubt, and reopening a final says what it has scheduled (BL-138). Approving a final now writes its `sha256` in the manifest (additive).
 - Audio options in a thread: audio files the agent attaches are played in place, one row per option with play/pause,
   waveform, duration and label, instead of a card that opened the picture viewer. Only one plays at a time (starting one

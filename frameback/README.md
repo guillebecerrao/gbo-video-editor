@@ -189,8 +189,8 @@ function verify(headers, rawBody, secret) {
 
 Frameback is getting a way to publish a piece you approved as final to Instagram (Reels), TikTok and YouTube (Shorts) through
 a provider. The first one is [Zernio](https://zernio.com), a paid third-party service where you connect your accounts. Its
-adapter follows Zernio's documentation and **has not been tried with a real account yet**, and there is no button in the app.
-Without a connection nothing changes and nothing leaves your computer.
+adapter follows Zernio's documentation and **has not been tried with a real account yet**. Without a connection nothing
+changes: there is no button in the app and nothing leaves your computer.
 
 ```sh
 frameback publish connect zernio --name my-brand   # asks for the key without showing it, or reads it from stdin
@@ -202,6 +202,20 @@ frameback publish disconnect my-brand
 Zernio, and recommends a limited key. Make one that reaches only the profiles you use, with the *publishing* and *accounts*
 permissions and an expiry date. Instagram needs a Business or Creator account. **When you publish, the video and the cover
 are uploaded to a public address of Zernio**, and posts on Instagram and TikTok can only be deleted in their own apps.
+
+Then, in **Publish**, a piece whose video is final has **Publish to…**, on the computer and on the phone:
+
+1. Choose the accounts (the project remembers them), now or on a date, and adjust the text of each network. What a network
+   obliges you to choose, such as who can watch it on TikTok, is asked and never filled in.
+2. Check the summary: the video, its cover, where, when, the texts as they go out, and any problem. One OK sends it. The
+   same video on the same account again needs its own yes. If the final changes while you do this, Frameback says so, shows
+   the new one and asks you to review again.
+3. Follow each network in the piece: uploading, scheduled, published with its link, or failed with the reason and a retry for
+   that network alone. If the answer was lost it says "Not sure" and never sends it again by itself. If it is the confirmation itself that got no answer, Frameback looks for it by its own
+   number and lets you send nothing else of that piece until it can say whether it arrived.
+
+The piece keeps saying which version is published and where, also after you reopen the final; reopening offers to cancel what
+is still scheduled.
 
 You can have several connections, also of the same provider; each project remembers which one it uses, and asks you to
 choose again if you replace its key. Keys stay in

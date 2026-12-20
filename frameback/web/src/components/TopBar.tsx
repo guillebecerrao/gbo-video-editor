@@ -89,7 +89,7 @@ export function useReopenFinal(bundle: ReviewBundle, comments: Comment[]) {
 /** BL-127: under the top bar, on the desktop and on the phone, while this version is the reopened final. */
 export function ReopenedBanner({ bundle, comments }: { bundle: ReviewBundle; comments: Comment[] }) {
   const r = useReopenFinal(bundle, comments);
-  if (!r.reopened) return null;
+  if (!r.reopened) return r.dialog; // it may still be saying what is scheduled (BL-134)
   return (
     <div className="banner info reopened-banner" role="status">
       <span><strong>{REOPENED} for changes.</strong> {r.standing} until you approve another version.</span>
@@ -113,7 +113,7 @@ function useUnsentOnFinal(bundle: ReviewBundle, review: Review, comments: Commen
 export function UnsentOnFinal({ bundle, review, comments }: { bundle: ReviewBundle; review: Review; comments: Comment[] }) {
   const r = useReopenFinal(bundle, comments);
   const n = useUnsentOnFinal(bundle, review, comments);
-  if (n === 0 || r.action !== "reopen") return null;
+  if (n === 0 || r.action !== "reopen") return r.dialog; // it may still be saying what is scheduled (BL-134)
   return (
     <div className="banner info unsent-final" role="status">
       <span>{unsentText(n)}</span>

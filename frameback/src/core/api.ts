@@ -919,6 +919,8 @@ export interface PackageFile {
   /** ISO */
   mtime: string | null;
   media: MediaKind;
+  /** BL-134, finals only: the fingerprint the approval wrote (absent before BL-132). Identifies the content; does not prove what is on disk now */
+  sha256?: string;
 }
 
 export interface PackageElement {
@@ -960,6 +962,8 @@ export interface PackageElement {
   review?: { file: string; rid: string | null; state: Review["state"] | null } | null;
   /** BL-127: video only, with a final: whether the owner reopened it (its `status` stays `final`: the file is still valid) */
   finalState?: FinalState | null;
+  /** BL-134: `file` is the approved final: the version it was copied from, and when */
+  approved?: { from: string; at: string };
   /** post only: the blocks of `file` (when `piece` was asked for), or why they cannot be read */
   blocks?: PostBlock[];
   postError?: string;

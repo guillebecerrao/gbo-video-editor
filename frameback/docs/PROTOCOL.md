@@ -1505,7 +1505,8 @@ Restricted Markdown (`parsePost`, `src/core/post.ts`):
 - Publishing package (BL-061, owner and local only, capability `publish.package`; the reviewer gets `403`):
   `GET /api/project/package?path=[&piece=]` reports per piece the status of video, subtitles, thumb 16:9, cover 9:16,
   cover 4:5 and post text (`final` = a `_final` file in `final/<piece>/`; `chosen` = the current version's review has a
-  choice; `in-review` = a current version in `entregas/<piece>/` or, for assets, in `entregas/<piece>/publicacion/<artifact>/`; `missing`). `GET /media/project/package?path=&piece=`
+  choice; `in-review` = a current version in `entregas/<piece>/` or, for assets, in `entregas/<piece>/publicacion/<artifact>/`; `missing`). A final also carries `approved` (`from`, the version it was copied from, and `at`)
+  and `file.sha256`, as the approval wrote them in the manifest (no `sha256` in an older approval). `GET /media/project/package?path=&piece=`
   streams a zip (store, no compression, exact `Content-Length`, zip64 when needed) holding only the regular files of
   `final/<piece>/` that classify as finals of that piece; no symlink is followed, names inside the zip are bare
   `[A-Za-z0-9._-]` file names (no folders, no `..`, no leading dot), `409 no_finals` when there is nothing final.
@@ -1718,7 +1719,7 @@ gives new ids. So that folder must be writable and kept.
 |---|---|
 | `GET /api/publish` | `{connections: [{name, provider, source, available}], providers}`: each provider's networks, limits, options, and whether it can `validate`, `cancel`, `retry`, `find`. No network |
 | `GET /api/publish/accounts?connection=` | `{profiles, accounts: [{id, network, name, profile, status: connected\|reconnect}]}`; asks the provider |
-| `GET /api/project/publish?path=[&piece=]` | `{settings, publications, unreadable, refreshAfter}` from the disk. No network |
+| `GET /api/project/publish?path=[&piece=]` | `{settings, publications, preparing, unreadable, refreshAfter}` from the disk. No network. Each publication has its `requestId`; `preparing` has those of the confirmations received and not saved yet. A client that lost the answer looks for its own in both before saying that it did not arrive |
 | `PUT /api/project/publish/settings {path, connection, profile, accounts, confirmChange?}` | what the project remembers; another connection or profile than the saved one → 409 `confirm_change` unless confirmed |
 | `POST /api/project/publish/validate {path, piece, connection, cover, when, targets: [{account, text, title?, options}]}` | `{ok, problems: [{account, code, message, blocking}], duplicates, video: {file, from, sha256, …}, cover, accounts, publicUpload, when}`; sends nothing |
 | `POST /api/project/publish` the same plus `{sha256, requestId, confirm: true, allowDuplicates?}` | 202 and the publication; the upload goes on in the background. The same `requestId` again → 200 and the same publication; with anything else changed, cover included, 409 `request_reused` |

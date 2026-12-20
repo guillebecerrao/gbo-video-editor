@@ -189,6 +189,8 @@ export class Publisher {
   private readonly self = randomUUID();
   /** publications this process is sending right now */
   private readonly sending = new Set<string>();
+  /** confirmations received whose record is not on disk yet (the same one may be there twice) */
+  private readonly preparing = new Set<{ project: string; piece: string; requestId: string }>();
   private readonly asked = new Map<string, number>();
 
   constructor(private readonly opts: PublisherOptions) {
@@ -246,6 +248,8 @@ export class Publisher {
   // --------------------------------------------------------- project reading ----
 
   async project({ abs, dp }: ProjectRef, piece?: string, errors = new Map<string, PublishError>()): Promise<ProjectPublishResponse> {
+    // before the records: one that stops being prepared meanwhile is already among them
+    const preparing = [...this.preparing].filter((p) => p.project === abs && (!piece || p.piece === piece)).map((p) => p.requestId);
     const projectReal = await fsp.realpath(abs);
     const [settings, { records, unreadable }, connections] = await Promise.all([readSettings(projectReal), readRecords(projectReal), this.connections()]);
     const usable = (id: string) => this.usable(connections, id);
@@ -258,6 +262,7 @@ export class Publisher {
         const e = errors.get(r.id);
         return { ...this.view(r, !usable(r.connectionId)), ...(e ? { refreshError: { code: e.code, message: e.message } } : {}) };
       }),
+      preparing: [...new Set(preparing)],
       unreadable,
       refreshAfter: waits.length ? Math.max(1, Math.ceil(Math.min(...waits) / 1000)) : null,
     };
@@ -268,7 +273,7 @@ export class Publisher {
   }
 
   private view(rec: Publication, connectionMissing = false): PublicationView {
-    const { sender: _s, idempotencyKey: _k, requestId: _r, rev: _v, missingSince: _m, targets, ...rest } = rec;
+    const { sender: _s, idempotencyKey: _k, rev: _v, missingSince: _m, targets, ...rest } = rec;
     const provider = this.opts.providers.get(rec.provider);
     const sending = this.isSending(rec);
     const busy = this.maybeSending(rec);
@@ -451,6 +456,16 @@ export class Publisher {
 
   /** Saves the intent and starts sending. `created: false`: this confirmation had already been received. */
   async publish(project: ProjectRef, req: PublishRequest, by: "local" | "owner", retry: { id: string; account: string; sends: number } | null = null): Promise<{ publication: PublicationView; created: boolean }> {
+    const here = { project: project.abs, piece: req.piece, requestId: req.requestId };
+    this.preparing.add(here);
+    try {
+      return await this.take(project, req, by, retry);
+    } finally {
+      this.preparing.delete(here);
+    }
+  }
+
+  private async take(project: ProjectRef, req: PublishRequest, by: "local" | "owner", retry: { id: string; account: string; sends: number } | null): Promise<{ publication: PublicationView; created: boolean }> {
     const projectReal = await fsp.realpath(project.abs);
     const before = this.repeated((await readRecords(projectReal)).records, req);
     if (before) return { publication: this.view(before), created: false };

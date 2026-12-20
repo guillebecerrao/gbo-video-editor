@@ -14,6 +14,7 @@ import { FILTER_LABEL, LIST_FILTERS, STATUS_TEXT, formatAge, inFilter, isUnseen,
 import { CHIP_TONE, SIZE_STEPS, TURNS, around, assetCell, cellPhrase, cellTitle, cellTone, pictureHeight, queueItems, shortAge, visibleItems, type ListOrder, type QueueCell, type QueueItem, type Tone, type Turn } from "../lib/reviewQueue";
 import { onLinkClick } from "../lib/routes";
 import { useFrame } from "./AppShell";
+import { PublishedLine } from "./PublishStatus";
 import { ChevronIcon, FrameNextIcon, FramePrevIcon, SearchIcon } from "./icons";
 import "./ReviewQueue.css";
 
@@ -255,7 +256,7 @@ function Row({ project, x, now, size, last, open, busy, onToggle, onOpen, onVers
         </span>
         <button type="button" className="q-toggle" aria-expanded={open} aria-label={`Details of ${x.name}`} onClick={onToggle}><ChevronIcon /></button>
       </div>
-      {open && <Detail x={x} now={now} busy={busy} onOpen={onOpen} onVersion={onVersion} onKeep={onKeep} />}
+      {open && <Detail project={project} x={x} now={now} busy={busy} onOpen={onOpen} onVersion={onVersion} onKeep={onKeep} />}
     </li>
   );
 }
@@ -307,7 +308,7 @@ const Mark = ({ tone }: { tone: Tone }) => <svg className={`q-mark t-${tone}`} v
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
 
-function Detail({ x, now, busy, onOpen, onVersion, onKeep }: Pick<RowProps, "x" | "now" | "busy" | "onOpen" | "onVersion" | "onKeep">) {
+function Detail({ project, x, now, busy, onOpen, onVersion, onKeep }: Pick<RowProps, "project" | "x" | "now" | "busy" | "onOpen" | "onVersion" | "onKeep">) {
   const { view } = x;
   const covers = view.assets.filter(isCover);
   const cells = [x.video, ...view.assets.map((a) => assetCell(a, now, covers.length > 1))];
@@ -318,6 +319,7 @@ function Detail({ x, now, busy, onOpen, onVersion, onKeep }: Pick<RowProps, "x" 
         {view.current?.activityAt && <span>{when(view.current.activityAt)}</span>}
         <Attends view={view} now={now} />
       </p>
+      {view.piece && <PublishedLine project={project} piece={view.piece} />}
       <ul className="q-parts">
         {cells.map((c) => (
           <li key={c.asset?.artifact ?? "video"}>

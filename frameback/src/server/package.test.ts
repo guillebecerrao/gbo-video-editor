@@ -3,6 +3,7 @@
  * it (zip slip names, traversal, symlinks, reviewer). Runs on a temp copy of the asset fixtures (BL-057).
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -290,6 +291,18 @@ describe("AC1 · status per element (✓ final · ◐ in process · — missing)
     expect(el(r, "subtitles")).toMatchObject({ status: "final", file: { path: `${F}/ia_charla_reel-1-hook_final.srt` } });
     expect(el(r, "post")).toMatchObject({ status: "final", file: { path: `${F}/ia_charla_reel-1-hook_post_final.md` } });
     expect(el(r, "post").blocks![0].text).toContain("rondas");
+  });
+
+  it("BL-134: a final says which version it is and its fingerprint; approving another one changes both", async () => {
+    const port = await local();
+    const sha = async (rel: string) => createHash("sha256").update(await fs.readFile(P(rel))).digest("hex");
+    const v02 = `${D}/ia_charla_reel-1-hook_v02.mp4`, v03 = `${D}/ia_charla_reel-1-hook_v03.mp4`;
+    expect(el(await request(port, "GET", pkgUrl(PIECE)), "video").approved).toBeUndefined();
+    expect((await approve(port, v02)).status).toBe(200);
+    expect(el(await request(port, "GET", pkgUrl(PIECE)), "video")).toMatchObject({ approved: { from: v02, at: expect.any(String) }, file: { sha256: await sha(v02) } });
+    await put(v03, "another cut");
+    expect((await approve(port, v03)).status).toBe(200);
+    expect(el(await request(port, "GET", pkgUrl(PIECE)), "video")).toMatchObject({ approved: { from: v03 }, file: { sha256: await sha(v03) } });
   });
 });
 

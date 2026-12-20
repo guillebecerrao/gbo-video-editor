@@ -35,8 +35,8 @@ export function mountPublishRoutes(app: Express, { publisher, index }: { publish
     fn(req, res).catch((e) => {
       if (e instanceof PublishError || e instanceof FinalError) return void res.status(e.status).json({ error: e.message, code: e.code, ...e.extra });
       const code = (e as NodeJS.ErrnoException)?.code;
-      if (code === "ENOSPC" || code === "EDQUOT") return sendError(res, 507, "no_space", "the disk is full; nothing was sent");
-      if (code === "EACCES" || code === "EPERM" || code === "EROFS" || code === "ELOOP") return sendError(res, 403, "forbidden", "the project's .frameback folder is not writable; nothing was sent");
+      if (code === "ENOSPC" || code === "EDQUOT") return sendError(res, 507, "no_space", "the disk is full, so this could not be saved");
+      if (code === "EACCES" || code === "EPERM" || code === "EROFS" || code === "ELOOP") return sendError(res, 403, "forbidden", "the project's .frameback folder is not readable and writable, so this could not be saved");
       next(e);
     });
   };

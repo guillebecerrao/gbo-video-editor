@@ -197,6 +197,22 @@ describe("the happy path", () => {
     expect(after.settings).toEqual({ connection: "brand", profile: "brand-a", accounts: ["a-ig", "a-tt", "a-yt"], available: true, connectionId: expect.stringMatching(/^con-/) });
   });
 
+  it("BL-134: a confirmation is found by its requestId, from when it is being prepared", async () => {
+    let go!: () => void;
+    const gate = new Promise<void>((r) => { go = r; });
+    const accounts = fake.listAccounts.bind(fake);
+    vi.spyOn(fake, "listAccounts").mockImplementation(async (ctx) => { await gate; return accounts(ctx); });
+    const requestId = randomUUID();
+    const sent = publish({ requestId });
+    await vi.waitFor(async () => expect(await list()).toMatchObject({ preparing: [requestId], publications: [] }));
+    expect((await call("GET", `/api/project/publish?${q}`)).json.preparing).toEqual([requestId]);
+    go();
+    expect((await sent).json.requestId).toBe(requestId);
+    expect(await list()).toMatchObject({ preparing: [], publications: [{ requestId }] });
+    expect((await publish({ sha256: sha("other") })).status).toBe(409);
+    expect((await list()) as object).toMatchObject({ preparing: [] });
+  });
+
   it("schedules, stops asking until it is due, and cancels", async () => {
     await restart(fake, { everyMs: 5000 });
     const when = new Date(clock + 3_600_000).toISOString();

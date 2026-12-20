@@ -264,7 +264,7 @@ export const Publication = z.object({
 export type Publication = z.infer<typeof Publication>;
 export type PublicationTarget = Publication["targets"][number];
 
-export interface PublicationView extends Omit<Publication, "targets" | "sender" | "idempotencyKey" | "requestId" | "rev" | "missingSince"> {
+export interface PublicationView extends Omit<Publication, "targets" | "sender" | "idempotencyKey" | "rev" | "missingSince"> {
   targets: (Omit<PublicationTarget, "state" | "sends"> & { state: TargetState | "sending"; canRetry: boolean; /** in doubt, and nobody can be sending it: the owner may say it did not go out */ canClose: boolean })[];
   canCancel: boolean;
   /** the connection is gone, was made again with another key, cannot be read or has no adapter: what is in progress cannot be checked */
@@ -282,6 +282,8 @@ export interface ProjectPublishResponse {
   settings: (PublishSettings & { available: boolean }) | null;
   /** newest first */
   publications: PublicationView[];
+  /** `requestId` of the confirmations this server received and is still checking: not in `publications` yet, and they may be */
+  preparing: string[];
   /** record files that cannot be read; while there is one, nothing new is published (it could be a duplicate) */
   unreadable: string[];
   /** seconds until it is worth asking for a refresh; null = nothing in progress */

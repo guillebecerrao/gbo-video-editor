@@ -5,7 +5,10 @@
 import { useState } from "react";
 import { api, ApiError } from "../api/client";
 import { versionLabel } from "../lib/finalState";
+import { hasScheduled } from "../lib/publishTo";
+import type { ScheduledOfPiece } from "@core/publish";
 import { Modal } from "./Modal";
+import { ScheduledAfterReopen } from "./PublishStatus";
 
 export type ReopenAction = "reopen" | "keep";
 
@@ -22,14 +25,17 @@ export function ReopenFinalDialog({ action, projectPath, file, version, openComm
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** BL-134: reopened, with something scheduled on social networks */
+  const [scheduled, setScheduled] = useState<ScheduledOfPiece | null>(null);
   const v = versionLabel(version);
   const title = action === "reopen" ? "Reopen for changes" : "Keep as final";
   const confirm = async () => {
     setBusy(true);
     setError(null);
     try {
-      await (action === "reopen" ? api.reopenFinal : api.keepFinal)({ path: projectPath, file });
+      const res = await (action === "reopen" ? api.reopenFinal : api.keepFinal)({ path: projectPath, file });
       onChanged();
+      if (action === "reopen" && hasScheduled(res.scheduled)) return setScheduled(res.scheduled);
       onClose();
     } catch (e) {
       setError(e instanceof ApiError && e.status === 403 ? "Only the project owner can do this." : (e as Error).message);
@@ -37,6 +43,14 @@ export function ReopenFinalDialog({ action, projectPath, file, version, openComm
       setBusy(false);
     }
   };
+  if (scheduled) {
+    return (
+      <Modal title="What was scheduled" onClose={onClose}>
+        <div className="modal-body final-dialog"><ScheduledAfterReopen projectPath={projectPath} scheduled={scheduled} /></div>
+        <footer className="modal-foot final-dialog"><button className="btn primary" onClick={onClose} autoFocus>Done</button></footer>
+      </Modal>
+    );
+  }
   return (
     <Modal title={title} onClose={onClose}>
       <div className="modal-body final-dialog">

@@ -39,6 +39,7 @@ import { SaveToPhone } from "./FilesView";
 import { copyText } from "./PostReview";
 import { isImageArtifact } from "../lib/coverReview";
 import { coversHref } from "./CoverReviewList";
+import { PublishPanel } from "./PublishStatus";
 import { PostEditor, usePostText } from "./PostEditor";
 import { versionLabel } from "../lib/postEdit";
 import { AskAgent, useAsks, type Asks } from "./AskAgent";
@@ -177,6 +178,8 @@ function PackageView({ projectPath, piece }: { projectPath: string; piece: strin
         <>
           <PackageStrip projectPath={projectPath} pkg={pkg} layout={data.layout} />
           {pkg.warnings?.map((w) => <p key={w} className="pp-error" role="status">{w}</p>)}
+          {/* BL-134: not drawn at all without a publishing connection */}
+          <PublishPanel key={pkg.piece} projectPath={projectPath} pkg={pkg} onPackage={reload} />
           <ZipBar projectPath={projectPath} pkg={pkg} env={env} />
           <Cards projectPath={projectPath} pkg={pkg} data={data} env={env} onApprove={(file) => setApproving(file)} onChanged={reload} />
           {approving && (
@@ -301,7 +304,7 @@ function ElementCard({ projectPath, pkg, layout, el, env, template, asks, onAppr
   onChanged: () => void;
 }) {
   const entry = asFileEntry(el);
-  const download = el.file ? fileUrl(projectPath, el.file.path, { download: true }) : null;
+  const download = el.file ? fileUrl(projectPath, el.file, { download: true }) : null;
   const media = el.file?.media;
   const toasts = useToasts();
   const [opening, setOpening] = useState(false);
@@ -334,7 +337,7 @@ function ElementCard({ projectPath, pkg, layout, el, env, template, asks, onAppr
       </header>
       {el.file ? (
         <div className="pp-file">
-          {media === "image" && <img className="pp-thumb" src={fileUrl(projectPath, el.file.path)} alt="" loading="lazy" />}
+          {media === "image" && <img className="pp-thumb" src={fileUrl(projectPath, el.file)} alt="" loading="lazy" />}
           <div className="pp-file-meta">
             <span className="pp-file-name mono">{el.file.name}</span>
             <span className="muted small">{formatSize(el.file.size)}{el.status !== "final" && el.variants && el.variants.length > 1 ? ` · variants ${el.variants.join(", ")}` : ""}</span>

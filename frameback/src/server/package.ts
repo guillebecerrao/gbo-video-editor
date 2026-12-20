@@ -61,6 +61,7 @@ import {
   type PackageZipEntry,
   type PiecePackage,
   type Review,
+  type FinalPointer,
 } from "../core/index.js";
 import { can } from "./capabilities.js";
 import { baseOf, pieceBaseOf } from "./piece-base.js";
@@ -601,6 +602,11 @@ export async function scanPiece(projectReal: string, dp: DiscoveredProject, meta
       review: reviewInfo,
       approve: f ? null : chosenFile ? chosenFile.rel : c.length === 1 ? c[0].rel : null,
     };
+    const pointer = f && (dp.manifest?.finals?.[piece] as Partial<Record<string, FinalPointer>> | undefined)?.[key];
+    if (f && pointer && pointer.file === f.rel) {
+      el.approved = { from: pointer.from, at: pointer.at };
+      if (pointer.sha256) el.file!.sha256 = pointer.sha256;
+    }
     if (key === "video" && f) el.finalState = await readFinalState(projectReal, dp, piece);
     if (key !== "video" && key !== "post") {
       el.variants = c.map((x) => variantIdOf(x.asset) ?? "a");
