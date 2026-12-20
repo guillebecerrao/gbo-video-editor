@@ -1,5 +1,5 @@
 /** Frameback's own checks before sending, from the provider's capabilities alone (the provider may add its own). Pure. */
-import { PUBLISH_OPTIONS, countChars, type ProviderAccounts, type ProviderCapabilities, type PublishDraft, type PublishProblem, type PublishSettings } from "../../core/index.js";
+import { PEOPLE_FIELDS, PUBLISH_OPTIONS, countChars, type ProviderAccounts, type ProviderCapabilities, type PublishDraft, type PublishProblem, type PublishSettings } from "../../core/index.js";
 
 export interface RuleInput {
   draft: PublishDraft;
@@ -54,6 +54,15 @@ export function localProblems({ draft, settings, accounts, capabilities, video, 
       }
       const values: readonly string[] | null = opt.values ?? PUBLISH_OPTIONS[opt.id];
       if (values ? !values.includes(String(value)) : typeof value !== "boolean") problem("invalid_option", `'${id}' has an invalid value`);
+    }
+    for (const id of PEOPLE_FIELDS) {
+      const users = t[id] ?? [];
+      const max = net.people?.find((p) => p.id === id)?.max;
+      const what = id === "collaborators" ? "collaborators" : "tagged people";
+      if (!users.length) continue;
+      if (max === undefined) problem("people_not_supported", `the provider does not send ${what} to this network`);
+      else if (users.length > max) problem("too_many_people", `there are ${users.length} ${what}; at most ${max}`);
+      if (new Set(users).size < users.length) problem("repeated_person", `somebody is twice in the ${what}`);
     }
     for (const o of net.options) {
       if (o.confirm && t.options[o.id] !== true) problem("confirmation_required", `this network needs you to confirm '${o.id}'`);

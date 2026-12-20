@@ -45,6 +45,20 @@ describe("PublishStatus", () => {
     for (const x of ["my-brand", "TikTok", "@demo", "v01", "A title", "the whole text", "Who can watch it", "Everyone", "I checked the video and the text above", "I agree to send", "Now"]) expect(h).toContain(x);
     expect(h).not.toContain("<img");
   });
+  it("BL-143: says who was invited, tagged and left out, by name; not from a record of somebody else", () => {
+    const people = { collaborators: ["creator.one", "left.out"], userTags: ["friend"] };
+    const what = renderToStaticMarkup(createElement(WhatGoesOut, { p: pub({}), t: target(people), when: null, now: 0 }));
+    for (const x of ["@creator.one, @left.out", "@friend"]) expect(what).toContain(x);
+    const out = { state: "published", ...people, droppedCollaborators: [{ username: "left.out", reason: XSS }] };
+    const h = row(out);
+    expect(h).toMatch(/Instagram left out @left\.out/);
+    expect(h).toContain("&lt;img");
+    expect(h).toContain("@creator.one");
+    expect(h).not.toContain("@creator.one, @left.out");
+    expect(row({ state: "published" })).not.toMatch(/ollaborator|agged/);
+    const foreign = renderToStaticMarkup(createElement(TargetRow, { projectPath: "p", p: pub({ foreign: true }), t: target(out), retried: undefined, now: 0, onChanged: async () => {} }));
+    expect(foreign).not.toMatch(/left\.out|creator/);
+  });
   it("BL-135: a record not made by this Frameback is only read, whatever it says", () => {
     const p = pub({ foreign: true, canCancel: true, targets: [target({ state: "failed", canRetry: true, canClose: true }), target({ account: "tt", network: "tiktok", state: "published", url: "https://www.tiktok.com/@x/video/1" })] });
     const h = renderToStaticMarkup(createElement(PublicationCard, { projectPath: "p", p, all: [p], now: 0, stale: null, onChanged: async () => {} }));

@@ -17,8 +17,8 @@ import type { Readable } from "node:stream";
 import { pipeline } from "node:stream";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
-import type { ProviderAccounts, ProviderCapabilities, ProviderResult, PublishNetwork, PublishProblem } from "../../core/index.js";
-import { PUBLISH_NETWORKS, REF_PATTERN, networkLink } from "../../core/index.js";
+import type { NetworkCapabilities, ProviderAccounts, ProviderCapabilities, ProviderResult, PublishNetwork, PublishProblem } from "../../core/index.js";
+import { PUBLISH_NETWORKS, REF_PATTERN, networkLink, userIn } from "../../core/index.js";
 import { ProviderError, cleanText, type MediaFile, type OutgoingPublication, type ProviderContext, type PublishProvider } from "./provider.js";
 
 const MAX_ANSWER = 5 * 1024 * 1024;
@@ -80,9 +80,15 @@ const Post = z.object({
     scheduledFor: z.string().nullish(),
     platformPostUrl: z.string().nullish(),
     error: z.object({ message: z.string().nullish(), category: z.string().nullish() }).nullish(),
+    /** only with WITH_OPTIONS. It is extra news: an unexpected shape must not hide the state of the post */
+    platformOptions: z.object({ droppedCollaborators: z.array(z.object({ username: z.string(), reason: z.string().nullish().catch(null) }).nullable().catch(null)).optional() }).nullish().catch(null),
   })),
 });
 type Post = z.infer<typeof Post>;
+/** Zernio tells who Instagram left out of the collaborators only in `platformOptions`, and only when asked for them. */
+const WITH_OPTIONS = { include: "platformOptions" };
+/** Zernio documents 3 collaborators and no maximum of tags: 20 is Frameback's own limit. */
+const PEOPLE: NetworkCapabilities["people"] = [{ id: "collaborators", max: 3 }, { id: "userTags", max: 20 }];
 const Posts = z.object({ data: z.array(Post), pagination: Page });
 const Validation = z.object({ valid: z.boolean(), issues: z.array(z.object({ severity: z.string(), platform: z.string(), message: z.string() })) });
 const Limits = z.object({
@@ -216,7 +222,7 @@ export class ZernioProvider implements PublishProvider {
       profiles: true,
       publicUpload: true,
       networks: [
-        { network: "instagram", schedule: true, cover: ["image", "frame"], titleMax: null, textMax: 2200, maxDuration: 900, maxBytes: 5 * 1024 ** 3, options: [may("comments"), may("aiContent")] },
+        { network: "instagram", schedule: true, cover: ["image", "frame"], titleMax: null, textMax: 2200, maxDuration: 900, maxBytes: 5 * 1024 ** 3, options: [may("comments"), may("aiContent")], people: PEOPLE },
         {
           network: "tiktok", schedule: true, cover: ["image", "frame"], titleMax: null, textMax: 2200, maxDuration: 600, maxBytes: 4 * 1024 ** 3,
           options: [{ ...ask("visibility"), values: Object.keys(TIKTOK_PRIVACY) }, ask("comments"), ask("duet"), ask("stitch"), may("aiContent"), may("commercial"), confirm("previewConfirmed"), confirm("consentGiven")],
@@ -270,7 +276,7 @@ export class ZernioProvider implements PublishProvider {
   }
 
   private post(ctx: ProviderContext, ref: string): Promise<Post> {
-    return this.read(ctx, Post, `/posts/${segment(ref)}`);
+    return this.read(ctx, Post, `/posts/${segment(ref)}`, WITH_OPTIONS);
   }
 
   /** The post, only if Zernio says that it was created with `key`: before deleting it or sending it again. */
@@ -398,7 +404,7 @@ export class ZernioProvider implements PublishProvider {
     const frame = cover?.kind === "frame" ? Math.round(cover.at * 1000) : undefined;
     const thumbnailUrl = coverUrl ?? undefined;
     const platformOptions = {
-      instagram: () => ({ thumbnailUrl, thumbOffset: frame, commentsEnabled: o.comments, isAiGenerated: o.aiContent }),
+      instagram: () => ({ thumbnailUrl, thumbOffset: frame, commentsEnabled: o.comments, isAiGenerated: o.aiContent, collaborators: t.collaborators?.length ? t.collaborators : undefined, userTags: t.userTags?.length ? t.userTags.map((username) => ({ username })) : undefined }),
       tiktok: () => ({
         privacyLevel: TIKTOK_PRIVACY[String(o.visibility)],
         allowComment: o.comments,
@@ -446,7 +452,10 @@ export class ZernioProvider implements PublishProvider {
     const before = () => {
       if (p.when && Date.parse(p.when) <= Date.now()) throw new ProviderError("choose_date", "the date passed before the upload ended; nothing was published. Choose now or another date");
     };
-    return this.creating(async () => this.result(ctx, await this.call(ctx, Post, "POST", "/posts", { body, idempotencyKey: key, totalMs: CREATE_MS, patient: true, before })));
+    const created = await this.creating(async () => this.result(ctx, await this.call(ctx, Post, "POST", "/posts", { body, idempotencyKey: key, totalMs: CREATE_MS, patient: true, before })));
+    // this answer does not say who was left out: with guests it is "published" when the next question, which does, says so
+    for (const t of created.targets) if (t.state === "published" && p.targets.some((x) => x.account === t.account && x.collaborators?.length)) t.state = "publishing";
+    return created;
   }
 
   /** A call that may put something out: only a clear refusal is certain. */
@@ -463,7 +472,7 @@ export class ZernioProvider implements PublishProvider {
   async find(ctx: ProviderContext, key: string): Promise<ProviderResult | null> {
     let cursor: string | undefined;
     for (let i = 0; i < FIND_PAGES; i++) {
-      const page = await this.read(ctx, Posts, "/posts", { externalId: key, includeHidden: "true", limit: "100", cursor });
+      const page = await this.read(ctx, Posts, "/posts", { externalId: key, includeHidden: "true", limit: "100", cursor, ...WITH_OPTIONS });
       const found = page.data.find((x) => x.externalId === key);
       if (found) return this.result(ctx, found);
       if (!page.pagination.hasMore) return null;
@@ -523,6 +532,13 @@ export class ZernioProvider implements PublishProvider {
         if (!isNetwork(leg.platform)) return [];
         const where = { account: leg.accountId, network: leg.platform, url: networkLink(leg.platform, leg.platformPostUrl) };
         const state = stateOf(post, leg);
+        if (state === "published") {
+          const dropped = (leg.platformOptions?.droppedCollaborators ?? []).flatMap((d) => {
+            const username = d && userIn(leg.platform as PublishNetwork, d.username);
+            return username ? [{ username, reason: textOf(ctx, d.reason ?? "", 300) }] : [];
+          });
+          return [{ ...where, state, error: null, ...(dropped.length ? { droppedCollaborators: dropped.slice(0, 20) } : {}) }];
+        }
         if (state !== "failed") return state ? [{ ...where, state, error: null }] : [];
         const { category, message } = leg.error ?? {};
         const proven = PROOF.has(category ?? "") && !NO_PROOF.some((r) => r.test(message ?? ""));

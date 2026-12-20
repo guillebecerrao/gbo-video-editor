@@ -1,6 +1,7 @@
 /**
  * A provider that publishes nothing and opens no connection: for tests and demos (`FRAMEBACK_FAKE_PROVIDER=1`). It keeps
- * its "publications" in memory. In a demo, a text with `#fail` makes that network fail once, to see a partial success.
+ * its "publications" in memory. In a demo, a text with `#fail` makes that network fail once, to see a partial success,
+ * and a collaborator whose name starts with `dropped` is left out by the network.
  */
 import { networkLink } from "../../core/index.js";
 import type { ProviderAccounts, ProviderCapabilities, ProviderResult, PublishProblem } from "../../core/index.js";
@@ -11,6 +12,8 @@ interface FakePost {
   key: string;
   when: string | null;
   targets: ProviderResult["targets"];
+  /** by account */
+  invited: Record<string, string[]>;
 }
 
 /** of the real networks, or they would not be shown; there is nothing at these addresses */
@@ -28,7 +31,7 @@ export class FakeProvider implements PublishProvider {
       profiles: true,
       publicUpload: true,
       networks: [
-        { network: "instagram", schedule: true, cover: ["image", "frame"], titleMax: null, textMax: 2200, maxDuration: 900, maxBytes: null, options: [COMMENTS, AI] },
+        { network: "instagram", schedule: true, cover: ["image", "frame"], titleMax: null, textMax: 2200, maxDuration: 900, maxBytes: null, options: [COMMENTS, AI], people: [{ id: "collaborators", max: 3 }, { id: "userTags", max: 20 }] },
         { network: "tiktok", schedule: true, cover: ["frame"], titleMax: null, textMax: 2200, maxDuration: 600, maxBytes: null, options: [{ id: "visibility", required: true, values: ["public", "friends", "private"] }, COMMENTS, { id: "duet", required: false }, AI, { id: "commercial", required: false }] },
         { network: "youtube", schedule: true, cover: [], titleMax: 100, textMax: 5000, maxDuration: 180, maxBytes: null, options: [{ id: "visibility", required: false, values: ["public", "unlisted", "private"] }, AI] },
       ],
@@ -61,6 +64,7 @@ export class FakeProvider implements PublishProvider {
       ref: `fake-${this.posts.length + 1}`,
       key,
       when: p.when,
+      invited: Object.fromEntries(p.targets.map((t) => [t.account, t.collaborators ?? []])),
       targets: p.targets.map((t) =>
         t.text.includes("#fail")
           ? { account: t.account, network: t.network, state: "failed", error: { code: "rejected", message: "the fake network refused it" } }
@@ -100,7 +104,11 @@ export class FakeProvider implements PublishProvider {
 
   private advance(post: FakePost): FakePost {
     if (!post.when || Date.parse(post.when) <= Date.now())
-      for (const t of post.targets) if (t.state === "publishing" || t.state === "scheduled") Object.assign(t, { state: "published", url: networkLink(t.network!, `${PLACES[t.network!]}${post.ref}/`) });
+      for (const t of post.targets) if (t.state === "publishing" || t.state === "scheduled") {
+        const dropped = (post.invited[t.account] ?? []).filter((u) => u.startsWith("dropped"));
+        Object.assign(t, { state: "published", url: networkLink(t.network!, `${PLACES[t.network!]}${post.ref}/`) });
+        if (dropped.length) t.droppedCollaborators = dropped.map((username) => ({ username, reason: "the fake network does not let this account collaborate" }));
+      }
     return post;
   }
 

@@ -11,6 +11,7 @@ import {
 } from "@core/publish";
 import { isReopened } from "./publishPackage";
 import { versionLabel } from "./finalState";
+import { peopleToSend, type People } from "./publishPeople";
 
 export type ViewTarget = PublicationView["targets"][number];
 
@@ -130,6 +131,8 @@ export interface Compose {
   texts: Partial<Record<PublishNetwork, string>>;
   titles: Partial<Record<PublishNetwork, string>>;
   options: Partial<Record<PublishNetwork, PublishOptions>>;
+  /** collaborators and tagged people, where the provider takes them */
+  people?: Partial<Record<PublishNetwork, People>>;
   /** an approved image, a second of the video, or null = each network chooses */
   cover: PublishDraft["cover"];
   /** null = now */
@@ -183,7 +186,7 @@ export function draftOf(where: { path: string; piece: string; connection: string
     when: compose.when,
     targets: chosen.map((a) => {
       const caps = provider.networks.find((n) => n.network === a.network);
-      return { account: a.id, text: compose.texts[a.network] ?? "", ...(caps && caps.titleMax !== null ? { title: compose.titles[a.network] ?? "" } : {}), options: { ...compose.options[a.network] } };
+      return { account: a.id, text: compose.texts[a.network] ?? "", ...(caps && caps.titleMax !== null ? { title: compose.titles[a.network] ?? "" } : {}), options: { ...compose.options[a.network] }, ...peopleToSend(compose.people?.[a.network], caps?.people) };
     }),
   };
 }

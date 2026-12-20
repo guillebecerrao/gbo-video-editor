@@ -138,7 +138,7 @@ function foreignView(rec: Publication): PublicationView {
   const { sender: _s, idempotencyKey: _k, rev: _v, missingSince: _m, targets, ...rest } = rec;
   return {
     ...rest, requestId: "", retryOf: null, foreign: true, canCancel: false, connectionMissing: false, unverifiable: false,
-    targets: targets.map(({ sends: _n, ...t }) => ({ ...t, url: null, error: null, canRetry: false, canClose: false })),
+    targets: targets.map(({ sends: _n, droppedCollaborators: _d, ...t }) => ({ ...t, url: null, error: null, canRetry: false, canClose: false })),
   };
 }
 
@@ -189,6 +189,7 @@ function applyAnswer(rec: Publication, asked: Publication, answer: ProviderResul
     if (a.state === "failed") t.error = a.error ?? (inDoubt(t) ? null : t.error) ?? { code: "rejected", message: "the network refused it" };
     else t.error = a.state === "checking" ? { code: "unconfirmed", message: a.error?.message ?? "the provider says it failed, without a reason" } : null;
     t.state = a.state;
+    if (a.state === "published" && a.droppedCollaborators) t.droppedCollaborators = a.droppedCollaborators;
     t.url = ("url" in a && networkLink(t.network, a.url)) || t.url;
   }
   return sure;
@@ -476,7 +477,7 @@ export class Publisher {
     if (!rec) return null;
     const coverOf = (c: Publication["cover"] | PublishDraft["cover"]) => c && (c.kind === "frame" ? c.at : [c.artifact, c.sha256]);
     const same = (p: Pick<Publication | PublishRequest, "piece" | "connection" | "cover" | "allowDuplicates"> & { targets: PublishDraft["targets"] }, sha: string, when: string | null) =>
-      JSON.stringify([p.piece, p.connection, sha, when, coverOf(p.cover), p.targets.map((t) => [t.account, t.text, t.title ?? null, t.options]), p.allowDuplicates.map((d) => [d.account, d.publication])]);
+      JSON.stringify([p.piece, p.connection, sha, when, coverOf(p.cover), p.targets.map((t) => [t.account, t.text, t.title ?? null, t.options, t.collaborators ?? [], t.userTags ?? []]), p.allowDuplicates.map((d) => [d.account, d.publication])]);
     if (same(rec, rec.video.sha256, rec.when) !== same(req, req.sha256, req.when && new Date(req.when).toISOString()))
       throw new PublishError(409, "request_reused", "this confirmation was already used for another publication");
     return rec;
@@ -732,7 +733,7 @@ export class Publisher {
     // the provider repeats what it has: another date needs a new publication
     const inPlace = !!provider.retry && !!rec.ref && (when === undefined || (when === null && (isOverdue() || !date)));
     if (!inPlace) {
-      const { network: _n, accountName: _a, state: _s, url: _u, error: _e, closedByOwner: _c, unconfirmedSince: _us, sends: _n2, ...content } = target;
+      const { network: _n, accountName: _a, state: _s, url: _u, error: _e, closedByOwner: _c, unconfirmedSince: _us, sends: _n2, droppedCollaborators: _d, ...content } = target;
       const cover = rec.cover?.kind === "image" ? { kind: "image" as const, artifact: rec.cover.artifact as "cover-9x16", sha256: rec.cover.sha256 } : rec.cover;
       const req: PublishRequest = { path: project.dp.path, piece: rec.piece, connection: rec.connection, cover, when: when === undefined ? rec.when : when, targets: [content], sha256: rec.video.sha256, requestId: randomUUID(), confirm: true, allowDuplicates };
       return (await this.publish(project, req, by, { id, account, sends })).publication;

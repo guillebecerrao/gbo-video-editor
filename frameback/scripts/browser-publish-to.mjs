@@ -193,14 +193,37 @@ async function flow({ tag, phone, project }) {
   await shot("05-missing-choice");
   await option("tiktok", "visibility").selectOption({ label: "Only me" });
   await field("instagram", "Text").fill("Three rounds became one. #fail");
+
+  // ---- collaborators and tags (BL-143): only where the provider takes them, and folded
+  const people = dialog.locator('[data-people="instagram"]');
+  const who = (id) => people.locator(`[data-people-field="${id}"]`);
+  check("only Instagram offers people, folded, with nobody in it", (await dialog.locator("[data-people]").count()) === 1 && !(await who("collaborators").isVisible()) && (await people.locator("summary").innerText()) === "Invite collaborators or tag people");
+  await people.locator("summary").click();
+  check("it says what a collaborator needs", (await who("collaborators").innerText()).includes("public Business or Creator account, and must accept"));
+  check("nobody was used before, so nobody is suggested", (await people.locator("[data-people-recent]").count()) === 0);
+  await who("collaborators").getByRole("textbox").fill("@Creator.One");
+  await who("collaborators").getByRole("textbox").press("Enter");
+  await who("collaborators").getByRole("textbox").fill("https://www.instagram.com/dropped.person/?hl=en, creator.one ");
+  check("with @, as a link and without repeating", (await who("collaborators").locator(".pt-persons li").allInnerTexts()).map((t) => t.replace(/[^@\w.]/g, "")).join() === "@creator.one,@dropped.person");
+  await who("userTags").getByRole("textbox").fill("not/a/user");
+  await button("Review").click();
+  await dialog.locator('[data-network="instagram"] .pt-problem').first().waitFor();
+  check("what is not a user is said, and nothing goes on", (await dialog.locator('[data-network="instagram"] .pt-problem').first().innerText()).includes("“not/a/user” is not a user") && (await dialog.getAttribute("data-publish-dialog")) === "compose");
+  await who("userTags").getByRole("textbox").fill("friend_2"); // left as written: the review takes it
+  await people.scrollIntoViewIfNeeded();
+  await shot("05b-people");
+  await fits("people");
+  if (phone) check("people: touches of 44px and fields of 16px", await people.evaluate((e) => [...e.querySelectorAll("button, input, summary")].every((b) => b.getBoundingClientRect().height >= 43.5) && [...e.querySelectorAll("input")].every((i) => parseFloat(getComputedStyle(i).fontSize) >= 16)));
   await button("Review").click();
   await at("summary");
   await ok.click({ noWaitAfter: true });
   check("a second tap on “Review” is not taken for the OK", (await records()).length === 0 && (await dialog.getAttribute("data-publish-dialog")) === "summary");
   await page.waitForTimeout(700);
   const summary = await dialog.innerText();
-  check("the summary says what, when, where and that it is public", ["v01", "Now", "Instagram @brand.a, TikTok @brand.a and YouTube Brand A", "demo-brand · Brand A", "#fail", "Only me", "public address", "cannot take it back"].every((t) => summary.includes(t)), summary);
+  check("the summary says what, when, where and that it is public", ["v01", "Now", "Instagram @brand.a, TikTok @brand.a and YouTube Brand A", "demo-brand · Brand A", "#fail", "Only me", "public address", "cannot take it back", "Collaborators: @creator.one, @dropped.person", "Tagged: @friend_2"].every((t) => summary.includes(t)), summary);
   await shot("06-summary");
+  await dialog.locator('[data-summary="a-ig"]').scrollIntoViewIfNeeded();
+  await shot("06b-summary-people");
   await fits("summary");
   await dialog.getByText("Also save my changes").click();
   await ok.evaluate((b) => { b.click(); b.click(); }); // a double tap
@@ -223,7 +246,7 @@ async function flow({ tag, phone, project }) {
   const retry = row("instagram", "failed").getByRole("button", { name: "Retry on Instagram" });
   await retry.click();
   const what = row("instagram", "failed").locator("[data-retry-what]");
-  check("a retry first shows what it sends", await what.innerText().then((x) => ["Instagram @brand.a", "Connection demo-brand", "v01", "Now", "Three rounds became one. #fail"].every((t) => x.includes(t))));
+  check("a retry first shows what it sends", await what.innerText().then((x) => ["Instagram @brand.a", "Connection demo-brand", "v01", "Now", "Three rounds became one. #fail", "@creator.one, @dropped.person", "Tagged: @friend_2"].every((t) => x.includes(t))));
   await shot("07b-retry");
   await fits("retry");
   const send = row("instagram", "failed").getByRole("button", { name: "Send it again" });
@@ -238,13 +261,24 @@ async function flow({ tag, phone, project }) {
   await row("instagram", "published").waitFor();
   check("only the failed network was sent again, once", (await records()).length === 1);
   check("the piece says what is published and where", (await panel.locator("[data-published]").innerText()).includes("v01 is published on Instagram (@brand.a), TikTok (@brand.a) and YouTube (Brand A)"));
+  const gone = await row("instagram", "published").innerText();
+  check("who the network left out is told by name, apart from who was invited", gone.includes("Instagram left out @dropped.person") && /Collaborators: @creator\.one(?!,)/.test(gone), gone);
+  await row("instagram", "published").scrollIntoViewIfNeeded();
   await shot("08-published");
+  await fits("published");
 
   // ---- again, on a date: remembered accounts, duplicates, a lost answer
   await panel.locator("[data-publish-to]").click();
   await at("compose");
   await dialog.locator("[data-account]").first().waitFor();
   check("the accounts of last time are chosen", (await dialog.locator("[data-account] input:checked").count()) === 3);
+  await dialog.locator('[data-people="instagram"] summary').click();
+  const offered = dialog.locator('[data-people-field="collaborators"] [data-people-recent] button');
+  check("the last people are suggested, never chosen", (await offered.allInnerTexts()).join() === "+ @creator.one,+ @dropped.person,+ @friend_2" && (await dialog.locator(".pt-persons li").count()) === 0, (await offered.allInnerTexts()).join());
+  await offered.first().click();
+  check("a suggestion is added with a press", (await dialog.locator('[data-people-field="collaborators"] .pt-persons li').innerText()).includes("@creator.one"));
+  await shot("08b-people-again");
+  await dialog.getByRole("button", { name: "Take out @creator.one" }).click();
   for (const a of ["a-tt", "a-yt"]) await dialog.locator(`[data-account="${a}"] input`).uncheck();
   await dialog.getByText("On a date").click();
   const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago" }).format(Date.now() + 86_400_000);
