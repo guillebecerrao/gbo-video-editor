@@ -7,12 +7,12 @@
  *   npm run build && PLAYWRIGHT_DIR=/tmp/fb-pw node scripts/browser-history.mjs
  *
  * Synthetic data only: a post made elsewhere is linked and the server takes its readings by itself, with no page open → a longer
- * history with a missed mark, a late and a recovered reading and days without any → the export → a damaged file → without the
+ * history with a missed mark, a late and a recovered reading and days without any → the export → the post unlinked and linked to the right piece → a damaged file → without the
  * connection the history stays. SCREENSHOT_DIR saves the screenshots.
  */
 import { execFile, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, truncate, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import net from "node:net";
 import os from "node:os";
@@ -42,7 +42,8 @@ const port = await new Promise((resolve, reject) => {
 
 const DAY = 86_400_000;
 const PROJECT = "2026-12-01_demo_talk";
-const PIECES = ["reel", "reel-2-tip"];
+/** the post made elsewhere is linked to the second one, and its file is the approved video of the third */
+const PIECES = ["reel", "reel-3-tip", "reel-2-hook"];
 const videoOf = (piece) => `entregas/${piece}/demo_talk_${piece}_v01.mp4`;
 const tmp = await mkdtemp(path.join(os.tmpdir(), "frameback-history-"));
 const home = path.join(tmp, "home");
@@ -53,6 +54,7 @@ for (const piece of PIECES) {
   await mkdir(path.join(rootDir, PROJECT, "entregas", piece), { recursive: true });
   await copyFile(path.join(tmp, "v.mp4"), path.join(rootDir, PROJECT, videoOf(piece)));
 }
+await truncate(path.join(rootDir, PROJECT, videoOf(PIECES[2])), 2_000_000); // the size that the fake provider tells of that post
 await writeFile(path.join(rootDir, PROJECT, "proyecto.json"), JSON.stringify({ schemaVersion: 1, kind: "frameback.project", name: PROJECT, pieces: PIECES.map((id) => ({ id })) }));
 
 const env = { ...process.env, FRAMEBACK_HOME: home, FRAMEBACK_FAKE_PROVIDER: "1" };
@@ -127,7 +129,7 @@ try {
   const sha256 = createHash("sha256").update(await readFile(path.join(rootDir, PROJECT, videoOf("reel")))).digest("hex");
   const { id } = await api("POST", "/api/project/publish", { path: PROJECT, piece: "reel", connection: "demo-brand", sha256, requestId: randomUUID(), confirm: true, targets: [{ account: "a-ig", text: "hello #demo" }, { account: "a-tt", text: "hello", options: { visibility: "public" } }, { account: "a-yt", text: "hello", title: "Hello" }] });
   await until(async () => (await api("POST", "/api/project/publish/refresh", { path: PROJECT })).publications[0].targets.every((t) => t.state === "published"));
-  const link = await api("POST", "/api/project/publish/link", { path: PROJECT, piece: PIECES[1], ref: "fake-direct-1" });
+  const link = await api("POST", "/api/project/publish/link", { path: PROJECT, piece: PIECES[1], ref: "fake-direct-1", acknowledgeOtherPiece: true });
 
   console.log("\nthe server by itself, with no page open (up to 40 s)");
   await until(async () => (await historyOf(PIECES[1])).posts[0]?.targets.every((t) => t.readings.length === 2), 40_000);
@@ -157,6 +159,24 @@ try {
       const csv = await readFile(await download.path(), "utf8");
       check("the export has both posts, and no text of theirs", csv.includes(id) && csv.includes(link.id) && csv.includes("#demo") && !csv.includes("hello"));
     });
+    const before = JSON.stringify((await historyOf(PIECES[1])).posts);
+    await look(browser, v, "05-relinked", PIECES[1], async (page) => {
+      await page.getByRole("button", { name: "Unlink" }).click();
+      await page.getByRole("button", { name: "Yes, unlink it" }).click();
+      await page.locator("[data-linked]").waitFor({ state: "detached" });
+      await page.locator("[data-link-post]").click();
+      await page.locator('[data-ref="fake-direct-1"] > button').click();
+      await page.locator("[data-link-other]").click();
+      await page.locator("[data-linked-to] a").click();
+      await page.locator("[data-linked] [data-history] button").first().click();
+      await page.locator("[data-linked] [data-mark='1']").first().waitFor();
+      check("linked to the right piece, its history is there", page.url().endsWith(`/publish/${PIECES[2]}`) && JSON.stringify((await historyOf(PIECES[2])).posts) === before, page.url());
+      check("and not in the other, nor twice", (await historyOf(PIECES[1])).posts.length === 0 && (await readdir(path.join(home, "publish-history"))).filter((n) => /^lnk-/.test(n) && n.endsWith(".json")).length === 1);
+      const { pieces } = await api("GET", "/api/board");
+      check("the dashboard has it published in the right piece only", pieces.find((p) => p.id === PIECES[2]).publications.some((p) => p.linked && p.current) && !pieces.find((p) => p.id === PIECES[1]).publications.length);
+    });
+    await api("POST", "/api/project/publish/unlink", { path: PROJECT, id: link.id });
+    await api("POST", "/api/project/publish/link", { path: PROJECT, piece: PIECES[1], ref: "fake-direct-1", acknowledgeOtherPiece: true });
   }
 
   const good = await readFile(fileOf(id), "utf8");

@@ -124,6 +124,19 @@ async function flow(browser, { tag, phone, project }) {
   await page.locator(".resolved-group button").nth(1).click(); // its row
   await page.getByRole("button", { name: "Open again" }).first().scrollIntoViewIfNeeded();
   await look("158-closed");
+  const barSays = (name, test) => until(async () => test(await bar("video")), 5000).then(() => check(name, true), async () => check(name, false, await bar("video")));
+  await page.getByRole("button", { name: "Open again" }).first().click();
+  await barSays("opened again, it waits for an answer, and the piece bar says so", (t) => /1 to answer/.test(t));
+  check("it counts as open again, with its mark in the navigation", (await openNow()) === 1 && (await dot()) === 1, `${await openNow()} / ${await dot()}`);
+  const answer = page.getByPlaceholder("Answer the agent…");
+  await answer.scrollIntoViewIfNeeded();
+  await answer.fill("The second one.");
+  await look("158-open-again", ".reply:has(textarea)");
+  await page.locator(".reply:has(textarea)").getByRole("button").last().click();
+  await barSays("answered, the piece bar follows", (t) => !/to answer/.test(t));
+  await until(async () => (await openNow()) === 0);
+  check("answered, nothing is open and the mark goes", (await dot()) === 0, await dot());
+  await look("158-answered");
 
   // ---- BL-156
   for (const piece of PIECES) await api("POST", "/api/project/final", { path: project, file: videoOf(piece), acknowledgeOpen: true });
@@ -209,6 +222,14 @@ async function flow(browser, { tag, phone, project }) {
   await look("157-linked", "[data-linked-to]");
   await api("POST", "/api/project/publish/unlink", { path: project, id: first.id });
   await pick();
+  // two approved videos with one name do not happen by themselves here: only the answer of the server is made up
+  await page.route("**/api/project/publish/link", (r) => r.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "other piece", code: "other_piece", pieces: ["reel-2-hook", "reel"] }) }));
+  await page.locator('[data-ref="fake-direct-1"] > button').click();
+  await page.getByText("This may be another piece.").waitFor();
+  const several = await page.locator("[data-other-piece]").innerText();
+  check("of several it names them all and picks none", /“2 · Hook” and “/.test(several) && (await page.locator("[data-link-other]").count()) === 0 && (await page.locator("[data-link-anyway]").count()) === 1, several);
+  await look("157-several", "[data-other-piece]");
+  await page.unroute("**/api/project/publish/link");
   await page.locator("[data-link-anyway]").click();
   await until(async () => (await linked())[0]?.piece === "reel");
   check("the owner can still link it to this piece", true);
