@@ -64,7 +64,7 @@ export function workChips(a: AssetStatus, now: number): StatusChip[] {
   }
   if (a.working) add("working", "working", a.working.change ? "Agent on your change" : "Agent working");
   if (a.final) add("chosen", "muted", `${chosenAfterText(a)} but ${NOT_FINAL}`, "Chosen after the final was approved. The final stays until you approve this one");
-  else if (a.decision === "chosen") add("chosen", "muted", CHOSEN_LABEL, "Only what you approve as final is published");
+  else if (a.decision === "chosen") add("chosen", "muted", CHOSEN_LABEL, "Only an approved cover is published");
   if (a.decision === "unknown") add("why", "muted", a.why ?? "It could not be read");
   if (a.unreadable) add("unreadable", "muted", "Request status unknown", "The state the agent wrote cannot be read");
   if (a.inVideo === "next") add("video", "muted", "In next version", "The current video still carries another cover, or none");

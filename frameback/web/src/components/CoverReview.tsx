@@ -60,8 +60,11 @@ const GENERAL_LABEL = "Whole set";
 const PREV = "\u0000previous";
 const NEXT = "\u0000next";
 
-export function CoverReview({ rid, bundle, review, comments, api: store }: Props) {
+export function CoverReview({ rid, bundle: loaded, review, comments, api: store }: Props) {
   const toasts = useToasts();
+  const frame = useFrame();
+  // BL-156: what is chosen here is in the review at once, and the bundle is not read again for it: without this, "Approve as final" waits for a reload
+  const bundle = useMemo<ReviewBundle>(() => (loaded.asset?.kind === "image-set" ? { ...loaded, asset: { ...loaded.asset, choice: review.choice ?? null } } : loaded), [loaded, review.choice]);
   const asset = bundle.asset?.kind === "image-set" ? bundle.asset : null;
   const subject = review.subject?.kind === "image-set" ? review.subject : null;
   const artifact: ImageArtifactId = isImageArtifact(asset?.artifact) ? asset!.artifact : isImageArtifact(subject?.artifact) ? subject!.artifact : "cover-9x16";
@@ -179,7 +182,7 @@ export function CoverReview({ rid, bundle, review, comments, api: store }: Props
     if (!canChoose) return;
     const next = chosen === variant ? null : variant;
     const r = await guard(() => api.choose(rid, next));
-    if (r) { store.applyReview(r); toasts.info(next ? `★ ${next.toUpperCase()} ${CHOSEN_NOT_FINAL}.` : "Choice cleared."); }
+    if (r) { store.applyReview(r); frame?.refresh?.(); toasts.info(next ? `★ ${next.toUpperCase()} ${CHOSEN_NOT_FINAL}.` : "Choice cleared."); }
   };
   const patch = async (id: string, p: CommentPatch) => { const c = await guard(() => api.patchComment(rid, id, p)); if (c) store.applyComment(c); };
   const remove = async (id: string) => { const c = await guard(() => api.deleteComment(rid, id)); if (c) store.applyComment(c); };

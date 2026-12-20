@@ -1501,6 +1501,7 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .final-dialog .final-text h4 { margin: 0 0 4px; color: var(--text-3); font-size: 11px; }
 .final-dialog .final-text p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
 .final-dialog .final-text section + section { margin-top: 12px; }
+@media (max-width: 700px) { .final-dialog .final-cover, .final-dialog .final-text { max-height: 32vh; } }
 .final-dialog .final-arrow { justify-self: center; color: var(--text-3); line-height: 1; }
 .final-dialog .ok-box { padding: 10px 12px; border-radius: 8px; background: rgba(76, 195, 138, 0.1); border: 1px solid rgba(76, 195, 138, 0.45); color: var(--ok); }
 .topbar .btn.big { white-space: nowrap; }
