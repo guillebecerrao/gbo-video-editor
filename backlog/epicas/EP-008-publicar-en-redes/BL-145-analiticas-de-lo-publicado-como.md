@@ -26,6 +26,7 @@ historial:
   - {estado: aprobado, fecha: 2026-12-20T00:15, por: "Guillermo, 2026-12-20"}
   - {estado: en-curso, fecha: 2026-12-20T00:15}
   - {estado: en-revision, fecha: 2026-12-20T00:46, por: "orquestador: construido en 96c8757 (2197 tests, 0 fallos), revisión aparte en curso"}
+  - {estado: en-revision, fecha: 2026-12-20T00:58, por: "orquestador: construido; se integra junto en integration-night"}
 ---
 
 ## Problema / intención

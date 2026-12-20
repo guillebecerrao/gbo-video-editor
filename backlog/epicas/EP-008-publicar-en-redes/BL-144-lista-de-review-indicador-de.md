@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "La fila dice si la pieza está programada y para cuándo, publicada, fallida o en duda; el revisor no lo ve; sin consultar al proveedor por fila"
 padre: EP-008
-estado: en-curso
+estado: en-revision
 creado: 2026-12-20
 actualizado: 2026-12-20
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -24,6 +24,7 @@ resultado: {senal: null, revisar: null, observado: null, experimento: null}   # 
 historial:
   - {estado: aprobado, fecha: 2026-12-20T00:13}
   - {estado: en-curso, fecha: 2026-12-20T00:13}
+  - {estado: en-revision, fecha: 2026-12-20T00:58, por: "orquestador: construido; se integra junto en integration-night"}
 ---
 
 ## Problema / intención

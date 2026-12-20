@@ -5,7 +5,7 @@ tipo: fix
 via: evidencia
 acepta: "La barra de piezas reserva su espacio y «Publish to…» no se mueve al cargar; tras el OK, un segundo toque no cae en la barra inferior"
 padre: EP-008
-estado: en-curso
+estado: en-revision
 creado: 2026-12-19
 actualizado: 2026-12-20
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,7 @@ historial:
   - {estado: propuesto, fecha: 2026-12-19T21:41}
   - {estado: aprobado, fecha: 2026-12-20T00:12, por: "Guillermo, 2026-12-20"}
   - {estado: en-curso, fecha: 2026-12-20T00:12}
+  - {estado: en-revision, fecha: 2026-12-20T00:58, por: "orquestador: construido; se integra junto en integration-night"}
 ---
 
 ## Problema / intención

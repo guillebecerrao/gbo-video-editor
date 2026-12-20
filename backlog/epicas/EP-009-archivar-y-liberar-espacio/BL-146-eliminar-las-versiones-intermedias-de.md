@@ -17,7 +17,7 @@ depende_de: []
 asignacion: {carril: null, agente: "general-purpose", worktree: "../frameback-ep009", rama: "ep-009-archive"}
 lote: null
 trazabilidad: {objetivo: null, origen: "Guillermo, 2026-12-20", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
-retrabajos: 0
+retrabajos: 1
 prs: []
 release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
@@ -41,3 +41,4 @@ historial:
 ## Registro
 
 - 2026-12-20 — creado (Guillermo, 2026-12-20).
+- 2026-12-20 — retrabajo 1: revisión con ataques: bloqueado por 5 fallos (aviso falso al fallar, archivos atascados, enlaces a carpetas, manifiesto alterado, ronda en curso). Nunca hubo borrado definitivo

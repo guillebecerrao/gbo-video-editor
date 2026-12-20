@@ -5,7 +5,7 @@ tipo: fix
 via: evidencia
 acepta: "Con un filtro activo se ve cuántas piezas quedan ocultas y se muestran con un toque; una pieza sin número se distingue de las numeradas"
 padre: EP-004
-estado: en-curso
+estado: en-revision
 creado: 2026-12-19
 actualizado: 2026-12-20
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,7 @@ historial:
   - {estado: propuesto, fecha: 2026-12-19T23:54}
   - {estado: aprobado, fecha: 2026-12-20T00:12, por: "Guillermo, 2026-12-20"}
   - {estado: en-curso, fecha: 2026-12-20T00:12}
+  - {estado: en-revision, fecha: 2026-12-20T00:58, por: "orquestador: construido; se integra junto en integration-night"}
 ---
 
 ## Problema / intención
