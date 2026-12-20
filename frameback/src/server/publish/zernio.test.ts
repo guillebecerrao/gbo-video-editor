@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { PassThrough, Readable } from "node:stream";
 import { connectCommand } from "../../cli/publish.js";
-import { ProviderAccounts, ProviderResult, type PublicationView } from "../../core/index.js";
+import { PostMetrics, ProviderAccounts, ProviderResult, RecentPosts, type PublicationView } from "../../core/index.js";
 import * as S from "../../core/store.js";
 import { startServer } from "../index.js";
 import { ConnectionStore } from "./connections.js";
@@ -546,7 +546,8 @@ describe("frameback publish connect zernio", () => {
     expect(text).toContain("instagram  @brand.a  (Brand A)");
     expect(text).toContain("tiktok  @brand.a  (Brand A)  -> connect it again at Zernio");
     expect(text).toMatch(/reaches every profile/);
-    expect(text).toMatch(/can do more than needed \(engagement.*only needs publishing and accounts/);
+    expect(text).toMatch(/can do more than needed \(engagement.*only needs publishing, accounts and, to show how your posts do, analytics/);
+    expect(text).not.toContain("analytics, ads");
     expect(text).toMatch(/never expires/);
     expect(text).not.toContain("someone@example.com");
   });
@@ -556,13 +557,62 @@ describe("frameback publish connect zernio", () => {
     z.verify = { apiKeyId: "key-1", key: { permission: "read", scope: "profiles" }, access: { disabledResourceGroups: others, readOnlyResourceGroups: [], readOnly: true } };
     z.on["GET /api-keys/key-1"] = (_h, res) => refuse(res, 403, "insufficient_permissions");
     const { text } = await connect(KEY);
-    expect(text.match(/Note: .*/g)).toEqual([expect.stringContaining("cannot publish"), expect.stringContaining("cannot see whether this key expires")]);
+    expect(text.match(/Note: .*/g)).toEqual([expect.stringContaining("cannot publish"), expect.stringContaining("cannot read analytics"), expect.stringContaining("cannot see whether this key expires")]);
   });
 
   it("a key that Zernio does not accept, or that cannot be checked, is not saved", async () => {
     expect(await connect("sk_wrong_canary_123456")).toEqual({ text: expect.stringMatching(/does not accept the key.*Nothing was saved/), saved: [] });
     z.on["GET /accounts"] = (_h, res) => res.socket!.destroy();
     expect(await connect(KEY)).toEqual({ text: expect.stringMatching(/could not be checked.*Nothing was saved/), saved: [] });
+  });
+});
+
+describe("how the posts do (BL-145)", () => {
+  const AT = "2026-12-01T10:00:00.000Z";
+  const numbers = { views: 1200, reach: 900, impressions: 1500, likes: 30, comments: 0, shares: 4, saves: null, engagementRate: 2.5, averageWatchTime: 10023, totalWatchTime: 99, skipRate: null, completionRate: null, follows: null };
+  const row = (o: object = {}) => ({ postId: "post-1", externalPostId: "ext-1", accountId: "acc-ig", profileId: "pro-a", platform: "instagram", platformPostId: "1", platformPostUrl: "https://www.instagram.com/reel/a/", publishedAt: "2026-11-30T10:00:00Z", lastSyncedAt: AT, syncStatus: "synced", syncError: null, isOwner: true, isAd: false, metrics: numbers, ...o });
+  const reply = (data: unknown[], meta = {}) => { z.on["GET /metrics/posts"] = (_h, res) => answer(res, 200, { data, pagination: { nextCursor: null, hasMore: false }, meta: { missingIds: [], stale: false, staleSince: null, ...meta } }); };
+  const read = (refs = ["post-1"]) => askProvider(KEY, PostMetrics, 5000, (ctx) => provider.metrics(ctx, refs));
+  const recent = () => askProvider(KEY, RecentPosts, 5000, (ctx) => provider.recentPosts(ctx, "pro-a"));
+
+  it("one question for all the ids; milliseconds become seconds and null stays null", async () => {
+    reply([row(), row({ accountId: "acc-yt", platform: "youtube", metrics: { ...numbers, shares: null, averageWatchTime: null } }), row({ postId: null, externalPostId: "ext-2", accountId: "acc-tt", platform: "tiktok", syncStatus: "pending", lastSyncedAt: null, metrics: {} })], { missingIds: ["gone"], stale: true, staleSince: AT });
+    expect((await read(["post-1", "ext-2", "gone"])).posts).toEqual([
+      { ref: "post-1", account: "acc-ig", network: "instagram", status: "ready", at: AT, publishedAt: "2026-11-30T10:00:00.000Z", numbers: { views: 1200, likes: 30, comments: 0, shares: 4, saves: null, averageWatch: 10.023 } },
+      { ref: "post-1", account: "acc-yt", network: "youtube", status: "ready", at: AT, publishedAt: "2026-11-30T10:00:00.000Z", numbers: { views: 1200, likes: 30, comments: 0, shares: null, saves: null, averageWatch: null } },
+      { ref: "ext-2", account: "acc-tt", network: "tiktok", status: "pending", at: null, publishedAt: "2026-11-30T10:00:00.000Z", numbers: { views: null, likes: null, comments: null, shares: null, saves: null, averageWatch: null } },
+    ]);
+    expect(z.hits).toHaveLength(1);
+    expect(z.hits[0].method).toBe("GET");
+    expect(z.hits[0].url.searchParams.get("postId")).toBe("post-1,ext-2,gone");
+  });
+
+  it("what is not a number, a date or an id of ours is left out, without losing the rest", async () => {
+    reply([row({ metrics: { views: -5, likes: "7", comments: 1.5, shares: { a: 1 }, saves: 3, averageWatchTime: -1 }, lastSyncedAt: "yesterday" }), null, "x", row({ postId: "other", externalPostId: "another" }), row({ platform: "facebook" }), row({ accountId: "../.." }), row({ accountId: "acc-tt", platform: "tiktok", metrics: null, syncStatus: "odd" })]);
+    expect((await read()).posts).toEqual([
+      { ref: "post-1", account: "acc-ig", network: "instagram", status: "ready", at: null, publishedAt: "2026-11-30T10:00:00.000Z", numbers: { views: null, likes: null, comments: null, shares: null, saves: 3, averageWatch: null } },
+      { ref: "post-1", account: "acc-tt", network: "tiktok", status: "unavailable", at: AT, publishedAt: "2026-11-30T10:00:00.000Z", numbers: { views: null, likes: null, comments: null, shares: null, saves: null, averageWatch: null } },
+    ]);
+  });
+
+  it("a refusal tells its reason without the key; a cut answer does not", async () => {
+    z.on["GET /metrics/posts"] = (_h, res) => refuse(res, 403, "insufficient_permissions", `no analytics for ${KEY}`);
+    await certain(read(), /no analytics for \[key\]/);
+    z.on["GET /metrics/posts"] = (_h, res) => refuse(res, 429, "rate_limited", "slow down", { scope: "team_budget" }, { "Retry-After": "30" });
+    await certain(read(), /slow down Try again in 30 s/);
+    z.on["GET /metrics/posts"] = (_h, res) => res.socket!.destroy();
+    await doubtful(read());
+  });
+
+  it("the recent posts of one profile, grouped by post, with the start of their text and links only of their network", async () => {
+    reply([row({ post: { content: `My post\n${"x".repeat(400)}`, mediaItems: [] } }), row({ accountId: "acc-tt", platform: "tiktok", platformPostUrl: "https://evil.example/1" }), row({ postId: null, externalPostId: "ext-9", publishedAt: null, post: 4 }), row({ postId: null, externalPostId: null }), row({ profileId: "pro-b", postId: "post-b" })]);
+    const { posts } = await recent();
+    expect(posts).toEqual([
+      { ref: "post-1", publishedAt: "2026-11-30T10:00:00.000Z", text: expect.stringMatching(/^My post x+…$/), targets: [{ account: "acc-ig", network: "instagram", url: "https://www.instagram.com/reel/a/" }, { account: "acc-tt", network: "tiktok", url: null }] },
+      { ref: "ext-9", publishedAt: null, text: "", targets: [{ account: "acc-ig", network: "instagram", url: "https://www.instagram.com/reel/a/" }] },
+    ]);
+    expect(posts[0].text.length).toBeLessThan(160);
+    expect(Object.fromEntries(z.hits[0].url.searchParams)).toEqual({ profileId: "pro-a", platform: "instagram,tiktok,youtube", include: "post", limit: "100" });
   });
 });
 

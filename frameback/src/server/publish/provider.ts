@@ -16,7 +16,7 @@
  */
 import type { Readable } from "node:stream";
 import type { z } from "zod";
-import type { ProviderAccounts, ProviderCapabilities, ProviderResult, ProviderView, PublishNetwork, PublishOptions, PublishProblem } from "../../core/index.js";
+import type { PostMetrics, ProviderAccounts, ProviderCapabilities, ProviderResult, ProviderView, PublishNetwork, PublishOptions, PublishProblem, RecentPosts } from "../../core/index.js";
 import { redactPaths } from "../redact.js";
 import { FakeProvider } from "./fake.js";
 import { ZernioProvider } from "./zernio.js";
@@ -66,7 +66,13 @@ export interface PublishProvider {
   cancel?(ctx: ProviderContext, ref: string, key: string): Promise<ProviderResult>;
   /** sends again one failed network of the same publication; optional. `key`: as in `cancel` */
   retry?(ctx: ProviderContext, ref: string, account: string, key: string): Promise<ProviderResult>;
+  /** how those posts are doing, at most `METRICS_LOT` at a time; a post it does not know is left out. Read only, optional */
+  metrics?(ctx: ProviderContext, refs: string[]): Promise<PostMetrics>;
+  /** the latest posts of a profile, whoever made them; read only, optional */
+  recentPosts?(ctx: ProviderContext, profile: string | null): Promise<RecentPosts>;
 }
+
+export const METRICS_LOT = 100;
 
 /** The provider (or the adapter, before sending) said no, and nothing was published by this call. */
 export class ProviderError extends Error {
@@ -94,7 +100,7 @@ export function builtinProviders(env: NodeJS.ProcessEnv = process.env): Provider
 }
 
 export function providerView(p: PublishProvider): ProviderView {
-  return { id: p.id, label: p.label, ...p.capabilities(), validate: !!p.validate, cancel: !!p.cancel, retry: !!p.retry, find: !!p.find };
+  return { id: p.id, label: p.label, ...p.capabilities(), validate: !!p.validate, cancel: !!p.cancel, retry: !!p.retry, find: !!p.find, metrics: !!p.metrics, recentPosts: !!p.recentPosts };
 }
 
 /** this many characters in a row of the key are removed too: a text may bring only a part of it */

@@ -45,7 +45,7 @@ export const sentence = (text: string): string => {
 export function publishView(overview: PublishOverview | null, data: ProjectPublishResponse | null, video: Pick<PackageElement, "status" | "finalState"> | undefined): { canPublish: boolean } | null {
   if (!overview || !data) return null;
   const canPublish = overview.connections.some((c) => c.available) && video?.status === "final" && !isReopened(video);
-  return canPublish || data.publications.length || (data.unreadable.length && overview.connections.length) ? { canPublish } : null;
+  return canPublish || data.publications.length || data.linked.length || (data.unreadable.length && overview.connections.length) ? { canPublish } : null;
 }
 
 // --------------------------------------------------------------------- dates ----
@@ -299,6 +299,7 @@ export const acceptedOf = (duplicates: PublishDuplicate[], accepted: ReadonlySet
 
 /** "Published on @brand, yesterday 9:00" */
 export function duplicateText(d: PublishDuplicate, now: number): string {
+  if (d.linked) return `A post of this piece made outside Frameback is already on ${d.accountName}${d.when ? ` (${inText(shortWhen(d.when, now))})` : ""}; it may be this same video.`;
   const what = d.state === "published" ? "published" : d.state === "scheduled" ? `scheduled${d.when ? ` for ${inText(whenText(d.when, now))}` : ""}` : d.state === "checking" ? "in doubt: it may have gone out" : "on its way";
   return `${d.certain ? "Already" : "Maybe already"} ${what}, on ${d.accountName}${d.foreign ? " (a record not made by this Frameback)" : d.certain ? "" : ` (connection ${d.connection}; it may be another account)`}.`;
 }

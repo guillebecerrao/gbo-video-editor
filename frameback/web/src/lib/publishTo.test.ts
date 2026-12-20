@@ -33,7 +33,7 @@ const pub = (p: Partial<PublicationView> & { targets: ViewTarget[] }) => ({ id: 
 
 describe("what is shown", () => {
   const overview = (available: boolean[]): PublishOverview => ({ providers: [], connections: available.map((a, i) => ({ name: `c${i}`, provider: "fake", source: "file" as const, available: a })) });
-  const data = (publications: PublicationView[] = [], unreadable: string[] = []): ProjectPublishResponse => ({ path: "p", settings: null, publications, preparing: [], unreadable, refreshAfter: null });
+  const data = (publications: PublicationView[] = [], unreadable: string[] = []): ProjectPublishResponse => ({ path: "p", settings: null, publications, linked: [], preparing: [], unreadable, refreshAfter: null });
   const final = { status: "final" as const, finalState: null };
   it("nothing for a reviewer (403: no overview), nor without connections", () => {
     expect(publishView(null, null, final)).toBeNull();

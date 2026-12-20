@@ -67,6 +67,7 @@
 .q-name:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
 .q-num { flex: none; min-width: 22px; text-align: right; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .q-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-views { flex: none; margin-left: auto; color: var(--text-3); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
 .q-new { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 .q-cell { position: relative; z-index: 1; display: flex; align-items: center; gap: 6px; min-width: 0; max-height: 100%; min-height: 28px; margin-left: -7px; padding: 0 7px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; white-space: nowrap; cursor: pointer; }
 .q-cell:hover:not(:disabled) { background: var(--bg-4); }

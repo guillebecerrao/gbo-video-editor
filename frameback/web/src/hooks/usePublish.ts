@@ -45,7 +45,7 @@ export function usePublish(project: string, piece: string): PublishState {
       asked.current = true;
       try {
         const all = await api.publishRefresh(project);
-        if (live) setState((s) => ({ ...s, data: { ...all, publications: all.publications.filter((p) => p.piece === piece) } }));
+        if (live) setState((s) => ({ ...s, data: { ...all, publications: all.publications.filter((p) => p.piece === piece), linked: all.linked.filter((l) => l.piece === piece) } }));
       } catch {
         if (live) plan(AFTER_ERROR_S);
       }
