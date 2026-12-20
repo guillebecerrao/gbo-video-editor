@@ -7,3 +7,25 @@
 .sp-name { overflow-wrap: anywhere; min-width: 0; flex: 1 1 200px; }
 .sp-blockers { display: grid; gap: 2px; margin: 4px 0 0; padding-left: 16px; list-style: disc; }
 .stage .freed-hint { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 20px; color: var(--text-2); pointer-events: none; }
+.home-chip--archived { color: var(--text-2); }
+.sp-stopped { color: var(--warn); }
+/* the archive dialog */
+.ar p { margin: 0; overflow-wrap: anywhere; }
+.ar-part { display: flex; flex: 1; gap: 12px; align-items: center; min-height: 36px; cursor: pointer; }
+.ar-part input, .ar-sure input { width: 18px; height: 18px; flex: none; }
+.ar-part-text { display: grid; gap: 2px; flex: 1; min-width: 0; text-align: left; }
+.ar-part-text strong { color: var(--text); overflow-wrap: anywhere; }
+.ar-size { display: grid; justify-items: end; white-space: nowrap; color: var(--text); }
+.ar-size .muted { font-size: 11px; }
+.ar-held { color: var(--warn); }
+.ar .ar-danger { color: var(--danger, #f06262); }
+.ar-only li { box-shadow: inset 3px 0 0 var(--danger, #f06262); }
+.ar-sure { display: flex; gap: 12px; align-items: center; cursor: pointer; }
+.ar-progress { width: 100%; height: 10px; accent-color: var(--accent); }
+.ar-free { margin-left: auto; }
+.ar-disks .folder-row { min-height: 56px; }
+.ar-disks .folder-row:disabled { opacity: 0.6; }
+@media (max-width: 700px) {
+  .modal.wide:has(.ar) { width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; display: flex; flex-direction: column; }
+  .modal.wide:has(.ar) .modal-body { flex: 1 0 auto; align-content: start; }
+}

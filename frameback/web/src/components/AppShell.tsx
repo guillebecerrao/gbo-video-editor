@@ -14,6 +14,7 @@ import { NavRail } from "./NavRail";
 import { SectionBar } from "./SectionBar";
 import { FilesView } from "./FilesView";
 import { PublishSection } from "./PublishPackage";
+import { ArchiveBar } from "./Archive";
 import { AdoptDialog } from "./AdoptDialog";
 import { HomeView } from "./HomeView";
 import { useRequests } from "./RequestSheet";
@@ -353,6 +354,7 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
         <div className="shell-main">
           <h1 className="sr-only" tabIndex={-1} ref={h1}>{title}</h1>
           {projectPath && detail?.project.template === "none" && <AdoptBar projectPath={projectPath} />}
+          {projectPath && !rid && <ArchiveBar key={projectPath} projectPath={projectPath} />}
           {/* BL-112: on every section but Requests itself and an open review (its nav item carries the dot there) */}
           {route.kind === "project" && route.section !== "requests" && !rid && <AgentRequestsBar projectPath={route.project} reqs={reqs} pieces={detail?.pieces} />}
           {openPiece && projectPath && detail && <PieceBar key={projectPath} project={projectPath} rows={detail.reviewables ?? []} pieces={detail.pieces} current={openPiece} part={openPart} backHref={inPublish ? reviewListHref(projectPath) : null} />}

@@ -36,6 +36,7 @@ import {
   workshopShortcut,
   type ShareNavigator,
 } from "../lib/files";
+import { ArchiveButton } from "./Archive";
 import { UploadQueue } from "./UploadQueue";
 import { ContextPanel } from "./ContextPanel";
 import { ChevronIcon, CloseIcon, FrameNextIcon, FramePrevIcon } from "./icons";
@@ -206,6 +207,7 @@ export function FilesView({ projectPath, principal, dir: dirProp, onDirChange, o
             <span className="files-project" title={projectPath}>{rootLabel}</span>
             <h2 ref={headingRef} tabIndex={-1}>Files</h2>
           </div>
+          <ArchiveButton projectPath={projectPath} />
           <div className="files-sort" role="group" aria-label="Sort">
             {(["name", "date"] as const).map((s) => (
               <button key={s} type="button" aria-pressed={sort === s} onClick={() => setSort(s)} disabled={inUnclassified}>

@@ -72,6 +72,7 @@ import { readOwnerSeen } from "./owner-seen.js";
 import { readSeenAt, seenSig } from "./seen.js";
 import { readFinalState } from "./final-state.js";
 import { putBackStaged } from "./trash.js";
+import { readState } from "./archive-store.js";
 
 /** Projects per page of `GET /api/projects`. */
 export const PROJECTS_PAGE = 200;
@@ -389,10 +390,12 @@ async function summarize(
   const hasFinal = manifestFinals || scan.files.some((f) => f.cls.class === "final" && f.type === "file");
   // BL-112: the agent requests at a glance (owner / local only, as every project route)
   const requests = await summarizeRequests(await fsp.realpath(projectAbs).catch(() => projectAbs), dp).catch(() => null);
+  const archived = (await readState(await fsp.realpath(projectAbs)).catch(() => null))?.archived;
   return {
     path: dp.path,
     name: dp.name,
     template: dp.template,
+    ...(archived ? { archived: { at: archived.at, disk: archived.disk } } : {}),
     manifest: dp.manifestFile === null ? "none" : dp.manifestError ? "invalid" : "ok",
     ...(dp.manifestError ? { manifestError: dp.manifestError } : {}),
     activityAt: iso(scan.activityMs),

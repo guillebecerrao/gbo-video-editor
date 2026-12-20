@@ -10,7 +10,7 @@ import type {
 } from "@core/api";
 import type { AllowDuplicates, ProjectPublishResponse, ProviderAccounts, PublicationView, PublishCheck, PublishDraft, PublishOverview, PublishRequest } from "@core/publish";
 
-import type { CleanupPlan, CleanupResult } from "@core/space";
+import type { ArchiveDisk, ArchiveFolders, ArchivePart, ArchiveParts, ArchiveState, CleanupPlan, CleanupResult, ReleasePart, ReleasePlan, ReleaseResult } from "@core/space";
 import { filesListUrl } from "../lib/files";
 import { packageUrl } from "../lib/publishPackage";
 
@@ -127,6 +127,17 @@ export const api = {
   /** EP-009: the versions of a finished piece that can go to the Trash, and moving them there (owner / local only). */
   cleanupPlan: (path: string, piece: string) => request<CleanupPlan>("GET", `/api/project/cleanup?${new URLSearchParams({ path, piece })}`),
   cleanup: (body: { path: string; piece: string; planHash: string; confirm: true }) => request<CleanupResult>("POST", "/api/project/cleanup", body),
+  /** EP-009: archive a project on another disk (owner / local only). A disk is an id, a folder is relative to it. */
+  archiveState: (path: string) => request<ArchiveState>("GET", `/api/project/archive?${new URLSearchParams({ path })}`),
+  archiveParts: (path: string) => request<ArchiveParts>("GET", `/api/project/archive/parts?${new URLSearchParams({ path })}`),
+  archiveDisks: (path: string) => request<{ disks: ArchiveDisk[] }>("GET", `/api/archive/disks?${new URLSearchParams({ path })}`),
+  archiveFolders: (path: string, disk: string, folder: string) => request<ArchiveFolders>("GET", `/api/archive/folders?${new URLSearchParams({ path, disk, folder })}`),
+  archiveNewFolder: (body: { path: string; disk: string; folder: string; name: string }) => request<{ folder: string }>("POST", "/api/archive/folders", body),
+  archiveStart: (body: { path: string; disk: string; folder: string; parts: ArchivePart[]; confirm: true }) => request<ArchiveState>("POST", "/api/project/archive/start", body),
+  archiveResume: (path: string) => request<ArchiveState>("POST", "/api/project/archive/resume", { path }),
+  archiveCancel: (path: string) => request<{ left: string | null; state: ArchiveState }>("POST", "/api/project/archive/cancel", { path }),
+  releasePlan: (path: string) => request<ReleasePlan>("GET", `/api/project/archive/release?${new URLSearchParams({ path })}`),
+  release: (body: { path: string; parts: ReleasePart["part"][]; planHash: string; confirm: true; noOtherCopy?: true }) => request<ReleaseResult>("POST", "/api/project/archive/release", body),
   /** Who is calling and what they may do (owner / local; a reviewer gets 403). */
   me: () => request<WhoAmI>("GET", "/api/me"),
   /** EP-005 R3: the folder picker and project creation (owner / local only). */
