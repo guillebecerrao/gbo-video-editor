@@ -47,6 +47,19 @@ export function awaitsAnswer(c: Pick<Comment, "thread" | "agent">): boolean {
   return last?.author === "agent" && last.asks === true;
 }
 
+/** BL-141: the agent read it and answered, with nothing planned: a remark, not a change to make. */
+export const isOnlyAnswered = (c: Pick<Comment, "agent" | "thread">): boolean =>
+  c.agent.status === "acknowledged" && !c.agent.plan?.trim() && (c.thread.length ? c.thread[c.thread.length - 1].author === "agent" : !!c.agent.reply?.trim());
+
+/**
+ * BL-141: a cover change (PROTOCOL §10.10) with nothing left to do: the agent applied it as it is asked now, or the video
+ * already carries that cover. `carries` undefined: not known. Nothing is written: the comment stays the owner's to close.
+ */
+export function isCoverDone(c: Pick<Comment, "request" | "agent" | "human">, carries?: string | null): boolean {
+  if (c.request?.kind !== "cover") return false;
+  return c.request.basedOn === carries || (c.agent.status === "applied" && (c.agent.seenRevision == null || c.agent.seenRevision === c.human.revision));
+}
+
 export function tallyComments(comments: readonly TallyComment[], state: ReviewState): ReviewTally {
   const out: ReviewTally = { total: 0, open: 0, resolved: 0, toVerify: 0, toAnswer: 0, toProcess: 0, needsSince: null };
   const since = (at: string | undefined) => {

@@ -136,6 +136,8 @@ frameback reply <video> --general "Three cover options for the next version" --a
 1. `frameback review <video> --state processing`.
 2. `frameback export <video>` (or `list --json`) to get the final set. Finish everything still `pending`,
    `acknowledged`, `in_progress` or `needs_info` without an answer (state the assumption in the `--reply`).
+   **Nothing to change** (only remarks, or it is already as they ask): do not render. Answer each comment, then
+   `frameback review <video> --state reviewing --note "<why, in one line>"`. It gives the review back and leaves a final as it is.
 3. Render **once**, from the staging description, to the next versioned file (`..._v2.mp4`). Never overwrite a file that is
    under review, not even a preview: the reviewer's comments are anchored to that exact cut. Frameback warns the reviewer
    and `frameback open` refuses (without `--force`) when the file changed; a new cut is always a new `_v(N+1)` file.

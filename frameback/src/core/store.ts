@@ -668,6 +668,27 @@ export async function setReviewState(
   });
 }
 
+/**
+ * BL-141: the agent gives a sent review back because there is nothing to change: submitted|processing -> reviewing, same
+ * round. `note` says why and is left as a message of the agent. The final and its reopening are never touched.
+ */
+export async function returnReview(reviewDir: string, note: string): Promise<Review> {
+  if (!note.trim()) throw new StoreError("invalid", "giving the review back needs the reason, for the reviewer to read");
+  const check = (r: Review) => {
+    if (r.state !== "submitted" && r.state !== "processing") throw new StoreError("conflict", `cannot give back a review that is '${r.state}' (only 'submitted' or 'processing')`);
+  };
+  check(await readReview(reviewDir));
+  await openAgentComment(reviewDir, note);
+  return withLock(reviewDir, async () => {
+    const r = Review.parse(await readJson(p.review(reviewDir)));
+    check(r);
+    const next: Review = { ...r, state: "reviewing", updatedAt: now() };
+    await atomicWriteJson(p.review(reviewDir), next);
+    await appendEventLocked(reviewDir, { type: "review.state", review: r.id, actor: "agent", data: { state: "reviewing", returned: true, round: r.round } });
+    return next;
+  });
+}
+
 /** The files a final operation writes in a review dir, remembered so a failure leaves them exactly as they were. Under the lock. */
 async function snapshotLocked(reviewDir: string): Promise<() => Promise<void>> {
   const files = [p.review(reviewDir), path.join(reviewDir, FINAL_REOPENED_FILE), path.join(reviewDir, SEQ_FILE)];

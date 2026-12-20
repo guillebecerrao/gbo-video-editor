@@ -4,8 +4,10 @@
  * states come from reviewList.ts (video) and assetStatus.ts (cover and text).
  */
 import type { AssetStatus, PieceSummary, ReviewableVideo } from "@core/api";
+import type { PublicationView } from "@core/publish";
 import { assetLabel, decisionText, isCover, workChips, type ChipTone, type StatusChip } from "./assetStatus";
-import { STATUS_TEXT, formatAge, groupByPiece, inFilter, isDoneRow, isNew, isSuperseded, isUnseen, needsYou, pieceView, piecesWithAssets, versionStatus, type ListFilter, type PieceView } from "./reviewList";
+import { deviceZone, inText, isPast, networkName, retriedIn, shortWhen, targetStatus } from "./publishTo";
+import { FILTER_LABEL, STATUS_TEXT, formatAge, groupByPiece, inFilter, isDoneRow, isNew, isSuperseded, isUnseen, needsYou, pieceView, piecesWithAssets, versionStatus, type ListFilter, type PieceView } from "./reviewList";
 
 export type Tone = "you" | "late" | "agent" | "ok" | "none" | "idle";
 /** whose turn it is; `late`: asked, and no agent took it */
@@ -40,6 +42,8 @@ export interface QueueItem {
   /** null: it does not apply (a loose video, or a ratio without covers) */
   cover: QueueCell | null;
   text: QueueCell | null;
+  /** BL-144: what it has on social networks; null = nothing */
+  social: SocialState | null;
   turn: Turn;
   late: boolean;
   fresh: boolean;
@@ -116,6 +120,9 @@ export function assetCell(a: AssetStatus, now: number, several = false): QueueCe
 
 const PRESSING: Who[] = ["you", "late", "agent", null];
 
+/** Only its publication waits on the owner: that is settled in Publish, not in a review. */
+export const onlySocial = (x: QueueItem): boolean => !!x.social?.needs && ![x.video, x.cover, x.text].some((c) => c?.who === "you");
+
 /** The mark of a cell: whose turn it is, else what was decided. */
 export const cellTone = (c: QueueCell): Tone => c.who ?? c.mainTone;
 export const cellTitle = (c: QueueCell): string => [c.main, ...c.chips.map((x) => x.title ? `${x.text} (${x.title})` : x.text)].join(" · ");
@@ -126,6 +133,37 @@ export function cellPhrase(c: QueueCell): string {
   if (c.main === "Unknown" && work) return `${c.label}: ${work[0].toLowerCase()}${work.slice(1)}`;
   if (c.mainTone === "you" || c.mainTone === "none") return (c.main.startsWith("To review") || c.main === "Not opened" || c.main === "Unknown" ? `${c.label}: ${c.main.toLowerCase()}` : c.main) + (work ? ` · ${work}` : "");
   return `${c.label}: ${work ?? c.main}`;
+}
+
+// ------------------------------------------------------- social networks ----
+
+export interface SocialState { kind: "failed" | "doubt" | "due" | "publishing" | "scheduled" | "published"; tone: Tone; text: string;
+  /** it waits on the owner: which network and why, and since when; null = nothing to do */
+  needs: { why: string; since: string } | null }
+
+/**
+ * BL-144: a piece on social networks in one line, what asks for attention first (the state of each network is in the detail).
+ * From the records on disk: a date that has passed without an answer is not "Scheduled" any more. Records not made by this
+ * Frameback say nothing, and neither does a failure or a doubt that was sent or published again, or that the owner settled.
+ */
+export function networkState(publications: readonly PublicationView[], now: number, tz = deviceZone()): SocialState | null {
+  const own = publications.filter((p) => !p.foreign);
+  const all = own.flatMap((p) => p.targets.map((t) => ({ p, t })));
+  const later = (p: PublicationView, account: string) => own.some((x) => x.createdAt > p.createdAt && x.targets.some((t) => t.account === account && t.state !== "cancelled"));
+  // until the owner settles it: sent again, published again or closed
+  const waits = (state: "failed" | "checking") => {
+    const { p, t } = all.find(({ p, t }) => t.state === state && (t.error?.code as string) !== "closed_by_owner" && !retriedIn(own, p, t.account) && !later(p, t.account)) ?? {};
+    return p && t ? { net: networkName(t.network), needs: { why: `${networkName(t.network)}: ${targetStatus(p, t, now).text}`, since: p.when && isPast(p.when, now) ? p.when : p.createdAt } } : null;
+  };
+  const failed = waits("failed");
+  if (failed) return { kind: "failed", tone: "late", text: `Failed · ${failed.net}`, needs: failed.needs };
+  const doubt = waits("checking");
+  if (doubt) return { kind: "doubt", tone: "you", text: `Not sure · ${doubt.net}`, needs: doubt.needs };
+  const when = all.filter(({ t }) => t.state === "scheduled").map(({ p }) => p.when).filter((w): w is string => !!w).sort((a, b) => Date.parse(a) - Date.parse(b))[0];
+  if (when && isPast(when, now)) return { kind: "due", tone: "you", text: `Unconfirmed · ${inText(shortWhen(when, now, tz))}`, needs: null };
+  if (all.some(({ t }) => t.state === "sending" || t.state === "publishing")) return { kind: "publishing", tone: "agent", text: "Publishing", needs: null };
+  if (when) return { kind: "scheduled", tone: "agent", text: `Scheduled · ${inText(shortWhen(when, now, tz))}`, needs: null };
+  return all.some(({ t }) => t.state === "published") ? { kind: "published", tone: "ok", text: "Published", needs: null } : null;
 }
 
 // -------------------------------------------------------------------- names ----
@@ -157,13 +195,15 @@ export function shortNames(pieces: readonly { id: string; label?: string }[]): M
     // the number alone is the reel's; the other formats say which they are
     const num = format === "reel" || !reels ? n ?? "" : `${format.toUpperCase()}${n ?? ""}`;
     const rest = slug && prefix && slug.startsWith(`${prefix}-`) ? slug.slice(prefix.length + 1) : slug;
-    return [id, { num, name: label ?? (rest ? sentence(rest) : FORMAT_NAME[format]) }];
+    // BL-142: "Reel" next to numbered reels is easy to take for one of them
+    const bare = !n && byFormat.has(format) ? `${FORMAT_NAME[format]} (no number)` : FORMAT_NAME[format];
+    return [id, { num, name: label ?? (rest ? sentence(rest) : bare) }];
   }));
 }
 
 // -------------------------------------------------------------------- items ----
 
-export function queueItems(reviewables: readonly ReviewableVideo[], pieces: readonly PieceSummary[], now: number): QueueItem[] {
+export function queueItems(reviewables: readonly ReviewableVideo[], pieces: readonly PieceSummary[], now: number, publications: readonly PublicationView[] = []): QueueItem[] {
   const info = new Map(pieces.map((p) => [p.id, p]));
   const groups = groupByPiece(reviewables.filter((r) => !r.subject), pieces.map((p) => p.id), piecesWithAssets(pieces));
   const names = shortNames(groups.filter((g) => g.piece !== null).map((g) => ({ id: g.piece!, label: info.get(g.piece!)?.label })));
@@ -179,15 +219,17 @@ export function queueItems(reviewables: readonly ReviewableVideo[], pieces: read
     const cells = [video, cover, text].filter((c): c is QueueCell => c !== null);
     const mine = cells.filter((c) => c.who === "you");
     const theirs = cells.filter((c) => c.who === "agent" || c.who === "late");
+    const social = view.piece === null ? null : networkState(publications.filter((p) => p.piece === view.piece), now);
     return {
       key,
       ...(view.piece === null ? { num: "", name: view.current!.name.replace(/\.[^.]+$/, "") } : names.get(view.piece)!),
       full: view.piece ?? view.current!.file,
       view, video, cover, text,
-      turn: mine.length ? "you" : theirs.length ? "agent" : "quiet",
+      social,
+      turn: mine.length || social?.needs ? "you" : theirs.length ? "agent" : "quiet",
       late: cells.some((c) => c.who === "late"),
       fresh: isNew(view),
-      since: oldest(...(mine.length ? mine : theirs).map((c) => c.since)),
+      since: oldest(...(mine.length || social?.needs ? mine : theirs).map((c) => c.since), social?.needs?.since),
       comments: view.current?.review?.counts.open ?? 0,
       version: view.current?.version ?? null,
       next: (mine[0] ?? theirs.find((c) => c.who === "late") ?? theirs[0] ?? (view.current ? video : cover ?? video)).key,
@@ -225,8 +267,23 @@ export function ordered(items: readonly QueueItem[], order: ListOrder): QueueIte
   return [...items].sort((a, b) => turn(a) - turn(b) || (a.turn === "agent" ? Number(b.late) - Number(a.late) : 0) || at(a) - at(b) || a.rank - b.rank);
 }
 
+export const passes = (x: QueueItem, f: ListFilter): boolean => (f === "scheduled" ? x.social?.kind === "scheduled" : inFilter(x.view, f) || (f === "needs" && !!x.social?.needs));
+
+/**
+ * BL-142: what the filter and the search leave out, so that a piece never looks lost; null = nothing is hidden. `left`: the
+ * piece the owner comes back from, when what they did there took it out of the filter.
+ */
+export function hiddenNote(items: readonly QueueItem[], shown: readonly QueueItem[], s: { filter: ListFilter | null; q: string }, last: string | null): { text: string; left: string | null } | null {
+  const n = items.length - shown.length;
+  if (n <= 0 || (!s.filter && !s.q.trim())) return null;
+  const name = s.filter && `“${FILTER_LABEL[s.filter]}”`;
+  const by = [name, s.q.trim() && "the search"].filter(Boolean).join(" and ");
+  const x = s.filter ? items.find((i) => i.key === last && !passes(i, s.filter!)) : undefined;
+  return { text: `${plural(n, "piece")} hidden by ${by}.`, left: x ? `${[x.num, x.name].filter(Boolean).join(" ")} is no longer in ${name}. Now: ${x.video.main.toLowerCase()}.` : null };
+}
+
 export function visibleItems(items: readonly QueueItem[], s: { filter: ListFilter | null; q: string; order: ListOrder }): QueueItem[] {
-  return ordered(items.filter((x) => (!s.filter || inFilter(x.view, s.filter)) && matches(x, s.q)), s.order);
+  return ordered(items.filter((x) => (!s.filter || passes(x, s.filter)) && matches(x, s.q)), s.order);
 }
 
 /**

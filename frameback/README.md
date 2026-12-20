@@ -217,7 +217,8 @@ Then, in **Publish**, a piece whose video is final has **Publish to…**, on the
    that network alone, which first shows what it sends. If the answer was lost it says "Not sure" and never sends it again by itself. If it is the confirmation itself that got no answer, Frameback looks for it by its own
    number and lets you send nothing else of that piece until it can say whether it arrived.
 
-The piece keeps saying which version is published and where, also after you reopen the final; reopening offers to cancel what
+The Review list says it in each row, without opening it: "Scheduled · today 9:00", "Published", "Failed" or "Not sure", and can show
+only what is scheduled. What failed or is not sure counts in "Needs you", with its reason, until you settle it. The piece keeps saying which version is published and where, also after you reopen the final; reopening offers to cancel what
 is still scheduled. What was published from another computer, or before the project was moved or renamed, is only shown ("Not made by this
 Frameback"): cancel it at the provider.
 
@@ -433,6 +434,7 @@ Run `frameback <command> --help` for every option. Targets (`<target>`) are a vi
 | `reply <target> <id> "<message>" [--ask] [--attach <path> [--label <text>]]…` | Add an agent message to a comment thread, optionally with files the reviewer previews in Frameback (PROTOCOL §3.2) |
 | `reply <target> --general "<message>" [--attach <path>]…` | Open a message of the agent's own (no comment to answer), e.g. to deliver variations |
 | `review <target> --state processing\|delivered\|closed [--next-video p]` | Move the review state |
+| `review <target> --state reviewing --note "…"` | The agent gives a sent review back: nothing to change |
 | `carry <fromVideo> <toVideo>` | Copy comments to the next version for verification; times are remapped through source time using both versions' cuts (`carriedFrom.remap`: `exact`, `clamped` or `lost`) |
 | `export <target> [--format md\|json]` | Feedback summary for the agent |
 | `timeline <video\|edl> [--json]` | Print the resolved timeline |

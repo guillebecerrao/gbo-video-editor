@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { COVER_IN_COMMENTS, coverChangeLine, coverInvitation, coverLabel, hasSomethingToProcess, pendingCover } from "./videoCover";
+import { coverChangeLine, coverInvitation, coverLabel, hasSomethingToProcess, openWork, pendingCover } from "./videoCover";
 
-const c = (id: string, status: string, request: unknown) => ({ id, human: { status }, request }) as never;
+const c = (id: string, status: string, request: unknown) => ({ id, human: { status }, agent: { status: "pending" }, thread: [], request }) as never;
 
 describe("pendingCover", () => {
   it("is the open cover comment; resolved, deleted or other requests do not count", () => {
@@ -20,11 +20,6 @@ describe("labels", () => {
     expect(coverLabel(null)).toBe("none");
     expect(coverLabel("something-else")).toBe("something-else");
   });
-  it("the review banner points at the comment (it may already be applied), short enough for a phone", () => {
-    expect(COVER_IN_COMMENTS).toBe("A cover change is in the comments. If this version already has it, mark that comment Verified.");
-    expect(COVER_IN_COMMENTS.length).toBeLessThan(100);
-  });
-
   it("coverInvitation leads to a regeneration and never says it starts by itself", () => {
     expect(coverInvitation("ia_charla_reel_cover-9x16_b_v03")).toBe("New cover chosen (Cover 9:16 · B · v03): regenerate the video with it.");
     expect(coverInvitation(null)).toContain("without a cover frame");
@@ -44,3 +39,26 @@ describe("BL-105 r2: the cover change on the send", () => {
   });
 });
 
+
+describe("BL-141: a cover change that is already done", () => {
+  const A = "x_reel_cover-9x16_a_v01";
+  const cover = (o: { agent?: object; basedOn?: string | null; revision?: number } = {}) =>
+    ({ id: "c-1", human: { status: "open", revision: o.revision ?? 1 }, agent: { status: "pending", ...o.agent }, thread: [], request: { kind: "cover", basedOn: o.basedOn === undefined ? A : o.basedOn } }) as never;
+  it("is not pending when the video carries it, nor when the agent applied it", () => {
+    expect(pendingCover([cover()], null)).toMatchObject({ basedOn: A });
+    expect(pendingCover([cover()], "x_reel_cover-9x16_b_v01")).toMatchObject({ basedOn: A });
+    expect(pendingCover([cover()], A)).toBeNull();
+    expect(pendingCover([cover({ basedOn: null })], null)).toBeNull();
+    expect(pendingCover([cover({ agent: { status: "applied", seenRevision: 1 } })], null)).toBeNull();
+  });
+  it("changed after the agent applied it, it is pending again", () => {
+    expect(pendingCover([cover({ agent: { status: "applied", seenRevision: 1 }, revision: 2 })], null)).toMatchObject({ basedOn: A });
+  });
+  it("does not hold Process review on; neither does a message of the agent nobody answered", () => {
+    expect(hasSomethingToProcess(openWork([cover()], A))).toBe(false);
+    expect(hasSomethingToProcess(openWork([cover()], null))).toBe(true);
+    const note = (author: string) => ({ id: "c-2", openedBy: "agent", human: { status: "open" }, agent: { status: "applied" }, thread: [{ author }] }) as never;
+    expect(hasSomethingToProcess(openWork([note("agent")], null))).toBe(false);
+    expect(hasSomethingToProcess(openWork([note("human")], null))).toBe(true);
+  });
+});

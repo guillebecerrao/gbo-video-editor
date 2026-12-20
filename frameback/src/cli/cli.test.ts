@@ -376,3 +376,14 @@ describe("frameback check-name (BL-076)", () => {
     expect(run("check-name", "--nope", "x").status).toBe(2);
   });
 });
+
+describe("BL-141: frameback review --state reviewing", () => {
+  it("gives a submitted review back with a note", async () => {
+    const { dir } = await S.openReview(video);
+    await S.submitReview(dir);
+    expect(run("review", video, "--state", "reviewing").stderr).toMatch(/--note/);
+    const r = run("review", video, "--state", "reviewing", "--note", "Nothing to change.");
+    expect(r.stdout).toContain("state=reviewing round=1");
+    expect((await S.listComments(dir))[0].body).toBe("Nothing to change.");
+  });
+});

@@ -96,6 +96,24 @@ describe("review state machine", () => {
   });
 });
 
+describe("BL-141: the agent gives the review back with nothing to change", () => {
+  it("from submitted or processing, with the reason as a message; the round and the approval stay as they were", async () => {
+    const { dir } = await S.openReview(await mk("r_v1.mp4"));
+    await expect(S.returnReview(dir, "Nothing to change")).rejects.toThrow(/cannot give back/);
+    expect(await S.listComments(dir)).toHaveLength(0);
+    await S.markApprovedFinal(dir, { at: "2026-12-01T10:00:00.000Z", file: "final/x.mp4" });
+    await S.submitReview(dir);
+    await expect(S.returnReview(dir, "  ")).rejects.toThrow(/reason/);
+    const r = await S.returnReview(dir, "Your note needs no change.");
+    expect(r).toMatchObject({ state: "reviewing", round: 1, approvedFinal: { file: "final/x.mp4" } });
+    expect((await S.listComments(dir))[0]).toMatchObject({ openedBy: "agent", body: "Your note needs no change.", agent: { status: "applied" } });
+    expect((await S.readEvents(dir)).at(-1)).toMatchObject({ type: "review.state", actor: "agent", data: { state: "reviewing", returned: true } });
+    await S.submitReview(dir);
+    await S.setReviewState(dir, "processing");
+    expect((await S.returnReview(dir, "Nothing")).state).toBe("reviewing");
+  });
+});
+
 describe("lock", () => {
   it("steals an owner-less lock after a short while instead of timing out", async () => {
     const { dir } = await S.openReview(await mk("l_v1.mp4"));

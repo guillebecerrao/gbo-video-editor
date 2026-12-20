@@ -107,7 +107,7 @@ export const api = {
   /** EP-008 (BL-134, PROTOCOL §10.11): publishing a final to social networks. Owner / local only: a reviewer gets 403. */
   publishOverview: () => request<PublishOverview>("GET", "/api/publish"),
   publishAccounts: (connection: string) => request<ProviderAccounts>("GET", `/api/publish/accounts?connection=${encodeURIComponent(connection)}`),
-  projectPublish: (path: string, piece: string) => request<ProjectPublishResponse>("GET", `/api/project/publish?${new URLSearchParams({ path, piece })}`),
+  projectPublish: (path: string, piece?: string) => request<ProjectPublishResponse>("GET", `/api/project/publish?${new URLSearchParams(piece ? { path, piece } : { path })}`),
   publishSettings: (body: { path: string; connection: string; profile: string | null; accounts: string[]; confirmChange?: boolean }) =>
     request<ProjectPublishResponse>("PUT", "/api/project/publish/settings", body),
   publishValidate: (body: PublishDraft) => request<PublishCheck>("POST", "/api/project/publish/validate", body),
