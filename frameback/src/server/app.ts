@@ -97,6 +97,9 @@ import { mountFileRoutes, sendConfinedFile } from "./files.js";
 import { attachmentFile, attachmentKindOf } from "../core/attachments.js";
 import { mountFinalRoutes, type FinalOptions } from "./finals.js";
 import { mountCleanupRoutes } from "./cleanup.js";
+import { mountArchiveRoutes } from "./archive-routes.js";
+import type { ArchiveOptions } from "./archive.js";
+import { systemDisks, type Disks } from "./disks.js";
 import { putBackStaged, systemTrash, type Trash } from "./trash.js";
 import { mountPackageRoutes } from "./package.js";
 import { mountPostTextRoutes } from "./post-text.js";
@@ -180,6 +183,9 @@ export interface AppOptions {
 
 export interface SpaceOptions {
   trash?: Trash;
+  /** the disks a project can be archived on */
+  disks?: Disks;
+  archive?: ArchiveOptions;
 }
 
 const COMMENT_ID = /^c-\d{4,}$/;
@@ -758,7 +764,9 @@ export function createApp(opts: AppOptions): express.Express {
   mountPackageRoutes(app, { index, registry });
   mountPublishRoutes(app, { publisher, index });
   if (index) void putBackAll(index); // EP-009: what a crash left half way, without waiting for someone to open the project
-  mountCleanupRoutes(app, { index, publisher, uploads, trash: opts.space?.trash ?? systemTrash });
+  const space = { index, publisher, uploads, trash: opts.space?.trash ?? systemTrash };
+  const { archiving } = mountArchiveRoutes(app, { ...space, disks: opts.space?.disks ?? systemDisks, archive: opts.space?.archive });
+  mountCleanupRoutes(app, { ...space, archiving });
   mountAdoptRoutes(app, { index, registry });
   mountFolderRoutes(app, { index });
   mountRequestRoutes(app, { index, registry });

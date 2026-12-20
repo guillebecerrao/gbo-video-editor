@@ -96,3 +96,120 @@ export interface CleanupResult {
   /** false: the files are in the Trash, but it could not be written down yet (Frameback tries again) */
   recorded: boolean;
 }
+
+// --------------------------------------------------- archive a project (BL-147) --
+
+export interface ArchiveDisk {
+  id: string;
+  name: string;
+  kind: "internal" | "external";
+  /** bytes; null when it could not be read */
+  free: number | null;
+  /** why nothing can be copied there (read-only, macOS denied it); null = usable */
+  problem: string | null;
+}
+
+/** GET /api/archive/folders?path=&disk=&folder= */
+export interface ArchiveFolders {
+  disk: ArchiveDisk;
+  /** relative to the disk ("" = its top), `/`-separated */
+  folder: string;
+  folders: string[];
+  truncated: boolean;
+  /** why the project cannot be copied into THIS folder; null = it can */
+  problem: string | null;
+  /** it can, but the owner should know (same disk as the project) */
+  notice: string | null;
+}
+
+export const ARCHIVE_PARTS = ["originals", "finals", "record", "workshop", "versions", "other"] as const;
+export type ArchivePart = (typeof ARCHIVE_PARTS)[number];
+/** Ticked when the owner has not chosen. */
+export const DEFAULT_PARTS: readonly ArchivePart[] = ["originals", "finals", "record"];
+
+export interface ArchivePartView {
+  part: ArchivePart;
+  files: number;
+  bytes: number;
+  /** its folders and files at the top of the project, to recognise it */
+  names: string[];
+}
+
+export type ArchivePhase = "copying" | "checking" | "paused" | "cancelling";
+export interface ArchiveJobView {
+  id: string;
+  phase: ArchivePhase;
+  /** why it stopped, and what to do */
+  pause: { code: string; message: string } | null;
+  startedAt: string;
+  disk: string;
+  folder: string;
+  parts: ArchivePart[];
+  files: { done: number; total: number };
+  bytes: { done: number; total: number };
+}
+
+export interface ArchivedInfo {
+  id: string;
+  /** when the copy was checked */
+  at: string;
+  disk: string;
+  /** the folder of the copy, relative to the disk */
+  folder: string;
+  parts: ArchivePart[];
+  files: number;
+  bytes: number;
+  /** symlinks that leave the project: noted, never followed */
+  outsideLinks: number;
+  /** files left out (temporary or half-uploaded) */
+  skipped: number;
+  /** what was moved to the Trash afterwards */
+  released: { at: string; parts: ArchivePart[]; bytes: number }[];
+}
+
+/** GET /api/project/archive?path= */
+export interface ArchiveState {
+  /** null: it can be done here; else why not */
+  unavailable: string | null;
+  job: ArchiveJobView | null;
+  archived: ArchivedInfo | null;
+}
+
+/** GET /api/project/archive/parts?path= */
+export interface ArchiveParts {
+  parts: ArchivePartView[];
+  blockers: SpaceBlocker[];
+  outsideLinks: string[];
+}
+
+/** What can leave this computer once the copy is checked. */
+export interface ReleasePart {
+  part: "originals" | "workshop" | "versions";
+  files: number;
+  bytes: number;
+  /** true: every file is in the copy, checked; false: NO other copy exists */
+  copied: boolean;
+  /** why it cannot go (changed since the copy); null = it can */
+  problem: string | null;
+}
+
+/** GET /api/project/archive/release?path= */
+export interface ReleasePlan {
+  unavailable: string | null;
+  blockers: SpaceBlocker[];
+  /** why nothing can be freed now (the disk is not connected…); null = it can */
+  problem: string | null;
+  parts: ReleasePart[];
+  /** links of what stays that lead into the originals: they stop working if the originals go */
+  linksToOriginals: number;
+  planHash: string;
+}
+
+/** POST /api/project/archive/release {path, parts, planHash, confirm: true, noOtherCopy?: true} */
+export interface ReleaseResult {
+  parts: ArchivePart[];
+  bytes: number;
+  trashName: string;
+  /** as in CleanupResult */
+  recorded: boolean;
+}

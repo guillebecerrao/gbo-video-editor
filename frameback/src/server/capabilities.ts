@@ -96,6 +96,11 @@ const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
   [["GET", "POST"], new RegExp(`^/api/reviews/${SEG}/post-text/?$`), "post.edit"],
   // EP-009: free space; never a reviewer, never over MCP or the CLI (server/space-guard.ts)
   [["GET", "POST"], /^\/api\/project\/cleanup\/?$/, "space.manage"],
+  [["GET"], /^\/api\/project\/archive(\/parts)?\/?$/, "space.manage"],
+  [["POST"], /^\/api\/project\/archive\/(start|resume|cancel)\/?$/, "space.manage"],
+  [["GET", "POST"], /^\/api\/project\/archive\/release\/?$/, "space.manage"],
+  [["GET"], /^\/api\/archive\/disks\/?$/, "space.manage"],
+  [["GET", "POST"], /^\/api\/archive\/folders\/?$/, "space.manage"],
   // BL-123: the owner's first open of a review (seenAt); owner and local only, never a reviewer
   [["POST"], new RegExp(`^/api/reviews/${SEG}/seen/?$`), "review.open"],
   // BL-126: stretches of a long video used by other pieces; it names other pieces, so never a reviewer

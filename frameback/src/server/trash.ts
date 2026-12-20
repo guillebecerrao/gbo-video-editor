@@ -18,7 +18,8 @@
 import { execFile } from "node:child_process";
 import { promises as fsp, constants as FS } from "node:fs";
 import path from "node:path";
-import { FRAMEBACK_DIR, FREED_FILE, TO_TRASH_DIR as STAGING, childEnv, readFreed, type FreedFile } from "../core/index.js";
+import { FRAMEBACK_DIR, FREED_FILE, TO_TRASH_DIR as STAGING, childEnv, readFreed, type ArchivePart, type FreedFile } from "../core/index.js";
+import { updateState } from "./archive-store.js";
 import { FinalError, appendLog, fsyncDir, lstatOrNull, plainDir, withProjectLock, writeFileSynced } from "./finals.js";
 
 export interface Trash {
@@ -78,6 +79,8 @@ export interface FreedRecord {
   named: string[];
   /** the line of the project log; the name in the Trash is added */
   log: Record<string, unknown>;
+  /** an archived project: what left, for its `released` list */
+  released?: { parts: ArchivePart[]; bytes: number };
 }
 interface FreedNote extends FreedRecord {
   pid: number;
@@ -212,6 +215,9 @@ async function complete(projectReal: string, fbDir: string, abs: string): Promis
     const all = Object.fromEntries(await readFreed(projectReal));
     for (const f of note.named) if (gone.includes(f)) all[path.posix.basename(f)] = { path: f, at: note.at, by: note.by };
     await writeFileSynced(target, JSON.stringify({ schemaVersion: 1, files: all }, null, 2) + "\n");
+    if (note.released) await updateState(projectReal, (s) => {
+      if (s.archived && !s.archived.released.some((r) => r.at === note.at)) s.archived.released.push({ at: note.at, ...note.released! });
+    });
     await appendLog(fbDir, { ...note.log, trash: path.basename(abs) });
   }
   await fsp.rm(noteOf(abs), { force: true });
