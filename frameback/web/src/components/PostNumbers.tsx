@@ -89,6 +89,20 @@ export function LinkedCard({ projectPath, l, metrics, now, onChanged }: { projec
   );
 }
 
+/** BL-157: the post's file is the approved video of other pieces. Of one, linking it there goes first; of several, they are only named. */
+export function OtherPiece({ pieces, nameOf, busy, onLink, onAnyway }: { pieces: string[]; nameOf: (id: string) => string; busy: boolean; onLink: (piece: string) => void; onAnyway: () => void }) {
+  const one = pieces.length === 1 ? pieces[0] : null;
+  return (
+    <div className="warn-box ps-other" role="alert" data-other-piece>
+      <p><strong>{one ? `This looks like “${nameOf(one)}”, not this piece.` : "This may be another piece."}</strong> The file of the post has the name and size of the approved video of {one ? "that piece" : listOf(pieces.map((id) => `“${nameOf(id)}”`))}.</p>
+      <div className="ps-buttons">
+        {one && <button type="button" className="btn primary" onClick={() => onLink(one)} disabled={busy} data-link-other>Link it to “{nameOf(one)}”</button>}
+        <button type="button" className="btn" onClick={onAnyway} disabled={busy} data-link-anyway>Link it to this piece anyway</button>
+      </div>
+    </div>
+  );
+}
+
 /** The latest posts of the project's accounts, to say which one is of this piece. */
 export function LinkPost({ projectPath, piece, ready, now, onLinked }: { projectPath: string; piece: string; /** the project has its connection */ ready: boolean; now: number; onLinked: () => Promise<void> }) {
   const [found, setFound] = useState<LinkablePosts | null>(null);
@@ -98,8 +112,8 @@ export function LinkPost({ projectPath, piece, ready, now, onLinked }: { project
   /** BL-157: the post's file is the approved video of these other pieces */
   const [other, setOther] = useState<{ ref: string; pieces: string[] } | null>(null);
   const [linkedTo, setLinkedTo] = useState<string | null>(null);
-  const pieces = useFrame()?.pieces;
-  const nameOf = (id: string) => pieces?.find((p) => p.id === id)?.label ?? id;
+  const names = useFrame()?.pieceNames;
+  const nameOf = (id: string) => names?.get(id) ?? id;
   const run = async (what: string, fn: () => Promise<void>) => {
     setBusy(what);
     setError(null);
@@ -153,15 +167,7 @@ export function LinkPost({ projectPath, piece, ready, now, onLinked }: { project
                 })}</p>
               </div>
               <button type="button" className="btn" onClick={() => void link(p.ref)} disabled={busy !== null}>{busy === p.ref ? "Linking…" : "Link this one"}</button>
-              {other?.ref === p.ref && (
-                <div className="warn-box ps-other" role="alert" data-other-piece>
-                  <p><strong>{other.pieces.length === 1 ? `This looks like ${nameOf(other.pieces[0])}, not this piece.` : "This may be another piece."}</strong> The file of the post has the name and size of the approved video of {listOf(other.pieces.map(nameOf))}.</p>
-                  <div className="ps-buttons">
-                    {other.pieces.length === 1 && <button type="button" className="btn primary" onClick={() => void link(p.ref, other.pieces[0])} disabled={busy !== null} data-link-other>Link it to {nameOf(other.pieces[0])}</button>}
-                    <button type="button" className="btn" onClick={() => void link(p.ref, piece, true)} disabled={busy !== null} data-link-anyway>Link it to this piece anyway</button>
-                  </div>
-                </div>
-              )}
+              {other?.ref === p.ref && <OtherPiece pieces={other.pieces} nameOf={nameOf} busy={busy !== null} onLink={(to) => void link(p.ref, to)} onAnyway={() => void link(p.ref, piece, true)} />}
             </li>
           ))}
         </ul>

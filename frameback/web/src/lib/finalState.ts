@@ -27,8 +27,8 @@ export const unsentCount = (comments: readonly Pick<Comment, "human" | "agent" |
 export const unsentText = (n: number): string =>
   `${n} comment${n === 1 ? " is" : "s are"} not sent: this version is the approved final. Reopen it to send ${n === 1 ? "it" : "them"} to the agent.`;
 
-/** Sent on the window when the event stream brings a change of the final (another device, another tab). */
-export const FINAL_CHANGED = "frameback:final-changed";
+/** Sent on the window when the project frame has to read its facts again: the final changed (another device, another tab), or a message of the agent was settled. */
+export const FRAME_CHANGED = "frameback:frame-changed";
 export const isFinalEvent = (type: string): boolean => type.startsWith("review.final_");
 
 /** BL-141: the one notice of a review that was sent. "Working" only once an agent took it; on a final, first that it is the final. */

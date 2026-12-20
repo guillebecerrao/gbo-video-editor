@@ -84,7 +84,11 @@ const until = async (fn, ms = 20_000) => {
 async function flow(browser, { tag, phone, project }) {
   console.log(`\n${tag} px`);
   const open = async (file) => (await api("POST", "/api/project/open-review", { path: project, file })).rid;
-  const say = (...args) => run(process.execPath, [cli, "reply", path.join(rootDir, project, videoOf("reel")), "--general", ...args], { env });
+  const sayOn = (file, ...args) => run(process.execPath, [cli, "reply", path.join(rootDir, project, file), "--general", ...args], { env });
+  const say = (...args) => sayOn(videoOf("reel"), ...args);
+  /** what the piece bar says of a part */
+  const bar = (part) => page.locator(`.pb-part[data-part="${part}"]`).getAttribute("aria-label");
+  const dot = () => page.locator(".nav-dot").count();
   const context = await browser.newContext({ ...(phone ? devices["iPhone 13"] : { viewport: { width: 1440, height: 900 } }), timezoneId: "UTC" });
   const page = await context.newPage();
   page.setDefaultTimeout(20_000);
@@ -113,6 +117,8 @@ async function flow(browser, { tag, phone, project }) {
   await ask.scrollIntoViewIfNeeded();
   await ask.click();
   await until(async () => (await openNow()) === 0);
+  await until(async () => !/to answer/.test(await bar("video")), 5000).then(() => check("the piece bar follows, without a reload", true), async () => check("the piece bar follows, without a reload", false, await bar("video")));
+  check("and so does the mark of Review in the navigation", (await dot()) === 0);
   check("closed, nothing is open and the round is the same", (await api("GET", `/api/reviews/${encodeURIComponent(rid)}`)).review.state === "submitted");
   await page.getByRole("button", { name: /^Resolved/ }).first().click();
   await page.locator(".resolved-group button").nth(1).click(); // its row
@@ -122,6 +128,22 @@ async function flow(browser, { tag, phone, project }) {
   // ---- BL-156
   for (const piece of PIECES) await api("POST", "/api/project/final", { path: project, file: videoOf(piece), acknowledgeOpen: true });
   const covers = await open(coverOf("reel", "a"));
+  await page.goto(`${url}/p/${project}/publish/reel/covers?r=${encodeURIComponent(covers)}`);
+  await page.locator(".pb-part").first().waitFor();
+  for (const [part, file, where] of [["text", textOf("reel"), "reel"], ["cover", coverOf("reel", "a"), "reel/covers"]]) {
+    const at = await open(file);
+    await sayOn(file, "Is this the tone you want?", "--ask");
+    await page.goto(`${url}/p/${project}/publish/${where}?r=${encodeURIComponent(at)}`);
+    if (phone) await page.locator(".sheet [role=tab]").first().click().catch(() => {});
+    const close = page.getByRole("button", { name: "Close without answering" });
+    await close.waitFor({ state: "attached" });
+    check(`${part}: the piece bar says that there is something to answer`, /1 to answer/.test(await bar(part)), await bar(part));
+    await look(`158-${part}`, "[data-close-message]");
+    await close.scrollIntoViewIfNeeded();
+    await close.click();
+    await until(async () => !/to answer/.test(await bar(part)), 5000).then(() => check(`${part}: closed, the piece bar follows`, true), async () => check(`${part}: closed, the piece bar follows`, false, await bar(part)));
+    await look(`158-${part}-closed`);
+  }
   await page.goto(`${url}/p/${project}/publish/reel/covers?r=${encodeURIComponent(covers)}`);
   await page.locator('[data-choose="b"]').first().click();
   await page.locator("[data-chosen-not-final]").waitFor();
@@ -178,7 +200,7 @@ async function flow(browser, { tag, phone, project }) {
     await page.locator("[data-other-piece]").waitFor();
   };
   await pick();
-  check("it names the other piece and nothing is linked yet", /This looks like .*Hook/i.test(await page.locator("[data-other-piece]").innerText()) && (await linked()).length === 0, await page.locator("[data-other-piece]").innerText());
+  check("it names the other piece and nothing is linked yet", /This looks like “2 · Hook”/.test(await page.locator("[data-other-piece]").innerText()) && (await linked()).length === 0, await page.locator("[data-other-piece]").innerText());
   await look("157-other-piece", "[data-other-piece]");
   await page.locator("[data-link-other]").click();
   await page.locator("[data-linked-to]").waitFor();
