@@ -5,7 +5,7 @@ tipo: historia
 via: apuesta
 acepta: "Guillermo"
 padre: EP-008
-estado: aprobado
+estado: en-curso
 creado: 2026-12-19
 actualizado: 2026-12-19
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -23,6 +23,7 @@ release: null
 resultado: {senal: "ninguna: informa el adaptador", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: aprobado, fecha: 2026-12-19T17:54}
+  - {estado: en-curso, fecha: 2026-12-19T23:38}
 ---
 
 ## Problema / intención
@@ -51,3 +52,4 @@ Publicar en Instagram (no tiene modo privado). Necesita que Guillermo guarde la 
   - Publicación: que `GET /posts?externalId=` encuentre el post recién creado; dominios de los enlaces y demora del de TikTok; que un YouTube programado no figure publicado antes de su hora; valores reales de `error.category`; que un `failed` por tiempo no salga después; que `retries` acepte una sola red.
 - 2026-12-19 — por confirmar al crear la clave: si el panel deja limitarla a un perfil y ponerle vencimiento. La documentación se contradice (una página dice que las claves no vencen). Usar una clave nueva solo para Frameback; se muestra completa una sola vez.
 - 2026-12-19 — por confirmar primero: que Zernio devuelva `externalId` al leer un post. Si no, Cancel y Retry sobre el mismo post se niegan siempre (BL-135).
+- 2026-12-19 — conexión real guardada por Guillermo (archivo 0600, carpeta 0700). Leer perfiles y cuentas funciona: Instagram, TikTok y YouTube conectados. No se ha enviado nada. Sigue: programar un YouTube privado y cancelarlo; luego publicar uno privado.
