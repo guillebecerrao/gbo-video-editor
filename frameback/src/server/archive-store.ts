@@ -18,6 +18,9 @@ import { FinalError, lstatOrNull, plainDir, writeFileSynced } from "./finals.js"
 
 export const ARCHIVE_STATE_DIR = `${FRAMEBACK_DIR}/archive`;
 
+/** The journal and the manifest of a copy: about a million files. One that is not ours cannot take the memory of the server. */
+export const MAX_LIST_BYTES = 384 * 1024 * 1024;
+
 /** A relative path that cannot leave its folder. */
 export const isRel = (f: unknown): f is string => typeof f === "string" && f.length > 0 && f.length < 4096 && !f.includes("\0") && !f.split("/").some((s) => s === "" || s === "." || s === "..");
 const Segment = z.string().max(255).refine((s) => isRel(s) && !s.includes("/"));
@@ -81,7 +84,7 @@ export async function readState(projectReal: string): Promise<StateFile> {
   const st = file && (await lstatOrNull(file));
   if (!st) return { job: null, copies: [] };
   try {
-    if (!st.isFile()) throw new Error("not a file");
+    if (!st.isFile() || st.size > 64 * 1024 * 1024) throw new Error("not ours");
     return StateSchema.parse(JSON.parse(await fsp.readFile(file, "utf8")));
   } catch {
     throw new FinalError(409, "unreadable_state", `What Frameback wrote about the archive of this project cannot be read or was changed (${ARCHIVE_STATE_DIR}/state.json, in the project). Nothing is copied, freed nor deleted while it is like that. Copies already made are still on their disks, each with its frameback-archive.json.`);
@@ -95,6 +98,7 @@ export function updateState(projectReal: string, change: (s: StateFile) => void)
     const dir = (await plainDir(projectReal, ARCHIVE_STATE_DIR, true))!;
     const s = await readState(projectReal);
     change(s);
+    StateSchema.parse(s); // never written if it could not be read back
     await writeFileSynced(path.join(dir, "state.json"), JSON.stringify({ schemaVersion: 1, ...s }, null, 2) + "\n");
     return s;
   });
@@ -139,6 +143,7 @@ export class Journal {
     const j = new Journal(path.join(dir, `${id}.ndjson`));
     const st = await lstatOrNull(j.file);
     if (st && !st.isFile()) throw new FinalError(409, "unreadable_state", "the record of this copy is not a regular file");
+    if (st && st.size > MAX_LIST_BYTES) throw new FinalError(409, "unreadable_state", "the record of this copy is too big to be one of Frameback's");
     const text = st ? await fsp.readFile(j.file, "utf8") : "";
     const lines = text.split("\n");
     for (const line of lines) if (line) j.read(line);

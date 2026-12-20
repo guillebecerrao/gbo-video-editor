@@ -9,7 +9,8 @@ import path from "node:path";
 import { FRAMEBACK_DIR, type ArtifactKey } from "./project.js";
 
 export const FREED_FILE = "freed.json";
-const MAX_FREED_BYTES = 4 * 1024 * 1024;
+/** More than 100,000 long names; a file that is not ours cannot take the memory of the server. */
+export const MAX_OWN_BYTES = 64 * 1024 * 1024;
 
 export interface FreedFile {
   /** where it was, relative to the project */
@@ -31,7 +32,7 @@ export async function readOwn(file: string): Promise<unknown> {
   const fh = await fsp.open(file, FS.O_RDONLY | FS.O_NOFOLLOW | FS.O_NONBLOCK);
   try {
     const st = await fh.stat();
-    if (!st.isFile() || st.size > MAX_FREED_BYTES) throw new Error("not a regular file");
+    if (!st.isFile() || st.size > MAX_OWN_BYTES) throw new Error("not a regular file");
     return JSON.parse(await fh.readFile("utf8"));
   } finally {
     await fh.close();
@@ -188,8 +189,16 @@ export interface ArchiveState {
   archived: ArchivedInfo | null;
   /** the copies before it, newest first: one of them may hold the only copy of what was freed */
   earlier: ArchivedInfo[];
+  /** files that wait in the project on their way to, or back from, the Trash, and what Frameback could not write down */
+  waiting: string[];
   /** what Frameback wrote about the copies cannot be read: nothing is done until it can */
   problem: string | null;
+}
+
+/** GET /api/project/archive/copies?path= : where each copy is now, by its id. `unknown`: its disk could not be looked at. */
+export type CopyPlace = "there" | "missing" | "disconnected" | "unknown";
+export interface ArchiveCopies {
+  copies: Record<string, CopyPlace>;
 }
 
 /** GET /api/project/archive/parts?path= */

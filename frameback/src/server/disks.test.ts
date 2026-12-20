@@ -1,6 +1,8 @@
 /** EP-009 (BL-147): the list of disks, from what the system's commands say. Nothing here looks at the real ones. */
+import { promises as fs } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { ask, diskView, findDisk, macDisks, systemDisks, type Ask } from "./disks.js";
+import { ask, diskView, findDisk, macDisks, noDisks, type Ask } from "./disks.js";
 import { startServer } from "./index.js";
 import { call, makeLab } from "./space.fixture.js";
 
@@ -50,7 +52,10 @@ describe("the disks of a Mac", () => {
   });
 
   it("a test that forgets to bring its own disks fails instead of reading the real ones, and the server takes them", async () => {
-    await expect(systemDisks.list()).rejects.toThrow(/tests/);
+    await expect(noDisks.list()).rejects.toThrow(/space.disks/);
+    const src = path.join(import.meta.dirname, "..");
+    for (const f of await fs.readdir(src, { recursive: true })) // the real ones: only the program itself
+      if (f.endsWith(".ts") && !f.startsWith("cli/") && f !== "server/disks.ts" && f !== "server/disks.test.ts") expect(await fs.readFile(path.join(src, f), "utf8"), f).not.toContain("systemDisks");
     const lab = await makeLab();
     await lab.manifest({});
     const s = await startServer({ port: 0, serveWeb: false, root: lab.root, space: { trash: lab.trash, disks: { unavailable: () => null, list: async () => [{ id: "d", name: "Mine", kind: "external", readOnly: false, path: lab.tmp }] } } });

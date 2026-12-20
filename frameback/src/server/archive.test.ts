@@ -439,11 +439,11 @@ describe("freeing the space afterwards", () => {
   it("cut after the Trash took them: it is written down when the project is opened", async () => {
     await copy();
     await fs.mkdir(path.join(lab.proj, ".frameback/freed.json"), { recursive: true }); // the record cannot be written
-    expect((await free(["originals"])).json).toMatchObject({ recorded: false, parts: ["originals"] });
+    expect((await free(["versions"], { noOtherCopy: true })).json).toMatchObject({ recorded: false, parts: ["versions"] });
     expect((await state()).archived.released).toEqual([]);
     await fs.rmdir(path.join(lab.proj, ".frameback/freed.json"));
     await api.get(`/api/project?path=${PROJECT}`);
-    expect((await state()).archived.released).toMatchObject([{ parts: ["originals"], bytes: 24 }]);
+    expect((await state()).archived.released).toMatchObject([{ parts: ["versions"] }]);
   });
 
   it("a tag or a permission changed since the copy does not hold the originals back: their bytes are read", async () => {
@@ -727,5 +727,27 @@ describe("review of 127c4c0: only what is named and just checked can go", () => 
     m.files = m.files.filter((x: { path: string }) => x.path !== RAW);
     await fs.writeFile(f, JSON.stringify(m));
     expect(await free(["originals"])).toMatchObject({ status: 409, json: { code: "held_back" } });
+  });
+
+  it("when taking the copy out of memory fails, it says so plainly", async () => {
+    await copy();
+    opts.uncache = async () => { throw new Error("no osascript"); };
+    const r = await free(["originals"]);
+    expect(r).toMatchObject({ status: 409, json: { code: "cannot_verify" } });
+    expect(r.json.error).toMatch(/[Ee]ject/);
+  });
+
+  it("the history says which copies are there, which are not found and which have their disk away", async () => {
+    const places = async () => (await api.get(`/api/project/archive/copies?path=${PROJECT}`)).json.copies;
+    const a = (await copy()).archived.id;
+    const b = (await copy()).archived.id;
+    expect(await places()).toEqual({ [a]: "there", [b]: "there" });
+    await fs.rename(COPY(), `${COPY()}-moved`);
+    expect(await places()).toEqual({ [a]: "missing", [b]: "there" });
+    const { roots } = disks;
+    disks.roots = [];
+    expect(await places()).toEqual({ [a]: "disconnected", [b]: "disconnected" });
+    disks.roots = [{ ...roots[0], problem: "This disk does not answer" }];
+    expect(await places()).toEqual({ [a]: "disconnected", [b]: "disconnected" });
   });
 });

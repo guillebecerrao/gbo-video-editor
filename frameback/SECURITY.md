@@ -80,7 +80,7 @@ allowlist and scope when it carries only a reviewer key.
 | `GET /api/reviews/:rid/post-text`, `POST /api/reviews/:rid/post-text` (BL-137: edit the post text, PROTOCOL §10.12) | `post.edit` (not in the reviewer allowlist) | yes | yes | no |
 | `POST /api/project/final`, `POST /api/project/final/reopen`, `POST /api/project/final/keep` | `final.approve` | yes | yes | no |
 | `GET`, `POST /api/project/cleanup` (EP-009; a POST needs an `Origin`) | `space.manage` | yes | yes | no |
-| `GET /api/project/archive`, `…/archive/parts`; `POST …/archive/{start,resume,cancel}`; `GET`, `POST …/archive/release` (same) | `space.manage` | yes | yes | no |
+| `GET /api/project/archive`, `…/archive/parts`, `…/archive/copies`; `POST …/archive/{start,resume,cancel}`; `GET`, `POST …/archive/release` (same) | `space.manage` | yes | yes | no |
 | `GET /api/archive/disks`; `GET`, `POST /api/archive/folders` (same) | `space.manage` | yes | yes | no |
 | `GET /api/project/package`, `GET /media/project/package` (zip of `final/<piece>/`, sanitized names, no symlinks) | `publish.package` | yes | yes | no |
 | `GET /api/publish`, `GET /api/publish/accounts`, `GET/POST /api/project/publish`, `PUT /api/project/publish/settings`, `POST /api/project/publish/{validate,refresh,cancel,retry,close,metrics,link,unlink}`, `GET /api/project/publish/posts` | `publish.social` | yes | yes | no |

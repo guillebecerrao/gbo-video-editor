@@ -83,6 +83,7 @@ const PROJECT_ROUTES: [string, string][] = [
   ["GET", "/api/project/cleanup?path=a&piece=reel"],
   ["GET", "/api/project/archive?path=a"],
   ["GET", "/api/project/archive/release?path=a"],
+  ["GET", "/api/project/archive/copies?path=a"],
   ["GET", "/api/archive/disks?path=a"],
   ["GET", "/api/archive/folders?path=a&disk=home&folder="],
   ["POST", "/api/project/adopt/plan"],

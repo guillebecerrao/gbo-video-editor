@@ -4,7 +4,7 @@
  * Every name comes from the disk and is rendered as text.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ArchiveDisk, ArchiveFolders, ArchiveJobView, ArchivePart, ArchiveParts, ArchiveState, ArchivedInfo, ReleasePart, ReleasePlan } from "@core/space";
+import type { ArchiveDisk, ArchiveCopies, ArchiveFolders, ArchiveJobView, ArchivePart, ArchiveParts, ArchiveState, ArchivedInfo, CopyPlace, ReleasePart, ReleasePlan } from "@core/space";
 import { api, ApiError } from "../api/client";
 import { formatSize } from "../lib/files";
 import { DEFAULT_PARTS, NOT_RECORDED, PART_TEXT, RELEASE_TEXT, formatDay, percent } from "../lib/space";
@@ -53,10 +53,12 @@ export function ArchiveButton({ projectPath }: { projectPath: string }) {
 export function ArchiveBar({ projectPath }: { projectPath: string }) {
   const { state } = useArchive(projectPath);
   const [open, setOpen] = useState(false);
-  if (!state || (!state.job && !state.archived)) return null;
-  const { job, archived } = state;
+  if (!state) return null;
+  const { job, archived, waiting } = state;
   return (
     <>
+    {waiting.map((w) => <div key={w} className="banner info adopt-bar sp-waiting" role="alert"><span>{w}</span></div>)}
+    {(job || archived) && (
     <div className={`banner info adopt-bar${job?.phase === "paused" ? " sp-stopped" : ""}`} role="status" data-archive-bar>
       <span>
         {job ? (
@@ -66,6 +68,7 @@ export function ArchiveBar({ projectPath }: { projectPath: string }) {
       </span>
       <button className="btn small" onClick={() => setOpen(true)}>{job?.phase === "paused" ? "Resume or cancel…" : "Details…"}</button>
     </div>
+    )}
     {open && <ArchiveDialog projectPath={projectPath} onClose={() => setOpen(false)} />}
     </>
   );
@@ -85,7 +88,7 @@ function ArchiveDialog({ projectPath, onClose }: { projectPath: string; onClose:
         : state.problem ? <><div className="modal-body ar"><p className="warn-box" role="alert">{state.problem}</p></div><footer className="modal-foot final-dialog"><button type="button" className="btn primary" onClick={onClose}>Close</button></footer></>
         : state.job ? <Progress projectPath={projectPath} job={state.job} onChanged={changed} onClose={onClose} />
         : view === "free" ? <Release projectPath={projectPath} onBack={() => setView("main")} onFreed={load} onClose={onClose} />
-        : state.archived && view === "main" ? <Done archived={state.archived} earlier={state.earlier} onAgain={() => setView("again")} onFree={() => setView("free")} onClose={onClose} />
+        : state.archived && view === "main" ? <Done projectPath={projectPath} archived={state.archived} earlier={state.earlier} onAgain={() => setView("again")} onFree={() => setView("free")} onClose={onClose} />
         : <Choose projectPath={projectPath} onStarted={changed} onClose={onClose} />}
     </Modal>
   );
@@ -307,9 +310,21 @@ function Progress({ projectPath, job, onChanged, onClose }: { projectPath: strin
 function Released({ copy }: { copy: ArchivedInfo }) {
   return <>{copy.released.map((r) => <p key={r.at} className="muted">On {formatDay(r.at)}, {r.parts.map((p) => PART_TEXT[p].label.toLowerCase()).join(" and ")} went to the Trash ({formatSize(r.bytes)}).</p>)}</>;
 }
+const PLACE: Record<CopyPlace, string | null> = {
+  there: null,
+  missing: "Frameback does not find this copy there any more: its folder was moved, renamed or deleted.",
+  disconnected: "Its disk is not connected now.",
+  unknown: "Its disk could not be read now, so Frameback cannot tell if the copy is there.",
+};
+function Place({ at }: { at: CopyPlace | undefined }) {
+  const text = at && PLACE[at];
+  return text ? <p className={at === "missing" ? "warn-box" : "muted"} data-place={at}>{text}</p> : null;
+}
 const onlyCopy = (c: ArchivedInfo) => c.released.some((r) => r.parts.includes("originals") && c.parts.includes("originals"));
 
-function Done({ archived: a, earlier, onAgain, onFree, onClose }: { archived: ArchivedInfo; earlier: ArchivedInfo[]; onAgain: () => void; onFree: () => void; onClose: () => void }) {
+function Done({ projectPath, archived: a, earlier, onAgain, onFree, onClose }: { projectPath: string; archived: ArchivedInfo; earlier: ArchivedInfo[]; onAgain: () => void; onFree: () => void; onClose: () => void }) {
+  const [places, setPlaces] = useState<ArchiveCopies["copies"]>({});
+  useEffect(() => { api.archiveCopies(projectPath).then((r) => setPlaces(r.copies), () => undefined); }, [projectPath, a.id]);
   return (
     <>
       <div className="modal-body ar sp-dialog final-dialog">
@@ -319,6 +334,7 @@ function Done({ archived: a, earlier, onAgain, onFree, onClose }: { archived: Ar
         {a.outsideLinks > 0 && <p className="muted">{a.outsideLinks === 1 ? "1 link leads" : `${a.outsideLinks} links lead`} outside the project: written down, not copied.</p>}
         {a.skipped > 0 && <p className="muted">{files(a.skipped)} left out (system or half-written files). They are named in the list, and they stay on this Mac.</p>}
         {!a.fromDisk && <p className="warn-box">Every file was read back and is equal, but this Mac may have answered from its memory and not from the disk. Frameback reads the disk again before it frees anything.</p>}
+        <Place at={places[a.id]} />
         <Released copy={a} />
         {onlyCopy(a) && <p className="warn-box">This copy holds originals that left this Mac. Keep this disk.</p>}
         {earlier.length > 0 && (
@@ -329,6 +345,7 @@ function Done({ archived: a, earlier, onAgain, onFree, onClose }: { archived: Ar
                 <li key={c.id}>
                   <p><strong>{formatDay(c.at)}</strong> · on “{c.disk}”, in <span className="mono sp-name">{c.folder}</span></p>
                   <p className="muted">{c.parts.map((p) => PART_TEXT[p].label).join(", ")} · {formatSize(c.bytes)}</p>
+                  <Place at={places[c.id]} />
                   <Released copy={c} />
                   {onlyCopy(c) && <p className="warn-box">This copy holds originals that left this Mac. Keep this disk.</p>}
                 </li>

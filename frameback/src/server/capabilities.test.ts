@@ -102,6 +102,7 @@ describe("routeAction / mayCall — the route check before every route (BL-045)"
     ["POST", "/api/project/cleanup", "space.manage"],
     ["GET", "/api/project/archive", "space.manage"],
     ["GET", "/api/project/archive/parts", "space.manage"],
+    ["GET", "/api/project/archive/copies", "space.manage"],
     ["POST", "/api/project/archive/start", "space.manage"],
     ["POST", "/api/project/archive/resume", "space.manage"],
     ["POST", "/api/project/archive/cancel", "space.manage"],

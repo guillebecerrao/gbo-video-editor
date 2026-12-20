@@ -13,7 +13,6 @@
  * - Everything is looked at again under the project lock, and once more after gathering it. Then, the Trash (trash.ts).
  */
 import { createHash } from "node:crypto";
-import { promises as fsp } from "node:fs";
 import path from "node:path";
 import { listShowcaseDirs, type ArchivePart, type DiscoveredProject, type ReleasePart, type ReleasePlan, type ReleaseResult } from "../core/index.js";
 import { partOf, readContents, readManifest, type CopyManifest } from "./archive-plan.js";
@@ -22,10 +21,17 @@ import { keepAwake, type ArchiveManager } from "./archive.js";
 import { blockersOf } from "./busy.js";
 import { assertFree, linkedFiles, pieceVersions, trashNameOf, type CleanupDeps, type FinalPair, type Removable } from "./cleanup.js";
 import { findDisk, openFolder } from "./disks.js";
-import { FinalError, lstatOrNull, plainDir, withFreshManifest, withProjectLock } from "./finals.js";
+import { lane } from "./disk-lane.js";
+import * as finals from "./finals.js";
+import { FinalError, withFreshManifest, withProjectLock } from "./finals.js";
 import { hashFile } from "./hash-file.js";
-import { discard, removeEmptied, stage } from "./trash.js";
+import { discard, removeEmptied, stage, withHeldLock } from "./trash.js";
 import { idOf, linkTarget, walk } from "./walk.js";
+
+// everything on disks, one at a time (disk-lane.ts)
+const fsp = lane.fs;
+const lstatOrNull = lane.wrap(finals.lstatOrNull);
+const plainDir = lane.wrap(finals.plainDir);
 
 type Part = ReleasePart["part"];
 type Entry = { rel: string; size: number; mtimeMs: number; ctimeMs?: number; ino: number };
@@ -112,8 +118,8 @@ async function look(manager: ArchiveManager, projectReal: string, dp0: Discovere
   for (const p of [...(dp.manifest?.pieces ?? []).map((x) => x.id), ...Object.keys(dp.manifest?.finals ?? {})]) pieces.add(p);
   for (const p of pieces) {
     const v = await pieceVersions(projectReal, dp, p, linked);
-    versions.push(...v.remove);
-    kept.push(...v.keep);
+    for (const x of v.remove) versions.push(x); // not `push(...)`: there is a limit to the arguments
+    for (const x of v.keep) kept.push(x);
     pairs.push(...v.pairs);
     if (!v.finals.includes("video")) unfinished.push(p);
   }
@@ -156,7 +162,10 @@ async function look(manager: ArchiveManager, projectReal: string, dp0: Discovere
       if (st) needed.set(idOf(st), "it is an approved final, or the version it came from");
     }
   const neededBy = async (rel: string) => {
-    for (const id of await above(inProject(rel))) if (needed.has(id)) return needed.get(id)!;
+    if (!needed.size) return null;
+    const own = needed.get(idOf(await fsp.lstat(inProject(rel))));
+    if (own) return own;
+    for (const id of await above(path.dirname(inProject(rel)))) if (needed.has(id)) return needed.get(id)!;
     return null;
   };
 
@@ -198,9 +207,14 @@ async function look(manager: ArchiveManager, projectReal: string, dp0: Discovere
 
   // the edit folder lives on links into the originals: they would stop working, and the owner is told how many
   const going = new Set<string>();
-  for (const e of parts.find((p) => p.part === "originals")?.entries ?? []) for (const id of await above(inProject(e.rel))) going.add(id);
+  const folders = new Set<string>();
+  for (const e of parts.find((p) => p.part === "originals")?.entries ?? []) {
+    going.add(idOf(await fsp.lstat(inProject(e.rel))));
+    folders.add(path.posix.dirname(e.rel));
+  }
+  for (const d of folders) for (const id of await above(inProject(d))) going.add(id);
   let linksToOriginals = 0;
-  for (const l of contents.links) if (l.part === "workshop")
+  for (const l of contents.links) if (l.part === "workshop" && going.size)
     for (const step of await wayOf(inProject(l.rel)).catch(() => [])) if (step !== inProject(l.rel) && going.has(idOf(await fsp.lstat(step)))) {
       linksToOriginals++;
       break;
@@ -234,16 +248,6 @@ export async function releasePlan(manager: ArchiveManager, project: { abs: strin
   } catch (e) {
     if (!(e instanceof FinalError)) throw e;
     return { unavailable, blockers, problem: e.message, linksToOriginals: 0, planHash: "", parts: [] };
-  }
-}
-
-/** Walking a big project may take longer than the time after which another process takes a lock for abandoned: keeps it fresh. */
-async function holding<T>(fbDir: string, fn: () => Promise<T>): Promise<T> {
-  const t = setInterval(() => void fsp.utimes(path.join(fbDir, ".lock"), new Date(), new Date()).catch(() => undefined), 1000);
-  try {
-    return await fn();
-  } finally {
-    clearInterval(t);
   }
 }
 
@@ -297,7 +301,7 @@ export async function release(manager: ArchiveManager, project: { abs: string; d
       for (const c of some) if (!(await copyNow(c.src, c.dst))) throw await bad(c.src);
       const uncached = await manager.uncache(some.map(abs));
       for (const c of some) {
-        if (!uncached.has(abs(c))) throw new FinalError(409, "cannot_verify", `Nothing was moved: this computer still has the copy of ${c.src} in its memory, so Frameback cannot be sure of reading it from “${first.archived.disk}”. Eject the disk, connect it again and try once more.`);
+        if (!uncached.has(abs(c))) throw new FinalError(409, "cannot_verify", `Nothing was moved: this computer could not take the copy of ${c.src} out of its memory, so Frameback cannot be sure of reading it from “${first.archived.disk}”. Eject the disk, connect it again and try once more.`);
         const was = await copyNow(c.src, c.dst);
         const equal = (await hashFile(abs(c)).catch(() => "")) === c.sha256;
         if (!was || !equal || (await copyNow(c.src, c.dst)) !== was) throw await bad(c.src);
@@ -312,7 +316,7 @@ export async function release(manager: ArchiveManager, project: { abs: string; d
     }
     const now = new Date();
     const at = now.toISOString();
-    const { staged, released } = await withProjectLock(projectReal, (fb) => holding(fb, async () => {
+    const { staged, released, emptied } = await withHeldLock(projectReal, async () => {
       await assertFree(project.abs, dp, { ...deps, archiving: (p) => manager.isRunning(p) });
       const f = await pick();
       const expected = new Set(f.chosen.flatMap((p) => p.entries.map(sig)));
@@ -336,10 +340,10 @@ export async function release(manager: ArchiveManager, project: { abs: string; d
           return got.length === expected.size && got.every((w) => expected.has(sig(w)));
         },
       });
-      return { staged, released };
-    }));
+      return { staged, released, emptied: f.chosen.flatMap((p) => p.entries.map((e) => e.rel)) };
+    });
     const { recorded } = await discard(staged, deps.trash);
-    await withProjectLock(projectReal, () => removeEmptied(projectReal, staged.moved, [dp.layout.raw, dp.layout.workshop])).catch(() => undefined);
+    await withProjectLock(projectReal, () => removeEmptied(projectReal, emptied, [dp.layout.raw, dp.layout.workshop])).catch(() => undefined);
     return { ...released, trashName: staged.name, recorded };
   } finally {
     awake();

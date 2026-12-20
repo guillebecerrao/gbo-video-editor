@@ -9,7 +9,7 @@ import path from "node:path";
 import { classify, type ArchivePart, type DiscoveredProject } from "../core/index.js";
 import { FinalError } from "./finals.js";
 import { readPlain } from "./hash-file.js";
-import { isRel } from "./archive-store.js";
+import { MAX_LIST_BYTES, isRel } from "./archive-store.js";
 import { walk, type Walked } from "./walk.js";
 
 /** The manifest of the copy, at its top. */
@@ -136,7 +136,7 @@ export async function readManifest(copy: string): Promise<CopyManifest | null> {
   const bad = new FinalError(409, "unreadable_manifest", `The list of the copy (${COPY_MANIFEST}) cannot be read or was changed, so Frameback cannot tell what is in it. Archive the project again.`);
   let text: string;
   try {
-    text = await readPlain(path.join(copy, COPY_MANIFEST));
+    text = await readPlain(path.join(copy, COPY_MANIFEST), MAX_LIST_BYTES);
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
     if (code === "ENOENT" || code === "ENOTDIR") return null;

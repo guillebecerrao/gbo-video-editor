@@ -46,6 +46,7 @@ export function mountArchiveRoutes(app: Express, deps: CleanupDeps & { index: Pr
   };
 
   route("get", "/api/project/archive", (m, p) => m.state(p));
+  route("get", "/api/project/archive/copies", (m, p) => m.copies(p));
   route("get", "/api/project/archive/parts", (m, p) => m.parts(p));
   route("get", "/api/archive/disks", async () => {
     const why = disks.unavailable();

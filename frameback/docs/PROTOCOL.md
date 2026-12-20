@@ -1358,7 +1358,8 @@ A disk is its `id` (the volume's UUID; `home` = this Mac) and a folder is relati
 |---|---|
 | `GET /api/archive/disks?path=` | disks (`internal`, `external`, `network`, `image`) with free space and why one cannot be used: read-only, no permission, no answer, Time Machine |
 | `GET /api/archive/folders?path=&disk=&folder=`, `POST` `{path, disk, folder, name}` | browse, create a folder |
-| `GET /api/project/archive?path=` | `{unavailable, job, archived, earlier, problem}`: the last copy, the ones before it, and `problem` when the state cannot be read |
+| `GET /api/project/archive?path=` | `{unavailable, job, archived, earlier, waiting, problem}`: the last copy, the ones before it, `waiting` = files that could not go to the Trash nor back, or a record that could not be written, in words, and `problem` when the state cannot be read |
+| `GET /api/project/archive/copies?path=` | `{copies: {<id>: "there" \| "missing" \| "disconnected" \| "unknown"}}` |
 | `GET /api/project/archive/parts?path=` | weight of each part, blockers, links that leave the project |
 | `POST /api/project/archive/start` `{path, disk, folder, parts, confirm: true}` | 409 `bad_destination` / `busy`, 404 `disk_gone`, 507 `no_space` |
 | `POST /api/project/archive/resume`, `…/cancel` `{path}` | cancel removes only what it wrote and still is as it left it; `left` = a folder that stays |
@@ -1391,6 +1392,11 @@ A disk is its `id` (the volume's UUID; `home` = this Mac) and a folder is relati
   any number of links, stays and is in `parts[].stays` with the reason; folders go only when left empty. Originals never go without a copy. A part that was not copied needs `noOtherCopy: true`, finals equal to their source
   (`final_differs`), and, for the workshop, an approved final video in every piece and no link of what stays into it. Then, as in §9.15: plan made again
   under the lock, to the Trash all or none, intention written first. Log lines `archive` and `archive-release`.
+- **Many files.** The notes of `.frameback/to-trash/` do not list the files: the folder has each one at its own path, so a cut puts them all back however many they are.
+  `recorded: true` is said only after reading again what was written; a note that cannot be read is told in `waiting`, with the folder. `freed.json` (64 MB) and the
+  journal and manifest of a copy (384 MB) have limits well over 100,000 files; a `freed.json` that cannot be read is never written over.
+- **One file operation at a time.** Everything this does on disks goes through one lane, so a network disk that dies takes one of the server's threads for files and not
+  all; whoever waits behind it gets 503 `disk_silent` after a minute. The copy that was writing there waits until the system gives the disk up.
 
 ## 10. Publishing assets — covers, thumbnails and post text (EP-004)
 

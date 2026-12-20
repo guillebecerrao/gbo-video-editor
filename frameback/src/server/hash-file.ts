@@ -9,9 +9,11 @@
  */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { promises as fsp, constants as FS } from "node:fs";
+import { constants as FS } from "node:fs";
+import { lane } from "./disk-lane.js";
 import { childEnv } from "../core/index.js";
 
+const fsp = lane.fs;
 export const CHUNK = 4 * 1024 * 1024;
 
 /** SHA-256 of a regular file (never through a symlink). `step` runs after every block and may throw to stop. */
@@ -33,10 +35,11 @@ export async function hashFile(abs: string, step: (bytes: number) => Promise<voi
 }
 
 /** A regular file as text: never through a symlink, never waiting on a FIFO. */
-export async function readPlain(abs: string): Promise<string> {
+export async function readPlain(abs: string, maxBytes = Infinity): Promise<string> {
   const fh = await fsp.open(abs, FS.O_RDONLY | FS.O_NOFOLLOW | FS.O_NONBLOCK);
   try {
-    if (!(await fh.stat()).isFile()) throw new Error("not a regular file");
+    const st = await fh.stat();
+    if (!st.isFile() || st.size > maxBytes) throw new Error("not a regular file, or too big");
     return await fh.readFile("utf8");
   } finally {
     await fh.close();

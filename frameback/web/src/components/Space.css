@@ -34,3 +34,4 @@
   .modal.wide:has(.ar) .modal-body { flex: 1 0 auto; align-content: start; }
 }
 .files .ar-open { width: auto; margin: 16px; flex: none; align-self: flex-start; }
+.sp-waiting { color: var(--warn); overflow-wrap: anywhere; }

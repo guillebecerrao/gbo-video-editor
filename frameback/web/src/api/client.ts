@@ -12,7 +12,7 @@ import type { BoardResponse } from "@core/board";
 import type { PieceTags, TagValues } from "@core/tags";
 import type { AllowDuplicates, LinkablePosts, LinkedPostView, ProjectMetrics, ProjectPublishResponse, ProviderAccounts, PublicationView, PublishCheck, PublishDraft, PublishOverview, PublishRequest } from "@core/publish";
 
-import type { ArchiveDisk, ArchiveFolders, ArchivePart, ArchiveParts, ArchiveState, CleanupPlan, CleanupResult, ReleasePart, ReleasePlan, ReleaseResult } from "@core/space";
+import type { ArchiveDisk, ArchiveFolders, ArchivePart, ArchiveCopies, ArchiveParts, ArchiveState, CleanupPlan, CleanupResult, ReleasePart, ReleasePlan, ReleaseResult } from "@core/space";
 import { filesListUrl } from "../lib/files";
 import { packageUrl } from "../lib/publishPackage";
 
@@ -143,6 +143,7 @@ export const api = {
   cleanup: (body: { path: string; piece: string; planHash: string; confirm: true }) => request<CleanupResult>("POST", "/api/project/cleanup", body),
   /** EP-009: archive a project on another disk (owner / local only). A disk is an id, a folder is relative to it. */
   archiveState: (path: string) => request<ArchiveState>("GET", `/api/project/archive?${new URLSearchParams({ path })}`),
+  archiveCopies: (path: string) => request<ArchiveCopies>("GET", `/api/project/archive/copies?${new URLSearchParams({ path })}`),
   archiveParts: (path: string) => request<ArchiveParts>("GET", `/api/project/archive/parts?${new URLSearchParams({ path })}`),
   archiveDisks: (path: string) => request<{ disks: ArchiveDisk[] }>("GET", `/api/archive/disks?${new URLSearchParams({ path })}`),
   archiveFolders: (path: string, disk: string, folder: string) => request<ArchiveFolders>("GET", `/api/archive/folders?${new URLSearchParams({ path, disk, folder })}`),

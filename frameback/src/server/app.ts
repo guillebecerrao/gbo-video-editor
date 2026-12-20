@@ -99,7 +99,7 @@ import { mountFinalRoutes, type FinalOptions } from "./finals.js";
 import { mountCleanupRoutes } from "./cleanup.js";
 import { mountArchiveRoutes } from "./archive-routes.js";
 import type { ArchiveOptions } from "./archive.js";
-import { systemDisks, type Disks } from "./disks.js";
+import { noDisks, type Disks } from "./disks.js";
 import { putBackStaged, systemTrash, type Trash } from "./trash.js";
 import { mountPackageRoutes } from "./package.js";
 import { mountPostTextRoutes } from "./post-text.js";
@@ -769,7 +769,7 @@ export function createApp(opts: AppOptions): express.Express {
   mountPublishRoutes(app, { publisher, index });
   if (index) void putBackAll(index); // EP-009: what a crash left half way, without waiting for someone to open the project
   const space = { index, publisher, uploads, trash: opts.space?.trash ?? systemTrash };
-  const { archiving } = mountArchiveRoutes(app, { ...space, disks: opts.space?.disks ?? systemDisks, archive: opts.space?.archive });
+  const { archiving } = mountArchiveRoutes(app, { ...space, disks: opts.space?.disks ?? noDisks, archive: opts.space?.archive });
   mountCleanupRoutes(app, { ...space, archiving });
   mountTagsRoute(app, { index });
   mountBoardRoute(app, { index, detailOf, publisher });

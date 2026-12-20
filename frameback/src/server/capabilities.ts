@@ -102,7 +102,7 @@ const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
   [["GET", "POST"], new RegExp(`^/api/reviews/${SEG}/post-text/?$`), "post.edit"],
   // EP-009: free space; never a reviewer, never over MCP or the CLI (server/space-guard.ts)
   [["GET", "POST"], /^\/api\/project\/cleanup\/?$/, "space.manage"],
-  [["GET"], /^\/api\/project\/archive(\/parts)?\/?$/, "space.manage"],
+  [["GET"], /^\/api\/project\/archive(\/(parts|copies))?\/?$/, "space.manage"],
   [["POST"], /^\/api\/project\/archive\/(start|resume|cancel)\/?$/, "space.manage"],
   [["GET", "POST"], /^\/api\/project\/archive\/release\/?$/, "space.manage"],
   [["GET"], /^\/api\/archive\/disks\/?$/, "space.manage"],

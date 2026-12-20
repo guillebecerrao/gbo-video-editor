@@ -5,13 +5,17 @@
  */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { promises as fsp, constants as FS } from "node:fs";
+import { constants as FS } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { childEnv, type ArchiveDisk, type ArchiveFolders } from "../core/index.js";
-import { FinalError, lstatOrNull } from "./finals.js";
+import { lane } from "./disk-lane.js";
+import { FinalError, lstatOrNull as lstatOf } from "./finals.js";
 import { checkFolderName } from "./folders.js";
 import { isPermissionError } from "./trash.js";
+
+const fsp = lane.fs;
+const lstatOrNull = lane.wrap(lstatOf);
 
 export interface DiskRoot {
   /** stays the same when the disk is connected again (the volume's UUID) */
@@ -85,11 +89,13 @@ export const macDisks = (run: Ask): Disks => ({
   },
 });
 
-/** The real ones. A test must bring its own: it would be reading the disks of whoever runs it. */
-export const systemDisks: Disks = macDisks((...a) => {
-  if (process.env.VITEST) throw new Error("tests must give their own `space.disks`");
-  return ask(...a);
-});
+/** The real ones: only the program itself (`src/cli`) asks for them. */
+export const systemDisks: Disks = macDisks(ask);
+/** What a server has when nobody gave it the disks: a test, or a script, never reads those of whoever runs it. */
+export const noDisks: Disks = {
+  unavailable: systemDisks.unavailable,
+  list: () => Promise.reject(new Error("this server was started without `space.disks`")),
+};
 
 export async function freeBytes(dir: string): Promise<{ free: number; block: number }> {
   const s = await fsp.statfs(dir);

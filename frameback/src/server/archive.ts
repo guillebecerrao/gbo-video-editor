@@ -14,17 +14,28 @@
  */
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { promises as fsp, constants as FS } from "node:fs";
+import { constants as FS } from "node:fs";
 import path from "node:path";
-import { ARCHIVE_PARTS, childEnv, type ArchiveJobView, type ArchivePart, type ArchiveParts, type ArchiveState, type DiscoveredProject } from "../core/index.js";
+import { ARCHIVE_PARTS, childEnv, type ArchiveCopies, type ArchiveJobView, type ArchivePart, type ArchiveParts, type ArchiveState, type DiscoveredProject } from "../core/index.js";
 import { COPY_MANIFEST, CopyNames, portable, readContents, readManifest, type ProjectContents, type SourceFile } from "./archive-plan.js";
 import { CHUNK, hashFile, readPlain, uncache } from "./hash-file.js";
 import { Journal, newId, readState, sameFile, startedOf, suffixOf, updateState, type Archived, type Copied, type Job } from "./archive-store.js";
 import { blockersOf, type BusyDeps } from "./busy.js";
-import { DISK_PERMISSION_HELP, destinationProblem, findDisk, freeBytes, openFolder, type Disks } from "./disks.js";
-import { FinalError, NO_LINK, appendLog, fsyncDir, lstatOrNull, plainDir, withProjectLock, writeFileSynced } from "./finals.js";
-import { isPermissionError } from "./trash.js";
-import { linkTarget, rmdirIfEmpty } from "./walk.js";
+import { DISK_PERMISSION_HELP, destinationProblem, findDisk, freeBytes, openFolder, type DiskRoot, type Disks } from "./disks.js";
+import { lane } from "./disk-lane.js";
+import * as finals from "./finals.js";
+import { FinalError, NO_LINK, appendLog, withProjectLock } from "./finals.js";
+import { isPermissionError, putBackStaged } from "./trash.js";
+import * as walks from "./walk.js";
+import { linkTarget } from "./walk.js";
+
+// everything on disks, one at a time (disk-lane.ts)
+const fsp = lane.fs;
+const fsyncDir = lane.wrap(finals.fsyncDir);
+const lstatOrNull = lane.wrap(finals.lstatOrNull);
+const plainDir = lane.wrap(finals.plainDir);
+const writeFileSynced = lane.wrap(finals.writeFileSynced);
+const rmdirIfEmpty = lane.wrap(walks.rmdirIfEmpty);
 
 /** Free space that must remain on the disk of the copy. */
 const FREE_MARGIN = 256 * 1024 ** 2;
@@ -85,8 +96,25 @@ export class ArchiveManager {
   ) {}
 
   /** The next reading of those it returns comes from their disk. */
-  uncache(files: string[]): Promise<Set<string>> {
-    return (this.opts.uncache ?? uncache)(files);
+  async uncache(files: string[]): Promise<Set<string>> {
+    try {
+      return await (this.opts.uncache ?? uncache)(files);
+    } catch (e) {
+      process.stderr.write(`frameback: files could not be taken out of memory: ${(e as Error).message}\n`);
+      return new Set(); // not one is certain
+    }
+  }
+
+  /** Where each copy is now. */
+  async copies({ abs }: Project): Promise<ArchiveCopies> {
+    const { copies } = await readState(await fsp.realpath(abs));
+    const out: ArchiveCopies["copies"] = {};
+    const disks = copies.length ? await this.disks.list() : [];
+    for (const c of copies) {
+      const d = disks.find((x) => x.id === c.diskId);
+      out[c.id] = !d || d.problem ? "disconnected" : await isThere(d, c).then((y) => (y ? "there" : "missing"), () => "unknown" as const);
+    }
+    return { copies: out };
   }
 
   isRunning(projectReal: string): boolean {
@@ -108,12 +136,13 @@ export class ArchiveManager {
     const projectReal = await fsp.realpath(abs);
     await this.settle(projectReal);
     const unavailable = this.disks.unavailable();
+    const waiting = await putBackStaged(projectReal);
     let s;
     try {
       s = await readState(projectReal);
     } catch (e) {
       if (!(e instanceof FinalError)) throw e;
-      return { unavailable, job: null, archived: null, earlier: [], problem: e.message };
+      return { unavailable, job: null, archived: null, earlier: [], waiting, problem: e.message };
     }
     const job = this.running.get(projectReal)?.job ?? s.job;
     let view: ArchiveJobView | null = null;
@@ -128,7 +157,7 @@ export class ArchiveManager {
       };
     }
     const [archived = null, ...earlier] = s.copies.map(({ diskId: _id, ...info }) => info).reverse();
-    return { unavailable, job: view, archived, earlier, problem: null };
+    return { unavailable, job: view, archived, earlier, waiting, problem: null };
   }
 
   async parts({ abs, dp }: Project): Promise<ArchiveParts> {
@@ -513,11 +542,13 @@ export class ArchiveManager {
   private async writeManifest(project: Project, projectReal: string, job: Job, t: Target, journal: Journal, contents: ProjectContents): Promise<void> {
     const present = new Set(contents.files.map((f) => f.rel));
     const files = [...journal.entries.values()].sort((a, b) => (a.src < b.src ? -1 : 1));
+    const dirs = new Set<string>();
+    for (const f of files) for (let d = path.posix.dirname(f.src); d !== "." && !dirs.has(d); d = path.posix.dirname(d)) dirs.add(d);
     const links = [];
     for (const l of contents.links) {
       if (!job.parts.includes(l.part)) continue;
       const { text, inside } = await linkTarget(projectReal, l.rel);
-      const copied = inside !== null && (journal.entries.has(inside) || files.some((f) => f.src.startsWith(`${inside}/`)));
+      const copied = inside !== null && (journal.entries.has(inside) || dirs.has(inside));
       links.push({ path: l.rel, target: inside ?? text, inside: inside !== null, ...(inside !== null ? { targetCopied: copied } : {}) });
     }
     const list = (items: unknown[]) => (items.length ? `[\n${items.map((i) => `    ${JSON.stringify(i)}`).join(",\n")}\n  ]` : "[]");
@@ -554,6 +585,25 @@ export class ArchiveManager {
 
 const partName = (job: Job) => `.frameback-${job.id.slice(0, 8)}.part`;
 const gb = (n: number) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${Math.ceil(n / 1024 ** 2)} MB`);
+
+/** Its folder is there with our mark: the first lines of the manifest say whose it is. */
+async function isThere(d: DiskRoot, c: Archived): Promise<boolean> {
+  let abs: string;
+  try {
+    abs = (await openFolder(d, c.folder)).abs;
+  } catch (e) {
+    if (e instanceof FinalError && e.status !== 503) return false;
+    throw e;
+  }
+  const fh = await fsp.open(path.join(abs, COPY_MANIFEST), FS.O_RDONLY | FS.O_NOFOLLOW | FS.O_NONBLOCK).catch((e: NodeJS.ErrnoException) => (e.code === "ENOENT" ? null : Promise.reject(e)));
+  if (!fh) return false;
+  try {
+    const { buffer, bytesRead } = await fh.read(Buffer.alloc(4096), 0, 4096, 0);
+    return buffer.toString("utf8", 0, bytesRead).includes(`"id": "${c.id}"`);
+  } finally {
+    await fh.close();
+  }
+}
 
 const PROBE = ".frameback-probe";
 const markOf = (job: Job) => JSON.stringify({ kind: "frameback.archive", id: job.id, state: "copying", note: "Frameback is copying a project here. Do not use it yet." }, null, 2) + "\n";
