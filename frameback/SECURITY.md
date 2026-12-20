@@ -80,6 +80,8 @@ allowlist and scope when it carries only a reviewer key.
 | `GET /api/reviews/:rid/post-text`, `POST /api/reviews/:rid/post-text` (BL-137: edit the post text, PROTOCOL §10.12) | `post.edit` (not in the reviewer allowlist) | yes | yes | no |
 | `POST /api/project/final`, `POST /api/project/final/reopen`, `POST /api/project/final/keep` | `final.approve` | yes | yes | no |
 | `GET`, `POST /api/project/cleanup` (EP-009; a POST needs an `Origin`) | `space.manage` | yes | yes | no |
+| `GET /api/project/archive`, `…/archive/parts`, `…/archive/copies`; `POST …/archive/{start,resume,cancel}`; `GET`, `POST …/archive/release` (same) | `space.manage` | yes | yes | no |
+| `GET /api/archive/disks`; `GET`, `POST /api/archive/folders` (same) | `space.manage` | yes | yes | no |
 | `GET /api/project/package`, `GET /media/project/package` (zip of `final/<piece>/`, sanitized names, no symlinks) | `publish.package` | yes | yes | no |
 | `GET /api/publish`, `GET /api/publish/accounts`, `GET/POST /api/project/publish`, `PUT /api/project/publish/settings`, `POST /api/project/publish/{validate,refresh,cancel,retry,close,metrics,link,unlink}`, `GET /api/project/publish/posts` | `publish.social` | yes | yes | no |
 | `POST /api/project/tags` (EP-010: the tags the owner settles; writes only `.frameback/tags.json`) | `review.open` | yes | yes | no |
@@ -124,7 +126,8 @@ owner is not explicitly allowed to call (including unknown ones) is 403.
   overwriting an existing name), and, for the trusted local client only, the moves of an adoption (with a log and
   undo). It never deletes, renames or runs anything over the network, with one exception the owner confirms each time: freeing
   space (EP-009) moves files of a project to this Mac's Trash with `/usr/bin/trash`, never deletes them, and only files on a
-  list the server made itself (the client sends back its hash, never a path). No symlink is followed.
+  list the server made itself (the client sends back its hash, never a path). No symlink is followed. Archiving (EP-009) writes a
+  new folder on the disk the owner picked; cancelling it deletes only what that copy wrote there and still is as it left it.
 - Files are served with their type only for media, images and small text; `svg`, `html`, `xhtml`, `xml`, `js`, `css`,
   `wasm` and similar are always `application/octet-stream` + `attachment` + `X-Content-Type-Options: nosniff` + a
   `sandbox` CSP, whatever the request asks. Uploads refuse those extensions (allowlist of media, images and documents).
@@ -185,6 +188,13 @@ Limits you should know:
   no system confirmation. A process of your user can also read the key from its file, or from the server's environment. This is
   an accepted limit (decided by the product owner, 2026-12-19). If you do not trust what runs on this computer, do not add a
   connection.
+- **Archiving writes outside the projects root (EP-009).** It is the one function that does: in a disk and folder the owner picks, only in a new
+  folder of its own, never inside the projects root nor into an existing folder. The owner can list folder names (not files, not hidden
+  ones) of this Mac's home and of the connected disks; a paired device or owner link can too. Clients see a disk's id and name and
+  folders relative to it, never an absolute path; links are not followed. The state and the journal of a copy live in the project, which may come from someone else:
+  their names and paths are validated, and files are deleted only inside the folder with the mark of that copy, through plain folders, and when size and date are the
+  ones written down. In doubt nothing is deleted, and the page says what is left. Frameback runs `osascript` with a fixed script to read a copy from its disk and not from
+  memory; the paths are its arguments, and it drives no other application. A copy is not encrypted: whoever has the disk reads it.
 - **The same holds for freeing space (EP-009).** There is no CLI command or MCP tool for it, the owner's OK names what goes, and a
   request without an `Origin` header is refused, so an agent does not do it by mistake. A program that forges the header could:
   it runs as you and could move those files itself. A stolen paired device or owner link can do it too. What goes is in the Trash.

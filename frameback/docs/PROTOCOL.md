@@ -1328,6 +1328,10 @@ long video's rid, piece and moment for "Back to …".
   why the file is not there. Its `submit` and `reopen` answer 409 `file_freed`: no round starts from it. **No event is
   written**: agents have nothing to do, and a `nextVideo` that named a freed version is not "repaired" (the next existing
   version is shown instead). An agent that needs an old cut asks the owner for it.
+- **Going back to an earlier version.** The notes of `to-trash/` stopped listing the files (§9.17), and earlier versions do not understand them: they leave
+  files on their way and records waiting as they are, without saying so. Before installing an earlier version, open in this one every project
+  with a cleanup or a release that did not finish, until its page shows no warning about it. If you went back without doing it, nothing is lost: the next time
+  this version starts, or opens the project, it finishes by itself.
 
 ### 9.16 Tags of a piece — topic, format and editing style (EP-010, BL-149)
 
@@ -1348,6 +1352,55 @@ neither ever writes over the other:
 - A piece without tags is "Untagged": nothing is wrong with it.
 - `POST /api/project/tags {path, piece, tags: {topic?, format?, style?}}` → `{tags: {<field>: {values, by: "agent" | "owner" | null}}}`: settles the fields it names
   (confirming a proposal is sending the same values). Capability `review.open`: never a reviewer. 409 `unreadable_tags` when `.frameback/tags.json` is damaged: it is not written over.
+
+### 9.17 Archive a project on another disk (BL-147)
+
+Capability `space.manage` (owner and local client, from the page; a POST without `Origin` → 403). Mac only: elsewhere `unavailable` / 501.
+A disk is its `id` (the volume's UUID; `home` = this Mac) and a folder is relative to it; no absolute path is ever sent or accepted.
+
+| Route | |
+|---|---|
+| `GET /api/archive/disks?path=` | disks (`internal`, `external`, `network`, `image`) with free space and why one cannot be used: read-only, no permission, no answer, Time Machine |
+| `GET /api/archive/folders?path=&disk=&folder=`, `POST` `{path, disk, folder, name}` | browse, create a folder |
+| `GET /api/project/archive?path=` | `{unavailable, job, archived, earlier, waiting, problem}`: the last copy, the ones before it, `waiting` = files that could not go to the Trash nor back, or a record that could not be written, in words, and `problem` when the state cannot be read |
+| `GET /api/project/archive/copies?path=` | `{copies: {<id>: "there" \| "missing" \| "disconnected" \| "unknown"}}` |
+| `GET /api/project/archive/parts?path=` | weight of each part, blockers, links that leave the project |
+| `POST /api/project/archive/start` `{path, disk, folder, parts, confirm: true}` | 409 `bad_destination` / `busy`, 404 `disk_gone`, 507 `no_space` |
+| `POST /api/project/archive/resume`, `…/cancel` `{path}` | cancel removes only what it wrote and still is as it left it; `left` = a folder that stays |
+| `GET /api/project/archive/release?path=`, `POST` `{path, parts, planHash, confirm: true, noOtherCopy?: true}` | free the space afterwards |
+
+- **Parts.** Each file is in one: `originals` (raw), `finals`, `record` (`.frameback/`, context, manifest, reviews, sidecars and subtitles, wherever
+  they are, also inside `raw/` or the workshop), `workshop`, `versions` (deliveries), `other`. `final/` wins over the folder that holds it. Only
+  FILES are left out (`.DS_Store`, `._*`, `.lock`, half-written ones): they are named in `leftOut` and never leave the project.
+- **The copy** goes to `<project>.copying-<id>/` in the chosen folder and takes the name `<project>` (or `<project>-2`…) at the end. An existing
+  folder is never written into. Disks without hard links (exFAT, FAT) get portable names (`:` → `_`); names equal on a disk that ignores case or
+  accents' form, or already taken there, get `~2`. The same blockers as §9.15, for the whole project and uploads too, are looked at before and while it copies,
+  with the reviews of any folder.
+- **The check.** Each file is forced to the disk as it is written (`F_FULLFSYNC`). Then it is taken out of this computer's memory, read back and its SHA-256 compared with the one taken while reading the original. A
+  file that changed meanwhile is copied again; if files keep changing, or a copy is damaged twice, it stops. Turning the cache off
+  (`F_NOCACHE`) does not do it, as macOS still answers with what it has; `msync(MS_INVALIDATE)` and looking with `mincore` that nothing is left do. Where
+  that cannot be assured, `readFromDisk` (and `fromDisk` of the state) is `false` and the page says it. The disk's own cache is beyond reach.
+- **Stops** (`job.phase: "paused"`, `pause.code`: `no_space`, `disk_gone`, `copy_missing`, `busy`, `changing`, `bad_copy`, `no_permission`,
+  `read_only`, `too_big` (FAT32: 4 GB), `in_the_way`, `tampered`, `restart`, `error`) keep what was copied; resuming is the owner's action.
+- **`frameback-archive.json`**, at the top of the copy: `{kind: "frameback.archive", schemaVersion: 1, id, state: "checked", project, archivedAt, parts, readFromDisk, totals,
+  files: [{path, copiedAs?, size, sha256, modified, goneFromProject?}], links: [{path, target, inside, targetCopied?}], leftOut}`. Symlinks are written down, never
+  followed nor copied.
+- **State** in the project: `.frameback/archive/state.json` and `<id>.ndjson` (one line per file copied and checked), one per copy. Every copy is kept in the state with what was
+  freed relying on it: a new one never replaces the record of the one that holds the originals. Frameback's own; not copied. Both are validated: a state that does not add up is
+  refused whole (409 `unreadable_state`) and never written over; with a journal that does not, nothing is deleted. A copy belongs to one process (its number
+  and when it started): while it lives, no other resumes or cancels it.
+- **Freeing the space.** Only `originals`, `workshop` and the versions §9.15 would remove. Finals, `record`, `other` and whatever is not recognised stay. Copied
+  parts go file by file, and only what the manifest of the copy names: each file is the one that was copied, its copy, read again now from its disk, is equal, and
+  right before its original moves the copy is looked at once more. One new or changed file holds back the part (409 `held_back`, `bad_copy`; `cannot_verify`: the
+  copy could not be taken out of memory, so eject the disk and connect it again). What is not named, and what a delivery, a final or the record links to, through
+  any number of links, stays and is in `parts[].stays` with the reason; folders go only when left empty. Originals never go without a copy. A part that was not copied needs `noOtherCopy: true`, finals equal to their source
+  (`final_differs`), and, for the workshop, an approved final video in every piece and no link of what stays into it. Then, as in §9.15: plan made again
+  under the lock, to the Trash all or none, intention written first. Log lines `archive` and `archive-release`.
+- **Many files.** The notes of `.frameback/to-trash/` do not list the files: the folder has each one at its own path, so a cut puts them all back however many they are.
+  `recorded: true` is said only after reading again what was written; a note that cannot be read is told in `waiting`, with the folder. `freed.json` (64 MB) and the
+  journal and manifest of a copy (384 MB) have limits well over 100,000 files; a `freed.json` that cannot be read, or has another shape, is never written over, and what is not understood in it is kept.
+- **One file operation at a time.** Everything this does on disks goes through one lane, so a network disk that dies takes one of the server's threads for files and not
+  all; whoever waits behind it gets 503 `disk_silent` after a minute. The copy that was writing there waits until the system gives the disk up.
 
 ## 10. Publishing assets — covers, thumbnails and post text (EP-004)
 

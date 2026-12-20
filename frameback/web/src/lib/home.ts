@@ -19,7 +19,7 @@ export function byActivity<T extends Pick<ProjectSummary, "path" | "activityAt">
   return [...list].sort((a, b) => (b.activityAt ?? "").localeCompare(a.activityAt ?? "") || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
-export type ChipTone = "review" | "open" | "final" | "legacy" | "invalid" | "template";
+export type ChipTone = "review" | "open" | "final" | "legacy" | "invalid" | "template" | "archived";
 export interface HomeChip { key: string; text: string; tone: ChipTone }
 
 /** `v07 in review · 2 open`, `Final ✓`, `No template`, `invalid manifest`. */
@@ -32,6 +32,7 @@ export function projectChips(p: ProjectSummary): HomeChip[] {
   // BL-127: a reopened final is not done, as in the project's Review list
   if (p.reopenedFinals) out.push({ key: "reopened", text: REOPENED, tone: "open" });
   else if (p.hasFinal) out.push({ key: "final", text: "Final ✓", tone: "final" });
+  if (p.archived) out.push({ key: "archived", text: "Archived", tone: "archived" });
   return out;
 }
 

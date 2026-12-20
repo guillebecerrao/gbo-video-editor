@@ -13,13 +13,19 @@ export interface Walked {
   nlink: number;
 }
 
+/** A folder that went away while looking holds nothing; any other error is one. */
+export const ifGone = (e: NodeJS.ErrnoException): never[] => {
+  if (e.code === "ENOENT" || e.code === "ENOTDIR") return [];
+  throw e;
+};
+
 export async function walk(root: string, skip: (rel: string) => boolean = () => false): Promise<Walked[]> {
   const dev = (await fsp.lstat(root)).dev;
   const out: Walked[] = [];
   const pending = [""];
   while (pending.length) {
     const dir = pending.pop()!;
-    const names = (await fsp.readdir(path.join(root, dir))).sort();
+    const names = (await fsp.readdir(path.join(root, dir)).catch((e: NodeJS.ErrnoException) => (dir ? ifGone(e) : Promise.reject(e)))).sort();
     for (let i = 0; i < names.length; i += 64)
       for (const w of await Promise.all(
         names.slice(i, i + 64).map(async (n): Promise<Walked | null> => {
@@ -52,4 +58,11 @@ export async function linkTarget(root: string, rel: string): Promise<{ text: str
   const real = await fsp.realpath(abs).catch(() => path.resolve(path.dirname(abs), text));
   const to = path.relative(root, real);
   return { text, inside: to.startsWith("..") || path.isAbsolute(to) ? null : to.split(path.sep).join("/") };
+}
+
+/** Removes a folder that holds nothing at all. A Mac's `rmdir` also takes one that only holds `._…` files, and them with it: so it is looked at before. */
+export async function rmdirIfEmpty(dir: string): Promise<boolean> {
+  if ((await fsp.readdir(dir).catch(() => ["?"])).length) return false;
+  // exFAT on a Mac lists an accented name in one form and only removes it in the other
+  return fsp.rmdir(dir).catch(() => fsp.rmdir(dir.normalize("NFC"))).then(() => true, () => false);
 }

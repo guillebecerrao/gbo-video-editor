@@ -615,6 +615,8 @@ export interface ProjectSummary {
    * routes are owner / local only. Absent when the project has no requests folder.
    */
   requests?: AgentRequestsSummary;
+  /** EP-009: where and when the last checked copy was made */
+  archived?: { at: string; disk: string };
 }
 
 /** BL-112: counts of the project's requests and when the newest `done` sidecar was written (its mtime, ISO). */

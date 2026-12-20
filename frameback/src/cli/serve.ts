@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { DEV_UI_PORT } from "../server/app.js";
 import { startServer } from "../server/index.js";
+import { systemDisks } from "../server/disks.js";
 import { openBrowser } from "./browser.js";
 import { devicesNotice } from "./devices.js";
 import { DEFAULT_SHARE_TTL_HOURS, exposureWarning, shareWarning, type ShareMode } from "../server/share.js";
@@ -50,7 +51,7 @@ export async function serveCommand(opts: ServeCommandOptions): Promise<void> {
     if (!(await portFree(port))) continue;
     let server;
     try {
-      server = await startServer({ port, serveWeb: !opts.dev, dev: opts.dev, root, share: opts.share, shareTtlHours: opts.shareTtl, maxUploadGb: opts.maxUploadGb });
+      server = await startServer({ port, serveWeb: !opts.dev, dev: opts.dev, root, share: opts.share, shareTtlHours: opts.shareTtl, maxUploadGb: opts.maxUploadGb, space: { disks: systemDisks } });
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === "EADDRINUSE") continue;
       throw e;

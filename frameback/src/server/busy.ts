@@ -19,6 +19,7 @@ import { findReviewDirs } from "./projects.js";
 import type { Publisher } from "./publish/publisher.js";
 import { pieceOfReviewDir, unfinishedRequests } from "./requests.js";
 import type { UploadManager } from "./uploads.js";
+import { ifGone } from "./walk.js";
 
 export interface BusyDeps {
   publisher: Pick<Publisher, "project">;
@@ -34,6 +35,23 @@ function seriesOf(stem: string): string {
   return stem.replace(/_v\d+$/, "");
 }
 
+/** Every `<folder>/review/<stem>/` with a review, wherever it is. Symlinks are not followed. Throws when a folder cannot be read. */
+async function everyReviewDir(projectReal: string): Promise<{ stemDir: string; parentRel: string; stem: string; abs: string }[]> {
+  const out: Awaited<ReturnType<typeof everyReviewDir>> = [];
+  const pending = [""];
+  while (pending.length) {
+    const rel = pending.pop()!;
+    const entries = await fsp.readdir(path.join(projectReal, rel), { withFileTypes: true }).catch((e: NodeJS.ErrnoException) => (rel ? ifGone(e) : Promise.reject(e)));
+    const parent = path.posix.dirname(rel);
+    if (path.posix.basename(parent) === "review" && entries.some((e) => e.name === "review.json")) {
+      const parentRel = path.posix.dirname(parent);
+      out.push({ stemDir: rel, parentRel: parentRel === "." ? "" : parentRel, stem: path.posix.basename(rel), abs: path.join(projectReal, rel) });
+    }
+    for (const e of entries) if (e.isDirectory() && !(rel === "" && e.name === ".frameback")) pending.push(rel ? `${rel}/${e.name}` : e.name);
+  }
+  return out;
+}
+
 export async function blockersOf(abs: string, dp: DiscoveredProject, deps: BusyDeps, piece?: string): Promise<SpaceBlocker[]> {
   const projectReal = await fsp.realpath(abs);
   const out: SpaceBlocker[] = [];
@@ -44,6 +62,13 @@ export async function blockersOf(abs: string, dp: DiscoveredProject, deps: BusyD
     const of = pieceOfReviewDir(projectReal, dp, d.abs);
     return !piece || of === null || of === piece;
   });
+  // the whole project: also the reviews in any other folder (a video opened from `raw/`)
+  if (!piece) try {
+    const known = new Set(dirs.map((d) => d.abs));
+    for (const d of await everyReviewDir(projectReal)) if (!known.has(d.abs)) dirs.push(d);
+  } catch (e) {
+    add("review_sent", `A folder of the project cannot be read (${(e as NodeJS.ErrnoException).code ?? "error"}), so Frameback cannot tell whether a round is in progress there.`);
+  }
   const newest = new Map<string, number>();
   for (const d of dirs) newest.set(seriesOf(d.stem), Math.max(newest.get(seriesOf(d.stem)) ?? 0, legacyVersionOf(`${d.stem}.x`) ?? 0));
   for (const d of dirs) {

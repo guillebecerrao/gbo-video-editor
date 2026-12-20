@@ -7,6 +7,7 @@ import { describeAsset, readReview, reviewableAssetName, type Health, type Regis
 import { promises as fsp } from "node:fs";
 import { DEV_UI_PORT } from "../server/app.js";
 import { assertVideoFile, startServer } from "../server/index.js";
+import { systemDisks } from "../server/disks.js";
 import { exposureWarning, shareBindConflict, shareWarning, DEFAULT_SHARE_TTL_HOURS, type ShareLink, type ShareMode } from "../server/share.js";
 
 export interface OpenCommandOptions {
@@ -229,7 +230,7 @@ export async function openCommand(videoArg: string, opts: OpenCommandOptions): P
 
       let server;
       try {
-        server = await startServer({ port, serveWeb: !opts.dev, dev: opts.dev, share: opts.share, shareTtlHours: opts.shareTtl, maxUploadGb: opts.maxUploadGb });
+        server = await startServer({ port, serveWeb: !opts.dev, dev: opts.dev, share: opts.share, shareTtlHours: opts.shareTtl, maxUploadGb: opts.maxUploadGb, space: { disks: systemDisks } });
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code === "EADDRINUSE") {
           // another `frameback open` may have just claimed this port: look at it again before moving on

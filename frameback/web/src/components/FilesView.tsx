@@ -36,6 +36,7 @@ import {
   workshopShortcut,
   type ShareNavigator,
 } from "../lib/files";
+import { ArchiveButton } from "./Archive";
 import { UploadQueue } from "./UploadQueue";
 import { ContextPanel } from "./ContextPanel";
 import { ChevronIcon, CloseIcon, FrameNextIcon, FramePrevIcon } from "./icons";
@@ -285,6 +286,7 @@ export function FilesView({ projectPath, principal, dir: dirProp, onDirChange, o
             </button>
           )}
           {!error && dir === "" && workshop?.exists && <WorkshopSection projectPath={projectPath} dir={workshop.dir} onOpenDir={go} onOpenFile={setSelected} />}
+          {!error && dir === "" && !inUnclassified && <ArchiveButton projectPath={projectPath} />}
         </div>
       </div>
 

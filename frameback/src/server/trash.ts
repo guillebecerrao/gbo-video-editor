@@ -7,19 +7,22 @@
  *   symlink and never what it points at, and never falls back to deleting. Moving files into `~/.Trash` by hand does none
  *   of that, and macOS guards that folder. Without that command the functions say they are not available.
  * - Files are first gathered (renamed, so instant and without copying) in one folder, `.frameback/to-trash/<name>/`, with
- *   their paths inside and a `frameback-restore.json` that says where each was. That folder is what goes to the Trash. Any
+ *   their paths inside and a `frameback-restore.json` that says what they are. That folder is what goes to the Trash. Any
  *   failure before that puts every file back.
  * - Before moving anything, what is about to happen is written next to that folder (`<name>.json`). Once the folder is in the
  *   Trash it becomes the record (`freed.json` and the project log) and goes away. If Frameback stops in between, or the record
  *   cannot be written, the note stays: it counts as the record, and is completed later (`putBackStaged`).
+ * - Neither note lists the files: the folder has each one at its own path. So a note is small with any number of files.
  * - `putBackStaged` returns to its place whatever is found in `to-trash/`: what a crash left half way, and what the owner
  *   restored with the Finder's "Put Back". It never replaces a file.
  */
 import { execFile } from "node:child_process";
 import { promises as fsp, constants as FS } from "node:fs";
 import path from "node:path";
-import { FRAMEBACK_DIR, FREED_FILE, TO_TRASH_DIR as STAGING, childEnv, readFreedFile, readOwn, type FreedFile } from "../core/index.js";
-import { FinalError, appendLog, fsyncDir, lstatOrNull, plainDir, withProjectLock, writeFileSynced } from "./finals.js";
+import { FRAMEBACK_DIR, FREED_FILE, TO_TRASH_DIR as STAGING, MAX_OWN_BYTES, childEnv, readFreedFile, readOwn, type ArchivePart, type FreedFile } from "../core/index.js";
+import { isRel, readState, updateState, type StateFile } from "./archive-store.js";
+import { rmdirIfEmpty, walk } from "./walk.js";
+import { FinalError, PROJECT_LOG, appendLog, fsyncDir, lstatOrNull, plainDir, withProjectLock, writeFileSynced } from "./finals.js";
 
 export interface Trash {
   /** null: it can be used; else the reason, for the owner */
@@ -60,7 +63,7 @@ export interface StageItem {
   /** relative to the project */
   rel: string;
   ino: number;
-  /** files: what the owner saw; a folder is checked by the caller's `verify` */
+  /** what the owner saw */
   size?: number;
   mtimeMs?: number;
 }
@@ -68,7 +71,14 @@ export interface Staged {
   projectReal: string;
   name: string;
   abs: string;
-  moved: string[];
+  /** how many files */
+  count: number;
+}
+export interface StageChecks {
+  /** right before each one moves; throws to move nothing */
+  before?(rel: string): Promise<void>;
+  /** once they are all in the folder */
+  verify?(stagedAbs: string): Promise<boolean>;
 }
 /** What will be written down once the files are in the Trash. */
 export interface FreedRecord {
@@ -78,10 +88,12 @@ export interface FreedRecord {
   named: string[];
   /** the line of the project log; the name in the Trash is added */
   log: Record<string, unknown>;
+  /** an archived project: what left, for the `released` list of the copy that holds it */
+  released?: { copy: string; parts: ArchivePart[]; bytes: number };
 }
+/** It does not list the files: the folder itself says which they are and where each one goes, however many. */
 interface FreedNote extends FreedRecord {
   pid: number;
-  files: string[];
 }
 const noteOf = (stagedAbs: string) => `${stagedAbs}.json`;
 
@@ -89,7 +101,6 @@ interface RestoreNote {
   howToRestore: string;
   at: string;
   pid: number;
-  files: string[];
 }
 
 /** Staging folders this process is working on. */
@@ -99,47 +110,49 @@ const changed = () => new FinalError(409, "plan_stale", "the files changed meanw
 
 /**
  * Gathers `items` in a folder called `name`. Call it under the project lock. Throws with everything back in its place when
- * an item is not the one seen, is reached through a symlink, or `verify` refuses.
+ * an item is not the one seen, is reached through a symlink, or `checks` refuse.
  */
-export async function stage(projectReal: string, name: string, items: StageItem[], record: FreedRecord, verify?: (stagedAbs: string) => Promise<boolean>): Promise<Staged> {
+export async function stage(projectReal: string, name: string, items: StageItem[], record: FreedRecord, checks: StageChecks = {}): Promise<Staged> {
   const root = (await plainDir(projectReal, `${FRAMEBACK_DIR}/${STAGING}`, true))!;
   let abs = "";
   for (let n = 1; ; n++) {
     abs = path.join(root, n === 1 ? name : `${name} ${n}`);
+    if (active.has(abs)) continue;
+    active.add(abs); // before it exists: the sweep must not take it for something left behind
     try {
       await fsp.mkdir(abs);
       break;
     } catch (e) {
+      active.delete(abs);
       if ((e as NodeJS.ErrnoException).code !== "EEXIST" || n > 99) throw e;
     }
   }
-  const staged: Staged = { projectReal, name: path.basename(abs), abs, moved: items.map((i) => i.rel) };
-  active.add(abs);
+  const staged: Staged = { projectReal, name: path.basename(abs), abs, count: items.length };
   try {
     const note: RestoreNote = {
       howToRestore: "Frameback moved these files here to free space. To get one back, move it to the same path inside the project folder.",
       at: new Date().toISOString(),
       pid: process.pid,
-      files: staged.moved,
     };
-    await writeFileSynced(noteOf(abs), JSON.stringify({ ...record, pid: process.pid, files: staged.moved } satisfies FreedNote, null, 2) + "\n");
     await writeFileSynced(path.join(abs, RESTORE_FILE), JSON.stringify(note, null, 2) + "\n");
+    await writeFileSynced(noteOf(abs), JSON.stringify({ ...record, pid: process.pid } satisfies FreedNote, null, 2) + "\n");
     for (const i of items) {
       const dir = path.posix.dirname(i.rel);
       if (dir !== "." && !(await plainDir(projectReal, dir, false))) throw changed();
       const st = await lstatOrNull(inProject(projectReal, i.rel));
       if (!st || st.ino !== i.ino || (i.size !== undefined && (st.size !== i.size || st.mtimeMs !== i.mtimeMs))) throw changed();
+      await checks.before?.(i.rel);
       const to = inProject(abs, i.rel);
       await fsp.mkdir(path.dirname(to), { recursive: true });
       await fsp.rename(inProject(projectReal, i.rel), to);
     }
     await fsyncDir(abs);
-    if (verify && !(await verify(abs))) throw changed();
+    if (checks.verify && !(await checks.verify(abs))) throw changed();
     return staged;
   } catch (e) {
     const stuck = await putBack(staged);
     if (!stuck.length) throw e;
-    throw new FinalError(500, "files_stuck", `The files were not moved to the Trash. ${whereStuck(staged, stuck)}`, { stuck });
+    throw new FinalError(500, "files_stuck", `The files were not moved to the Trash. ${whereStuck(staged, stuck)}`, { stuck: stuck.slice(0, 100) });
   }
 }
 
@@ -148,7 +161,7 @@ export async function stage(projectReal: string, name: string, items: StageItem[
  * `recorded`: false = they are in the Trash but that could not be written down yet (the note stays; see above).
  */
 export async function discard(staged: Staged, trash: Trash): Promise<{ recorded: boolean }> {
-  const record = () => withProjectLock(staged.projectReal, (fbDir) => complete(staged.projectReal, fbDir, staged.abs)).then(() => ({ recorded: true }), (e: unknown) => {
+  const record = () => withHeldLock(staged.projectReal, (fbDir) => complete(staged.projectReal, fbDir, staged.abs)).then(() => ({ recorded: true }), (e: unknown) => {
     process.stderr.write(`frameback: the files are in the Trash, but it could not be written down: ${(e as Error).message}\n`);
     return { recorded: false };
   });
@@ -160,28 +173,36 @@ export async function discard(staged: Staged, trash: Trash): Promise<{ recorded:
     const left = await lstatOrNull(staged.abs).catch(() => true);
     if (!left) return await record(); // it did move (the command failed after)
     // without the lock nothing is moved: they stay together in the staging folder and are put back later
-    const stuck = await withProjectLock(staged.projectReal, () => putBack(staged)).catch(() => staged.moved);
+    const stuck = await withHeldLock(staged.projectReal, () => putBack(staged)).catch(() => filesIn(staged.abs)).catch(() => ["?"]);
     const why = isPermissionError(e) ? PERMISSION_HELP : "The Trash did not take the files.";
-    throw new FinalError(500, isPermissionError(e) ? "no_permission" : "trash_failed", `${why} ${stuck.length ? whereStuck(staged, stuck) : "Nothing was removed: every file is back in its place."}`, stuck.length ? { stuck } : {});
+    throw new FinalError(500, isPermissionError(e) ? "no_permission" : "trash_failed", `${why} ${stuck.length ? whereStuck(staged, stuck) : "Nothing was removed: every file is back in its place."}`, stuck.length ? { stuck: stuck.slice(0, 100) } : {});
   } finally {
     active.delete(staged.abs);
   }
 }
 
 const whereStuck = (s: Staged, stuck: string[]) =>
-  `${stuck.length} of ${s.moved.length} could not go back to their place and are NOT lost: they are in the project, in ${FRAMEBACK_DIR}/${STAGING}/${s.name}/ (a hidden folder). Frameback tries again each time the project is opened. Files: ${stuck.slice(0, 10).join(", ")}${stuck.length > 10 ? ` and ${stuck.length - 10} more` : ""}.`;
+  `${stuck.length} of ${s.count} could not go back to their place and are NOT lost: they are in the project, in ${FRAMEBACK_DIR}/${STAGING}/${s.name}/ (a hidden folder). Frameback tries again each time the project is opened. Files: ${stuck.slice(0, 10).join(", ")}${stuck.length > 10 ? ` and ${stuck.length - 10} more` : ""}.`;
+
+/** The files gathered in the folder, by their path in the project. What the Finder leaves there by itself does not count. */
+async function filesIn(abs: string): Promise<string[]> {
+  return (await walk(abs)).filter((w) => w.kind !== "dir" && !w.rel.startsWith(RESTORE_FILE) && !w.rel.startsWith(`.${RESTORE_FILE}`) && !/(^|\/)(\.DS_Store|\._[^/]*)$/.test(w.rel)).map((w) => w.rel);
+}
 
 /** Returns the files that are still in the staging folder (they could not go back, or another file took their place). */
-async function putBack(s: Staged): Promise<string[]> {
+async function putBack(s: Pick<Staged, "projectReal" | "abs">): Promise<string[]> {
   const stuck: string[] = [];
+  const made = new Set<string>();
   try {
-    for (const rel of [...s.moved].reverse()) {
+    for (const rel of await filesIn(s.abs)) {
       const from = inProject(s.abs, rel);
       const to = inProject(s.projectReal, rel);
       try {
-        if (!(await lstatOrNull(from))) continue;
         const dir = path.posix.dirname(rel);
-        if (dir !== ".") await plainDir(s.projectReal, dir, true);
+        if (dir !== "." && !made.has(dir)) {
+          await plainDir(s.projectReal, dir, true);
+          made.add(dir);
+        }
         if (await lstatOrNull(to)) stuck.push(rel); // never over another file
         else await fsp.rename(from, to);
       } catch {
@@ -193,40 +214,69 @@ async function putBack(s: Staged): Promise<string[]> {
       await fsp.rm(path.join(s.abs, RESTORE_FILE), { force: true }).catch(() => undefined);
       await removeEmptyDirs(s.abs);
     }
-    return stuck.reverse();
+    return stuck;
   } finally {
     active.delete(s.abs);
   }
 }
 
-/** The folder `abs` is in the Trash: turns its note into the record. Under the project lock. Throws with the note in place. */
+/**
+ * The folder `abs` is in the Trash: turns its note into the record. Under the project lock. Everything is read again after
+ * writing it, and it throws, with the note in place, when something is not there.
+ */
 async function complete(projectReal: string, fbDir: string, abs: string): Promise<void> {
   const note = await readNote(noteOf(abs));
-  if (!note) return;
+  if (!note) throw new Error("its note cannot be read");
   const gone: string[] = [];
-  for (const f of note.files) if (!(await lstatOrNull(inProject(projectReal, f)))) gone.push(f);
-  if (gone.length) {
-    const target = path.join(fbDir, FREED_FILE);
-    const st = await lstatOrNull(target);
-    if (st && !st.isFile()) throw new FinalError(403, "outside_root", `${FREED_FILE} must be a regular file`);
-    const all = Object.fromEntries(await readFreedFile(projectReal));
-    for (const f of note.named) if (gone.includes(f)) all[path.posix.basename(f)] = { path: f, at: note.at, by: note.by };
-    await writeFileSynced(target, JSON.stringify({ schemaVersion: 1, files: all }, null, 2) + "\n");
-    await appendLog(fbDir, { ...note.log, trash: path.basename(abs) });
+  for (const f of note.named) if (!(await lstatOrNull(inProject(projectReal, f)))) gone.push(f);
+  // a project that was freed always left something; a cleanup whose files are all back did not happen
+  if (note.released || gone.length || !note.named.length) {
+    if (gone.length) {
+      const target = path.join(fbDir, FREED_FILE);
+      const st = await lstatOrNull(target);
+      if (st && !st.isFile()) throw new FinalError(403, "outside_root", `${FREED_FILE} must be a regular file`);
+      // damaged, too big or with another shape: never written over. What is not understood in it is kept as it is
+      const was: unknown = st ? await readOwn(target).catch(() => null) : { schemaVersion: 1, files: {} };
+      if (!isObject(was) || !isObject(was.files)) throw new Error(`${FRAMEBACK_DIR}/${FREED_FILE} cannot be read or is not a list of Frameback's, and it is left as it is`);
+      const understood = await readFreedFile(projectReal);
+      const files = { ...was.files };
+      for (const f of gone) {
+        const name = path.posix.basename(f);
+        if (Object.hasOwn(files, name) && !understood.has(name)) throw new Error(`${FRAMEBACK_DIR}/${FREED_FILE} says something about ${name} that Frameback does not understand, and it is left as it is`);
+        files[name] = { path: f, at: note.at, by: note.by };
+      }
+      const text = JSON.stringify({ ...was, files }, null, 2) + "\n";
+      if (Buffer.byteLength(text) > MAX_OWN_BYTES) throw new Error(`${FREED_FILE} would be too big`);
+      await writeFileSynced(target, text);
+      const now = await readFreedFile(projectReal);
+      if (gone.some((f) => now.get(path.posix.basename(f))?.at !== note.at)) throw new Error(`${FREED_FILE} was not written`);
+    }
+    if (note.released) {
+      const { copy, parts, bytes } = note.released;
+      const of = (s: StateFile) => s.copies.find((x) => x.id === copy);
+      const has = (s: StateFile) => !of(s) || of(s)!.released.some((r) => r.at === note.at);
+      await updateState(projectReal, (s) => void (has(s) || of(s)!.released.push({ at: note.at, parts, bytes })));
+      if (!has(await readState(projectReal))) throw new Error("the state of the archive was not written");
+    }
+    const line = { ...note.log, trash: path.basename(abs) };
+    const logged = async () => (await fsp.readFile(path.join(fbDir, PROJECT_LOG), "utf8").catch(() => "")).includes(`${JSON.stringify(line)}\n`);
+    if (!(await logged())) await appendLog(fbDir, line); // a cut right before the note goes away does not write it twice
+    if (!(await logged())) throw new Error("the project log was not written");
   }
   await fsp.rm(noteOf(abs), { force: true });
 }
 
-const isRel = (f: unknown) => typeof f === "string" && !f.startsWith("/") && !f.split("/").some((s) => s === ".." || s === "." || s === "");
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
 async function readNote(file: string): Promise<FreedNote | null> {
   const n = (await readOwn(file).catch(() => null)) as FreedNote | null;
-  return n && [n.files, n.named].every((l) => Array.isArray(l) && l.every(isRel)) && typeof n.at === "string" && (n.by === "cleanup" || n.by === "archive") ? n : null;
+  return n && Array.isArray(n.named) && n.named.every(isRel) && typeof n.at === "string" && (n.by === "cleanup" || n.by === "archive") ? n : null;
 }
 
-/** Removes `dir` and its folders if they hold nothing at all (`rmdir` refuses otherwise). */
+/** Removes `dir` and its folders if they hold nothing at all . */
 async function removeEmptyDirs(dir: string): Promise<void> {
   for (const e of await fsp.readdir(dir, { withFileTypes: true }).catch(() => [])) if (e.isDirectory()) await removeEmptyDirs(path.join(dir, e.name));
-  await fsp.rmdir(dir).catch(() => undefined);
+  await rmdirIfEmpty(dir);
 }
 
 const otherAtWork = (note: { pid: number; at: string }) => note.pid !== process.pid && alive(note.pid) && Date.now() - Date.parse(note.at) < OTHER_PROCESS_MS;
@@ -240,29 +290,78 @@ const alive = (pid: number) => {
   }
 };
 
+const count = (n: number) => `${n} file${n === 1 ? "" : "s"}`;
+
 /**
  * Puts back what a crash, or the Finder's "Put Back", left in `to-trash/`, and completes the record of what did reach the
- * Trash. Cheap when there is nothing.
+ * Trash. Cheap when there is nothing. Returns what it could not do, for the owner: nothing stays hidden in silence.
  */
-export async function putBackStaged(projectReal: string): Promise<void> {
+export async function putBackStaged(projectReal: string): Promise<string[]> {
+  const told: string[] = [];
   const rootRel = `${FRAMEBACK_DIR}/${STAGING}`;
   const root = await plainDir(projectReal, rootRel, false).catch(() => null);
-  if (!root) return;
+  if (!root) return told;
   for (const e of await fsp.readdir(root, { withFileTypes: true }).catch(() => [])) {
     const abs = path.join(root, e.name);
     if (!e.isDirectory() || active.has(abs)) continue;
-    const note = (await readOwn(path.join(abs, RESTORE_FILE)).catch(() => null)) as RestoreNote | null;
-    if (!note) {
-      await removeEmptyDirs(abs); // a crash before anything was moved, or after everything was put back
-      continue;
+    const where = `in the project, in ${rootRel}/${e.name}/ (a hidden folder)`;
+    try {
+      const note = (await readOwn(path.join(abs, RESTORE_FILE)).catch(() => null)) as RestoreNote | null;
+      if (typeof note?.at !== "string" || typeof note.pid !== "number") {
+        const files = await filesIn(abs);
+        if (!files.length) { // a crash before anything was moved, or after everything was put back: nothing to write down
+          await fsp.rm(noteOf(abs), { force: true });
+          await removeEmptyDirs(abs);
+        }
+        if (files.length) told.push(`${count(files.length)} did not reach the Trash and Frameback cannot read its note about them, so it does not touch them. They are NOT lost: they are ${where}. Move each one to the same path inside the project folder.`);
+        continue;
+      }
+      if (otherAtWork(note)) continue;
+      const stuck = await withHeldLock(projectReal, async () => (active.has(abs) || !(await lstatOrNull(abs)) ? [] : putBack({ projectReal, abs })));
+      if (stuck.length) told.push(`${count(stuck.length)} could not go back to ${stuck.length === 1 ? "its" : "their"} place: another file is there, or it cannot be written. NOT lost: ${where}. Files: ${stuck.slice(0, 5).join(", ")}${stuck.length > 5 ? "…" : ""}`);
+    } catch (err) {
+      told.push(`Files that did not reach the Trash could not go back to their place (${(err as NodeJS.ErrnoException).code ?? (err as Error).message}). They are NOT lost: they are ${where}. Frameback tries again when the project is opened.`);
     }
-    if (!Array.isArray(note.files) || !note.files.every(isRel) || otherAtWork(note)) continue;
-    await withProjectLock(projectReal, () => putBack({ projectReal, name: e.name, abs, moved: note.files }));
   }
   for (const name of await fsp.readdir(root).catch(() => [])) {
     const abs = path.join(root, name.slice(0, -".json".length));
     if (!name.endsWith(".json") || active.has(abs) || (await lstatOrNull(abs))) continue;
     const note = await readNote(noteOf(abs));
-    if (note && !otherAtWork(note)) await withProjectLock(projectReal, (fbDir) => complete(projectReal, fbDir, abs));
+    if (note && otherAtWork(note)) continue;
+    try {
+      await withHeldLock(projectReal, async (fbDir) => {
+        if (await lstatOrNull(noteOf(abs))) await complete(projectReal, fbDir, abs);
+      });
+    } catch (err) {
+      told.push(`Frameback sent the folder “${path.basename(abs)}” to the Trash and could not write it down in the project (${(err as NodeJS.ErrnoException).code ?? (err as Error).message}). The files are in that folder of the Trash. Its note is ${rootRel}/${name}.`);
+    }
+  }
+  return told;
+}
+
+/** The project lock for work that may take longer than the time after which another process takes a lock for abandoned: keeps it fresh. */
+export function withHeldLock<T>(projectReal: string, fn: (fbDir: string) => Promise<T>): Promise<T> {
+  return withProjectLock(projectReal, async (fbDir) => {
+    const t = setInterval(() => void fsp.utimes(path.join(fbDir, ".lock"), new Date(), new Date()).catch(() => undefined), 1000);
+    try {
+      return await fn(fbDir);
+    } finally {
+      clearInterval(t);
+    }
+  });
+}
+
+/** After freeing: the folders these files left empty go away, up to `top` (which stays). */
+export async function removeEmptied(projectReal: string, files: string[], tops: string[]): Promise<void> {
+  const dirs = new Set<string>();
+  for (const f of files) {
+    const top = tops.find((t) => f.toLowerCase().startsWith(`${t.toLowerCase()}/`));
+    if (!top) continue;
+    const depth = top.split("/").length;
+    for (let d = path.posix.dirname(f); d.split("/").length > depth; d = path.posix.dirname(d)) dirs.add(d);
+  }
+  for (const d of [...dirs].sort((a, b) => b.split("/").length - a.split("/").length)) {
+    const abs = await plainDir(projectReal, d, false).catch(() => null);
+    if (abs) await rmdirIfEmpty(abs);
   }
 }

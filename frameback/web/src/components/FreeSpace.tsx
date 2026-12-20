@@ -81,6 +81,7 @@ function FreeSpaceDialog({ projectPath, plan, onClose, onStale, onDone }: { proj
     <Modal title="Free up space" onClose={busy ? () => undefined : onClose}>
       <div className="modal-body final-dialog sp-dialog">
         <h3>Goes to the Trash · {plural(plan.remove.length, "file")} · {formatSize(plan.bytes)}</h3>
+        <p className="muted">The space comes back when you empty the Trash.</p>
         <ul className="sp-files" tabIndex={0} aria-label="Files that go to the Trash">
           {plan.remove.map((f) => <li key={f.file}><span className="muted">{labelOf(f.artifact)}</span><span className="mono sp-name">{baseName(f.file)}</span><span className="muted">{formatSize(f.size)}</span></li>)}
         </ul>

@@ -47,7 +47,7 @@ import { idOf, walk } from "./walk.js";
 
 export type Removable = CleanupFile & { ino: number; mtimeMs: number; nlink: number };
 /** An approved final and the version it was copied from, as found on the disk. */
-interface FinalPair {
+export interface FinalPair {
   final: string;
   source: string;
   version: number;
