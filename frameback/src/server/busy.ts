@@ -19,6 +19,7 @@ import { findReviewDirs } from "./projects.js";
 import type { Publisher } from "./publish/publisher.js";
 import { pieceOfReviewDir, unfinishedRequests } from "./requests.js";
 import type { UploadManager } from "./uploads.js";
+import { ifGone } from "./walk.js";
 
 export interface BusyDeps {
   publisher: Pick<Publisher, "project">;
@@ -40,7 +41,7 @@ async function everyReviewDir(projectReal: string): Promise<{ stemDir: string; p
   const pending = [""];
   while (pending.length) {
     const rel = pending.pop()!;
-    const entries = await fsp.readdir(path.join(projectReal, rel), { withFileTypes: true });
+    const entries = await fsp.readdir(path.join(projectReal, rel), { withFileTypes: true }).catch((e: NodeJS.ErrnoException) => (rel ? ifGone(e) : Promise.reject(e)));
     const parent = path.posix.dirname(rel);
     if (path.posix.basename(parent) === "review" && entries.some((e) => e.name === "review.json")) {
       const parentRel = path.posix.dirname(parent);

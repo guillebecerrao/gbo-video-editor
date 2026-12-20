@@ -1328,6 +1328,10 @@ long video's rid, piece and moment for "Back to …".
   why the file is not there. Its `submit` and `reopen` answer 409 `file_freed`: no round starts from it. **No event is
   written**: agents have nothing to do, and a `nextVideo` that named a freed version is not "repaired" (the next existing
   version is shown instead). An agent that needs an old cut asks the owner for it.
+- **Going back to an earlier version.** The notes of `to-trash/` stopped listing the files (§9.17), and earlier versions do not understand them: they leave
+  files on their way and records waiting as they are, without saying so. Before installing an earlier version, open in this one every project
+  with a cleanup or a release that did not finish, until its page shows no warning about it. If you went back without doing it, nothing is lost: the next time
+  this version starts, or opens the project, it finishes by itself.
 
 ### 9.16 Tags of a piece — topic, format and editing style (EP-010, BL-149)
 
@@ -1394,7 +1398,7 @@ A disk is its `id` (the volume's UUID; `home` = this Mac) and a folder is relati
   under the lock, to the Trash all or none, intention written first. Log lines `archive` and `archive-release`.
 - **Many files.** The notes of `.frameback/to-trash/` do not list the files: the folder has each one at its own path, so a cut puts them all back however many they are.
   `recorded: true` is said only after reading again what was written; a note that cannot be read is told in `waiting`, with the folder. `freed.json` (64 MB) and the
-  journal and manifest of a copy (384 MB) have limits well over 100,000 files; a `freed.json` that cannot be read is never written over.
+  journal and manifest of a copy (384 MB) have limits well over 100,000 files; a `freed.json` that cannot be read, or has another shape, is never written over, and what is not understood in it is kept.
 - **One file operation at a time.** Everything this does on disks goes through one lane, so a network disk that dies takes one of the server's threads for files and not
   all; whoever waits behind it gets 503 `disk_silent` after a minute. The copy that was writing there waits until the system gives the disk up.
 

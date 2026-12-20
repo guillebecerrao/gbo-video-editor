@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ArchiveOptions } from "./archive.js";
 import { CopyNames, portable } from "./archive-plan.js";
 import { Journal, readState, startedOf } from "./archive-store.js";
@@ -749,5 +749,25 @@ describe("review of 127c4c0: only what is named and just checked can go", () => 
     expect(await places()).toEqual({ [a]: "disconnected", [b]: "disconnected" });
     disks.roots = [{ ...roots[0], problem: "This disk does not answer" }];
     expect(await places()).toEqual({ [a]: "disconnected", [b]: "disconnected" });
+  });
+
+  it("a folder that goes away while it is looked at (someone comments) holds nothing: it does not stop the copy", async () => {
+    const real = fs.readdir;
+    let gone = 0;
+    const spy = vi.spyOn(fs, "readdir").mockImplementation((async (dir: string, ...rest: unknown[]) => {
+      if (String(dir).endsWith("/review/gone")) {
+        gone++;
+        await fs.rm(dir, { recursive: true, force: true });
+      } else if (String(dir).endsWith("/entregas/reel/review")) await fs.mkdir(path.join(dir, "gone"), { recursive: true }); // there when its parent is read
+      return (real as (...a: unknown[]) => unknown).call(fs, dir, ...rest);
+    }) as never);
+    try {
+      await fs.mkdir(path.join(lab.proj, "entregas/reel/review"), { recursive: true });
+      const s = await copy();
+      expect(s).toMatchObject({ job: null, archived: { parts: ["originals", "finals", "record"] } });
+      expect(gone).toBeGreaterThan(1);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

@@ -111,3 +111,42 @@ it("cut before the first file moved: nothing left, so nothing is written down", 
   expect(await releasedOf()).toEqual([]);
   expect(await fs.readdir(dir)).toEqual([]);
 });
+
+it("cut after the Trash, and the owner took back only the named files: what left is still written down", async () => {
+  await project(1);
+  const dir = path.join(lab.proj, ".frameback/to-trash");
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, "small.json"), JSON.stringify({ ...record(3), named: [rel(0)], pid: 999_999 })); // rel(0) is back in its place
+  expect(await (await restarted()).putBackStaged(lab.proj)).toEqual([]);
+  expect(await releasedOf()).toMatchObject([{ parts: ["workshop"], bytes: 3 }]);
+  expect(await fs.readFile(path.join(lab.proj, ".frameback/project.log.ndjson"), "utf8")).toContain("archive-release");
+  expect(await fs.readFile(path.join(lab.proj, ".frameback/freed.json"), "utf8").catch(() => null)).toBeNull();
+  expect(await fs.readdir(dir)).toEqual([]);
+});
+
+it("a list of freed files with another shape is never touched, and it is told", async () => {
+  const name = path.posix.basename(rel(0));
+  const file = path.join(lab.proj, ".frameback/freed.json");
+  for (const text of ["null", "[1]", "3", "{}", '{"files":3}', '{"files":null}', '{"files":[1]}', JSON.stringify({ files: { [name]: { path: rel(0), at: AT, by: "later" } } })]) {
+    const items = await project(1);
+    await fs.writeFile(file, text);
+    const staged = await (await restarted()).stage(lab.proj, "small", items, { ...record(1), named: [rel(0)] });
+    expect(await (await restarted()).discard(staged, lab.trash), text).toEqual({ recorded: false });
+    expect(await fs.readFile(file, "utf8")).toBe(text);
+    const told = await (await restarted()).putBackStaged(lab.proj);
+    expect(told.join(), text).toContain("freed.json");
+    expect(await fs.readFile(file, "utf8")).toBe(text);
+    await fs.rm(path.join(lab.proj, ".frameback/to-trash"), { recursive: true });
+    await fs.rm(lab.trash.dir, { recursive: true });
+  }
+});
+
+it("what it does not understand in the list of freed files is kept as it is", async () => {
+  const items = await project(1);
+  const file = path.join(lab.proj, ".frameback/freed.json");
+  const was = { schemaVersion: 1, later: { a: 1 }, files: { "x.mp4": { path: "x.mp4", at: AT, by: "someday", more: [1] }, "y.mp4": 7, "z.mp4": { path: "z.mp4", at: AT, by: "cleanup", note: "kept" } } };
+  await fs.writeFile(file, JSON.stringify(was));
+  const t = await restarted();
+  expect(await t.discard(await t.stage(lab.proj, "small", items, { ...record(1), named: [rel(0)] }), lab.trash)).toEqual({ recorded: true });
+  expect(JSON.parse(await fs.readFile(file, "utf8"))).toEqual({ ...was, files: { ...was.files, [path.posix.basename(rel(0))]: { path: rel(0), at: AT, by: "archive" } } });
+});

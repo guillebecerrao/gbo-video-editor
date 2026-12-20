@@ -19,6 +19,7 @@ versioning follows [SemVer](https://semver.org/).
 - "Archive project…" in Files (EP-009, BL-147): copy a project to another disk in the background, with a check of every file (SHA-256), a readable
   manifest, pause, resume and cancel; then, as a separate step, free its space on this Mac to the Trash, telling apart what has no other copy.
   Archived projects stay in the list with their finals, comments and history. Mac only, owner only, from the page. PROTOCOL §9.17.
+  Before going back to an earlier version, open the projects with a cleanup or a release that did not finish: earlier versions do not understand its notes (§9.15).
 - Dashboard (EP-010, BL-148): the videos of every project in one place, from its own entry in the navigation (desktop and phone; `g` `d`). What needs
   attention (failed, in doubt, or past its date and not confirmed), what is ready to schedule and what it lacks, what is scheduled and when, and what
   is published, with its links. Filters by project and network are kept in the address. Published on one network and failed on another: it is in both

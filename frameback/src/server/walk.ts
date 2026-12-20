@@ -13,13 +13,19 @@ export interface Walked {
   nlink: number;
 }
 
+/** A folder that went away while looking holds nothing; any other error is one. */
+export const ifGone = (e: NodeJS.ErrnoException): never[] => {
+  if (e.code === "ENOENT" || e.code === "ENOTDIR") return [];
+  throw e;
+};
+
 export async function walk(root: string, skip: (rel: string) => boolean = () => false): Promise<Walked[]> {
   const dev = (await fsp.lstat(root)).dev;
   const out: Walked[] = [];
   const pending = [""];
   while (pending.length) {
     const dir = pending.pop()!;
-    const names = (await fsp.readdir(path.join(root, dir))).sort();
+    const names = (await fsp.readdir(path.join(root, dir)).catch((e: NodeJS.ErrnoException) => (dir ? ifGone(e) : Promise.reject(e)))).sort();
     for (let i = 0; i < names.length; i += 64)
       for (const w of await Promise.all(
         names.slice(i, i + 64).map(async (n): Promise<Walked | null> => {

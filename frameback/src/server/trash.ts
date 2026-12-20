@@ -229,15 +229,23 @@ async function complete(projectReal: string, fbDir: string, abs: string): Promis
   if (!note) throw new Error("its note cannot be read");
   const gone: string[] = [];
   for (const f of note.named) if (!(await lstatOrNull(inProject(projectReal, f)))) gone.push(f);
-  if (gone.length || !note.named.length) {
+  // a project that was freed always left something; a cleanup whose files are all back did not happen
+  if (note.released || gone.length || !note.named.length) {
     if (gone.length) {
       const target = path.join(fbDir, FREED_FILE);
       const st = await lstatOrNull(target);
       if (st && !st.isFile()) throw new FinalError(403, "outside_root", `${FREED_FILE} must be a regular file`);
-      if (st) await readOwn(target); // damaged or too big: never written over
-      const all = Object.fromEntries(await readFreedFile(projectReal));
-      for (const f of gone) all[path.posix.basename(f)] = { path: f, at: note.at, by: note.by };
-      const text = JSON.stringify({ schemaVersion: 1, files: all }, null, 2) + "\n";
+      // damaged, too big or with another shape: never written over. What is not understood in it is kept as it is
+      const was: unknown = st ? await readOwn(target).catch(() => null) : { schemaVersion: 1, files: {} };
+      if (!isObject(was) || !isObject(was.files)) throw new Error(`${FRAMEBACK_DIR}/${FREED_FILE} cannot be read or is not a list of Frameback's, and it is left as it is`);
+      const understood = await readFreedFile(projectReal);
+      const files = { ...was.files };
+      for (const f of gone) {
+        const name = path.posix.basename(f);
+        if (Object.hasOwn(files, name) && !understood.has(name)) throw new Error(`${FRAMEBACK_DIR}/${FREED_FILE} says something about ${name} that Frameback does not understand, and it is left as it is`);
+        files[name] = { path: f, at: note.at, by: note.by };
+      }
+      const text = JSON.stringify({ ...was, files }, null, 2) + "\n";
       if (Buffer.byteLength(text) > MAX_OWN_BYTES) throw new Error(`${FREED_FILE} would be too big`);
       await writeFileSynced(target, text);
       const now = await readFreedFile(projectReal);
@@ -257,6 +265,8 @@ async function complete(projectReal: string, fbDir: string, abs: string): Promis
   }
   await fsp.rm(noteOf(abs), { force: true });
 }
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 async function readNote(file: string): Promise<FreedNote | null> {
   const n = (await readOwn(file).catch(() => null)) as FreedNote | null;
