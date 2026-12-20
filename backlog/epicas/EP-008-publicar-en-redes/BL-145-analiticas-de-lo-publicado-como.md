@@ -40,3 +40,5 @@ historial:
 ## Registro
 
 - 2026-12-20 — creado (Guillermo, 2026-12-20).
+- 2026-12-20 — documentación de Zernio: `GET /v2/metrics/posts`, hasta 100 posts por petición, también publicados fuera de Zernio. Se actualiza cada 90 minutos aprox. Comunes a las tres redes: vistas, me gusta y comentarios; compartidos también, en YouTube solo por día. Guardados y alcance: Instagram y TikTok Business. Incluido en los planes por uso; los antiguos necesitan un complemento pagado. Precio no encontrado.
+- 2026-12-20 — comprobado con la cuenta real, solo lectura: las métricas llegan (200) para las tres redes, también de un post hecho en el panel del proveedor. Instagram y TikTok dan además alcance, guardados y tiempo medio de visualización (parece estar en milisegundos); YouTube, solo vistas, me gusta y comentarios. Un `null` es «no disponible», no cero.
