@@ -1,0 +1,43 @@
+---
+id: BL-142
+titulo: "Lista de Review: una pieza terminada parece perdida por el filtro"
+tipo: fix
+via: evidencia
+acepta: "Con un filtro activo se ve cuántas piezas quedan ocultas y se muestran con un toque; una pieza sin número se distingue de las numeradas"
+padre: EP-004
+estado: propuesto
+creado: 2026-12-19
+actualizado: 2026-12-19
+valor: {estrategico: null, urgencia: null, habilita: null}
+tamano: null          # XS | S | M | L
+riesgo: null          # bajo | medio | alto
+puntaje: null
+toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+depende_de: []
+asignacion: {carril: null, agente: null, worktree: null, rama: null}
+lote: null
+trazabilidad: {objetivo: null, origen: "uso real, reportado por una sesión de edición, 2026-12-19", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
+retrabajos: 0
+prs: []
+release: null
+resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+historial:
+  - {estado: propuesto, fecha: 2026-12-19T23:54}
+---
+
+## Problema / intención
+
+## Resultado esperado
+
+## Criterios de aceptación
+
+- [ ]
+
+## Fuera de alcance
+
+## Preguntas abiertas
+
+## Registro
+
+- 2026-12-19 — creado (uso real, reportado por una sesión de edición, 2026-12-19).
+- 2026-12-19 — con «Needs you» activo, una pieza recién terminada desapareció de la lista y el dueño creyó que se había perdido. También confundió la pieza `reel`, sin número, con otra renombrada; en ese proyecto se resolvió con un nombre visible.
