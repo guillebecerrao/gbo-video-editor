@@ -2036,7 +2036,7 @@ unknown, never 0). Only added. Ages, marks and delays are not stored: they come 
 - Only numbers with status `ready`, with a date and with some figure known are a reading. Those dated before a mark do not reach it.
 - A reading stands for the latest mark it has passed, and for no other: the earlier ones without one are `missed`. More than 6 hours after its mark it is `late`.
 - Without `publishedAt` no mark is claimed; the scheduled date is never taken for it.
-- It ends with a reading of 28 days or more. A post already older gets one, late. If the provider never brings newer numbers, it is left alone after 8 answers.
+- It ends with a reading of 28 days or more. A post already older gets one, late. If the provider never brings newer numbers, it is left alone after 8 answers; those of before the 28th day do not count.
 - A publication still `scheduled` or in progress in its record (nobody looked since) is followed past its date, and counts once the provider gives its date. The record is not changed.
 
 **Recovered readings.** Optional capability `samples` of a provider: the numbers it kept each time it read them. When a mark went by without a reading on time, the post is asked about
@@ -2044,7 +2044,11 @@ once (and again only if a later mark is missed), 10 posts per connection and rou
 
 **Asking.** The server looks at the clock 20 seconds after starting and every 10 minutes, so a sleep or a restart only delays it. Questions go through the cache and the
 limits of "How a post is doing" (§10.11). `claims.json` in that folder tells all servers what is being asked about: a claim lasts 30 minutes if its server dies, and the
-waits double after each try (up to 2 hours without an answer, up to 24 with one that brings nothing new). It holds no history: if damaged, it starts again.
+waits double after each try (up to 2 hours without an answer, up to 24 with one that brings nothing new). It holds no history: if damaged, or not a plain file, it starts again.
+- **A post that fails** waits by itself, up to 24 hours, and the others go on. When the provider refuses a lot because of one post, the lot is divided (10 times per reading at most) until that
+  post is alone; from then on it is asked about apart and less often. A limit, a key that is not accepted or an outage is of the connection: the round stops there.
+- **The clock.** What was noted with a date to come (the clock jumped ahead and was set right) does not count, in memory or on disk: it is asked again.
+- "Update numbers" goes before the questions that wait in the background; only the one already sent is waited for.
 
 **What each post was like** (`features`, and per network). Noted just after a publication is saved and handed over to be sent, without waiting for it: if it fails, the publication goes on and the log says so. Written once. `noted: "publishing"`,
 or `"later"` for what was already out or was linked: then the tags and the time zone are the ones of `notedAt`, and what the signed record does not say is null.
@@ -2056,7 +2060,7 @@ or `"later"` for what was already out or was linked: then the tags and the time 
 
 **Routes** (capability `publish.social`; neither asks the provider).
 - `GET /api/project/publish/history?path=&piece=` → `{path, piece, posts: [{publication, targets: [{account, network, publishedAt, readings, marks}]}], unreadable}`.
-- `GET /api/publish/history.csv`: everything kept, of every project. One row per reading and per missed mark; empty = unknown. Text that a spreadsheet would run as a formula gets an apostrophe in front.
+- `GET /api/publish/history.csv`: everything kept, of every project. One row per reading and per missed mark; empty = unknown. Text that a spreadsheet would run as a formula gets an apostrophe in front, also after a semicolon, a tab or a line break inside it.
 
 **Zernio.** `GET /metrics/posts?include=samples`, one post per question, from its publication to 35 days later. From its public specification, not yet tried with a real account; how long it keeps them
 is not documented. A figure that the post's own row gives as null is null in its samples too. The average watch time is kept only if the sample of the same moment agrees with the row, so it is usually missing in posts older than 35 days.

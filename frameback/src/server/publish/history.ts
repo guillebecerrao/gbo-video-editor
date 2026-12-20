@@ -12,7 +12,8 @@ import {
   type HistoryFeatures, type HistoryReading, type HistoryRecord, type HistoryTarget, type LinkedPost, type PostNumbers, type Publication,
 } from "../../core/index.js";
 import { readTags } from "../tags.js";
-import { HistoryStore, UnreadableHistory, claimKey, sameTarget } from "./history-store.js";
+import { RequestRefused } from "./approved.js";
+import { HistoryStore, UnreadableHistory, claimKey, lookedUpTo, mayAsk, sameTarget, type Outcome } from "./history-store.js";
 import type { ProjectRef, Publisher } from "./publisher.js";
 
 const FIRST_MS = 20_000;
@@ -160,7 +161,7 @@ export class HistoryTask {
     const due = posts.flatMap((p) => this.due(p));
     const mine = await this.store.claim(due, this.now());
     if (!mine.size) return;
-    const outcomes = new Map<string, "done" | "nothing" | "failed">();
+    const outcomes = new Map<string, Outcome>();
     const asked: typeof due = [];
     // another server may have taken them between the first look and the claim
     for (const p of new Set(due.filter((d) => mine.has(d.key)).map((d) => d.p))) {
@@ -170,7 +171,7 @@ export class HistoryTask {
     for (const key of mine) if (!asked.some((d) => d.key === key)) outcomes.set(key, "done");
     if (signal?.aborted) return; // what was claimed is free again in a while
     const entry = await this.publisher.latest(asked.map(({ p }) => ({ connectionId: p.rec.connectionId, ref: p.ref })));
-    for (const { p, t, key } of asked) {
+    for (const { p, t, key, last } of asked) {
       const e = entry(p.rec.connectionId, p.ref);
       if (!e?.answeredAt || e.answeredAt < e.askedAt) {
         outcomes.set(key, "failed");
@@ -185,7 +186,7 @@ export class HistoryTask {
         this.store.warn(`save ${p.rec.id}`, `a reading of ${p.rec.id} could not be saved (${(err as NodeJS.ErrnoException).code ?? "refused"}); it is tried again`);
         return 0;
       });
-      outcomes.set(key, added ? "done" : "nothing");
+      outcomes.set(key, added ? "done" : last ? "nothing" : "early");
     }
     const failed = new Map([...outcomes].filter(([, o]) => o === "failed"));
     await this.store.settle(new Map([...outcomes].filter(([, o]) => o !== "failed")), this.now());
@@ -195,29 +196,33 @@ export class HistoryTask {
   /**
    * A mark that went by without a reading on time (the computer was off, or it was published before there was a history) may be
    * among the readings that the provider kept: real numbers with their real date. Looked for once per post, and again only
-   * when a later mark is missed.
+   * when a later mark is missed. A post that fails waits by itself, longer each time, and the others go on.
    */
   private async lookBack(posts: Post[], connectionId: string, signal?: AbortSignal): Promise<void> {
     const wanted = async () => {
       const claims = await this.store.claims();
-      const out: { p: Post; mark: number }[] = [];
+      const out: { p: Post; mark: number; tries: number }[] = [];
       for (const p of posts) {
+        const claim = claims[p.rec.id];
+        if (!mayAsk(claim, this.now())) continue;
         const rec = await this.store.read(p.rec.id).catch(() => null);
         const mark = Math.max(0, ...(rec?.targets ?? []).map((t) => unreadMark(t, this.now()) ?? 0));
-        if (rec && mark > (claims[p.rec.id]?.looked ?? 0)) out.push({ p: { ...p, rec }, mark });
+        if (rec && mark > lookedUpTo(claim, this.now())) out.push({ p: { ...p, rec }, mark, tries: claim?.tries ?? 0 });
       }
-      return out;
+      return out.sort((a, b) => a.tries - b.tries);
     };
-    const key = `samples ${connectionId}`; // one server at a time, and a refusal is about the connection
+    const key = `samples ${connectionId}`; // one server at a time; its wait is the one of the connection
     if (!(await wanted()).length || !(await this.store.claim([{ key, last: false }], this.now())).has(key)) return;
     let outcome: "done" | "failed" = "done";
     for (const { p, mark } of (await wanted()).slice(0, LOOK_BACK)) {
       if (signal?.aborted) break;
       const dates = p.rec.targets.flatMap((t) => (t.publishedAt === null ? [] : [Date.parse(t.publishedAt)]));
       const to = Math.min(this.now(), Math.max(...dates) + (LAST_MARK + MARGIN_DAYS) * DAY_MS);
-      const answer = await this.publisher.samples(connectionId, p.ref, { from: new Date(Math.min(...dates)), to: new Date(to) }).catch(() => null);
-      if (!answer) {
-        outcome = "failed"; // the rest waits too: it may be a limit of the provider
+      const answer = await this.publisher.samples(connectionId, p.ref, { from: new Date(Math.min(...dates)), to: new Date(to) }).catch((e: unknown) => e as Error);
+      if (answer instanceof Error) {
+        await this.store.settle(new Map([[p.rec.id, "failed"]]), this.now()); // also without a clear answer: next time another goes first
+        if (answer instanceof RequestRefused) continue;
+        outcome = "failed"; // a limit, the key or an outage: the rest waits too
         break;
       }
       const askedAt = new Date(this.now()).toISOString();
@@ -230,6 +235,7 @@ export class HistoryTask {
         saved = await this.store.add(p.rec.id, t, { publishedAt: null, since: p.expected, readings }).then(() => saved, () => false);
       }
       if (saved) await this.store.looked(p.rec.id, mark, this.now());
+      else await this.store.settle(new Map([[p.rec.id, "failed"]]), this.now());
     }
     await this.store.settle(new Map([[key, outcome]]), this.now());
   }

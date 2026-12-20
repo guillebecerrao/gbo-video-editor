@@ -1,18 +1,23 @@
 /**
  * The numbers of published posts (BL-145; PROTOCOL §10.11), kept in memory and in `$FRAMEBACK_HOME/publish-metrics.json` (0600:
  * numbers, dates and ids only), to have them after a restart: never in a project nor in a signed record. A post is asked about every half hour at most, whoever looks; with `force`, every minute. After a failure the
- * last answer stays. Posts are asked in lots, one question at a time per connection, so several pages share the answer.
+ * last answer stays. Posts are asked in lots, one question at a time per connection, so several pages share the answer; what a
+ * person asks for goes first. A lot that the provider refuses because of one post is divided until that post is alone.
  */
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { CONNECTION_ID, PostMetrics } from "../../core/index.js";
 import { assertPrivateHome, tightenPrivate, withFileLock, writePrivateJson } from "../home-file.js";
-import type { PublishError } from "./approved.js";
+import { RequestRefused, type PublishError } from "./approved.js";
 import { METRICS_LOT } from "./provider.js";
 
 const KEEP_MS = 30 * 60_000;
 const FORCE_MS = 60_000;
+/** Of a post that the provider refuses, unless a person asks: the wait doubles up to this. */
+const LONGEST_MS = 24 * 3_600_000;
+/** Times that the lots of one reading are divided: two more questions each. What is left is asked the next time, in smaller lots. */
+const DIVISIONS = 10;
 const MAX_POSTS = 5000;
 export const METRICS_FILE = "publish-metrics.json";
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -24,7 +29,13 @@ interface Entry {
   /** last time the provider answered */
   answeredAt: number | null;
   rows: Row[];
+  /** questions in a row with this post that failed; once it is refused, only its refusals */
+  failed?: number;
+  /** why the provider refuses this post, asked about alone */
+  refused?: PublishError;
 }
+
+interface Turns { busy: boolean; waiting: { first: boolean; run: () => Promise<void> }[] }
 
 const SavedPost = z.object({ connectionId: z.string().regex(CONNECTION_ID), ref: z.string().max(200), /** a date in milliseconds */ answeredAt: z.number().int().nonnegative().max(8.64e15), rows: PostMetrics.shape.posts });
 /** Post by post: one that is not valid does not take the others along. */
@@ -39,7 +50,7 @@ export interface MetricsSource {
 
 export class MetricsCache {
   private readonly entries = new Map<string, Entry>();
-  private readonly turns = new Map<string, Promise<unknown>>();
+  private readonly turns = new Map<string, Turns>();
   private readonly errors = new Map<string, PublishError>();
 
   private loaded: Promise<void> | null = null;
@@ -77,7 +88,7 @@ export class MetricsCache {
         const posts: z.infer<typeof SavedPost>[] = [];
         let size = 100;
         for (const [key, { answeredAt, rows }] of [...this.entries].sort((a, b) => (b[1].answeredAt ?? 0) - (a[1].answeredAt ?? 0))) {
-          if (answeredAt === null) continue;
+          if (answeredAt === null || answeredAt > this.now()) continue;
           const [connectionId, ref] = key.split(" ");
           const post = { connectionId, ref, answeredAt, rows };
           size += Buffer.byteLength(JSON.stringify([[post]], null, 2)) + 2; // as indented as in the file
@@ -91,50 +102,96 @@ export class MetricsCache {
     }
   }
 
+  /** A date to come was noted with a wrong clock: the numbers stay, and when they were asked for is not known. */
   entry(connectionId: string, ref: string): Entry | undefined {
-    return this.entries.get(`${connectionId} ${ref}`);
+    const e = this.entries.get(`${connectionId} ${ref}`);
+    return e && Math.max(e.askedAt, e.answeredAt ?? 0) > this.now() ? { ...e, askedAt: 0, answeredAt: null } : e;
   }
 
-  /** One question about numbers at a time per connection; the ones of the history (BL-152) too. */
-  inTurn<T>(connectionId: string, fn: () => Promise<T>): Promise<T> {
-    const turn = (this.turns.get(connectionId) ?? Promise.resolve()).then(fn);
-    this.turns.set(connectionId, turn.catch(() => undefined));
-    return turn;
+  /** One question about numbers at a time per connection; the ones of the history (BL-152) too. `first`: before those that wait without it. */
+  inTurn<T>(connectionId: string, fn: () => Promise<T>, first = false): Promise<T> {
+    const turns = this.turns.get(connectionId) ?? { busy: false, waiting: [] };
+    this.turns.set(connectionId, turns);
+    return new Promise<T>((resolve, reject) => {
+      const at = first ? turns.waiting.findIndex((w) => !w.first) : -1;
+      turns.waiting.splice(at < 0 ? turns.waiting.length : at, 0, { first, run: () => fn().then(resolve, reject) });
+      void this.go(turns);
+    });
   }
 
-  /** Asks what is due. Answers why the last question of that connection failed, or null. */
+  private async go(turns: Turns): Promise<void> {
+    if (turns.busy) return;
+    turns.busy = true;
+    for (let next = turns.waiting.shift(); next; next = turns.waiting.shift()) await next.run();
+    turns.busy = false;
+  }
+
+  /** Asks what is due. Answers why the last question of that connection failed, or why one of these posts is refused, or null. */
   async read(source: MetricsSource, force: boolean): Promise<PublishError | null> {
-    await this.inTurn(source.connectionId, async () => {
-      await this.load();
-      if (await this.askDue(source, force)) await this.store();
-    });
-    return this.errors.get(source.connectionId) ?? null;
+    await this.load();
+    if (await this.askDue(source, force)) await this.store();
+    const refused = () => source.refs.map((ref) => this.entry(source.connectionId, ref)?.refused).find((e) => e);
+    return this.errors.get(source.connectionId) ?? refused() ?? null;
   }
 
-  /** Did the provider answer something new? */
-  private async askDue({ connectionId, refs, ask }: MetricsSource, force: boolean): Promise<boolean> {
-    let answered = false;
-    const due = [...new Set(refs)].filter((ref) => {
+  /** In lots, those that failed last and in smaller ones; a refused post alone. */
+  private lots(connectionId: string, refs: string[]): string[][] {
+    const size = (ref: string) => {
       const e = this.entry(connectionId, ref);
-      return !e || this.now() - e.askedAt >= (force ? FORCE_MS : KEEP_MS);
-    });
-    for (let i = 0; i < due.length; i += METRICS_LOT) {
-      const lot = due.slice(i, i + METRICS_LOT);
-      const askedAt = this.now();
-      let rows: Row[] | null = null;
-      try {
-        rows = (await ask(lot)).posts;
-        answered = true;
-        this.errors.delete(connectionId);
-      } catch (e) {
-        this.errors.set(connectionId, e as PublishError);
-      }
-      for (const ref of rows ? lot : due.slice(i)) {
-        const old = this.entry(connectionId, ref);
-        const news = rows?.filter((r) => r.ref === ref) ?? [];
-        this.save(`${connectionId} ${ref}`, { askedAt, answeredAt: rows ? askedAt : old?.answeredAt ?? null, rows: news.length ? news : old?.rows ?? [] });
-      }
-      if (!rows) break; // the rest would fail too
+      return e?.refused ? 1 : METRICS_LOT >> Math.min(e?.failed ?? 0, 3);
+    };
+    const left = [...new Set(refs)].sort((a, b) => size(b) - size(a));
+    const lots: string[][] = [];
+    while (left.length) {
+      const n = size(left[0]);
+      lots.push(left.splice(0, Math.min(n, left.filter((ref) => size(ref) === n).length)));
+    }
+    return lots;
+  }
+
+  /** Did the provider answer something new? Each lot waits for its turn, so a long reading does not hold what a person asks for. */
+  private async askDue({ connectionId, refs, ask }: MetricsSource, force: boolean): Promise<boolean> {
+    const isDue = (ref: string) => {
+      const e = this.entry(connectionId, ref);
+      const wait = force ? FORCE_MS : e?.refused ? Math.min(KEEP_MS * 2 ** Math.min((e.failed ?? 1) - 1, 10), LONGEST_MS) : KEEP_MS;
+      return !e || this.now() - e.askedAt >= wait;
+    };
+    const note = (ref: string, askedAt: number, news: Partial<Entry>) => this.save(`${connectionId} ${ref}`, { answeredAt: null, rows: [], ...this.entry(connectionId, ref), askedAt, ...news });
+    let answered = false;
+    let divisions = DIVISIONS;
+    const lots = await this.inTurn(connectionId, async () => this.lots(connectionId, refs.filter(isDue)), force);
+    while (lots.length) {
+      await this.inTurn(connectionId, async () => {
+        const lot = lots.shift()!.filter(isDue); // somebody may have asked meanwhile
+        if (!lot.length) return;
+        const askedAt = this.now();
+        try {
+          const { posts } = await ask(lot);
+          answered = true;
+          this.errors.delete(connectionId);
+          for (const ref of lot) {
+            const rows = posts.filter((r) => r.ref === ref);
+            note(ref, askedAt, { answeredAt: askedAt, failed: 0, refused: undefined, ...(rows.length ? { rows } : {}) });
+          }
+        } catch (e) {
+          const refused = e instanceof RequestRefused;
+          if (refused && lot.length > 1 && divisions > 0) {
+            divisions--;
+            const half = Math.ceil(lot.length / 2);
+            lots.unshift(lot.slice(0, half), lot.slice(half));
+            return;
+          }
+          for (const ref of lot) {
+            const { failed = 0, refused: before } = this.entry(connectionId, ref) ?? {};
+            if (refused && lot.length === 1) note(ref, askedAt, { failed: before ? failed + 1 : 1, refused: e });
+            else note(ref, askedAt, before ? {} : { failed: failed + 1 });
+          }
+          if (refused && (divisions > 0 || answered)) return void this.errors.delete(connectionId);
+          // of the connection, or everything is refused: the rest would fail too
+          this.errors.set(connectionId, e as PublishError);
+          for (const ref of lots.splice(0).flat()) note(ref, askedAt, {});
+        }
+      }, force);
     }
     return answered;
   }

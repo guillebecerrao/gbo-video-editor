@@ -27,13 +27,21 @@ const Claim = z.object({
   /** nobody asks before */
   next: z.number(),
   tries: z.number().int(),
-  /** answers without a new reading */
+  /** answers without a new reading, past the last mark */
   answers: z.number().int(),
-  /** of a post: the latest mark looked for in what the provider keeps */
+  /** of a post: the latest mark looked for in what the provider keeps, and when */
   looked: z.number().optional(),
+  lookedAt: z.number().optional(),
 });
 const Claims = z.object({ version: z.literal(1), claims: z.record(z.string(), Claim) });
 type Claims = z.infer<typeof Claims>["claims"];
+/** `done`: nothing to wait for · `nothing`: past the last mark, it answered without a new reading · `early`: the same, before it · `failed`: it could not be asked */
+export type Outcome = "done" | "nothing" | "early" | "failed";
+
+/** Is the wait over? One longer than any there is: the clock was set back. */
+export const mayAsk = (c: Claims[string] | undefined, now: number) => !c || c.next <= now || c.next > now + LONGEST_WAIT;
+/** Up to which mark the provider was asked for what it kept. A search of a date to come was made with a wrong clock: it does not count. */
+export const lookedUpTo = (c: Claims[string] | undefined, now: number) => ((c?.lookedAt ?? 0) > now ? 0 : c?.looked ?? 0);
 
 /** The file is there and is not a history that this version can read. */
 export class UnreadableHistory extends Error {}
@@ -162,6 +170,8 @@ export class HistoryStore {
 
   async claims(): Promise<Claims> {
     try {
+      const st = await fs.lstat(this.claimsFile);
+      if (!st.isFile() || st.size > MAX_FILE_BYTES) return {};
       return Claims.parse(JSON.parse(await fs.readFile(this.claimsFile, "utf8"))).claims;
     } catch {
       return {};
@@ -182,8 +192,7 @@ export class HistoryStore {
   async claim(due: { key: string; /** past the last mark: it may have been left alone */ last: boolean }[], now: number): Promise<Set<string>> {
     const free = (claims: Claims) => due.filter(({ key, last }) => {
       const c = claims[key];
-      // a wait longer than any there is: the clock was set back
-      return !c || (!(last && c.answers >= GIVE_UP) && (c.next <= now || c.next > now + LONGEST_WAIT));
+      return mayAsk(c, now) && !(last && (c?.answers ?? 0) >= GIVE_UP);
     });
     if (!free(await this.claims()).length) return new Set(); // the usual: nothing to write
     return this.changeClaims((claims) => {
@@ -193,21 +202,21 @@ export class HistoryStore {
     });
   }
 
-  /** `done`: nothing to wait for · `nothing`: it answered without a new reading · `failed`: it could not be asked. The waits double up to `longest`. */
-  async settle(outcomes: ReadonlyMap<string, "done" | "nothing" | "failed">, now: number, longest = LONGEST_WAIT): Promise<void> {
+  /** The waits double up to `longest`. */
+  async settle(outcomes: ReadonlyMap<string, Outcome>, now: number, longest = LONGEST_WAIT): Promise<void> {
     if (!outcomes.size) return;
     await this.changeClaims((claims) => {
       for (const [key, outcome] of outcomes) {
         const { tries, answers } = claims[key] ?? { tries: 0, answers: 0 };
         if (outcome === "done") delete claims[key];
-        else claims[key] = { tries: tries + 1, answers: answers + (outcome === "nothing" ? 1 : 0), next: now + Math.min(CLAIM_MS * 2 ** Math.min(tries, 10), longest) };
+        else claims[key] = { ...claims[key], tries: tries + 1, answers: outcome === "early" ? 0 : answers + (outcome === "nothing" ? 1 : 0), next: now + Math.min(CLAIM_MS * 2 ** Math.min(tries, 10), longest) };
       }
     });
   }
 
   /** What the provider keeps of this post was looked through, up to that mark. */
   async looked(id: string, mark: number, now: number): Promise<void> {
-    await this.changeClaims((claims) => { claims[id] = { next: now, tries: 0, answers: 0, looked: mark }; });
+    await this.changeClaims((claims) => { claims[id] = { next: now, tries: 0, answers: 0, looked: mark, lookedAt: now }; });
   }
 
   /** For the view: is it past the last mark, and left alone? */

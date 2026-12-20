@@ -64,7 +64,7 @@ import {
 } from "../../core/index.js";
 import { plainDir } from "../finals.js";
 import { limiter } from "../multicam.js";
-import { HashCache, PublishError, approvedVideos, openApproved, type ApprovedFile } from "./approved.js";
+import { HashCache, PublishError, RequestRefused, approvedVideos, openApproved, type ApprovedFile } from "./approved.js";
 import type { Connection, ConnectionStore } from "./connections.js";
 import { HistoryStore } from "./history-store.js";
 import { featuresOf, historyOf } from "./history.js";
@@ -284,7 +284,7 @@ export class Publisher {
     try {
       return await askProvider(connection.key, schema, this.timing.askMs, call);
     } catch (e) {
-      if (e instanceof ProviderError) throw new PublishError(409, e.code === "reconnect" ? "reconnect" : "provider_error", e.message);
+      if (e instanceof ProviderError) throw new (e.about === "request" ? RequestRefused : PublishError)(409, e.code === "reconnect" ? "reconnect" : "provider_error", e.message);
       throw new PublishError(502, "provider_error", "the provider did not give a clear answer; try again");
     }
   }

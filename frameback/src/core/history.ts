@@ -196,11 +196,14 @@ export function clockOf(iso: string, timeZone: string): { weekday: string; hour:
 /** Each hashtag once, as written. */
 export const hashtagsOf = (text: string): string[] => [...new Set(text.match(/(?<![\p{L}\p{N}_&])#[\p{L}\p{M}\p{N}_]+/gu) ?? [])];
 
-/** One cell. Text that a spreadsheet would run as a formula gets an apostrophe in front. */
+/**
+ * One cell. Text that a spreadsheet would run as a formula gets an apostrophe in front, also in the middle of the text: a sheet
+ * that splits by semicolon or tab makes a cell of what follows one.
+ */
 function cell(v: string | number | null): string {
   if (v === null) return "";
   if (typeof v === "number") return String(v);
-  const safe = /^\s*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]|^[\t\r\n]/.test(v) ? `'${v}` : v;
+  const safe = (/^\s*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]|^[\t\r\n]/.test(v) ? `'${v}` : v).replace(/([;\t\r\n](?:[^\S;\t\r\n]|")*)(?=[=+\-@\uFF1D\uFF0B\uFF0D\uFF20])/g, "$1'");
   return /[",;\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 

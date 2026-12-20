@@ -3,11 +3,13 @@
  * was like. With a fake provider and a fake clock. Made-up names; no network.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 import { DAY_MS, type HistoryRecord, type PieceHistory, type PostMetrics, type PostSamples } from "../../core/index.js";
 import * as S from "../../core/store.js";
 import { startServer, type RunningServer } from "../index.js";
@@ -294,7 +296,7 @@ describe("what the provider kept", () => {
   it("a refusal is not insisted on, and it takes nothing away", async () => {
     const id = await published();
     await published({ allowDuplicates: [{ account: "a-ig", publication: id }] });
-    fake.samplesFail = new ProviderError("rejected", "too many");
+    fake.samplesFail = new ProviderError("rejected", "too many", "connection");
     const task = server();
     clock = start + 5 * DAY_MS;
     for (let m = 0; m < 24 * 60; m += 10, clock += 10 * 60_000) await task.run();
@@ -314,6 +316,134 @@ describe("what the provider kept", () => {
     await server().run();
     expect(await ages(id)).toEqual([4.96]);
   });
+});
+
+/** `n` publications of that piece in all, signed, with ids and refs in a known order */
+async function many(id: string, n: number): Promise<string[]> {
+  const { signature: _s, ...rec } = JSON.parse(await fs.readFile(P(`.frameback/publications/${id}.json`), "utf8"));
+  const { RecordSigner } = await import("./signature.js");
+  const signer = new RecordSigner(home);
+  const ids = Array.from({ length: n }, (_, i) => `pub-${i.toString(16).padStart(24, "0")}`);
+  for (const [i, x] of ids.entries()) await fs.writeFile(P(`.frameback/publications/${x}.json`), JSON.stringify(await signer.sign(await fs.realpath(proj), { ...rec, id: x, ref: `many-${i}` })));
+  return ids;
+}
+
+describe("one post that fails does not stop the others", () => {
+  const kept = () => [{ at: iso(start + 1.01 * DAY_MS), numbers: numbers(10) }];
+  const recovered = async (ids: string[]) => (await Promise.all(ids.map(async (x) => (await saved(x)).targets[0].readings.some((r) => r.source === "recovered")))).filter(Boolean).length;
+
+  it.each([["refuses it", () => new ProviderError("rejected", "no such post")], ["gives no clear answer", () => new Error("500")]])("in what the provider kept, when it %s", async (_, error) => {
+    const ids = await many(await published(), 15);
+    const real = fake.samples.bind(fake);
+    fake.samples = async (ctx, ref) => {
+      if (ref !== "many-7") return real(ctx, ref);
+      fake.looked.push(ref);
+      throw error();
+    };
+    fake.kept = kept;
+    const task = server();
+    clock = start + 2.5 * DAY_MS;
+    for (let m = 0; m < 24 * 60; m += 10, clock += 10 * 60_000) await task.run();
+    expect(await recovered(ids)).toBe(14);
+    expect(fake.looked.filter((r) => r === "many-7").length).toBeLessThanOrEqual(6); // it waits longer each time
+  });
+
+  it("in the numbers of now: its lot is divided until it is alone, with few questions", async () => {
+    const ids = await many(await published(), 350);
+    const real = fake.metrics.bind(fake);
+    fake.metrics = async (ctx, refs) => {
+      const answer = await real(ctx, refs);
+      if (refs.includes("many-123")) throw new ProviderError("rejected", "no such post");
+      return answer;
+    };
+    const task = server();
+    clock = start + 26 * HOUR;
+    await task.run();
+    const with1 = async () => (await Promise.all(ids.map(async (x) => (await saved(x)).targets[0].readings.length))).filter((n) => n === 1).length;
+    expect(await with1()).toBe(349);
+    expect(fake.asked.length).toBeLessThanOrEqual(4 + 14);
+    const before = fake.asked.length;
+    clock += DAY_MS;
+    await task.run();
+    expect(fake.asked.slice(before).filter((l) => l.includes("many-123"))).toEqual([["many-123"]]); // known: asked alone
+    expect(fake.asked.length - before).toBeLessThanOrEqual(5);
+  }, 60_000);
+
+  it("a limit, a key that is not accepted or no internet is of the connection: nothing else is asked", async () => {
+    await many(await published(), 150);
+    for (const error of [new ProviderError("rejected", "too many", "connection"), new Error("offline")]) {
+      fake.fail = fake.samplesFail = error;
+      fake.asked = [];
+      fake.looked = [];
+      clock += 5 * DAY_MS;
+      await server().run();
+      expect([fake.asked.length, fake.looked.length]).toEqual([1, 0]); // without a reading of now there is no date to look from
+    }
+    fake.fail = null;
+    clock += DAY_MS;
+    await server().run();
+    expect(fake.looked).toHaveLength(1);
+  }, 60_000);
+});
+
+describe("a clock that jumps ahead and is set right", () => {
+  it("the readings go on without a restart, and what the provider kept is looked for again", async () => {
+    const id = await published();
+    const task = server();
+    const real = fake.metrics.bind(fake);
+    let right = start + 2.5 * DAY_MS; // the provider's clock was never wrong
+    fake.metrics = async (ctx, refs) => { const { posts } = await real(ctx, refs); return { posts: posts.map((p) => ({ ...p, at: iso(right - HOUR) })) }; };
+    clock = right + 40 * DAY_MS;
+    await task.run();
+    expect(fake.looked).toHaveLength(1);
+    fake.kept = () => [{ at: iso(start + 1.01 * DAY_MS), numbers: numbers(10) }];
+    for (const days of [3.5, 4.5, 5.5]) {
+      clock = right = start + days * DAY_MS;
+      await task.run();
+    }
+    expect((await ages(id)).map(Math.floor).sort()).toEqual([1, 2, 3, 4, 5]);
+  });
+});
+
+it("answers without numbers before the last mark do not use up the tries", async () => {
+  const id = await published();
+  const task = server();
+  fake.syncs = "pending";
+  for (clock = start + DAY_MS; clock < start + 28.5 * DAY_MS; clock += 2 * HOUR) await task.run();
+  fake.syncs = "ready";
+  clock = start + 30 * DAY_MS;
+  await task.run();
+  expect((await ages(id)).map(Math.floor)).toEqual([29]);
+  expect((await marks()).at(-1)).toBe("taken");
+});
+
+it("claims.json is only read if it is a plain file", async () => {
+  const id = await published();
+  await promisify(execFile)("mkfifo", [path.join(home, HISTORY_DIR, "claims.json")]);
+  clock = start + 26 * HOUR;
+  const done = server().run().then(() => "done");
+  expect(await Promise.race([done, new Promise((r) => setTimeout(r, 4000, "stuck"))])).toBe("done");
+  expect(await ages(id)).toHaveLength(1);
+});
+
+it("'Update numbers' goes before what is asked in the background", async () => {
+  await many(await published(), 8);
+  const order: string[] = [];
+  const publisher = new Publisher({ connections: new ConnectionStore(home), ...options() });
+  const task = new HistoryTask(publisher, () => projectRefs(new ProjectIndex(path.join(tmp, "root"))), () => clock);
+  clock = start + 5 * DAY_MS;
+  await task.run();
+  const [project] = await projectRefs(new ProjectIndex(path.join(tmp, "root")));
+  const { connectionId } = await saved("pub-" + "0".repeat(24));
+  fake.metrics = async () => { order.push("numbers"); return { posts: [] }; };
+  fake.samples = async (_c, ref) => { order.push(ref); await new Promise((r) => setTimeout(r, 20)); return { networks: [] }; };
+  clock += HOUR;
+  const between = { from: new Date(start), to: new Date(clock) };
+  const background = Array.from({ length: 6 }, (_, i) => publisher.samples(connectionId, `b-${i}`, between));
+  await vi.waitFor(() => expect(order).toHaveLength(1), { interval: 2 });
+  await Promise.all([publisher.metrics(project, true), ...background]);
+  expect(order.indexOf("numbers")).toBeLessThanOrEqual(2);
+  expect(order).toHaveLength(7);
 });
 
 describe("several servers, and files that go wrong", () => {

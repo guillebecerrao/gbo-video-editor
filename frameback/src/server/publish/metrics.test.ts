@@ -15,6 +15,7 @@ import { shareCookieName, type ShareNetwork } from "../share.js";
 import { CONNECTIONS_FILE, ConnectionStore } from "./connections.js";
 import { FakeProvider } from "./fake.js";
 import { Publisher, type ProjectRef } from "./publisher.js";
+import { PublishError } from "./approved.js";
 import { METRICS_FILE, MetricsCache } from "./metrics.js";
 import { ProviderError, type ProviderContext } from "./provider.js";
 
@@ -240,6 +241,28 @@ describe("the numbers of what is published", () => {
       expect(r.status, String(bad)).toBe(200);
       expect(r.json.posts.map((x: { publication: string }) => x.publication.slice(0, 3)), String(bad)).toEqual(["lnk", "lnk"]);
     }
+  });
+
+  it("a date to come, left by a clock that jumped ahead, counts for nothing: neither in memory nor on disk", async () => {
+    const file = path.join(home, METRICS_FILE);
+    const source = (views: number | null) => ({ connectionId: `con-${"0".repeat(24)}`, refs: ["x"], ask: async () => {
+      if (views === null) throw new PublishError(502, "provider_error", "offline");
+      return { posts: [{ ref: "x", account: "a", network: "instagram" as const, status: "ready" as const, at: null, publishedAt: null, numbers: { views, likes: null, comments: null, shares: null, saves: null, averageWatch: null } }] };
+    } });
+    const right = clock;
+    const cache = new MetricsCache(() => clock, file);
+    clock = right + 40 * 24 * 60 * MIN;
+    await cache.read(source(1), false);
+    clock = right;
+    const restarted = new MetricsCache(() => clock, file);
+    await restarted.load();
+    expect(restarted.entry(source(1).connectionId, "x")).toBeUndefined();
+    expect(await cache.read(source(null), false)).toMatchObject({ message: "offline" }); // it was asked
+    expect(cache.entry(source(1).connectionId, "x")).toMatchObject({ askedAt: right, answeredAt: null, rows: [{ numbers: { views: 1 } }] });
+    clock += 31 * MIN;
+    await cache.read(source(2), false);
+    expect(cache.entry(source(1).connectionId, "x")).toMatchObject({ answeredAt: clock, rows: [{ numbers: { views: 2 } }] });
+    expect(JSON.parse(await fs.readFile(file, "utf8")).posts).toMatchObject([{ answeredAt: clock }]);
   });
 
   it("the saved file has a limit: the oldest answers go first", async () => {

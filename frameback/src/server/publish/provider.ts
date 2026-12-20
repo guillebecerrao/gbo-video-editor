@@ -80,7 +80,8 @@ export const METRICS_LOT = 100;
 
 /** The provider (or the adapter, before sending) said no, and nothing was published by this call. */
 export class ProviderError extends Error {
-  constructor(public code: "rejected" | "reconnect" | "choose_date", message: string) {
+  /** `about`: "connection" when any other question would get the same answer now (a limit, a key that is not accepted, an outage) */
+  constructor(public code: "rejected" | "reconnect" | "choose_date", message: string, public about: "connection" | "request" = "request") {
     super(message);
   }
 }
@@ -168,7 +169,7 @@ export async function askProvider<S extends z.ZodType>(key: string, schema: S, t
     ]);
     return schema.parse(cleanDeep(answer, key)) as z.infer<S>;
   } catch (e) {
-    if (e instanceof ProviderError) throw new ProviderError(e.code, redactPaths(cleanText(e.message, key, 500)));
+    if (e instanceof ProviderError) throw new ProviderError(e.code, redactPaths(cleanText(e.message, key, 500)), e.about);
     throw new ProviderUnknownError();
   } finally {
     clearInterval(timer);

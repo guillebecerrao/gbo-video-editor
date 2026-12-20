@@ -56,6 +56,11 @@ describe("the export", () => {
     const rows = text.replace(/^\uFEFF/, "").trimEnd().split("\r\n").map((l) => [...l.matchAll(/(?:^|,)(?:"((?:[^"]|"")*)"|([^,]*))/g)].map((m) => (m[1] !== undefined ? m[1].replace(/""/g, '"') : m[2])));
     return rows.slice(1).map((r) => Object.fromEntries(rows[0].map((c, i) => [c, r[i]])));
   };
+  it("no formula either when the sheet splits by semicolon, tab or line", () => {
+    const account = (accountName: string) => csv([rec({ targets: [target([], { accountName, publishedAt: null })] })]);
+    for (const [text, safe] of [["a;=1+1;b", "a;'=1+1;b"], ["a\t+1", "a\t'+1"], ["a\n @x", "a\n '@x"], ["a\r\n-1", "a\r\n'-1"], ['a;"=1', `a;""'=1`], ["a;b-c=d", "a;b-c=d"]]) expect(account(text), text).toContain(safe);
+  });
+
   it("one row per reading and missed mark; 0 is 0, unknown is empty, and no cell is a formula", () => {
     const rows = parse(csv([rec()]));
     expect(rows.map((r) => [r.target_day, r.reading, r.views, r.late])).toEqual([["1", "taken", "0", "no"], ["3", "missed", "", ""], ["7", "taken", "", "yes"]]);
