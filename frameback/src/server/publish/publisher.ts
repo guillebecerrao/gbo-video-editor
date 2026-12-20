@@ -25,6 +25,7 @@
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { promises as fsp } from "node:fs";
+import path from "node:path";
 import { z } from "zod";
 import {
   FRAMEBACK_DIR,
@@ -59,7 +60,7 @@ import { plainDir } from "../finals.js";
 import { limiter } from "../multicam.js";
 import { HashCache, PublishError, openApproved, type ApprovedFile } from "./approved.js";
 import type { Connection, ConnectionStore } from "./connections.js";
-import { MetricsCache } from "./metrics.js";
+import { METRICS_FILE, MetricsCache } from "./metrics.js";
 import { ProviderError, askProvider, providerView, type OutgoingPublication, type ProviderContext, type Providers, type PublishProvider } from "./provider.js";
 import { readLinks, readRecord, readRecords, readSettings, removeLink, writeLink, writeRecord, writeSettings } from "./records.js";
 import { localProblems } from "./rules.js";
@@ -236,7 +237,7 @@ export class Publisher {
     this.timing = { ...TIMING, ...opts.timing };
     this.now = opts.now ?? Date.now;
     this.signer = new RecordSigner(opts.connections.home, opts.connections.root);
-    this.numbers = new MetricsCache(this.now);
+    this.numbers = new MetricsCache(this.now, path.join(opts.connections.home, METRICS_FILE), opts.connections.root);
   }
 
   // ------------------------------------------------------------ connections ----
@@ -693,10 +694,11 @@ export class Publisher {
   }
 
   /**
-   * The numbers of many projects at once, one entry per project, piece and network, out of the memory of this server: it never
+   * The numbers of many projects at once, one entry per project, piece and network, out of what is already known: it never
    * asks a provider. What is published and was not asked about yet comes with `numbers: null`. A project that cannot be read is left out.
    */
   async cachedMetrics(projects: ProjectRef[]): Promise<CachedMetrics[]> {
+    await this.numbers.load();
     const turn = limiter(8);
     const all = await Promise.all(projects.map(({ abs, dp }) => turn(async (): Promise<CachedMetrics[]> => {
       const shown = await fsp.realpath(abs).then((real) => this.followed(real)).catch(() => []);
@@ -715,6 +717,7 @@ export class Publisher {
   async metrics(project: ProjectRef, force = false): Promise<ProjectMetrics> {
     const projectReal = await fsp.realpath(project.abs);
     const [shown, connections] = await Promise.all([this.followed(projectReal), this.connections()]);
+    await this.numbers.load();
     const errors = await Promise.all(connections.map(async (connection) => {
       const provider = this.opts.providers.get(connection.provider);
       const refs = shown.filter((p) => p.connectionId === connection.id).map((p) => p.ref);

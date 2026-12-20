@@ -1813,11 +1813,12 @@ in progress). A date far away is asked about every 10 minutes at most; so is, fo
 one entry per network of each published or linked post: `{publication, piece, account, network, status, at, publishedAt, numbers}`.
 - `numbers`: `views`, `likes`, `comments`, `shares`, `saves` and `averageWatch` (seconds). **null = not available, never 0**; so is whatever is
   not a whole number of zero or more. `at`: when the provider read them from the network. `status`: `ready`, `pending`, `unavailable`.
-- The server keeps the answers in memory, not in the project nor in the records, so a restart forgets them. A post is asked about every 30 minutes at
+- The server keeps the answers in memory and in `$FRAMEBACK_HOME/publish-metrics.json` (0600, up to 2 MB, the oldest go first; numbers, dates and ids only), never in
+  the project nor in the records. A damaged file is dropped. A post is asked about every 30 minutes at
   most, whoever looks, and every minute with `refresh: true`; in lots of 100, one question at a time per connection. Listing projects asks nothing.
 - After a failure `posts` keeps the last numbers, `checkedAt` their question, and `error: {code, message}` says why.
-- `Publisher.cachedMetrics(projects)` (server only, no route) gives the same of many projects out of that memory, without asking any provider.
-  `numbers: null` = published and not asked about since the server started.
+- `Publisher.cachedMetrics(projects)` (server only, no route) gives the same of many projects out of what is already known, without asking any provider.
+  `numbers: null` = published and not asked about yet.
 
 **Posts made elsewhere** (BL-145). `recentPosts` (optional) lists the latest posts of a profile, whoever made them. The owner chooses which one is of a
 piece: `.frameback/publication-links/<id>.json` (`lnk-` + 24 hex) = `{piece, connection, provider, ref, publishedAt, targets}`, taken from what the

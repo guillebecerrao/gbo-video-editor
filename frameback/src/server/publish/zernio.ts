@@ -112,7 +112,8 @@ const MetricRow = z.object({
   lastSyncedAt: z.string().nullish().catch(null),
   syncStatus: z.string().catch(""),
   metrics: z.record(z.string(), z.unknown()).nullish().catch(null),
-  // CONFIRM: the documentation gives the fields of `include=post`, not where they come
+  // `include=post`: its text was seen with a real account as `content`; taken from the row itself too, in case it comes there
+  content: z.string().nullish().catch(null),
   post: z.object({ content: z.string().nullish() }).nullish().catch(null),
 });
 const MetricRows = z.object({ data: z.array(z.unknown()).max(2000) }).transform(({ data }) => data.flatMap((r) => MetricRow.safeParse(r).data ?? []));
@@ -561,7 +562,7 @@ export class ZernioProvider implements PublishProvider {
     for (const r of rows) {
       const ref = r.postId ?? r.externalPostId;
       if (!ref || (r.profileId && r.profileId !== profile)) continue;
-      const post = posts.get(ref) ?? { ref, publishedAt: r.publishedAt ?? null, text: textOf(ctx, r.post?.content ?? "", 140), targets: [] };
+      const post = posts.get(ref) ?? { ref, publishedAt: r.publishedAt ?? null, text: textOf(ctx, r.post?.content ?? r.content ?? "", 140), targets: [] };
       post.targets.push({ account: r.accountId, network: r.platform, url: networkLink(r.platform, r.platformPostUrl) });
       posts.set(ref, post);
     }

@@ -398,7 +398,7 @@ export interface PublishedMetrics {
   numbers: PostNumbers;
 }
 
-/** The same out of the server's memory, for a view of many projects. `numbers: null` = published, and not asked about yet. */
+/** The same out of what the server already knows, for a view of many projects. `numbers: null` = published, and not asked about yet. */
 export interface CachedMetrics extends Omit<PublishedMetrics, "numbers" | "status"> {
   project: string;
   accountName: string;
@@ -406,7 +406,7 @@ export interface CachedMetrics extends Omit<PublishedMetrics, "numbers" | "statu
   numbers: PostNumbers | null;
 }
 
-/** POST /api/project/publish/metrics: the whole project in one question. Never saved. */
+/** POST /api/project/publish/metrics: the whole project in one question. Never saved in the project. */
 export interface ProjectMetrics {
   path: string;
   posts: PublishedMetrics[];

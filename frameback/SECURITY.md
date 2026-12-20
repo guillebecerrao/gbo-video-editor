@@ -152,8 +152,8 @@ Optional. Without a connection Frameback asks no provider and opens no connectio
 - **Only our posts are touched.** Before deleting a post or sending it again, the Zernio adapter requires that Zernio gives it the `externalId`
   of this publication; if it is another, or Zernio does not say, nothing is done.
 - **Numbers and linked posts only serve to look (BL-145).** Reading how a post is doing, or listing the posts made elsewhere, sends nothing but ids and changes nothing
-  at the provider. What comes back is not trusted: counts must be whole numbers of zero or more, links of their network, texts cleaned. The numbers stay in the memory
-  of the server. Linking a post takes its data from the provider, not from the page, and saves a record signed as another kind: it cannot act as a publication.
+  at the provider. What comes back is not trusted: counts must be whole numbers of zero or more, links of their network, texts cleaned. The numbers are kept in
+  `$FRAMEBACK_HOME/publish-metrics.json` (0600), with their dates and the ids of posts and accounts: no key, text, link or account name. Linking a post takes its data from the provider, not from the page, and saves a record signed as another kind: it cannot act as a publication.
   For this a key needs *analytics* too; without it everything else works.
 - **A retry shows what it sends** (text, options, connection, account, date) before the button that sends it.
 - **What is published.** Only the file approved as final, checked by its SHA-256 before and during the upload; never through a

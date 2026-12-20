@@ -15,6 +15,7 @@ import { shareCookieName, type ShareNetwork } from "../share.js";
 import { ConnectionStore } from "./connections.js";
 import { FakeProvider } from "./fake.js";
 import { Publisher, type ProjectRef } from "./publisher.js";
+import { METRICS_FILE, MetricsCache } from "./metrics.js";
 import { ProviderError, type ProviderContext } from "./provider.js";
 
 const PROJECT = "2026-11-20_demo_calle";
@@ -187,6 +188,55 @@ describe("the numbers of what is published", () => {
     expect(fake.asked).toHaveLength(1);
     expect(warm[0]).toMatchObject({ publication: p.id, accountName: "@brand.a", at: expect.stringMatching(/Z$/), publishedAt: expect.stringMatching(/Z$/), numbers: { views: expect.any(Number) } });
     expect(warm.every((x) => x.numbers)).toBe(true);
+  });
+
+  it("survives a restart in the user's folder: private, only numbers, dates and ids, and a damaged or huge file is dropped", async () => {
+    await published();
+    const { id } = (await link("fake-direct-1")).json;
+    const good = await metrics();
+    const file = path.join(home, METRICS_FILE);
+    const text = await fs.readFile(file, "utf8");
+    expect((await fs.stat(file)).mode & 0o777).toBe(0o600);
+    for (const private_ of [KEY, "canary", "hola", "Three review", "@brand", "https://", PROJECT, id]) expect(text).not.toContain(private_);
+    const restart = async () => { await s.close(); await start(); fake.asked = []; };
+    const cached = () => new Publisher({ connections: new ConnectionStore(home), providers: new Map([[fake.id, fake]]), now: () => clock }).cachedMetrics([{ abs: proj, dp: { path: PROJECT } } as ProjectRef]);
+
+    await restart();
+    clock += 10 * MIN;
+    expect((await cached()).map((x) => x.numbers)).toEqual(good.posts.map((x) => x.numbers));
+    expect((await metrics()).posts).toEqual(good.posts);
+    expect(fake.asked).toEqual([]);
+    // with no answer after restarting, what was known stays; the failure is not saved
+    fake.reply = () => { throw new Error("offline"); };
+    clock += 31 * MIN;
+    expect(await metrics()).toMatchObject({ posts: good.posts, checkedAt: good.checkedAt, error: { code: "provider_error" } });
+    expect(await fs.readFile(file, "utf8")).toBe(text);
+    fake.reply = null;
+
+    for (const bad of ["{", "null", `{"version":1,"posts":[{"connectionId":"x"}]}`, `${text}${" ".repeat(3 * 1024 * 1024)}`]) {
+      await fs.writeFile(file, bad);
+      await restart();
+      expect((await cached()).every((x) => x.numbers === null), bad.slice(0, 40)).toBe(true);
+      const again = await metrics();
+      expect(again.error).toBeNull();
+      expect(again.posts).toHaveLength(4);
+      expect(fake.asked).toHaveLength(1);
+      expect(JSON.parse(await fs.readFile(file, "utf8")).posts).toHaveLength(2);
+    }
+  });
+
+  it("the saved file has a limit: the oldest answers go first", async () => {
+    const file = path.join(home, METRICS_FILE);
+    const cache = new MetricsCache(() => clock, file);
+    const numbers = { views: 1, likes: 1, comments: 1, shares: 1, saves: 1, averageWatch: 1 };
+    const ask = async (refs: string[]) => ({ posts: refs.map((ref) => ({ ref, account: "a".repeat(200), network: "instagram" as const, status: "ready" as const, at: null, publishedAt: null, numbers })) });
+    for (const [i, name] of ["old", "new"].entries()) {
+      clock += i * MIN;
+      await cache.read({ connectionId: `con-${"0".repeat(24)}`, refs: Array.from({ length: 2400 }, (_, n) => `${name}-${n}`), ask }, false);
+    }
+    expect((await fs.stat(file)).size).toBeLessThanOrEqual(2 * 1024 * 1024);
+    const refs = JSON.parse(await fs.readFile(file, "utf8")).posts.map((p: { ref: string }) => p.ref);
+    expect(refs.filter((r: string) => r.startsWith("new-"))).toHaveLength(2400);
   });
 
   it("asks in lots of at most a hundred", async () => {
