@@ -5,7 +5,7 @@ tipo: historia
 via: apuesta
 acepta: "Guillermo"
 padre: EP-008
-estado: en-revision
+estado: en-validacion
 creado: 2026-12-19
 actualizado: 2026-12-19
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,7 @@ historial:
   - {estado: aprobado, fecha: 2026-12-19T17:54}
   - {estado: en-curso, fecha: 2026-12-19T21:42}
   - {estado: en-revision, fecha: 2026-12-19T22:05, por: "orquestador: corregido en 1c0bf41 (2169 tests, 0 fallos), el revisor repite los ataques"}
+  - {estado: en-validacion, fecha: 2026-12-19T22:15, por: "orquestador: ataques repetidos sin éxito e integrado (2171 tests, 0 fallos); apto para cuenta real y para npm. Falta Zernio real (BL-131)"}
 ---
 
 ## Problema / intención
