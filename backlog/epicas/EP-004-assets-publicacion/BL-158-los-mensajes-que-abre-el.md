@@ -5,7 +5,7 @@ tipo: fix
 via: evidencia
 acepta: "Un mensaje informativo del agente no cuenta como comentario pendiente en ninguna pantalla ni al aprobar, y el dueño puede cerrarlo con un toque; si el agente pregunta algo, sigue pendiente hasta que se responda o se cierre"
 padre: EP-004
-estado: en-curso
+estado: en-revision
 creado: 2026-12-20
 actualizado: 2026-12-20
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,7 @@ historial:
   - {estado: propuesto, fecha: 2026-12-20T14:17}
   - {estado: aprobado, fecha: 2026-12-20T14:22, por: "Guillermo, 2026-12-20"}
   - {estado: en-curso, fecha: 2026-12-20T14:22}
+  - {estado: en-revision, fecha: 2026-12-20T14:48, por: "orquestador: 4f77b68, suite 2462 sin fallos; se une con BL-152"}
 ---
 
 ## Problema / intención

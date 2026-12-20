@@ -5,7 +5,7 @@ tipo: fix
 via: evidencia
 acepta: "Si el archivo del post coincide con la final de otra pieza, se avisa antes de enlazar y se ofrece la correcta"
 padre: EP-008
-estado: en-curso
+estado: en-revision
 creado: 2026-12-20
 actualizado: 2026-12-20
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,7 @@ historial:
   - {estado: propuesto, fecha: 2026-12-20T14:10}
   - {estado: aprobado, fecha: 2026-12-20T14:22, por: "Guillermo, 2026-12-20"}
   - {estado: en-curso, fecha: 2026-12-20T14:22}
+  - {estado: en-revision, fecha: 2026-12-20T14:48, por: "orquestador: 4f77b68, suite 2462 sin fallos; se une con BL-152"}
 ---
 
 ## Problema / intención

@@ -5,7 +5,7 @@ tipo: fix
 via: evidencia
 acepta: "El tablero y Review usan las mismas palabras: muestra que el cover está elegido y que solo falta aprobarlo como final, y permite aprobar cover y texto desde la tarjeta"
 padre: EP-010
-estado: en-curso
+estado: en-revision
 creado: 2026-12-20
 actualizado: 2026-12-20
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,7 @@ historial:
   - {estado: propuesto, fecha: 2026-12-20T14:10}
   - {estado: aprobado, fecha: 2026-12-20T14:22, por: "Guillermo, 2026-12-20"}
   - {estado: en-curso, fecha: 2026-12-20T14:22}
+  - {estado: en-revision, fecha: 2026-12-20T14:48, por: "orquestador: 4f77b68, suite 2462 sin fallos; se une con BL-152"}
 ---
 
 ## Problema / intención
