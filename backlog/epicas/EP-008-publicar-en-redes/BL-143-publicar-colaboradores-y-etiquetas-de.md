@@ -40,3 +40,4 @@ historial:
 ## Registro
 
 - 2026-12-20 — creado (Guillermo, 2026-12-20, al programar la primera pieza real: el proveedor lo ofrece y Frameback no lo preguntó).
+- 2026-12-20 — documentación de Zernio: solo Instagram. `collaborators`: hasta 3 usuarios con cuenta pública Business o Creator; deben aceptar la invitación; un usuario inválido se quita sin fallar el post y queda en `droppedCollaborators` (hay que mostrarlo). `userTags`: en Reels no necesita coordenadas; el máximo y qué pasa con un usuario inválido no están documentados. TikTok y YouTube no tienen campo para esto. También existen primer comentario, lugar, y en YouTube etiquetas y lista de reproducción. Un post programado se puede cambiar con `PATCH /v2/posts/{id}`.
