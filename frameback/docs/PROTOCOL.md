@@ -2021,6 +2021,44 @@ has an approved video or a publication, with its cover and text decisions (§10.
 - What the Performance view may say (`web/src/lib/performance.ts`): the median per video beside each total, how many videos are behind it and the median of the
   days they have been out; networks are added up only in the total views; with fewer than 3 videos with data there is no bar nor rank; it tells what happened, not why.
 
+#### 10.11.2 History of results (EP-011, BL-152)
+
+`frameback serve` (and the Mac service) takes by itself, with no page open, readings of how each post did: of the publications and the linked posts of every
+project that this Frameback signed. It only reads from the provider. No other command starts it. Rules in `src/core/history.ts`.
+
+**Where.** `$FRAMEBACK_HOME/publish-history/<id>.json` (0600 in a 0700 folder), one per publication or linked post, outside the projects and apart from
+`publish-metrics.json`: nothing is ever dropped from it, also when the post is unlinked or the project or connection is gone. Each write is atomic and under a lock of that file. A
+file that cannot be read (damaged, or of a later version) is left as it is, with a warning in the log, on the page and in the export; the others go on.
+
+**Readings.** `{at, askedAt, source, numbers}`: when the provider read the numbers, when Frameback got them, `live` or `recovered`, and the six numbers (null =
+unknown, never 0). Only added. Ages, marks and delays are not stored: they come from `at` and the `publishedAt` of that network.
+- Marks: 1, 3, 7 and 28 days after it went out on each network. In between, one per day of age at most. Nothing before the first day.
+- Only numbers with status `ready`, with a date and with some figure known are a reading. Those dated before a mark do not reach it.
+- A reading stands for the latest mark it has passed, and for no other: the earlier ones without one are `missed`. More than 6 hours after its mark it is `late`.
+- Without `publishedAt` no mark is claimed; the scheduled date is never taken for it.
+- It ends with a reading of 28 days or more. A post already older gets one, late. If the provider never brings newer numbers, it is left alone after 8 answers.
+- A publication still `scheduled` or in progress in its record (nobody looked since) is followed past its date, and counts once the provider gives its date. The record is not changed.
+
+**Recovered readings.** Optional capability `samples` of a provider: the numbers it kept each time it read them. When a mark went by without a reading on time, the post is asked about
+once (and again only if a later mark is missed), 10 posts per connection and round at most. The first of each day is added, with its real date, where there is none; nothing is replaced. Without one, the mark stays missed.
+
+**Asking.** The server looks at the clock 20 seconds after starting and every 10 minutes, so a sleep or a restart only delays it. Questions go through the cache and the
+limits of "How a post is doing" (§10.11). `claims.json` in that folder tells all servers what is being asked about: a claim lasts 30 minutes if its server dies, and the
+waits double after each try (up to 2 hours without an answer, up to 24 with one that brings nothing new). It holds no history: if damaged, it starts again.
+
+**What each post was like** (`features`, and per network). Noted just after a publication is saved and handed over to be sent, without waiting for it: if it fails, the publication goes on and the log says so. Written once. `noted: "publishing"`,
+or `"later"` for what was already out or was linked: then the tags and the time zone are the ones of `notedAt`, and what the signed record does not say is null.
+- Tags with who said them (§9.16), exact duration, SHA-256, cover (`image`, `frame` and its second, `none`), `scheduledFor`, time zone; per network: account, visibility, and how
+  many collaborators were sent and dropped, never who. `publishedAt` and the dropped ones are completed once, when the provider tells.
+- The text is not kept here: its length and hashtags are taken from the signed record when exporting, so they are empty once that record is gone.
+
+**Routes** (capability `publish.social`; neither asks the provider).
+- `GET /api/project/publish/history?path=&piece=` → `{path, piece, posts: [{publication, targets: [{account, network, publishedAt, readings, marks}]}], unreadable}`.
+- `GET /api/publish/history.csv`: everything kept, of every project. One row per reading and per missed mark; empty = unknown. Text that a spreadsheet would run as a formula gets an apostrophe in front.
+
+**Zernio.** `GET /metrics/posts?include=samples`, one post per question, from its publication to 35 days later. From its public specification, not yet tried with a real account; how long it keeps them
+is not documented. A figure that the post's own row gives as null is null in its samples too. The average watch time is kept only if the sample of the same moment agrees with the row, so it is usually missing in posts older than 35 days.
+
 ### 10.12 The owner edits the post text (BL-137)
 
 The owner can correct the text of each platform by hand and save it. **Saving creates the next version**,

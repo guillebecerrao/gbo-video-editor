@@ -116,6 +116,13 @@ export class ProjectIndex {
   }
 }
 
+/** Every project of the root, with where it is. */
+export async function projectRefs(index: ProjectIndex): Promise<{ abs: string; dp: DiscoveredProject }[]> {
+  const { projects } = await index.get();
+  const rootReal = await fsp.realpath(index.root).catch(() => index.root);
+  return projects.map((dp) => ({ abs: path.join(rootReal, ...dp.path.split("/")), dp }));
+}
+
 async function sigValid(sig: Map<string, number | null>): Promise<boolean> {
   const entries = [...sig];
   for (let i = 0; i < entries.length; i += 64) {

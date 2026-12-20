@@ -16,7 +16,7 @@
  */
 import type { Readable } from "node:stream";
 import type { z } from "zod";
-import type { PostFile, PostMetrics, ProviderAccounts, ProviderCapabilities, ProviderResult, ProviderView, PublishNetwork, PublishOptions, PublishProblem, RecentPosts } from "../../core/index.js";
+import type { PostFile, PostMetrics, PostSamples, ProviderAccounts, ProviderCapabilities, ProviderResult, ProviderView, PublishNetwork, PublishOptions, PublishProblem, RecentPosts } from "../../core/index.js";
 import { redactPaths } from "../redact.js";
 import { FakeProvider } from "./fake.js";
 import { ZernioProvider } from "./zernio.js";
@@ -68,6 +68,8 @@ export interface PublishProvider {
   retry?(ctx: ProviderContext, ref: string, account: string, key: string): Promise<ProviderResult>;
   /** how those posts are doing, at most `METRICS_LOT` at a time; a post it does not know is left out. Read only, optional */
   metrics?(ctx: ProviderContext, refs: string[]): Promise<PostMetrics>;
+  /** the numbers the provider kept of one post between two dates, of every time it read them; read only, optional */
+  samples?(ctx: ProviderContext, ref: string, between: { from: Date; to: Date }): Promise<PostSamples>;
   /** the latest posts of a profile, whoever made them; read only, optional */
   recentPosts?(ctx: ProviderContext, profile: string | null): Promise<RecentPosts>;
   /** the video of one of those posts; null = it is not told, or there is more than one. Read only, optional */

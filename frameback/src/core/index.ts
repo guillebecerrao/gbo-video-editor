@@ -25,6 +25,7 @@ export * from "./review-tally.js";
 export * from "./reel-usage.js";
 export * from "./asset-status.js";
 export * from "./publish.js";
+export * from "./history.js";
 export * from "./child-env.js";
 export * from "./space.js";
 export * from "./board.js";

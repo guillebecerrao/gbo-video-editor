@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { PassThrough, Readable } from "node:stream";
 import { connectCommand } from "../../cli/publish.js";
-import { PostFile, PostMetrics, ProviderAccounts, ProviderResult, RecentPosts, type PublicationView } from "../../core/index.js";
+import { PostFile, PostMetrics, PostSamples, ProviderAccounts, ProviderResult, RecentPosts, type PublicationView } from "../../core/index.js";
 import * as S from "../../core/store.js";
 import { startServer } from "../index.js";
 import { ConnectionStore } from "./connections.js";
@@ -644,6 +644,39 @@ describe("how the posts do (BL-145)", () => {
     await certain(read(), /slow down Try again in 30 s/);
     z.on["GET /metrics/posts"] = (_h, res) => res.socket!.destroy();
     await doubtful(read());
+  });
+
+  describe("its past readings (BL-152; shape of the public specification, invented ids)", () => {
+    const sample = (syncedAt: string, o: object = {}) => ({ syncedAt, views: 100, likes: 0, comments: 2, shares: null, saves: 1, watchSeconds: 10, completionRate: 0.5, ...o });
+    const past = () => askProvider(KEY, PostSamples, 5000, (ctx) => provider.samples(ctx, "post-1", { from: new Date("2026-11-30T10:00:00Z"), to: new Date("2026-12-05T10:00:00Z") }));
+
+    it("one post per question, with its dates; a figure the network does not give is null and not the 0 of the sample", async () => {
+      reply([row({ samples: [sample("2026-12-01T08:30:00Z"), sample(AT, { views: 1200 }), "x", null] }), row({ accountId: "acc-yt", platform: "youtube", metrics: { views: 5, likes: 1, comments: null, averageWatchTime: null }, samples: [sample(AT, { comments: 0 })] }), row({ postId: "other", externalPostId: "x", samples: [sample(AT)] })]);
+      expect((await past()).networks).toEqual([
+        { account: "acc-ig", network: "instagram", samples: [
+          { at: "2026-12-01T08:30:00.000Z", numbers: { views: 100, likes: 0, comments: 2, shares: null, saves: null, averageWatch: 10 } },
+          { at: AT, numbers: { views: 1200, likes: 0, comments: 2, shares: null, saves: null, averageWatch: 10 } },
+        ] },
+        { account: "acc-yt", network: "youtube", samples: [{ at: AT, numbers: { views: 100, likes: 0, comments: null, shares: null, saves: null, averageWatch: null } }] },
+      ]);
+      expect(z.hits).toHaveLength(1);
+      expect([z.hits[0].method, Object.fromEntries(z.hits[0].url.searchParams)]).toEqual(["GET", { postId: "post-1", include: "samples", samplesLimit: "2000", fromDate: "2026-11-30", toDate: "2026-12-05" }]);
+    });
+
+    it("the watch time is not guessed: without a sample of the same moment, or if they disagree, it is not available", async () => {
+      for (const samples of [[sample("2026-12-01T08:30:00Z")], [sample(AT, { watchSeconds: 10023 })], [sample(AT, { watchSeconds: null })]]) {
+        reply([row({ samples })]);
+        expect((await past()).networks[0].samples.map((s) => s.numbers.averageWatch)).toEqual([null]);
+      }
+    });
+
+    it("a provider that answers no samples, or refuses", async () => {
+      reply([row()]);
+      expect((await past()).networks[0].samples).toEqual([]);
+      z.on["GET /metrics/posts"] = (_h, res) => refuse(res, 429, "rate_limited", "slow down", { scope: "team_budget" });
+      await certain(past(), /slow down/);
+      expect(z.hits).toHaveLength(2);
+    });
   });
 
   it("the recent posts of one profile, grouped by post, with the start of their text and links only of their network", async () => {

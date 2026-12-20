@@ -22,7 +22,7 @@
  *   its piece. It is another kind of record, kept apart: nothing here can retry, cancel or close it.
  *
  * Nothing here runs on a timer: the provider is asked only while somebody looks at the page (`refresh`),
- * or at a list that has something past its date (`confirmDue`).
+ * or at a list that has something past its date (`confirmDue`). The history of results (`history.ts`) has one, and only reads.
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { promises as fsp } from "node:fs";
@@ -38,7 +38,11 @@ import {
   withLock,
   PostFile,
   PostMetrics,
+  PostSamples,
   RecentPosts,
+  historyCsv,
+  historyView,
+  type PieceHistory,
   type CachedMetrics,
   type DiscoveredProject,
   type LinkablePosts,
@@ -62,6 +66,8 @@ import { plainDir } from "../finals.js";
 import { limiter } from "../multicam.js";
 import { HashCache, PublishError, approvedVideos, openApproved, type ApprovedFile } from "./approved.js";
 import type { Connection, ConnectionStore } from "./connections.js";
+import { HistoryStore } from "./history-store.js";
+import { featuresOf, historyOf } from "./history.js";
 import { METRICS_FILE, MetricsCache } from "./metrics.js";
 import { ProviderError, askProvider, providerView, type OutgoingPublication, type ProviderContext, type Providers, type PublishProvider } from "./provider.js";
 import { readLinks, readRecord, readRecords, readSettings, removeLink, writeLink, writeRecord, writeSettings } from "./records.js";
@@ -239,6 +245,7 @@ export class Publisher {
   private readonly inTurn = limiter(4);
   private readonly signer: RecordSigner;
   private readonly numbers: MetricsCache;
+  readonly history: HistoryStore;
   gathering: { asking: boolean; error: string | null } = { asking: false, error: null };
 
   constructor(private readonly opts: PublisherOptions) {
@@ -246,6 +253,7 @@ export class Publisher {
     this.now = opts.now ?? Date.now;
     this.signer = new RecordSigner(opts.connections.home, opts.connections.root);
     this.numbers = new MetricsCache(this.now, path.join(opts.connections.home, METRICS_FILE), opts.connections.root);
+    this.history = new HistoryStore(opts.connections.home, opts.connections.root);
   }
 
   // ------------------------------------------------------------ connections ----
@@ -601,10 +609,20 @@ export class Publisher {
       if (result.created) {
         handedOver = true;
         void this.send(projectReal, result.rec, plan);
+        void this.noteFeatures(project, result.rec, plan.outgoing.duration);
       }
       return { publication: this.view(result.rec), created: result.created };
     } finally {
       if (!handedOver) await plan.close();
+    }
+  }
+
+  /** For the history of results (BL-152): what it is like as it goes out. Apart from the sending, which is already on its way. Never throws. */
+  private async noteFeatures(project: ProjectRef, rec: Publication, duration: number | null): Promise<void> {
+    try {
+      await this.history.note(historyOf(project.dp.path, rec, await featuresOf(project, rec, this.now(), "publishing", duration)));
+    } catch (e) {
+      this.history.warn(`note ${rec.id}`, `what publication ${rec.id} is like could not be noted in the history of results (${(e as NodeJS.ErrnoException).code ?? "refused"}); publishing goes on`);
     }
   }
 
@@ -797,7 +815,56 @@ export class Publisher {
 
   /** Is there a connection whose provider tells how a post is doing? */
   async tellsMetrics(): Promise<boolean> {
-    return (await this.connections().catch(() => [])).some((c) => !!this.opts.providers.get(c.provider)?.metrics);
+    return (await this.tellers()).size > 0;
+  }
+
+  // ------------------------------------------------- the history of results (BL-152) ----
+
+  /** The connections that tell how a post is doing, by id. `samples`: also how it was doing. */
+  async tellers(): Promise<Map<string, { samples: boolean }>> {
+    return new Map((await this.connections().catch(() => [])).flatMap((c) => {
+      const provider = this.opts.providers.get(c.provider);
+      return provider?.metrics ? [[c.id, { samples: !!provider.samples }] as const] : [];
+    }));
+  }
+
+  /** What this Frameback published and linked in a project, as its records say. */
+  async signed(project: ProjectRef): Promise<{ records: Publication[]; links: LinkedPost[] }> {
+    const { records, links } = await this.readAll(await fsp.realpath(project.abs));
+    return { records, links: links.filter((l) => !l.foreign) };
+  }
+
+  /** The last answer about these posts, asking first about what is due (`MetricsCache`). */
+  async latest(posts: { connectionId: string; ref: string }[]): Promise<MetricsCache["entry"]> {
+    await this.askNumbers(posts, false);
+    return (connectionId, ref) => this.numbers.entry(connectionId, ref);
+  }
+
+  async samples(connectionId: string, ref: string, between: { from: Date; to: Date }): Promise<PostSamples> {
+    const connection = (await this.connections()).find((c) => c.id === connectionId);
+    const provider = connection && this.opts.providers.get(connection.provider);
+    if (!connection || !provider?.samples) throw new PublishError(409, "not_supported", "this provider does not tell past numbers");
+    return this.numbers.inTurn(connectionId, () => this.ask(connection, PostSamples, (ctx) => provider.samples!(ctx, ref, between)));
+  }
+
+  /** What is kept of the posts of a piece. It asks nothing, so it is there also when the connection is not. */
+  async pieceHistory(project: ProjectRef, piece: string): Promise<PieceHistory> {
+    const [{ records, links }, stopped] = await Promise.all([this.signed(project), this.history.stopped()]);
+    const out: PieceHistory = { path: project.dp.path, piece, posts: [], unreadable: [] };
+    for (const { id } of [...records, ...links].filter((r) => r.piece === piece)) {
+      const rec = await this.history.read(id).catch(() => undefined);
+      if (rec) out.posts.push({ publication: id, targets: rec.targets.map((t) => historyView(t, this.now(), stopped(id, t, this.now()))) });
+      else if (rec === undefined) out.unreadable.push(id);
+    }
+    return out;
+  }
+
+  /** Everything that is kept, of every project. The length of the texts and their hashtags come from the signed records that are still there. */
+  async exportHistory(projects: ProjectRef[]): Promise<string> {
+    const turn = limiter(8);
+    const [all, stopped, signed] = await Promise.all([this.history.all(), this.history.stopped(), Promise.all(projects.map((p) => turn(() => this.signed(p).catch(() => ({ records: [] })))))]);
+    const sent = new Map(signed.flatMap((s) => s.records).map((r) => [r.id, r.targets]));
+    return historyCsv({ ...all, now: this.now(), stopped, sentTo: (id, t) => sent.get(id)?.find((x) => x.account === t.account && x.network === t.network) });
   }
 
   /** The latest posts of the project's profile, as the provider tells them now. */

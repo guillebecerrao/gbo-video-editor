@@ -20,11 +20,13 @@ export function watchText(seconds: number): string {
 
 const LABELS: [keyof PostNumbers, string][] = [["views", "Views"], ["likes", "Likes"], ["comments", "Comments"], ["shares", "Shares"], ["saves", "Saves"], ["averageWatch", "Average watch"]];
 
+export const numberText = (key: keyof PostNumbers, v: number): string => (key === "averageWatch" ? watchText(v) : full.format(v));
+
 /** Only the ones there are. */
 export const numberItems = (n: PostNumbers): [label: string, value: string][] =>
   LABELS.flatMap(([key, label]): [string, string][] => {
     const v = n[key];
-    return v === null ? [] : [[label, key === "averageWatch" ? watchText(v) : full.format(v)]];
+    return v === null ? [] : [[label, numberText(key, v)]];
   });
 
 /** Views of each piece on all its networks; a piece without any figure is not in it. */

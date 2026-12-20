@@ -6,8 +6,10 @@
 import { useState } from "react";
 import { networkLink, type LinkablePosts, type LinkedPostView, type ProjectMetrics, type PublishedMetrics } from "@core/publish";
 import { api, ApiError } from "../api/client";
+import type { PieceHistory } from "@core/history";
 import { publishErrorText } from "../hooks/usePublish";
 import { numberItems } from "../lib/metrics";
+import { PostHistory, historyIn } from "./PostHistory";
 import { inText, listOf, networkName, sentence, shortWhen } from "../lib/publishTo";
 import { formatRoute, onLinkClick } from "../lib/routes";
 import { useFrame } from "./AppShell";
@@ -41,7 +43,7 @@ export function NumbersFoot({ data, busy, now, onUpdate }: { data: ProjectMetric
 }
 
 /** A post of this piece that was not made by Frameback. */
-export function LinkedCard({ projectPath, l, metrics, now, onChanged }: { projectPath: string; l: LinkedPostView; metrics: ProjectMetrics | null; now: number; onChanged: () => Promise<void> }) {
+export function LinkedCard({ projectPath, l, metrics, history = null, now, onChanged }: { projectPath: string; l: LinkedPostView; metrics: ProjectMetrics | null; history?: PieceHistory | null; now: number; onChanged: () => Promise<void> }) {
   const [sure, setSure] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,6 +66,7 @@ export function LinkedCard({ projectPath, l, metrics, now, onChanged }: { projec
         {l.targets.map((t) => {
           const url = l.foreign ? null : networkLink(t.network, t.url);
           const m = l.foreign ? undefined : metricsOf(metrics, l.id, t);
+          const h = l.foreign ? undefined : historyIn(history, l.id, t);
           return (
             <li key={`${t.network}:${t.account}`} className="ps-target" data-network={t.network}>
               <div className="ps-line">
@@ -71,6 +74,7 @@ export function LinkedCard({ projectPath, l, metrics, now, onChanged }: { projec
                 <span className={`ps-state ps-state--${l.foreign ? "off" : "ok"}`}>{l.foreign ? "Not verified" : "Published"}</span>
               </div>
               {m && <PostNumbers m={m} now={now} />}
+              {h && <PostHistory h={h} now={now} />}
               {url && <div className="ps-buttons"><a className="btn" href={url} target="_blank" rel="noopener noreferrer">Open on {networkName(t.network)}</a></div>}
             </li>
           );

@@ -231,6 +231,16 @@ export const PostMetrics = z.object({
 });
 export type PostMetrics = z.infer<typeof PostMetrics>;
 
+/** Answer of `samples`: what the provider kept of one post, one entry per network, each time it read its numbers. */
+export const PostSamples = z.object({
+  networks: z.array(z.object({
+    account: Ref,
+    network: z.enum(PUBLISH_NETWORKS),
+    samples: z.array(z.object({ at: AnyDate, numbers: PostNumbers })).max(5000),
+  })).max(50),
+});
+export type PostSamples = z.infer<typeof PostSamples>;
+
 /** Answer of `recentPosts`, newest first; past a hundred the rest is left out. `text`: how it starts, to recognise it. */
 export const RecentPosts = z.object({
   posts: z.array(z.unknown()).transform((list) => list.slice(0, 100)).pipe(z.array(z.object({
@@ -323,7 +333,7 @@ export type PublishSettings = z.infer<typeof PublishSettings>;
 export const PublishSettingsRequest = PublishSettings.omit({ connectionId: true }).extend({ path: PATH, confirmChange: z.boolean().optional() }).strict();
 
 /** As `toISOString` writes it, which is how every date of a record is written; anything else would not be read the same everywhere. */
-const SavedDate = z.string().refine((v) => {
+export const SavedDate = z.string().refine((v) => {
   const at = new Date(v);
   return Number.isFinite(at.getTime()) && at.toISOString() === v;
 }, "must be a date");

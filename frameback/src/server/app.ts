@@ -108,9 +108,10 @@ import { mountTagsRoute } from "./tags.js";
 import { mountPublishRoutes } from "./publish/routes.js";
 import { ConnectionStore } from "./publish/connections.js";
 import { builtinProviders } from "./publish/provider.js";
+import { HistoryTask } from "./publish/history.js";
 import { Publisher, type PublisherOptions } from "./publish/publisher.js";
 import { mountFolderRoutes } from "./folders.js";
-import { mountProjectRoutes, type ProjectIndex } from "./projects.js";
+import { mountProjectRoutes, projectRefs, type ProjectIndex } from "./projects.js";
 import { mountRequestRoutes, pieceOfReviewDir, projectOfReview, verifyRequestComment } from "./requests.js";
 import { applyQueuedCover, mountCoverRoutes, recordCoverChange } from "./cover.js";
 import { mountUploadRoutes, type UploadOptions } from "./uploads.js";
@@ -179,6 +180,8 @@ export interface AppOptions {
   finals?: FinalOptions;
   /** publishing to social networks (BL-132): tests inject the providers, the connections and the times */
   publish?: Partial<PublisherOptions>;
+  /** takes the readings of the history of results by itself (BL-152) until it is aborted; without it nothing is asked on its own */
+  history?: AbortSignal;
   /** EP-009: where freed files go (tests put a folder in place of the system's Trash) */
   space?: SpaceOptions;
 }
@@ -767,6 +770,7 @@ export function createApp(opts: AppOptions): express.Express {
   mountPackageRoutes(app, { index, registry });
   mountPackageRoutes(app, { index, registry });
   mountPublishRoutes(app, { publisher, index });
+  if (index && opts.history) new HistoryTask(publisher, () => projectRefs(index), opts.publish?.now).start(opts.history);
   if (index) void putBackAll(index); // EP-009: what a crash left half way, without waiting for someone to open the project
   const space = { index, publisher, uploads, trash: opts.space?.trash ?? systemTrash };
   const { archiving } = mountArchiveRoutes(app, { ...space, disks: opts.space?.disks ?? noDisks, archive: opts.space?.archive });

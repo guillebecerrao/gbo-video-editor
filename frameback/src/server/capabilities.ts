@@ -74,11 +74,11 @@ const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
   [["GET"], /^\/api\/project\/package\/?$/, "publish.package"],
   [["GET"], /^\/media\/project\/package\/?$/, "publish.package"],
   // publish to social networks (EP-008, BL-132): connections, accounts, records and every action; never a reviewer
-  [["GET"], /^\/api\/publish(\/accounts)?\/?$/, "publish.social"],
+  [["GET"], /^\/api\/publish(\/accounts|\/history\.csv)?\/?$/, "publish.social"],
   [["GET", "POST"], /^\/api\/project\/publish\/?$/, "publish.social"],
   [["PUT"], /^\/api\/project\/publish\/settings\/?$/, "publish.social"],
   [["POST"], /^\/api\/project\/publish\/(validate|refresh|cancel|retry|close|metrics|link|unlink)\/?$/, "publish.social"],
-  [["GET"], /^\/api\/project\/publish\/posts\/?$/, "publish.social"],
+  [["GET"], /^\/api\/project\/publish\/(posts|history)\/?$/, "publish.social"],
   // the dashboard (EP-010): every project's videos with what they have published; never a reviewer
   [["GET"], /^\/api\/board\/?$/, "publish.social"],
   [["POST"], /^\/api\/board\/metrics\/?$/, "publish.social"],
