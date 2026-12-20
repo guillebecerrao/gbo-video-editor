@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Cada publicación guarda sus números a edades fijas (por ejemplo 1, 3, 7 y 28 días) y las características que tenía al salir, sin sobrescribir lecturas anteriores"
 padre: EP-011
-estado: en-revision
+estado: en-validacion
 creado: 2026-12-20
 actualizado: 2026-12-20
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -26,6 +26,7 @@ historial:
   - {estado: aprobado, fecha: 2026-12-20T14:22, por: "Guillermo, 2026-12-20"}
   - {estado: en-curso, fecha: 2026-12-20T14:22}
   - {estado: en-revision, fecha: 2026-12-20T14:48, por: "orquestador: 2c1a102, suite 2480 sin fallos; revisión independiente en curso"}
+  - {estado: en-validacion, fecha: 2026-12-20T16:29, por: "orquestador: integrado en d75ce50 (2545 tests; 1 intermitente anterior a la tanda, sin pérdida de datos; aprobado tras ataques)"}
 ---
 
 ## Problema / intención

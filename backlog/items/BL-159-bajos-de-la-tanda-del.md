@@ -49,3 +49,5 @@ historial:
 - En una versión ya final y no reabierta, la página no muestra el botón de aprobar aunque su archivo cambie.
 - En videos de más de 32 MB, un cambio solo de permisos ya se considera un cambio del archivo.
 - Un cover que el navegador no puede mostrar (HEIC en Chrome) no se puede aprobar desde la interfaz.
+- `--seen-revision` acepta un número mayor que la revisión actual y taparía ediciones futuras.
+- Un agente que solo usa `watch`, o `list` sin `--json`, no recibe aviso de una edición del dueño.
