@@ -56,3 +56,10 @@
   - Escanear datos privados al cerrar cada lote, no justo antes del push: había IPs y nombres reales en 113 commits. Quedó como regla en PERFIL.
   - Tras actualizar el servicio, recordar siempre recargar el cliente.
   - Mantener la CLI global en el mismo procedimiento que el servicio.
+
+## 2026-12-20
+
+- **Entró:** arreglos de Review, estado en redes en la lista, colaboradores y etiquetas de Instagram, métricas por pieza, tablero general con etiquetas y Performance, limpieza de versiones y archivado en otro disco (BL-140 a BL-150).
+- **Retrabajos:** la limpieza necesitó 1 vuelta y el archivado 3. Todos los fallos los encontró la revisión con ataques, no los tests del constructor: originales sin copia que salían, comprobación leída de la memoria y no del disco, y notas ilegibles con miles de archivos.
+- **Qué funcionó:** integrar por tandas e instalar lo aprobado sin esperar lo riesgoso; un revisor independiente que repite sus propios pasos tras cada arreglo.
+- **Qué cambiar:** en funciones que mueven o borran archivos, pedir desde el encargo pruebas con la escala real (decenas de miles de archivos) y con cortes en cada paso. En tests, bloquear por defecto el acceso a discos y Papelera reales: una prueba llegó a listar los discos conectados, solo en lectura.
