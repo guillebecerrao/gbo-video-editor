@@ -149,7 +149,8 @@ export function viewsOf(data: BoardResponse, piece: BoardPiece): { total: number
   return mine.length ? { total: sum([...by.values()]), by } : null;
 }
 
-export const performanceFilters = (q: URLSearchParams): { by: Grouping; measure: Measure } => ({
-  by: GROUPINGS.find((g) => g === q.get("by")) ?? TAG_FIELDS[0],
+/** Without a choice it compares by the first kind of tag in use; while nothing has tags, by network. */
+export const performanceFilters = (q: URLSearchParams, results: readonly Result[]): { by: Grouping; measure: Measure } => ({
+  by: GROUPINGS.find((g) => g === q.get("by")) ?? TAG_FIELDS.find((f) => results.some((r) => r.piece.tags[f].values.length)) ?? "network",
   measure: MEASURES.find((m) => m === q.get("measure")) ?? "views",
 });

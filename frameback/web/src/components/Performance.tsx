@@ -12,8 +12,8 @@ import { inText, networkName, sentence, shortWhen } from "../lib/publishTo";
 const TOO_FEW = `fewer than ${ENOUGH}: too few to compare`;
 
 export function Performance({ data, filters, search, now, onChange }: { data: BoardResponse; filters: DashFilters; search: URLSearchParams; now: number; onChange: (change: Record<string, string | null>) => void }) {
-  const { by, measure } = performanceFilters(search);
   const results = useMemo(() => resultsOf(data, filters), [data, filters]);
+  const { by, measure } = performanceFilters(search, results);
   const panels = useMemo(() => compare(results, by, measure, now, data.projects), [results, by, measure, now, data.projects]);
   const total = totalViews(results);
   const read = oldestRead(data);
@@ -23,8 +23,8 @@ export function Performance({ data, filters, search, now, onChange }: { data: Bo
   const { asking, error } = data.gathering;
   return (
     <>
-      {asking ? <p className="perf-how" role="status">Getting the latest numbers…</p>
-        : error && <p className="perf-how" role="status">The provider could not be asked just now: {sentence(error)} These are the last numbers.</p>}
+      {asking ? <p className="perf-now" role="status">Getting the latest numbers…</p>
+        : error && <p className="perf-now" role="status">The provider could not be asked just now: {sentence(error)} These are the last numbers.</p>}
       <div className="perf-tiles">
         <div className="perf-tile"><span className="perf-label">Total views, all networks</span><b>{total.total === null ? "No data" : compact(total.total)}</b><span>{behind(total)}</span></div>
         {PUBLISH_NETWORKS.map((n) => {

@@ -143,6 +143,7 @@ async function flow(browser, { tag, phone, project }) {
 
   // EP-010: a third piece, published and never opened
   await api("POST", "/api/project/final", { path: project, file: videoOf(project, PIECES[2]) });
+  await api("POST", "/api/project/open-review", { path: project, file: videoOf(project, PIECES[2]) });
   // the same file in this test: it counts as a duplicate on each place where it is
   const draft = { path: project, piece: PIECES[2], connection: "demo-brand", targets: [{ account: "a-ig", text: "again" }] };
   const { duplicates } = await api("POST", "/api/project/publish/validate", draft);
@@ -155,6 +156,7 @@ async function flow(browser, { tag, phone, project }) {
   await page.getByRole("button", { name: "Performance" }).click();
   await page.locator(".perf-tile").filter({ hasText: "Instagram" }).getByText("3 videos", { exact: true }).waitFor();
   check("Performance gets the numbers nobody had asked for; each piece is one video", (await page.locator(".perf-tile").first().innerText()).includes("3 videos") && !/with data/.test(await page.locator(".perf-tiles").innerText()), await page.locator(".perf-tiles").innerText());
+  await page.getByText("Getting the latest numbers").waitFor({ state: "detached" });
   await look("07-performance");
 
   await open(PIECES[1]);

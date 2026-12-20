@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { BoardMetric, BoardPiece, BoardResponse } from "@core/board";
 import { mergeTags } from "@core/tags";
 import { readFilters } from "./dashboard";
-import { behind, compare, median, oldestRead, resultsOf, statOf, totalViews, valueText, viewsOf } from "./performance";
+import { behind, compare, median, oldestRead, performanceFilters, resultsOf, statOf, totalViews, valueText, viewsOf } from "./performance";
 
 const NOW = Date.parse("2026-12-20T12:00:00.000Z");
 const ago = (days: number) => new Date(NOW - days * 86_400_000).toISOString();
@@ -32,6 +32,11 @@ it("the same video posted twice on a network is one video", () => {
   const r = resultsOf(d, all);
   expect(r).toHaveLength(1);
   expect(r[0]).toMatchObject({ numbers: { views: 15, averageWatch: null }, publishedAt: ago(10) });
+});
+
+it("compares by the first tag in use; while there are none, by network; a choice wins", () => {
+  const by = (q: string, p: BoardPiece) => performanceFilters(new URLSearchParams(q), resultsOf(data([p], [post("a", 1)]), all)).by;
+  expect([by("", piece("a", ["ai"])), by("", piece("a")), by("by=project", piece("a")), by("by=nonsense", piece("a"))]).toEqual(["topic", "network", "project", "network"]);
 });
 
 describe("compare", () => {
