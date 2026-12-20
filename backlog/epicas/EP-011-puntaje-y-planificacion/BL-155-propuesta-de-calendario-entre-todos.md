@@ -5,7 +5,7 @@ tipo: historia
 via: apuesta
 acepta: "Con los videos listos de todos los proyectos se propone qué publicar, cuándo y en qué red; la persona responsable edita y aprueba, y nada se programa sin su OK"
 padre: EP-011
-estado: propuesto
+estado: aprobado
 creado: 2026-12-20
 actualizado: 2026-12-20
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -23,6 +23,7 @@ release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: propuesto, fecha: 2026-12-20T14:07}
+  - {estado: aprobado, fecha: 2026-12-20T14:22, por: "Guillermo, 2026-12-20; espera sus criterios (BL-153)"}
 ---
 
 ## Problema / intención
