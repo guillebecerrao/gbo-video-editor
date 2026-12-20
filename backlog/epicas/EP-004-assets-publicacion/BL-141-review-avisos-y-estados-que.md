@@ -5,16 +5,16 @@ tipo: fix
 via: evidencia
 acepta: "Un pedido de cover ya cumplido se cierra o se puede cerrar; una final no muestra a la vez terminada y en proceso; «Agent on your change» solo si hay un cambio pendiente"
 padre: EP-004
-estado: propuesto
+estado: en-curso
 creado: 2026-12-19
-actualizado: 2026-12-19
+actualizado: 2026-12-20
 valor: {estrategico: null, urgencia: null, habilita: null}
 tamano: null          # XS | S | M | L
 riesgo: null          # bajo | medio | alto
 puntaje: null
 toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: []
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "general-purpose", worktree: "../frameback-bl141", rama: "bl-141-review-fixes"}
 lote: null
 trazabilidad: {objetivo: null, origen: "uso real, reportado por una sesión de edición, 2026-12-19", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -23,6 +23,8 @@ release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: propuesto, fecha: 2026-12-19T23:54}
+  - {estado: aprobado, fecha: 2026-12-20T00:12, por: "Guillermo, 2026-12-20"}
+  - {estado: en-curso, fecha: 2026-12-20T00:12}
 ---
 
 ## Problema / intención
