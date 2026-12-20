@@ -11,7 +11,7 @@ const st = (o: Partial<AssetStatus> = {}): AssetStatus => ({
   declined: null, answered: null, unreadable: false, toVerify: 0, toAnswer: 0, final: null, since: null, inVideo: null, thumb: null, open: null, needs: 0, ...o,
 });
 const texts = (a: AssetStatus) => workChips(a, NOW).map((c) => c.text);
-const CHOSEN = "Chosen but not approved as final";
+const CHOSEN = "Not approved as final"; // next to "Chosen B v01"
 const chosen = (o: Partial<AssetStatus> = {}) => st({ decision: "chosen", version: 1, variant: "b", options: 3, ...o });
 
 describe("what a row says (BL-136)", () => {
@@ -39,7 +39,7 @@ describe("what a row says (BL-136)", () => {
   });
   it("BL-139: another cover chosen after the final says both, with the words Publish uses", () => {
     const a = chosen({ version: 2, final: { version: 1, variant: "a" } });
-    expect([decisionText(a), ...texts(a)]).toEqual(["Final A v01", "B v02 chosen but not approved as final"]);
+    expect([decisionText(a), ...texts(a)]).toEqual(["Final A v01", "B v02 chosen"]);
     expect(statusText({ status: "final", version: 2, chosenAfter: { variant: "b", version: 2, file: null } })).toBe("final · B v02 chosen");
   });
   it("keeping what there was is offered once the new round was opened", () => {
