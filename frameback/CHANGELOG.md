@@ -16,6 +16,10 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- Dashboard (EP-010, BL-148): the videos of every project in one place, from its own entry in the navigation (desktop and phone; `g` `d`). What needs
+  attention (failed, in doubt, or past its date and not confirmed), what is ready to schedule and what it lacks, what is scheduled and when, and what
+  is published, with its links. Filters by project and network are kept in the address. Published on one network and failed on another: it is in both
+  places. It is read only and asks no provider; only the owner sees it.
 - "Publish to…" (EP-008, BL-134): publish a final to Instagram, TikTok and YouTube, now or on a date, from Publish on the
   desktop and on the phone. It opens with the accounts of last time, the piece's text and its approved cover; a summary checked by the server shows what
   goes out, where and when, and one OK sends it. Choices a network obliges you to make are asked, never filled in;

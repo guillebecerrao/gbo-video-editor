@@ -8,6 +8,7 @@ import type {
   Comment, CommentPatch, CreateCommentRequest, HumanStatus, OpenReviewRequest, OpenReviewResponse, PackageResponse, ProjectDetail, ProjectsResponse, Review, ReviewBundle, ReviewPresence,
   ReviewSeenResponse, ReviewSummary, ReloadSidecarsResult, SidecarsStatus, ScriptVersionDoc, ScriptVersionList, VideoInfo, VideoStatus, Waveform, MulticamView, ReelUsageView,
 } from "@core/api";
+import type { BoardResponse } from "@core/board";
 import type { AllowDuplicates, ProjectPublishResponse, ProviderAccounts, PublicationView, PublishCheck, PublishDraft, PublishOverview, PublishRequest } from "@core/publish";
 
 import { filesListUrl } from "../lib/files";
@@ -84,6 +85,8 @@ export const api = {
     if (opts.cursor) qs.set("cursor", opts.cursor);
     return request<ProjectsResponse>("GET", `/api/projects${qs.size ? `?${qs}` : ""}`);
   },
+  /** EP-010: every project's videos, for the dashboard (owner / local only). Asks no provider. */
+  board: () => request<BoardResponse>("GET", "/api/board"),
   project: (path: string) => request<ProjectDetail>("GET", `/api/project?path=${encodeURIComponent(path)}`),
   openReview: (body: OpenReviewRequest) => request<OpenReviewResponse>("POST", "/api/project/open-review", body),
   /** EP-006 N6: one page of a project directory (owner / local only). */

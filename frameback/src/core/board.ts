@@ -1,0 +1,156 @@
+/**
+ * EP-010 (BL-148): the dashboard, every project's videos by what happens to them outside: ready, scheduled, published, or
+ * asking for a look. The server gathers the facts (`server/board.ts`); this file holds the contract and every rule. Pure.
+ *
+ * A piece may be in several sections at once: published on one network and failed on another, it is in both.
+ */
+import type { AssetDecision } from "./asset-status.js";
+import type { PublicationView, PublishNetwork } from "./publish.js";
+
+export interface BoardTarget {
+  network: PublishNetwork;
+  accountName: string;
+  state: PublicationView["targets"][number]["state"];
+  url: string | null;
+  error: string | null;
+}
+
+export interface BoardPublication {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  /** null = it went out as soon as it was sent */
+  when: string | null;
+  /** version of the video it carries */
+  version: number | null;
+  /** it carries the final the piece has now */
+  current: boolean;
+  /** not made by this Frameback: what it says cannot be checked (PROTOCOL §10.11) */
+  foreign: boolean;
+  targets: BoardTarget[];
+}
+
+export interface BoardPiece {
+  /** path of its project */
+  project: string;
+  id: string;
+  /** networks the manifest declares for it */
+  platforms?: string[];
+  /** its cover, or else its video (a frame of it is shown) */
+  thumb: { file: string; at: number } | null;
+  /** its approved video; null: none, or reopened for changes */
+  final: { version: number | null; at: string } | null;
+  reopened: boolean;
+  /** null: its video takes no cover */
+  cover: AssetDecision | null;
+  text: AssetDecision;
+  /** newest first */
+  publications: BoardPublication[];
+}
+
+export interface BoardProject {
+  path: string;
+  name: string;
+  /** every piece, to name them as the Review list does */
+  pieces: { id: string; label?: string }[];
+  /** pieces with a video and no final, or with their final reopened */
+  inReview: number;
+  /** something of the project could not be read, so a piece may be missing or may be out already */
+  problem: "project" | "publications" | null;
+}
+
+/** GET /api/board: from the disk only. `pieces`: those with a final or a publication. */
+export interface BoardResponse {
+  root: { configured: boolean; error?: string | null };
+  truncated: boolean;
+  projects: BoardProject[];
+  pieces: BoardPiece[];
+}
+
+// --------------------------------------------------------------- the rules ----
+
+export const BOARD_SECTIONS = ["attention", "ready", "scheduled", "published"] as const;
+export type BoardSection = (typeof BOARD_SECTIONS)[number];
+
+/** Opening the dashboard asks no provider: past its date by this much, "scheduled" is no longer known to be true. */
+export const UNCONFIRMED_AFTER_MS = 15 * 60_000;
+
+/**
+ * - `going` being sent or processed now · `scheduled` · `published`
+ * - `failed` certain, and nobody sent it again · `doubt` it may be out or not
+ * - `due` its date passed and nobody asked yet whether it went out: opening the piece does
+ */
+export type SendKind = "going" | "scheduled" | "published" | "failed" | "doubt" | "due";
+export interface Send extends BoardTarget {
+  kind: SendKind;
+  /** its date; when it was sent at once, when it was sent */
+  at: string;
+  publication: BoardPublication;
+}
+
+const account = (t: BoardTarget) => `${t.network} ${t.accountName}`;
+
+function kindOf(p: BoardPublication, t: BoardTarget, now: number): SendKind | null {
+  switch (t.state) {
+    case "published": return "published";
+    case "cancelled": return null;
+    case "failed": return p.foreign ? null : "failed";
+    case "sending": return "going";
+    case "scheduled": return now - Date.parse(p.when ?? p.createdAt) > UNCONFIRMED_AFTER_MS ? "due" : "scheduled";
+    case "publishing": return now - Math.max(Date.parse(p.updatedAt), Date.parse(p.when ?? p.createdAt)) > UNCONFIRMED_AFTER_MS ? "due" : "going";
+    default: return "doubt"; // also a state this version does not know
+  }
+}
+
+/** What is, was or may be out there, one per account of each publication. Cancelled ones and failures sent again are left out. */
+export function sendsOf(piece: Pick<BoardPiece, "publications">, now: number): Send[] {
+  const all = piece.publications.flatMap((p) => p.targets.flatMap((t): Send[] => {
+    const kind = kindOf(p, t, now);
+    return kind ? [{ ...t, kind, at: p.when ?? p.createdAt, publication: p }] : [];
+  }));
+  const again = (s: Send) => all.some((x) => x.kind !== "failed" && account(x) === account(s) && x.publication.createdAt > s.publication.createdAt);
+  return all.filter((s) => s.kind !== "failed" || !again(s));
+}
+
+export interface Placed {
+  piece: BoardPiece;
+  /** every send of the piece, whatever the filter: no card hides a part of what happened */
+  sends: Send[];
+  sections: BoardSection[];
+}
+
+const SECTION_OF: Record<SendKind, BoardSection> = { going: "scheduled", scheduled: "scheduled", published: "published", failed: "attention", doubt: "attention", due: "attention" };
+
+/** The sections a piece belongs to; with a network, only by what happens there. A ready piece has no network yet: its declared ones count. */
+export function place(piece: BoardPiece, now: number, network: PublishNetwork | null = null): Placed {
+  const sends = sendsOf(piece, now);
+  const found = new Set(sends.filter((s) => !network || s.network === network).map((s) => SECTION_OF[s.kind]));
+  const ready = piece.final && !sends.some((s) => s.publication.current);
+  if (ready && (!network || !piece.platforms?.length || piece.platforms.includes(network))) found.add("ready");
+  return { piece, sends, sections: BOARD_SECTIONS.filter((s) => found.has(s)) };
+}
+
+/** The date a section is ordered by: the next to go out first, the last published first. */
+export function dateIn(x: Placed, section: BoardSection): string {
+  if (section === "ready") return x.piece.final?.at ?? "";
+  const dates = x.sends.filter((s) => SECTION_OF[s.kind] === section).map((s) => s.at).sort();
+  return (section === "scheduled" ? dates[0] : dates[dates.length - 1]) ?? "";
+}
+
+export function inSection(placed: readonly Placed[], section: BoardSection): Placed[] {
+  const up = section === "scheduled" ? 1 : -1;
+  return placed.filter((x) => x.sections.includes(section)).sort((a, b) => up * dateIn(a, section).localeCompare(dateIn(b, section)) || `${a.piece.project}/${a.piece.id}`.localeCompare(`${b.piece.project}/${b.piece.id}`));
+}
+
+/** What a ready piece still lacks to go out with its own cover and text. Publishing without them is possible. */
+export function missingOf(p: Pick<BoardPiece, "cover" | "text">): string[] {
+  const out: string[] = [];
+  if (p.cover === "none") out.push("no cover");
+  else if (p.cover === "options") out.push("cover to choose");
+  else if (p.cover === "chosen") out.push("cover not approved as final");
+  else if (p.cover === "unknown") out.push("cover could not be read");
+  if (p.text === "none") out.push("no text");
+  else if (p.text === "unknown") out.push("text could not be read");
+  else if (p.text !== "final") out.push("text not approved as final");
+  return out;
+}

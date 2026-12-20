@@ -1830,6 +1830,18 @@ receive the idempotency key of the publication: the adapter must check that the 
 - If the date passes during the upload, the post is not created (Zernio would publish it at once): `failed` / `choose_date`.
 - A frame as cover: Instagram and TikTok. An image: the three. YouTube takes videos of up to 3 minutes here (Shorts).
 
+#### 10.11.1 Dashboard — `GET /api/board` (EP-010, BL-148)
+
+`{root, truncated, projects: [{path, name, pieces: [{id, label?}], inReview, problem}], pieces}` (`src/core/board.ts`): every piece of every project that
+has an approved video or a publication, with its cover and text decisions (§10.2) and, per publication, date, version and network states. Capability
+`publish.social`. Read from the disk: it asks no provider, writes nothing, and leaves out keys, account ids and post texts.
+
+- Sections, worked out by the client with `place()`; a piece may be in several: `attention` (a network failed and nobody sent it again; in doubt; or 15
+  minutes past its date and still `scheduled` on disk, because nobody asked the provider since), `ready` (a final not reopened, of which nothing was sent),
+  `scheduled`, `published`.
+- `problem`: `publications` = some record cannot be read, so a piece may be out already; `project` = its files cannot be read.
+- `foreign` records (made elsewhere) tell their history and are marked as not verified; a failure they tell is not believed.
+
 ### 10.12 The owner edits the post text (BL-137)
 
 The owner can correct the text of each platform by hand and save it. **Saving creates the next version**,

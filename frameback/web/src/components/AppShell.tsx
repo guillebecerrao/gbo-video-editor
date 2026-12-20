@@ -8,13 +8,14 @@ import { FINAL_CHANGED, REOPENED, finalSourceOf, stillFinal } from "../lib/final
 import { api } from "../api/client";
 import { usePhoneLayout } from "../hooks/usePhoneLayout";
 import { navMode, type NavMode } from "../lib/layout";
-import { HOME, formatRoute, navigate, onLinkClick, parseRoute, projectCandidates, useLocation, type Route, type Section } from "../lib/routes";
-import { FolderIcon, HomeIcon, PublishNavIcon, RequestsNavIcon, ReviewNavIcon } from "./icons";
+import { DASHBOARD, HOME, formatRoute, navigate, onLinkClick, parseRoute, projectCandidates, useLocation, type Route, type Section } from "../lib/routes";
+import { DashboardIcon, FolderIcon, HomeIcon, PublishNavIcon, RequestsNavIcon, ReviewNavIcon } from "./icons";
 import { NavRail } from "./NavRail";
 import { SectionBar } from "./SectionBar";
 import { FilesView } from "./FilesView";
 import { PublishSection } from "./PublishPackage";
 import { AdoptDialog } from "./AdoptDialog";
+import { Dashboard } from "./Dashboard";
 import { HomeView } from "./HomeView";
 import { useRequests } from "./RequestSheet";
 import { finishedSince } from "../lib/requestLive";
@@ -24,7 +25,7 @@ import { PieceBar, ReviewQueue } from "./ReviewQueue";
 import { CoverList } from "./CoverReviewList";
 
 export interface NavItem {
-  id: "home" | Section;
+  id: "home" | "dashboard" | Section;
   label: string;
   href: string;
   icon: ComponentType;
@@ -204,7 +205,7 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
   }, [projectPath, answersOf, lastAnswer]);
 
   const items: NavItem[] = useMemo(() => {
-    const out: NavItem[] = [{ id: "home", label: "Projects", href: HOME, icon: HomeIcon, current: route.kind === "home" }];
+    const out: NavItem[] = [{ id: "home", label: "Projects", href: HOME, icon: HomeIcon, current: route.kind === "home" }, { id: "dashboard", label: "Dashboard", href: DASHBOARD, icon: DashboardIcon, current: route.kind === "dashboard" }];
     if (projectPath) {
       const secs: [Section, string, ComponentType][] = [["review", "Review", ReviewNavIcon], ["publish", "Publish", PublishNavIcon], ["files", "Files", FolderIcon]];
       if (mayAsk) secs.push(["requests", "Requests", RequestsNavIcon]);
@@ -257,7 +258,7 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
   }, [polled.data]);
   const ctx: FrameContext = { mode, homeHref: HOME, project: summary, piece, pieces, items, reviewFile, approvedFiles, finalState, refresh, requests: projectPath ? { ...reqs, pieces: detail?.pieces } : null };
 
-  // g p → Projects, g 1/2/3/4 → Review / Publish / Files / Requests. Capture phase so the `1/2/3` of the layout never also fires.
+  // g p → Projects, g d → Dashboard, g 1/2/3/4 → Review / Publish / Files / Requests. Capture phase so the `1/2/3` of the layout never also fires.
   const itemsRef = useRef(items);
   itemsRef.current = items;
   useEffect(() => {
@@ -270,8 +271,8 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       if (armed && Date.now() - armed < 1500) {
         armed = 0;
-        const to = key === "p" ? HOME : (["1", "2", "3", "4"].indexOf(key) >= 0 ? itemsRef.current.find((i) => i.id === (["review", "publish", "files", "requests"] as const)[Number(key) - 1])?.href : undefined);
-        if (key === "p" || "1234".includes(key)) {
+        const to = key === "p" ? HOME : key === "d" ? DASHBOARD : (["1", "2", "3", "4"].indexOf(key) >= 0 ? itemsRef.current.find((i) => i.id === (["review", "publish", "files", "requests"] as const)[Number(key) - 1])?.href : undefined);
+        if (key === "p" || key === "d" || "1234".includes(key)) {
           e.preventDefault();
           e.stopPropagation();
           if (to) navigate(to);
@@ -295,11 +296,13 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
 
   const title =
     route.kind === "home" ? "Projects"
+    : route.kind === "dashboard" ? "Dashboard"
     : route.kind === "error" ? "Not found"
     : `${summary?.name ?? route.project} · ${route.section === "review" ? "Review" : route.section === "publish" ? "Publish" : route.section === "requests" ? "Requests" : "Files"}`;
 
   let body: ReactNode;
   if (route.kind === "home") body = <HomeView initial={data} />;
+  else if (route.kind === "dashboard") body = <Dashboard search={search} />;
   else if (route.kind === "error") {
     body = (
       <NotFound
@@ -344,7 +347,9 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
     : piece ?? detail?.reviewables?.find((r) => r.rid === rid)?.file ?? null;
   const openPart = !inPublish ? "video" : route.rest[1] === "covers" ? "cover" : rid ? "text" : null;
 
-  const showBar = mode === "bottom" && route.kind === "project";
+  // EP-010: the bar has the sections of the project, or, out of one, the general views
+  const showBar = mode === "bottom" && route.kind !== "error";
+  const general = (i: NavItem) => i.id === "home" || i.id === "dashboard";
   const showRail = mode === "rail-wide" || mode === "rail-narrow";
   return (
     <Ctx.Provider value={ctx}>
@@ -358,7 +363,7 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
           {openPiece && projectPath && detail && <PieceBar key={projectPath} project={projectPath} rows={detail.reviewables ?? []} pieces={detail.pieces} current={openPiece} part={openPart} backHref={inPublish ? reviewListHref(projectPath) : null} />}
           {body}
         </div>
-        {showBar && <SectionBar items={items.filter((i) => i.id !== "home")} />}
+        {showBar && <SectionBar items={items.filter((i) => general(i) !== (route.kind === "project"))} />}
       </div>
     </Ctx.Provider>
   );
