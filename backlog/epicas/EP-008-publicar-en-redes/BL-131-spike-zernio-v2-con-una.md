@@ -55,3 +55,7 @@ Publicar en Instagram (no tiene modo privado). Necesita que Guillermo guarde la 
 - 2026-12-19 — conexión real guardada por Guillermo (archivo 0600, carpeta 0700). Leer perfiles y cuentas funciona: Instagram, TikTok y YouTube conectados. No se ha enviado nada. Sigue: programar un YouTube privado y cancelarlo; luego publicar uno privado.
 - 2026-12-20 — Guillermo decidió probar directo con una pieza real programada en las tres redes, sin cancelarla (reemplaza la prueba con un YouTube privado). Comprobado en el proveedor, solo lectura: un solo post, `scheduled`, hora, cuentas y textos iguales a los confirmados, y **sí devuelve `externalId`** (Cancel y Retry deberían funcionar; sin probar). La respuesta no muestra el cover ni la visibilidad por red: mirarlos en cada red cuando salga.
 - 2026-12-20 — hallazgo: lo publicado directo desde el panel del proveedor no aparece en Frameback, así que no avisa del duplicado al publicar esa misma pieza.
+
+## Primera publicación real (2026-12-20)
+
+La persona responsable programó una pieza real desde Frameback para las 9:00 (Santiago). Salió en las tres redes: YouTube a las 9:00, TikTok a las 9:03 e Instagram a las 9:05. Comprobado a las 9:12, solo en lectura: el proveedor y Frameback dicen lo mismo, con enlace en las tres y sin errores. Frameback lo confirmó al abrir el tablero, sin pedirlo a mano. Falta que la persona responsable mire el cover en cada red.
