@@ -29,6 +29,7 @@ import {
 } from "./project.js";
 import { fromReview, readReview, repairNextVideo, reviewDirForVideo, reviewExists, REVIEW_DIR_NAME } from "./store.js";
 import { artifactBaseOf, reviewableAssetName } from "./assets.js";
+import { readFreed } from "./space.js";
 
 export type ChainDirection = "next" | "previous";
 
@@ -289,8 +290,22 @@ export async function resolveChainVideo(reviewDir: string, direction: ChainDirec
   if (hits.length === 0) return null;
   if (hits.length > 1) throw new ChainAmbiguousError(direction, hits.map((h) => h.rel).sort());
   const hit = hits[0];
-  if (direction === "next") await repairNextVideo(reviewDir, stored, hit.abs);
-  return { abs: hit.abs, rel: hit.rel, repaired: direction === "next" };
+  if (direction !== "next" || (await skipsFreed(ctx, cur.asset, hit.asset))) return { abs: hit.abs, rel: hit.rel, repaired: false };
+  await repairNextVideo(reviewDir, stored, hit.abs);
+  return { abs: hit.abs, rel: hit.rel, repaired: true };
+}
+
+/**
+ * EP-009: is a version between the two missing because the owner freed its space? Then the link is not broken: the next
+ * one is shown, and nothing is written (a `review.link_repaired` would tell the agent of a repair nobody made).
+ */
+async function skipsFreed(ctx: ChainContext, cur: AssetName, hit: AssetName): Promise<boolean> {
+  const series = (a: AssetName) => (a.artifact === "video" ? a.base : artifactBaseOf(a));
+  for (const name of (await readFreed(ctx.root)).keys()) {
+    const p = parseAssetName(name);
+    if (p.ok && series(p.asset) === series(cur) && p.asset.version !== null && p.asset.version > (cur.version ?? 0) && p.asset.version < (hit.version ?? 0)) return true;
+  }
+  return false;
 }
 
 /**

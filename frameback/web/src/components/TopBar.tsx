@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { FREED_LOCKED } from "../lib/space";
 import type { ReviewBundle, ReviewPresence } from "@core/api";
 import type { Comment, Review } from "@core/schema";
 import { filterCounts } from "../lib/comments";
@@ -41,7 +42,8 @@ export const APPROVED_AS_FINAL = "Approved as final";
 export const NOTHING_TO_PROCESS = "Nothing to send yet: no open comments";
 
 /** BL-100: Process review is only for a review still being worked on; an approved final has nothing left to send. */
-export function processState(state: Review["state"], approvedAsFinal: boolean, coverPending = false, somethingToProcess = true): { enabled: boolean; title: string } {
+export function processState(state: Review["state"], approvedAsFinal: boolean, coverPending = false, somethingToProcess = true, freed = false): { enabled: boolean; title: string } {
+  if (freed) return { enabled: false, title: FREED_LOCKED }; // EP-009
   // BL-105: a cover change is a pending change like a comment: it re-enables the send even when the version is an approved final
   if (approvedAsFinal && coverPending && state === "reviewing") return { enabled: true, title: "Send the cover change to the agent" };
   if (approvedAsFinal) return { enabled: false, title: APPROVED_AS_FINAL };
@@ -128,7 +130,7 @@ export function UnsentOnFinal({ bundle, review, comments }: { bundle: ReviewBund
 export function TopBar({ bundle, review, comments, live, onProcess, onHelp, compact, presence = null }: TopBarProps) {
   const counts = filterCounts(comments);
   const approvedAsFinal = useApprovedAsFinal(bundle);
-  const proc = processState(review.state, approvedAsFinal, !!pendingCover(comments, carriesOf(bundle)), hasSomethingToProcess(openWork(comments, carriesOf(bundle))));
+  const proc = processState(review.state, approvedAsFinal, !!pendingCover(comments, carriesOf(bundle)), hasSomethingToProcess(openWork(comments, carriesOf(bundle))), !!bundle.freed);
   const inFrame = !!useFrame()?.project;
   const reopen = useReopenFinal(bundle, comments);
   const unsent = useUnsentOnFinal(bundle, review, comments);

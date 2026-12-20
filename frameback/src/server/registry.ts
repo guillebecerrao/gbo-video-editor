@@ -76,6 +76,22 @@ export class Registry {
     });
   }
 
+  /** EP-009: the review of a file that was moved to the Trash to free space. Nothing is created or read from the file. */
+  registerFreed(videoPath: string, reviewDir: string): Promise<RegistryEntry> {
+    const run = this.queue.then(() => {
+      const known = this.list().find((e) => e.reviewDir === reviewDir);
+      if (known) return known;
+      const stem = path.basename(reviewDir);
+      let rid = stem;
+      for (let n = 2; this.entries.has(rid); n++) rid = `${stem}-${n}`;
+      const entry: RegistryEntry = { rid, videoPath, reviewDir };
+      this.entries.set(rid, entry);
+      return entry;
+    });
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
   /** BL-105: called after every `register` (set by the app: posts a queued cover change on the piece's video review). */
   afterRegister?: (entry: RegistryEntry) => Promise<void>;
 

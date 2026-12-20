@@ -71,7 +71,7 @@ export function videoCell(v: PieceView, now: number): QueueCell {
   const status = versionStatus(r);
   const add = (key: string, tone: ChipTone, text: string, title?: string) => cell.chips.push({ key, tone, text, ...(title ? { title } : {}) });
   cell.main = status === "final" ? "Final" : STATUS_TEXT[status];
-  cell.mainTone = status === "final" ? "ok" : status === "missing" ? "none" : "idle";
+  cell.mainTone = status === "final" ? "ok" : status === "missing" || status === "freed" ? "none" : "idle";
   if (isUnseen(r) && !isDoneRow(r) && !isSuperseded(r)) {
     cell.main = "Not opened";
     cell.mainTone = cell.who = "you";

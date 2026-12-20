@@ -1292,6 +1292,43 @@ client. The answer names other pieces, so **a reviewer link gets 403** (the rout
 In the UI, `?t=<seconds>` on a review URL opens the video at that moment; `from`, `fp` and `ft` on a reel's URL carry the
 long video's rid, piece and moment for "Back to …".
 
+### 9.15 Free up the space of a finished piece (BL-146)
+
+`GET /api/project/cleanup?path=&piece=` → `CleanupPlan`; `POST` the same route `{path, piece, planHash, confirm: true}` →
+`CleanupResult`. Capability `space.manage`: the owner and the local client, from the page (a POST without `Origin` → 403).
+**There is no CLI command and no MCP tool: an agent must never call it.** Types in `src/core/space.ts`.
+
+- **The rule.** What cannot be determined with certainty stays, and `keep[].why` says it.
+- **What goes.** Per artifact (video, each cover or thumbnail, the text) with an approved final: the versioned files of the
+  piece **before** the version the final came from. Nothing else is ever a candidate. The manifest alone decides nothing:
+  `finals.<piece>.<artifact>.file` must be a `_final` file of that piece and artifact in `final/`, `from` an existing version of
+  them, and both must be equal (size in the plan, SHA-256 before moving: 409 `final_differs`); if not, every version stays.
+- **What stays.** Every final and its `.previous/`; the version each final came from and any newer one; a version that was
+  ever approved (`review.approvedFinal`, or a `final*` line of `.frameback/project.log.ndjson` that names it); an image round with a
+  `choice` made after the approval; a file a symlink of the project leads to, directly or through a folder above it, even above the project (compared by
+  device and inode), or that has another hard link; one whose review cannot be read; every sidecar, subtitle, review,
+  comment, event, publishing record and file outside the naming convention; every version of an artifact without a final.
+  Links from **other** projects, or a folder outside that leads back here, are not looked for: the page says so.
+- **Not now** (`blockers`, and 409 `busy`; looked at again under the lock): the newest version of something in the piece is
+  `submitted` / `processing`; an agent listens to one of its reviews; an agent request of the piece, or of no piece, is not `done` /
+  `declined`; a final is reopened; a publication is being sent, in doubt, or scheduled for a date that has passed without an answer; the project is being archived. What cannot be
+  read counts as a reason.
+- **To the Trash, all or none.** Under the project lock the plan is made again and must match `planHash` (409 `plan_stale`).
+  The files are gathered by rename in `.frameback/to-trash/<name>/`, with their paths and a `frameback-restore.json`, and that
+  folder goes to the system's Trash. If anything fails, every file returns to its place; the answer names any that could
+  not (`stuck`) and where it is. What a failure, a crash or the Finder's "Put Back" leaves in `to-trash/` is put back when the server
+  starts and when the project is opened, never over another file. 501 `unavailable` without a Trash to use (macOS 15 or
+  later only).
+- **The trace.** `.frameback/freed.json` `{ schemaVersion: 1, files: { "<file name>": { path, at, by: "cleanup" | "archive" } } }`
+  and a line `action: "cleanup"` in the project log, both written only once the files are in the Trash. What is about
+  to happen is written before anything moves, in `.frameback/to-trash/<name>.json`; once the folder is in the Trash that note
+  counts as the record until it is completed and removed (at once, or the next time the server starts or the project is
+  opened). `recorded: false` in the answer: it could not be written yet. A name counts only while its
+  file is missing. The review of a freed file still opens: `reviewables[].freed`, `ReviewBundle.freed` and `asset.variants[].freed` say
+  why the file is not there. Its `submit` and `reopen` answer 409 `file_freed`: no round starts from it. **No event is
+  written**: agents have nothing to do, and a `nextVideo` that named a freed version is not "repaired" (the next existing
+  version is shown instead). An agent that needs an old cut asks the owner for it.
+
 ## 10. Publishing assets — covers, thumbnails and post text (EP-004)
 
 Covers, thumbnails and the post text are reviewed **with the same pattern as the video**: a viewer, anchored comments,

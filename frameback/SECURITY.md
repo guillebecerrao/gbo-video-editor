@@ -79,6 +79,7 @@ allowlist and scope when it carries only a reviewer key.
 | `POST /api/project/uploads`, `GET/PUT/DELETE /api/uploads/:id` | `upload.raw` | yes | yes | no |
 | `GET /api/reviews/:rid/post-text`, `POST /api/reviews/:rid/post-text` (BL-137: edit the post text, PROTOCOL §10.12) | `post.edit` (not in the reviewer allowlist) | yes | yes | no |
 | `POST /api/project/final`, `POST /api/project/final/reopen`, `POST /api/project/final/keep` | `final.approve` | yes | yes | no |
+| `GET`, `POST /api/project/cleanup` (EP-009; a POST needs an `Origin`) | `space.manage` | yes | yes | no |
 | `GET /api/project/package`, `GET /media/project/package` (zip of `final/<piece>/`, sanitized names, no symlinks) | `publish.package` | yes | yes | no |
 | `GET /api/publish`, `GET /api/publish/accounts`, `GET/POST /api/project/publish`, `PUT /api/project/publish/settings`, `POST /api/project/publish/{validate,refresh,cancel,retry,close,metrics,link,unlink}`, `GET /api/project/publish/posts` | `publish.social` | yes | yes | no |
 | `POST /api/project/context` (notes, links) | `context.write` | yes | yes | no |
@@ -119,7 +120,9 @@ owner is not explicitly allowed to call (including unknown ones) is 403.
 - The server writes only: the post text above, new files in `raw/` (uploads, never overwriting), `final/<piece>/` and `.frameback/`
   (approve as final, under a lock, moving what it replaces to `.previous/`), a new folder or a new project (never
   overwriting an existing name), and, for the trusted local client only, the moves of an adoption (with a log and
-  undo). It never deletes, renames or runs anything over the network.
+  undo). It never deletes, renames or runs anything over the network, with one exception the owner confirms each time: freeing
+  space (EP-009) moves files of a project to this Mac's Trash with `/usr/bin/trash`, never deletes them, and only files on a
+  list the server made itself (the client sends back its hash, never a path). No symlink is followed.
 - Files are served with their type only for media, images and small text; `svg`, `html`, `xhtml`, `xml`, `js`, `css`,
   `wasm` and similar are always `application/octet-stream` + `attachment` + `X-Content-Type-Options: nosniff` + a
   `sandbox` CSP, whatever the request asks. Uploads refuse those extensions (allowlist of media, images and documents).
@@ -180,6 +183,9 @@ Limits you should know:
   no system confirmation. A process of your user can also read the key from its file, or from the server's environment. This is
   an accepted limit (decided by the product owner, 2026-12-19). If you do not trust what runs on this computer, do not add a
   connection.
+- **The same holds for freeing space (EP-009).** There is no CLI command or MCP tool for it, the owner's OK names what goes, and a
+  request without an `Origin` header is refused, so an agent does not do it by mistake. A program that forges the header could:
+  it runs as you and could move those files itself. A stolen paired device or owner link can do it too. What goes is in the Trash.
 - **A stolen paired device or owner link can publish** until it is revoked or expires, with the connections that already exist.
 - **Someone who can write in the project** cannot make a record act, but can delete one (a linked post too), which hides that something was published, and can choose
   another of your connections. The confirmation always names the connection and the accounts: read it.

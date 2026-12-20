@@ -393,7 +393,7 @@ function Strip(p: StripProps) {
     .sort((a, b) => a.d - b.d)
     .map((s) => s.f);
   const wantedKey = wanted.join(",");
-  useEffect(() => { thumbs.current?.want(wanted); }, [wantedKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (p.videoUrl) thumbs.current?.want(wanted); }, [wantedKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- gestures
   const tap = (clientX: number, clientY: number) => {

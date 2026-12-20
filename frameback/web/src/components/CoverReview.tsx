@@ -9,6 +9,7 @@
  * BL-029 r2 region flow (draw → Comment / Redraw / Cancel → composer that minimizes to a pill). Phone landscape: the
  * same-height row with the comments as a side panel.
  */
+import { FREED_LOCKED } from "../lib/space";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReviewBundle, ReviewableVideo } from "@core/api";
 import type { Comment, CommentPatch, CommentRequest, HumanStatus, Region, Review } from "@core/schema";
@@ -38,6 +39,7 @@ import { CoverReviewFeed } from "./CoverReviewFeed";
 import { usePresence } from "../hooks/usePresence";
 import { commentNote, commentStep, liveLine, openReviewAsk, reviewAsks } from "../lib/requestLive";
 import { DuplicateNotice, LiveRequestItem } from "./LiveRequest";
+import { FreedNotice } from "./FreeSpace";
 import "./CoverReview.css";
 
 interface Props {
@@ -67,7 +69,7 @@ export function CoverReview({ rid, bundle, review, comments, api: store }: Props
   const phone = useMediaQuery(MOBILE_QUERY) || landscape;
   const latest = isLatestVersion(bundle.versions, !!bundle.next);
   const newest = latestVersion(bundle.versions);
-  const editable = canCommentOn(review.state, latest);
+  const editable = canCommentOn(review.state, latest) && !bundle.freed;
   const canChoose = latest;
   const chosen = review.choice?.variant ?? null;
 
@@ -96,8 +98,8 @@ export function CoverReview({ rid, bundle, review, comments, api: store }: Props
   useEffect(() => { if (full && !variants.some((v) => v.id === full)) setFull(null); }, [full, variants]);
 
   const draftVariant = draft && draft.scope !== "video" ? draft.target?.variant ?? null : null;
-  const canReopen = review.state !== "reviewing" && !((review.state === "delivered" || review.state === "closed") && bundle.next);
-  const lockedHint = () => toasts.info(!latest ? "This is an earlier version: it is read only." : canReopen ? "Comments are locked. Use “Add more feedback” to comment again." : "Comments are locked for this review.");
+  const canReopen = !bundle.freed && review.state !== "reviewing" && !((review.state === "delivered" || review.state === "closed") && bundle.next);
+  const lockedHint = () => toasts.info(bundle.freed ? FREED_LOCKED : !latest ? "This is an earlier version: it is read only." : canReopen ? "Comments are locked. Use “Add more feedback” to comment again." : "Comments are locked for this review.");
 
   // ---- drafts
   const newVariantDraft = (variant: string, region: Region | null): Draft => ({ id: ++counter.current, start: 0, end: null, entity: null, region, target: imageTarget(artifact, variant), timeless: true, scope: null });
@@ -246,7 +248,7 @@ export function CoverReview({ rid, bundle, review, comments, api: store }: Props
   ) : null;
 
   const composer = !editable ? (
-    latest ? <LockedNote state={review.state} canReopen={canReopen} onReopen={reopen} /> : <EarlierNote newest={newest} />
+    latest ? <LockedNote state={review.state} freed={!!bundle.freed} canReopen={canReopen} onReopen={reopen} /> : <EarlierNote newest={newest} />
   ) : draft && !(phone && isAdjustingRegion(rphase)) ? (
     <Composer
       key={draft.id}
@@ -364,7 +366,7 @@ export function CoverReview({ rid, bundle, review, comments, api: store }: Props
 
   // the top bar names the artifact + version ("Cover 9:16 · v02"), not the long file name of variant a
   const topBundle = useMemo(() => ({ ...bundle, videoName: `${ARTIFACT_LABEL[artifact]} · ${versionLabel(review.id)}` }), [bundle, artifact, review.id]);
-  const banner = <CoverBanner rid={rid} review={review} bundle={bundle} latest={latest} newest={newest} onReopen={reopen} />;
+  const banner = <>{bundle.freed && <FreedNotice freed={bundle.freed} what="image" />}<CoverBanner rid={rid} review={review} bundle={bundle} latest={latest} newest={newest} onReopen={reopen} /></>;
   const fullV = phone && full ? variants.find((v) => v.id === full) ?? null : null;
   const classes = `app cr-app${phone ? " is-mobile" : ""}${landscape ? " is-landscape" : ""}${keyboardOpen ? " kb-open" : ""}${phone && !landscape && sheetSnap === "full" ? " sheet-full" : ""}`;
 
@@ -578,6 +580,7 @@ function CoverBanner({ rid, review, bundle, latest, newest, onReopen }: { rid: s
     );
   }
   if (review.state === "submitted" || review.state === "processing") {
+    if (bundle.freed) return null;
     return (
       <div className="banner info" role="status">
         <span className="spinner" aria-hidden />
@@ -597,11 +600,11 @@ function CoverBanner({ rid, review, bundle, latest, newest, onReopen }: { rid: s
   return null;
 }
 
-function LockedNote({ state, canReopen, onReopen }: { state: Review["state"]; canReopen: boolean; onReopen: () => void }) {
+function LockedNote({ state, freed, canReopen, onReopen }: { state: Review["state"]; freed: boolean; canReopen: boolean; onReopen: () => void }) {
   return (
     <div className="locked">
       <LockIcon />
-      <p>{state === "submitted" || state === "processing" ? "These covers were sent to the agent. Comments are locked until you add more feedback." : "Comments are locked for this review."}</p>
+      <p>{freed ? FREED_LOCKED : state === "submitted" || state === "processing" ? "These covers were sent to the agent. Comments are locked until you add more feedback." : "Comments are locked for this review."}</p>
       {canReopen && <button className="btn" onClick={onReopen}>{state === "submitted" || state === "processing" ? "Add more feedback" : "Reopen review"}</button>}
     </div>
   );

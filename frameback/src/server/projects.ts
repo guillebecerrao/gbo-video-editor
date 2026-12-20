@@ -59,6 +59,8 @@ import {
   type ReviewSummary,
   type ReviewableVideo,
   type ArtifactState,
+  readFreed,
+  reviewDirForVideo,
 } from "../core/index.js";
 import { can } from "./capabilities.js";
 import type { Principal } from "./capabilities.js";
@@ -70,6 +72,7 @@ import { carriedCoverOf, readPendingState } from "./cover-state.js";
 import { readOwnerSeen } from "./owner-seen.js";
 import { readSeenAt, seenSig } from "./seen.js";
 import { readFinalState } from "./final-state.js";
+import { putBackStaged } from "./trash.js";
 
 /** Projects per page of `GET /api/projects`. */
 export const PROJECTS_PAGE = 200;
@@ -226,7 +229,7 @@ async function scanShowcase(projectAbs: string, dp: DiscoveredProject, showcase:
 }
 
 /** Directories `<where>/review/<stem>/` next to the videos of a project (EP-006 §3), each confined to the project. */
-async function findReviewDirs(projectAbs: string, layout: ProjectLayout, showcase: ShowcaseDirList): Promise<{ stemDir: string; parentRel: string; stem: string; abs: string }[]> {
+export async function findReviewDirs(projectAbs: string, layout: ProjectLayout, showcase: ShowcaseDirList): Promise<{ stemDir: string; parentRel: string; stem: string; abs: string }[]> {
   const out: { stemDir: string; parentRel: string; stem: string; abs: string }[] = [];
   const parents = showcase.filter((d) => d.area !== "final").map((d) => d.dir);
   for (const parentRel of new Set([...parents, layout.workshop, ""])) {
@@ -546,13 +549,15 @@ async function listReviewables(
     rows.set(rel, { size: st?.size ?? null, mtimeMs: st?.mtimeMs ?? null, reviewDir: d.abs, missing: !st, ...(isAsset ? { subject: named!.artifact === "post" ? ("post" as const) : ("image-set" as const) } : {}) });
   }
 
+  const freed = await readFreed(projectAbs);
   const out: (ReviewableVideo & { sortMs: number })[] = [];
   for (const [rel, r] of rows) {
     const name = rel.slice(rel.lastIndexOf("/") + 1);
     const dir = rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "";
     const asset = classify(rel, opts).asset;
     const info = r.reviewDir ? await facts.get(r.reviewDir) : null;
-    const rid = r.missing ? null : registry.byVideo(path.join(projectAbs, ...rel.split("/")))?.rid ?? null;
+    const gone = r.missing ? freed.get(name) : undefined; // EP-009: the owner freed its space; the review still opens
+    const rid = r.missing && !gone ? null : registry.byVideo(path.join(projectAbs, ...rel.split("/")))?.rid ?? null;
     const eventsMs = r.reviewDir ? await mtimeOf(path.join(r.reviewDir, EVENTS_FILE)) : null;
     const sortMs = Math.max(r.mtimeMs ?? 0, eventsMs ?? 0);
     const toSend = info ? await withoutDoneCover(info, path.join(projectAbs, ...rel.split("/"))) : null;
@@ -579,7 +584,8 @@ async function listReviewables(
           }
         : null,
       missing: r.missing,
-      openable: !r.missing && (rid !== null || isReviewableVideo(rel, opts) || isReviewableAsset(rel, opts)),
+      ...(gone ? { freed: { at: gone.at, by: gone.by } } : {}),
+      openable: (!r.missing || !!gone) && (rid !== null || isReviewableVideo(rel, opts) || isReviewableAsset(rel, opts)),
       activityAt: iso(sortMs || null),
       ...(r.subject ? { subject: r.subject } : {}),
       sortMs,
@@ -899,6 +905,7 @@ export function mountProjectRoutes(app: Express, opts: ProjectRoutesOptions): { 
     async_(async (req, res) => {
       const found = await projectOf(res, req.query.path);
       if (!found) return;
+      await putBackStaged(await fsp.realpath(found.abs)).catch(() => undefined); // EP-009: after a crash, or a "Put Back"
       res.json(await detail(found.abs, found.dp, registry, facts));
     }),
   );
@@ -915,6 +922,15 @@ export function mountProjectRoutes(app: Express, opts: ProjectRoutesOptions): { 
       const lex = checkRelPath(body.data.file);
       if (!lex.ok) return sendError(res, 400, "invalid_path", lex.reason);
       const file = await safeResolve(found.abs, body.data.file);
+      if (!file.ok && file.status === 404 && (await readFreed(found.abs)).has(path.posix.basename(lex.rel))) {
+        // EP-009: its file was moved to the Trash; the comments and the history are here
+        const dir = await safeResolve(found.abs, toPosixRel(found.abs, reviewDirForVideo(path.join(found.abs, ...lex.segments))));
+        if (dir.ok && (await reviewExists(dir.abs))) {
+          const entry = await registry.registerFreed(path.join(path.dirname(path.dirname(dir.abs)), path.posix.basename(lex.rel)), dir.abs);
+          const { reviewDir: _dir, ...summary } = await opts.summary(entry);
+          return res.json({ ...summary, carried: 0, warnings: [] } satisfies OpenReviewResponse);
+        }
+      }
       if (!file.ok) {
         const code = file.code === "outside_root" ? "outside_root" : file.status === 404 ? "not_found" : "invalid_path";
         return sendError(res, file.status, code, file.reason);
