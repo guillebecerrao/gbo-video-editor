@@ -1,0 +1,42 @@
+---
+id: BL-157
+titulo: "Avisar al enlazar un post que corresponde a otra pieza"
+tipo: fix
+via: evidencia
+acepta: "Si el archivo del post coincide con la final de otra pieza, se avisa antes de enlazar y se ofrece la correcta"
+padre: EP-008
+estado: propuesto
+creado: 2026-12-20
+actualizado: 2026-12-20
+valor: {estrategico: null, urgencia: null, habilita: null}
+tamano: null          # XS | S | M | L
+riesgo: null          # bajo | medio | alto
+puntaje: null
+toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+depende_de: []
+asignacion: {carril: null, agente: null, worktree: null, rama: null}
+lote: null
+trazabilidad: {objetivo: null, origen: "Guillermo, 2026-12-20, usando el tablero", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
+retrabajos: 0
+prs: []
+release: null
+resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+historial:
+  - {estado: propuesto, fecha: 2026-12-20T14:10}
+---
+
+## Problema / intención
+
+## Resultado esperado
+
+## Criterios de aceptación
+
+- [ ]
+
+## Fuera de alcance
+
+## Preguntas abiertas
+
+## Registro
+
+- 2026-12-20 — creado (Guillermo, 2026-12-20, usando el tablero).
