@@ -4,7 +4,7 @@
  * and a collaborator whose name starts with `dropped` is left out by the network.
  */
 import { networkLink } from "../../core/index.js";
-import type { PostMetrics, ProviderAccounts, ProviderCapabilities, ProviderResult, PublishProblem, RecentPosts } from "../../core/index.js";
+import type { PostMetrics, PostSamples, ProviderAccounts, ProviderCapabilities, ProviderResult, PublishProblem, RecentPosts } from "../../core/index.js";
 import type { OutgoingPublication, ProviderContext, PublishProvider } from "./provider.js";
 
 interface FakePost {
@@ -113,6 +113,23 @@ export class FakeProvider implements PublishProvider {
         const all = t.network !== "youtube";
         return { ref: p.ref, account: t.account, network: t.network!, status: "ready" as const, at: new Date(Date.now() - 40 * 60_000).toISOString(), publishedAt: daysAgo("days" in p ? p.days : 1), numbers: { views: n * 3 + 120, likes: n % 400, comments: n % 23, shares: all ? n % 41 : null, saves: all ? n % 67 : null, averageWatch: all ? 4 + (n % 90) / 10 : null } };
       })),
+    };
+  }
+
+  /** every six hours since it went out, growing up to the numbers of now */
+  async samples(ctx: ProviderContext, ref: string, { from, to }: { from: Date; to: Date }): Promise<PostSamples> {
+    const { posts } = await this.metrics(ctx, [ref]);
+    return {
+      networks: posts.map((p) => {
+        const [start, end] = [Date.parse(p.publishedAt!), Date.parse(p.at!)];
+        const samples = [];
+        for (let at = start + 3_600_000; at < end; at += 6 * 3_600_000) {
+          const part = (n: number | null) => (n === null ? null : Math.round((n * (at - start)) / (end - start)));
+          const { views, likes, comments, shares, saves, averageWatch } = p.numbers;
+          if (at >= from.getTime() && at <= to.getTime()) samples.push({ at: new Date(at).toISOString(), numbers: { views: part(views), likes: part(likes), comments: part(comments), shares: part(shares), saves: part(saves), averageWatch } });
+        }
+        return { account: p.account, network: p.network, samples };
+      }),
     };
   }
 

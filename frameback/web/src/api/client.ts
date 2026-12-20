@@ -9,6 +9,7 @@ import type {
   ReviewSeenResponse, ReviewSummary, ReloadSidecarsResult, SidecarsStatus, ScriptVersionDoc, ScriptVersionList, VideoInfo, VideoStatus, Waveform, MulticamView, ReelUsageView,
 } from "@core/api";
 import type { BoardResponse } from "@core/board";
+import type { PieceHistory } from "@core/history";
 import type { PieceTags, TagValues } from "@core/tags";
 import type { AllowDuplicates, LinkablePosts, LinkedPostView, ProjectMetrics, ProjectPublishResponse, ProviderAccounts, PublicationView, PublishCheck, PublishDraft, PublishOverview, PublishRequest } from "@core/publish";
 
@@ -131,6 +132,8 @@ export const api = {
   /** How what is published is doing (BL-145), the whole project in one question; the server asks the provider only now and then. */
   publishMetrics: (path: string, refresh = false) => request<ProjectMetrics>("POST", "/api/project/publish/metrics", { path, ...(refresh ? { refresh } : {}) }),
   /** The latest posts made outside this project, to link one to a piece; linking and unlinking change nothing at the provider. */
+  /** BL-152: the readings kept of what a piece has published. It asks nothing to the provider. */
+  publishHistory: (path: string, piece: string) => request<PieceHistory>("GET", `/api/project/publish/history?${new URLSearchParams({ path, piece })}`),
   publishPosts: (path: string) => request<LinkablePosts>("GET", `/api/project/publish/posts?${new URLSearchParams({ path })}`),
   publishLink: (body: { path: string; piece: string; ref: string }) => request<LinkedPostView>("POST", "/api/project/publish/link", body),
   publishUnlink: (body: { path: string; id: string }) => request<ProjectPublishResponse>("POST", "/api/project/publish/unlink", body),

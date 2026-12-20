@@ -17,7 +17,7 @@ import type { Readable } from "node:stream";
 import { pipeline } from "node:stream";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
-import type { NetworkCapabilities, PostMetrics, ProviderAccounts, ProviderCapabilities, ProviderResult, PublishNetwork, PublishProblem, RecentPosts } from "../../core/index.js";
+import type { NetworkCapabilities, PostMetrics, PostSamples, ProviderAccounts, ProviderCapabilities, ProviderResult, PublishNetwork, PublishProblem, RecentPosts } from "../../core/index.js";
 import { PUBLISH_NETWORKS, REF_PATTERN, networkLink, userIn } from "../../core/index.js";
 import { ProviderError, cleanText, type MediaFile, type OutgoingPublication, type ProviderContext, type PublishProvider } from "./provider.js";
 
@@ -103,6 +103,9 @@ const Verified = z.object({
 });
 const Failure = z.object({ error: z.object({ code: z.string(), message: z.string(), details: z.object({ scope: z.unknown() }).nullish().catch(null) }) });
 
+const Sample = z.record(z.string(), z.unknown());
+const SAMPLES_MAX = "2000";
+
 /**
  * One network of a post in `GET /metrics/posts`. Checked row by row: one that is not understood does not hide the others.
  * Ours comes with `postId`; one published outside Zernio only with `externalPostId`, which the same filter accepts.
@@ -123,6 +126,9 @@ const MetricRow = z.object({
   post: z.object({ content: z.string().nullish() }).nullish().catch(null),
 });
 const MetricRows = z.object({ data: z.array(z.unknown()) }).transform(({ data }) => data.slice(0, 2000).flatMap((r) => MetricRow.safeParse(r).data ?? []));
+/** With `include=samples`: one per time Zernio read the numbers, oldest first. */
+const SampleRow = MetricRow.extend({ samples: z.unknown().optional().transform((list) => (Array.isArray(list) ? list.filter((x): x is Record<string, unknown> => Sample.safeParse(x).success) : [])) });
+const SampleRows = z.object({ data: z.array(z.unknown()) }).transform(({ data }) => data.slice(0, 2000).flatMap((r) => SampleRow.safeParse(r).data ?? []));
 
 /** The resource groups of a key, as the documentation lists them. Publishing needs the first two, and the metrics the third. */
 const KEY_GROUPS = ["publishing", "accounts", "analytics", "engagement", "messages", "contacts", "ads", "telephony", "billing", "webhooks", "commerce", "calendar", "files", "creator_campaigns", "money"];
@@ -559,6 +565,31 @@ export class ZernioProvider implements PublishProvider {
         const averageWatch = typeof n.averageWatchTime === "number" ? n.averageWatchTime / 1000 : null;
         // whatever is not a number is turned into null by `PostNumbers`
         return [{ ref, account: r.accountId, network: r.platform, status, at: r.lastSyncedAt ?? null, publishedAt: r.publishedAt ?? null, numbers: { views: n.views, likes: n.likes, comments: n.comments, shares: n.shares, saves: n.saves, averageWatch } as PostMetrics["posts"][number]["numbers"] }];
+      }),
+    };
+  }
+
+  /**
+   * From the public specification of the v2 API (`include=samples`); CONFIRM with a real account. One post per question: only
+   * then are 2000 samples answered instead of the newest 500. How long Zernio keeps them is not documented.
+   */
+  async samples(ctx: ProviderContext, ref: string, { from, to }: { from: Date; to: Date }): Promise<PostSamples> {
+    const day = (d: Date) => d.toISOString().slice(0, 10);
+    const rows = await this.read(ctx, SampleRows, "/metrics/posts", { postId: ref, include: "samples", samplesLimit: SAMPLES_MAX, fromDate: day(from), toDate: day(to) });
+    return {
+      networks: rows.filter((r) => r.postId === ref || r.externalPostId === ref).map((r) => {
+        const now = r.metrics ?? {};
+        // in a sample a figure is a number also when the network does not give it: the row itself tells (null)
+        const given = (s: Record<string, unknown>, key: string) => (typeof now[key] === "number" ? s[key] : null);
+        // `watchSeconds` has no documented unit: believed only when the sample of the same moment says the same as the row
+        const same = r.samples.find((s) => typeof s.syncedAt === "string" && !!r.lastSyncedAt && Date.parse(s.syncedAt) === Date.parse(r.lastSyncedAt));
+        const [a, b] = [now.averageWatchTime, same?.watchSeconds];
+        const seconds = typeof a === "number" && typeof b === "number" && a >= 1000 && Math.abs(a / 1000 - b) <= 0.5; // 0.5: it may come rounded
+        return {
+          account: r.accountId,
+          network: r.platform,
+          samples: r.samples.map((s) => ({ at: s.syncedAt as string, numbers: { views: given(s, "views"), likes: given(s, "likes"), comments: given(s, "comments"), shares: given(s, "shares"), saves: given(s, "saves"), averageWatch: seconds ? s.watchSeconds : null } as PostSamples["networks"][number]["samples"][number]["numbers"] })),
+        };
       }),
     };
   }

@@ -163,6 +163,9 @@ Optional. Without a connection Frameback asks no provider and opens no connectio
   at the provider. What comes back is not trusted: counts must be whole numbers of zero or more, links of their network, texts cleaned. The numbers are kept in
   `$FRAMEBACK_HOME/publish-metrics.json` (0600), with their dates and the ids of posts and accounts: no key, text, link or account name. Linking a post takes its data from the provider, not from the page, and saves a record signed as another kind: it cannot act as a publication.
   For this a key needs *analytics* too; without it everything else works.
+- **The history of results (BL-152) only reads, but by itself:** `frameback serve` asks the provider in the background, with no page open, about the posts it signed. It is kept in
+  `$FRAMEBACK_HOME/publish-history/` (0600 / 0700), and it does have names: project, piece, connection, account and tags, with dates and numbers. No key, text, link nor
+  collaborator's name. The CSV export has all of it, plus the hashtags, for the owner and this computer only: a reviewer gets 403.
 - **A retry shows what it sends** (text, options, connection, account, date) before the button that sends it.
 - **What is published.** Only the file approved as final, checked by its SHA-256 before and during the upload; never through a
   symlink, never a reopened final, nor one whose review cannot be read to tell. The hash is in the project manifest: it protects against a file that changed by mistake or

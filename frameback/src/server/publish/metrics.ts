@@ -95,15 +95,19 @@ export class MetricsCache {
     return this.entries.get(`${connectionId} ${ref}`);
   }
 
+  /** One question about numbers at a time per connection; the ones of the history (BL-152) too. */
+  inTurn<T>(connectionId: string, fn: () => Promise<T>): Promise<T> {
+    const turn = (this.turns.get(connectionId) ?? Promise.resolve()).then(fn);
+    this.turns.set(connectionId, turn.catch(() => undefined));
+    return turn;
+  }
+
   /** Asks what is due. Answers why the last question of that connection failed, or null. */
   async read(source: MetricsSource, force: boolean): Promise<PublishError | null> {
-    const before = this.turns.get(source.connectionId) ?? Promise.resolve();
-    const turn = before.then(async () => {
+    await this.inTurn(source.connectionId, async () => {
       await this.load();
       if (await this.askDue(source, force)) await this.store();
     });
-    this.turns.set(source.connectionId, turn.catch(() => undefined));
-    await turn;
     return this.errors.get(source.connectionId) ?? null;
   }
 

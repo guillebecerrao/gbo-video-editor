@@ -8,7 +8,7 @@ import { z } from "zod";
 import { AllowDuplicates, CONNECTION_NAME, LINKED_POST_ID, PIECE_RE, PUBLICATION_ID, PublishDraft, PublishRequest, PublishSettingsRequest, REF_PATTERN, type Publication } from "../../core/index.js";
 import { can } from "../capabilities.js";
 import { FinalError } from "../finals.js";
-import { principalOf, resolveProject, sendError, type ProjectIndex } from "../projects.js";
+import { principalOf, projectRefs, resolveProject, sendError, type ProjectIndex } from "../projects.js";
 import { PublishError } from "./approved.js";
 import type { ProjectRef, Publisher } from "./publisher.js";
 
@@ -101,6 +101,18 @@ export function mountPublishRoutes(app: Express, { publisher, index }: { publish
   app.post("/api/project/publish/metrics", json, route(async (req, res) => {
     const body = parse(MetricsBody, req.body);
     await inProject(res, body.path, (p) => publisher.metrics(p, body.refresh));
+  }));
+  // the history of results (BL-152): what is kept, without asking any provider
+  app.get("/api/project/publish/history", route(async (req, res) => {
+    const piece = req.query.piece;
+    if (typeof piece !== "string" || !PIECE_RE.test(piece)) throw new PublishError(400, "invalid_request", "piece is required");
+    await inProject(res, req.query.path, (p) => publisher.pieceHistory(p, piece));
+  }));
+  app.get("/api/publish/history.csv", route(async (_req, res) => {
+    const csv = await publisher.exportHistory(index ? await projectRefs(index) : []);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Disposition", 'attachment; filename="frameback-results-history.csv"');
+    res.type("text/csv").send(csv);
   }));
   app.get("/api/project/publish/posts", route(async (req, res) => {
     await inProject(res, req.query.path, (p) => publisher.linkable(p));
