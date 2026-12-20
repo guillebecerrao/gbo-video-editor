@@ -143,6 +143,21 @@ describe("BL-144: social networks in the row", () => {
     expect(says(pub([["instagram", "scheduled"]], { when: soon, foreign: true }))).toBeNull();
     expect(says()).toBeNull();
   });
+  it("BL-145: a linked post is published, never failed nor in doubt, and only for its piece", () => {
+    const link = (o: object = {}) => ({ id: "link-1", piece: "reel", foreign: false, connectionId: "con-1", createdAt: ago(1), publishedAt: ago(10), targets: [{ network: "instagram", account: "a-instagram", accountName: "@demo", url: null }], ...o }) as unknown as Parameters<typeof queueItems>[4] extends readonly (infer L)[] | undefined ? L : never;
+    const list = (ps: P[], ...ls: ReturnType<typeof link>[]) => { const x = queueItems([video("reel", { isFinal: true })], [piece("reel", post())], NOW, ps, ls)[0]; return x.social && `${x.social.text}${x.social.needs ? " !" : ""}`; };
+    expect(list([], link())).toBe("Published");
+    expect(list([], link({ publishedAt: null }))).toBe("Published");
+    expect(list([], link({ foreign: true }))).toBeNull();
+    expect(list([], link({ piece: "reel-2" }))).toBeNull();
+    for (const state of ["failed", "checking"]) {
+      const bad = pub([["instagram", state]], { connectionId: "con-1" });
+      expect(list([bad], link())).toBe("Published"); // it went out there afterwards
+      for (const other of [{ publishedAt: ago(60) }, { publishedAt: null }, { connectionId: "con-2" }, { targets: [{ network: "tiktok", account: "a-tiktok", accountName: "@demo", url: null }] }])
+        expect(list([bad], link(other))).toMatch(/^(Failed|Not sure) · Instagram !$/);
+    }
+    expect(list([pub([["instagram", "scheduled"]], { when: soon })], link())).toMatch(/^Scheduled/);
+  });
   it("a failure or a doubt needs the owner, with its reason, until it is settled", () => {
     const list = (...ps: P[]) => queueItems([video("reel", { isFinal: true })], [piece("reel", post())], NOW, ps)[0];
     const refused = pub([["instagram", "failed", { error: { code: "rejected", message: "the video is too long" } }]]);

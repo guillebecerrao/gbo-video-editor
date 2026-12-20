@@ -1337,7 +1337,8 @@ describe("who may publish", () => {
     ["GET", `/api/project/publish?${q}`],
     ["PUT", "/api/project/publish/settings", {}],
     ["POST", "/api/project/publish", {}],
-    ...["validate", "refresh", "cancel", "retry", "close"].map((a): [string, string, unknown] => ["POST", `/api/project/publish/${a}`, {}]),
+    ["GET", `/api/project/publish/posts?${q}`],
+    ...["validate", "refresh", "cancel", "retry", "close", "metrics", "link", "unlink"].map((a): [string, string, unknown] => ["POST", `/api/project/publish/${a}`, {}]),
   ];
 
   it("a reviewer gets 403 everywhere and learns nothing", async () => {

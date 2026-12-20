@@ -1730,15 +1730,18 @@ gives new ids. So that folder must be writable and kept.
 
 | Route | Does |
 |---|---|
-| `GET /api/publish` | `{connections: [{name, provider, source, available}], providers}`: each provider's networks, limits, options, `people`, and whether it can `validate`, `cancel`, `retry`, `find`. No network |
+| `GET /api/publish` | `{connections: [{name, provider, source, available}], providers}`: each provider's networks, limits, options, `people`, and whether it can `validate`, `cancel`, `retry`, `find`, `metrics`, `recentPosts`. No network |
 | `GET /api/publish/accounts?connection=` | `{profiles, accounts: [{id, network, name, profile, status: connected\|reconnect}]}`; asks the provider |
-| `GET /api/project/publish?path=[&piece=]` | `{settings, publications, preparing, unreadable, refreshAfter}` from the disk. No network. Each publication has its `requestId`; `preparing` has those of the confirmations received and not saved yet. A client that lost the answer looks for its own in both before saying that it did not arrive |
+| `GET /api/project/publish?path=[&piece=]` | `{settings, publications, linked, preparing, unreadable, refreshAfter}` from the disk. No network. Each publication has its `requestId`; `preparing` has those of the confirmations received and not saved yet. A client that lost the answer looks for its own in both before saying that it did not arrive |
 | `PUT /api/project/publish/settings {path, connection, profile, accounts, confirmChange?}` | what the project remembers; another connection or profile than the saved one → 409 `confirm_change` unless confirmed |
 | `POST /api/project/publish/validate {path, piece, connection, cover, when, targets: [{account, text, title?, options, collaborators?, userTags?}]}` | `{ok, problems: [{account, code, message, blocking}], duplicates, video: {file, from, sha256, …}, cover, accounts, publicUpload, when}`; sends nothing |
 | `POST /api/project/publish` the same plus `{sha256, requestId, confirm: true, allowDuplicates?}` | 202 and the publication; the upload goes on in the background. The same `requestId` again → 200 and the same publication; with anything else changed, cover included, 409 `request_reused` |
 | `POST /api/project/publish/refresh {path}` | asks the provider about what is in progress, at most four at a time; the same answer as the `GET` |
 | `POST /api/project/publish/cancel {path, id}` | cancels what is still scheduled (409 `not_supported` when the provider cannot; `not_scheduled`; `still_sending` with `retryAfter` seconds while a server is, or may be, sending part of it) |
 | `POST /api/project/publish/retry {path, id, account, when?, allowDuplicates?}` | sends again that failed network only: in place, or as a new publication (`retryOf`) when the provider cannot or the date is another. Without `when` it keeps the original date; if that has passed, 409 `choose_date`: send null (now) or a new date |
+| `POST /api/project/publish/metrics {path, refresh?}` | how everything published in the project is doing (below); asks the provider only for what is due |
+| `GET /api/project/publish/posts?path=` | `{connection, posts: [{ref, publishedAt, text, targets: [{account, accountName, network, url}]}]}`: the latest posts of the project's profile that the project does not follow yet; asks the provider |
+| `POST /api/project/publish/link {path, piece, ref}` · `POST …/unlink {path, id}` | follows one of those posts in a piece, or stops. Nothing changes at the provider |
 
 - `when`: ISO date with offset, or null = now. The provider does the scheduling, so this computer may be off by then.
 - `cover`: `{kind: "image", artifact, sha256}` (the approved final of that artifact), `{kind: "frame", at}` (seconds) or null.
@@ -1823,6 +1826,24 @@ could not be read: there may be more. It comes from the records alone; when the 
 **Status by polling.** No webhooks and no timers: ask `refresh` every `refreshAfter` seconds while a page is open (null = nothing
 in progress). A date far away is asked about every 10 minutes at most; so is, for a day, a published network with no link yet.
 
+**How a post is doing** (BL-145). Optional capability `metrics` of a provider; read only. `…/publish/metrics` answers `{path, posts, checkedAt, error}`, with
+one entry per network of each published or linked post: `{publication, piece, account, network, status, at, publishedAt, numbers}`.
+- `numbers`: `views`, `likes`, `comments`, `shares`, `saves` and `averageWatch` (seconds). **null = not available, never 0**; so is whatever is
+  not a whole number of zero or more. `at`: when the provider read them from the network. `status`: `ready`, `pending`, `unavailable`.
+- The server keeps the answers in memory and in `$FRAMEBACK_HOME/publish-metrics.json` (0600, up to 2 MB, the oldest go first; numbers, dates and ids only), never in
+  the project nor in the records. A damaged file is dropped. A post is asked about every 30 minutes at
+  most, whoever looks, and every minute with `refresh: true`; in lots of 100, one question at a time per connection. Listing projects asks nothing.
+- After a failure `posts` keeps the last numbers, `checkedAt` their question, and `error: {code, message}` says why.
+- `Publisher.cachedMetrics(projects)` (server only, no route) gives the same of many projects out of what is already known, without asking any provider.
+  `numbers: null` = published and not asked about yet.
+
+**Posts made elsewhere** (BL-145). `recentPosts` (optional) lists the latest posts of a profile, whoever made them. The owner chooses which one is of a
+piece: `.frameback/publication-links/<id>.json` (`lnk-` + 24 hex) = `{piece, connection, provider, ref, publishedAt, targets}`, taken from what the
+provider answers at that moment (404 `post_not_found` otherwise; 409 `already_linked`). Its signature is of another kind (`"frameback.linked-post"`
+in place of `"frameback.publication"`), so it is never valid as a publication: it cannot be retried, cancelled nor closed. When that piece is published
+on what may be the same account it counts as a duplicate (`linked: true`, `certain: false`), accepted by its id in `allowDuplicates`. Without a valid signature
+it is `foreign: true`: no link, not asked about, still a possible duplicate. One that cannot be read stops new publications. `unlink` removes it in any case.
+
 **Agents.** An agent may prepare the post text (§10.4). It must not publish: there is no MCP tool and no CLI command for it,
 and an agent must not call these routes. See the limits in [SECURITY.md](../SECURITY.md).
 
@@ -1845,6 +1866,9 @@ receive the idempotency key of the publication: the adapter must check that the 
 - A failed network is `failed` only for `auth_expired`, `user_content`, `account_issue`, `platform_rejected` or `quota_exhausted`, and
   never when the message speaks of a delay or of duplicate content (the video may be there). Any other reason, also one not known yet, is `checking` / `unconfirmed`.
 - If the date passes during the upload, the post is not created (Zernio would publish it at once): `failed` / `choose_date`.
+- Metrics: `GET /metrics/posts` by `postId`. Zernio updates them about every 90 minutes. `averageWatchTime` is read as milliseconds: documented
+  for v1 (`igReelsAvgWatchTime`); the v2 page gives no unit. The key needs analytics. YouTube gives views, likes and comments.
+- Posts made elsewhere: the newest 100 of the last 90 days of the project's profile, on its three networks.
 - A frame as cover: Instagram and TikTok. An image: the three. YouTube takes videos of up to 3 minutes here (Shorts).
 
 ### 10.12 The owner edits the post text (BL-137)

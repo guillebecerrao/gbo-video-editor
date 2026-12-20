@@ -4,7 +4,7 @@
  * states come from reviewList.ts (video) and assetStatus.ts (cover and text).
  */
 import type { AssetStatus, PieceSummary, ReviewableVideo } from "@core/api";
-import type { PublicationView } from "@core/publish";
+import type { LinkedPostView, PublicationView } from "@core/publish";
 import { assetLabel, decisionText, isCover, workChips, type ChipTone, type StatusChip } from "./assetStatus";
 import { deviceZone, inText, isPast, networkName, retriedIn, shortWhen, targetStatus } from "./publishTo";
 import { FILTER_LABEL, STATUS_TEXT, formatAge, groupByPiece, inFilter, isDoneRow, isNew, isSuperseded, isUnseen, needsYou, pieceView, piecesWithAssets, versionStatus, type ListFilter, type PieceView } from "./reviewList";
@@ -145,11 +145,14 @@ export interface SocialState { kind: "failed" | "doubt" | "due" | "publishing" |
  * BL-144: a piece on social networks in one line, what asks for attention first (the state of each network is in the detail).
  * From the records on disk: a date that has passed without an answer is not "Scheduled" any more. Records not made by this
  * Frameback say nothing, and neither does a failure or a doubt that was sent or published again, or that the owner settled.
+ * A linked post (BL-145) is published, whoever posted it; one that went out after a failure there is that piece published again.
  */
-export function networkState(publications: readonly PublicationView[], now: number, tz = deviceZone()): SocialState | null {
+export function networkState(publications: readonly PublicationView[], now: number, tz = deviceZone(), linked: readonly LinkedPostView[] = []): SocialState | null {
   const own = publications.filter((p) => !p.foreign);
+  const posts = linked.filter((l) => !l.foreign);
   const all = own.flatMap((p) => p.targets.map((t) => ({ p, t })));
-  const later = (p: PublicationView, account: string) => own.some((x) => x.createdAt > p.createdAt && x.targets.some((t) => t.account === account && t.state !== "cancelled"));
+  const later = (p: PublicationView, account: string) => own.some((x) => x.createdAt > p.createdAt && x.targets.some((t) => t.account === account && t.state !== "cancelled"))
+    || posts.some((l) => l.publishedAt && l.publishedAt > p.createdAt && l.connectionId === p.connectionId && l.targets.some((t) => t.account === account));
   // until the owner settles it: sent again, published again or closed
   const waits = (state: "failed" | "checking") => {
     const { p, t } = all.find(({ p, t }) => t.state === state && (t.error?.code as string) !== "closed_by_owner" && !retriedIn(own, p, t.account) && !later(p, t.account)) ?? {};
@@ -163,7 +166,7 @@ export function networkState(publications: readonly PublicationView[], now: numb
   if (when && isPast(when, now)) return { kind: "due", tone: "you", text: `Unconfirmed · ${inText(shortWhen(when, now, tz))}`, needs: null };
   if (all.some(({ t }) => t.state === "sending" || t.state === "publishing")) return { kind: "publishing", tone: "agent", text: "Publishing", needs: null };
   if (when) return { kind: "scheduled", tone: "agent", text: `Scheduled · ${inText(shortWhen(when, now, tz))}`, needs: null };
-  return all.some(({ t }) => t.state === "published") ? { kind: "published", tone: "ok", text: "Published", needs: null } : null;
+  return posts.length || all.some(({ t }) => t.state === "published") ? { kind: "published", tone: "ok", text: "Published", needs: null } : null;
 }
 
 // -------------------------------------------------------------------- names ----
@@ -203,7 +206,7 @@ export function shortNames(pieces: readonly { id: string; label?: string }[]): M
 
 // -------------------------------------------------------------------- items ----
 
-export function queueItems(reviewables: readonly ReviewableVideo[], pieces: readonly PieceSummary[], now: number, publications: readonly PublicationView[] = []): QueueItem[] {
+export function queueItems(reviewables: readonly ReviewableVideo[], pieces: readonly PieceSummary[], now: number, publications: readonly PublicationView[] = [], linked: readonly LinkedPostView[] = []): QueueItem[] {
   const info = new Map(pieces.map((p) => [p.id, p]));
   const groups = groupByPiece(reviewables.filter((r) => !r.subject), pieces.map((p) => p.id), piecesWithAssets(pieces));
   const names = shortNames(groups.filter((g) => g.piece !== null).map((g) => ({ id: g.piece!, label: info.get(g.piece!)?.label })));
@@ -219,7 +222,7 @@ export function queueItems(reviewables: readonly ReviewableVideo[], pieces: read
     const cells = [video, cover, text].filter((c): c is QueueCell => c !== null);
     const mine = cells.filter((c) => c.who === "you");
     const theirs = cells.filter((c) => c.who === "agent" || c.who === "late");
-    const social = view.piece === null ? null : networkState(publications.filter((p) => p.piece === view.piece), now);
+    const social = view.piece === null ? null : networkState(publications.filter((p) => p.piece === view.piece), now, undefined, linked.filter((l) => l.piece === view.piece));
     return {
       key,
       ...(view.piece === null ? { num: "", name: view.current!.name.replace(/\.[^.]+$/, "") } : names.get(view.piece)!),

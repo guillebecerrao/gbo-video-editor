@@ -7,11 +7,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import type { PieceSummary, ReviewableVideo } from "@core/api";
 import { api } from "../api/client";
+import { useMetrics } from "../hooks/useMetrics";
 import { canKeep, isCover, thumbUrl } from "../lib/assetStatus";
 import { readList, readRowSize, writeList, writeRowSize } from "../lib/listMemory";
 import { openCell, openPublish, openVideo } from "../lib/openPiece";
 import { FILTER_LABEL, LIST_FILTERS, STATUS_TEXT, formatAge, isUnseen, versionStatus, type ListFilter, type PieceView } from "../lib/reviewList";
 import { CHIP_TONE, SIZE_STEPS, TURNS, around, assetCell, cellPhrase, cellTitle, cellTone, hiddenNote, onlySocial, passes, pictureHeight, queueItems, shortAge, visibleItems, type ListOrder, type QueueCell, type QueueItem, type Tone, type Turn } from "../lib/reviewQueue";
+import { shortCount, viewsByPiece } from "../lib/metrics";
 import { onLinkClick } from "../lib/routes";
 import { usePublications } from "../hooks/usePublish";
 import { useFrame } from "./AppShell";
@@ -57,8 +59,10 @@ export function ReviewQueue({ project, rows, pieces }: { project: string; rows: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const publications = usePublications(project, now);
-  const items = useMemo(() => queueItems(rows, pieces, now, publications), [rows, pieces, now, publications]);
+  const { publications, linked } = usePublications(project, now);
+  const metrics = useMetrics(project, "list").data; // one question for the whole list, when it opens
+  const views = useMemo(() => viewsByPiece(metrics?.posts ?? []), [metrics]);
+  const items = useMemo(() => queueItems(rows, pieces, now, publications, linked), [rows, pieces, now, publications, linked]);
   const shown = useMemo(() => visibleItems(items, { filter, q, order }), [items, filter, q, order]);
   const keys = shown.map((x) => x.key).join("\n");
   useEffect(() => writeList(project, { filter, order, q, folded, keys: keys ? keys.split("\n") : [] }), [project, filter, order, q, folded, keys]);
@@ -127,7 +131,7 @@ export function ReviewQueue({ project, rows, pieces }: { project: string; rows: 
   const assets = items.some((x) => x.view.assets.length > 0);
   const style = { "--s": `${size}px`, "--pic": `${Math.round(wide ? size : Math.max(22, size * (items.some((x) => x.view.assets[0]?.artifact === "cover-4x5") ? 0.8 : 0.5625)))}px` } as CSSProperties;
   const row = (x: QueueItem) => (
-    <Row key={x.key} project={project} x={x} now={now} size={size} last={start.last === x.key} open={open.has(x.key)} busy={busy}
+    <Row key={x.key} project={project} x={x} views={x.view.piece === null ? undefined : views.get(x.view.piece)} now={now} size={size} last={start.last === x.key} open={open.has(x.key)} busy={busy}
       onToggle={() => setOpen((s) => { const n = new Set(s); if (!n.delete(x.key)) n.add(x.key); return n; })}
       onOpen={(c) => go(x, c)}
       onPublish={() => openPublish(project, x)}
@@ -241,6 +245,8 @@ export function ReviewQueue({ project, rows, pieces }: { project: string; rows: 
 interface RowProps {
   project: string;
   x: QueueItem;
+  /** of what is published of the piece, on all its networks */
+  views: number | undefined;
   now: number;
   size: number;
   last: boolean;
@@ -254,14 +260,14 @@ interface RowProps {
   onKeep: (a: NonNullable<QueueCell["asset"]>) => void;
 }
 
-function Row({ project, x, now, size, last, open, busy, onToggle, onOpen, onPublish, onVersion, onKeep }: RowProps) {
+function Row({ project, x, views, now, size, last, open, busy, onToggle, onOpen, onPublish, onVersion, onKeep }: RowProps) {
   const next = x[x.next]!;
   const cells = [x.video, x.cover, x.text].filter((c): c is QueueCell => c !== null);
   const social = onlySocial(x) ? x.social!.needs : null;
   const more = cells.filter((c) => c.who === "you").length - 1;
   const allFinal = x.turn === "quiet" && cells.length > 1 && cells.every((c) => c.mainTone === "ok");
   return (
-    <li className={`q-row${last ? " is-last" : ""}${x.social ? " has-net" : ""}`} data-key={x.key} data-turn={x.turn}>
+    <li className={`q-row${last ? " is-last" : ""}${x.social || views !== undefined ? " has-net" : ""}`} data-key={x.key} data-turn={x.turn}>
       <div className="q-grid">
         <Picture project={project} x={x} size={size} />
         <button type="button" className="q-name" title={x.full} onClick={() => (social ? onPublish() : onOpen(next))} aria-disabled={busy || undefined}>
@@ -270,7 +276,12 @@ function Row({ project, x, now, size, last, open, busy, onToggle, onOpen, onPubl
             <span className="q-title">{x.name}</span>
             {x.fresh && <i className="q-new" title="New from the agent"><span className="sr-only">New from the agent</span></i>}
           </span>
-          {x.social && <span className={`q-net t-${x.social.tone}`} data-net={x.social.kind} title={x.social.needs?.why}><Mark tone={x.social.tone} /> <span>{x.social.text}</span></span>}
+          {(x.social || views !== undefined) && (
+            <span className="q-social">
+              {x.social && <span className={`q-net t-${x.social.tone}`} data-net={x.social.kind} title={x.social.needs?.why}><Mark tone={x.social.tone} /> <span>{x.social.text}</span></span>}
+              {views !== undefined && <span className="q-views" title={`${views.toLocaleString("en-US")} views, adding up the networks where it is published`}>{shortCount(views)} views</span>}
+            </span>
+          )}
         </button>
         {cells.map((c) => <Cell key={c.key} c={c} name={x.name} onOpen={() => onOpen(c)} />)}
         {cells.length === 1 && <><span className="q-blank" /><span className="q-blank" /></>}
