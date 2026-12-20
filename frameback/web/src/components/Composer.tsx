@@ -1,3 +1,4 @@
+import { sentNotice } from "../lib/finalState";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ACTIONS, CATEGORIES, PRIORITIES, type Action, type Category, type Priority, type ReviewState, type Timeline } from "@core/schema";
@@ -236,10 +237,12 @@ function Chip({ label, children, onClear }: { label: string; children: React.Rea
   );
 }
 
-export function LockedComposer({ state, canReopen, onReopen }: { state: ReviewState; canReopen: boolean; onReopen: () => void }) {
+export function LockedComposer({ state, final, canReopen, onReopen }: { state: ReviewState; final: boolean; canReopen: boolean; onReopen: () => void }) {
+  const sent = state === "submitted" || state === "processing" ? sentNotice(state, final) : null; // the same words as the notice on top
+  const until = final ? "until you take it back" : "until you add more feedback";
   const text: Record<string, string> = {
-    submitted: "This review was sent to the agent. New comments are locked until you add more feedback.",
-    processing: "The agent is processing this review. New comments are locked until you add more feedback.",
+    submitted: `This review was sent to the agent. New comments are locked ${until}.`,
+    processing: `The agent is processing this review. New comments are locked ${until}.`,
     delivered: canReopen
       ? "This review was marked delivered, but there is no newer version yet. Reopen it to keep commenting here."
       : "A new version was delivered. Open it to keep reviewing; this version's comments are read-only.",
@@ -249,7 +252,7 @@ export function LockedComposer({ state, canReopen, onReopen }: { state: ReviewSt
     <div className="locked">
       <LockIcon />
       <p>{text[state] ?? "Comments are locked."}</p>
-      {canReopen && <button className="btn" onClick={onReopen}>{state === "submitted" || state === "processing" ? "Add more feedback" : "Reopen review"}</button>}
+      {canReopen && <button className="btn" onClick={onReopen}>{sent?.action ?? "Reopen review"}</button>}
     </div>
   );
 }

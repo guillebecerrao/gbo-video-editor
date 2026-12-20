@@ -297,7 +297,7 @@ try {
   // ---- BL-142: what a filter hides, said and shown with one press. BL-144: social networks in the row, at three sizes
   const at = (h) => new Date(Date.now() + h * 3_600_000).toISOString();
   const pub = (n, state, when = null) => ({ id: `pub-${n}`, piece: id(n), createdAt: at(-30), when, foreign: false, retryOf: null, connection: "demo", cover: null, video: { file: "x.mp4", from: videoOf(id(n)) }, targets: [{ network: "instagram", account: "a", accountName: "@demo", state, error: null, url: null, text: "", options: {} }] });
-  const publications = [pub(2, "scheduled", at(24 * 8)), pub(4, "failed"), pub(5, "checking"), pub(10, "scheduled", at(24)), pub(17, "published"), pub(3, "scheduled", at(-24 * 8))];
+  const publications = [pub(12, "failed"), pub(2, "scheduled", at(24 * 8)), pub(4, "failed"), pub(5, "checking"), pub(10, "scheduled", at(24)), pub(17, "published"), pub(3, "scheduled", at(-24 * 8))];
   for (const [tag, mine] of [["1440", 19], ["390", 21]]) {
     const video = await open(videoOf(id(mine)));
     await comment(video, "Cut the pause"); // a comment to send: it needs the owner
@@ -326,11 +326,18 @@ try {
     await page.evaluate(() => sessionStorage.clear());
     await page.goto(url);
     await page.locator(".q-net").first().waitFor();
-    for (const [n, re] of [[2, /^Scheduled · \w{3} \d+ \w{3,4}( \d{4})? \d+:\d\d$/], [10, /^Scheduled · tomorrow \d+:\d\d$/], [4, /^Failed$/], [5, /^Not sure$/], [17, /^Published$/], [3, /^Unconfirmed · \w{3} \d+ /]]) {
+    for (const [n, re] of [[2, /^Scheduled · \w{3} \d+ \w{3,4}( \d{4})? \d+:\d\d$/], [10, /^Scheduled · tomorrow \d+:\d\d$/], [4, /^Failed · Instagram$/], [5, /^Not sure · Instagram$/], [12, /^Failed · Instagram$/], [17, /^Published$/], [3, /^Unconfirmed · \w{3} \d+ /]]) {
       if (tag === "390" && !(await row(n).count())) await page.locator('[data-turn="quiet"] > .q-group').click();
       const text = (await row(n).locator(".q-net").innerText()).trim();
       check(`${tag}: ${n} says ${re}`, re.test(text), text);
     }
+    const waits = page.locator('[data-turn="you"]').locator(`.q-row[data-key="${id(12)}"]`);
+    check(`${tag}: a failure alone puts the piece in “Your turn”`, (await waits.count()) === 1);
+    await waits.locator(".q-toggle").click();
+    check(`${tag}: and its details say why`, /Failed\. Instagram: The network refused it\./.test(await waits.locator(".q-why").innerText()), await waits.locator(".q-detail").innerText());
+    await waits.scrollIntoViewIfNeeded();
+    await shot("needs-publication");
+    await waits.locator(".q-toggle").click();
     for (const size of ["small", "medium", "large"]) {
       const bad = await page.locator(".q-row.has-net").evaluateAll((l) => l.flatMap((r) => {
         const g = r.querySelector(".q-grid").getBoundingClientRect(), net = r.querySelector(".q-net"), s = net.querySelector("span"), b = net.getBoundingClientRect();
@@ -343,6 +350,9 @@ try {
       await page.locator(".q-size input").focus();
       for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowRight");
     }
+    await waits.locator(".q-name").click();
+    await page.waitForURL(new RegExp(`/publish/${id(12)}$`));
+    check(`${tag}: pressing it opens Publish, where it is settled`, true);
     await page.context().close();
   }
 

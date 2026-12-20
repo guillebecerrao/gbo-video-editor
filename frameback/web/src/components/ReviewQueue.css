@@ -95,6 +95,7 @@
 
 .q-detail { display: grid; gap: 12px; padding: 10px 16px 16px calc(var(--pic) + 22px); border-top: 1px solid var(--line); background: var(--bg-2); }
 .q-facts { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0; color: var(--text-2); font-size: 12px; }
+.q-why { align-items: center; overflow-wrap: anywhere; }
 .q-facts .mono { overflow-wrap: anywhere; }
 .q-agent { display: inline-flex; align-items: center; gap: 6px; }
 .q-agent i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }

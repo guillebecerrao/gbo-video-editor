@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AssetStatus, PieceSummary, ReviewableVideo } from "@core/api";
-import { around, hiddenNote, networkState, cellPhrase, matches, ordered, pictureHeight, queueItems, shortAge, shortNames, visibleItems } from "./reviewQueue";
+import { around, onlySocial, passes, hiddenNote, networkState, cellPhrase, matches, ordered, pictureHeight, queueItems, shortAge, shortNames, visibleItems } from "./reviewQueue";
 
 const NOW = Date.parse("2026-12-01T12:00:00.000Z");
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
@@ -133,8 +133,8 @@ describe("BL-144: social networks in the row", () => {
   it("what asks for attention goes first", () => {
     expect(says(pub([["instagram", "published"]]))).toBe("published|Published");
     expect(says(pub([["instagram", "published"], ["tiktok", "publishing"]]))).toBe("publishing|Publishing");
-    expect(says(pub([["instagram", "published"], ["tiktok", "checking"]]))).toBe("doubt|Not sure");
-    expect(says(pub([["instagram", "scheduled"], ["tiktok", "failed"], ["youtube", "checking"]], { when: soon }))).toBe("failed|Failed");
+    expect(says(pub([["instagram", "published"], ["tiktok", "checking"]]))).toBe("doubt|Not sure · TikTok");
+    expect(says(pub([["instagram", "scheduled"], ["tiktok", "failed"], ["youtube", "checking"]], { when: soon }))).toBe("failed|Failed · TikTok");
   });
   it("a failure sent again, or settled by the owner, stops counting; a cancelled or foreign record says nothing", () => {
     expect(says(pub([["instagram", "published"]], { id: "pub-2", createdAt: ago(5) }), pub([["instagram", "failed"]]))).toBe("published|Published");
@@ -142,6 +142,22 @@ describe("BL-144: social networks in the row", () => {
     expect(says(pub([["instagram", "cancelled"]]))).toBeNull();
     expect(says(pub([["instagram", "scheduled"]], { when: soon, foreign: true }))).toBeNull();
     expect(says()).toBeNull();
+  });
+  it("a failure or a doubt needs the owner, with its reason, until it is settled", () => {
+    const list = (...ps: P[]) => queueItems([video("reel", { isFinal: true })], [piece("reel", post())], NOW, ps)[0];
+    const refused = pub([["instagram", "failed", { error: { code: "rejected", message: "the video is too long" } }]]);
+    const x = list(refused);
+    expect(x).toMatchObject({ turn: "you", since: refused.createdAt, social: { needs: { why: "Instagram: The video is too long." } } });
+    expect([passes(x, "needs"), onlySocial(x)]).toEqual([true, true]);
+    const doubt = pub([["tiktok", "checking"]]);
+    expect(list(doubt)).toMatchObject({ turn: "you", social: { kind: "doubt", needs: { why: expect.stringMatching(/^TikTok: Frameback lost the answer/) } } });
+    const settled = [
+      list(pub([["instagram", "failed", { error: { code: "closed_by_owner", message: "x" } }]])),
+      list(refused, pub([["instagram", "published"]], { id: "pub-2", createdAt: ago(5) })), // published again
+      list(doubt, pub([["tiktok", "scheduled"]], { id: "pub-2", createdAt: ago(5), retryOf: "pub-1", when: soon })), // retried
+      list(pub([["instagram", "scheduled"]], { when: soon })),
+    ];
+    expect(settled.map((s) => [passes(s, "needs"), !!s.social?.needs])).toEqual(settled.map(() => [false, false]));
   });
   it("the list takes them by piece, and “Scheduled” is a filter", () => {
     const items = queueItems([video("reel"), video("yt")], [piece("reel", post()), piece("yt", post())], NOW, [pub([["instagram", "scheduled"]], { when: soon })]);

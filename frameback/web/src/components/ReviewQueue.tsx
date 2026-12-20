@@ -9,9 +9,9 @@ import type { PieceSummary, ReviewableVideo } from "@core/api";
 import { api } from "../api/client";
 import { canKeep, isCover, thumbUrl } from "../lib/assetStatus";
 import { readList, readRowSize, writeList, writeRowSize } from "../lib/listMemory";
-import { openCell, openVideo } from "../lib/openPiece";
+import { openCell, openPublish, openVideo } from "../lib/openPiece";
 import { FILTER_LABEL, LIST_FILTERS, STATUS_TEXT, formatAge, isUnseen, versionStatus, type ListFilter, type PieceView } from "../lib/reviewList";
-import { CHIP_TONE, SIZE_STEPS, TURNS, around, assetCell, cellPhrase, cellTitle, cellTone, hiddenNote, passes, pictureHeight, queueItems, shortAge, visibleItems, type ListOrder, type QueueCell, type QueueItem, type Tone, type Turn } from "../lib/reviewQueue";
+import { CHIP_TONE, SIZE_STEPS, TURNS, around, assetCell, cellPhrase, cellTitle, cellTone, hiddenNote, onlySocial, passes, pictureHeight, queueItems, shortAge, visibleItems, type ListOrder, type QueueCell, type QueueItem, type Tone, type Turn } from "../lib/reviewQueue";
 import { onLinkClick } from "../lib/routes";
 import { usePublications } from "../hooks/usePublish";
 import { useFrame } from "./AppShell";
@@ -130,6 +130,7 @@ export function ReviewQueue({ project, rows, pieces }: { project: string; rows: 
     <Row key={x.key} project={project} x={x} now={now} size={size} last={start.last === x.key} open={open.has(x.key)} busy={busy}
       onToggle={() => setOpen((s) => { const n = new Set(s); if (!n.delete(x.key)) n.add(x.key); return n; })}
       onOpen={(c) => go(x, c)}
+      onPublish={() => openPublish(project, x)}
       onVersion={(r) => { if (!busy) void run(() => openVideo(project, x, r)); }}
       onKeep={(a) => void run(async () => {
         await api.markProjectSeen({ path: project, keep: { piece: x.view.piece!, artifact: a.artifact, version: a.news!.version } });
@@ -247,26 +248,29 @@ interface RowProps {
   busy: boolean;
   onToggle: () => void;
   onOpen: (c: QueueCell | null) => void;
+  /** where a publication that failed or is in doubt is settled */
+  onPublish: () => void;
   onVersion: (r: ReviewableVideo) => void;
   onKeep: (a: NonNullable<QueueCell["asset"]>) => void;
 }
 
-function Row({ project, x, now, size, last, open, busy, onToggle, onOpen, onVersion, onKeep }: RowProps) {
+function Row({ project, x, now, size, last, open, busy, onToggle, onOpen, onPublish, onVersion, onKeep }: RowProps) {
   const next = x[x.next]!;
   const cells = [x.video, x.cover, x.text].filter((c): c is QueueCell => c !== null);
+  const social = onlySocial(x) ? x.social!.needs : null;
   const more = cells.filter((c) => c.who === "you").length - 1;
   const allFinal = x.turn === "quiet" && cells.length > 1 && cells.every((c) => c.mainTone === "ok");
   return (
     <li className={`q-row${last ? " is-last" : ""}${x.social ? " has-net" : ""}`} data-key={x.key} data-turn={x.turn}>
       <div className="q-grid">
         <Picture project={project} x={x} size={size} />
-        <button type="button" className="q-name" title={x.full} onClick={() => onOpen(next)} aria-disabled={busy || undefined}>
+        <button type="button" className="q-name" title={x.full} onClick={() => (social ? onPublish() : onOpen(next))} aria-disabled={busy || undefined}>
           <span className="q-id">
             {x.num && <span className="q-num">{x.num}</span>}
             <span className="q-title">{x.name}</span>
             {x.fresh && <i className="q-new" title="New from the agent"><span className="sr-only">New from the agent</span></i>}
           </span>
-          {x.social && <span className={`q-net t-${x.social.tone}`} data-net={x.social.kind}><Mark tone={x.social.tone} /> <span>{x.social.text}</span></span>}
+          {x.social && <span className={`q-net t-${x.social.tone}`} data-net={x.social.kind} title={x.social.needs?.why}><Mark tone={x.social.tone} /> <span>{x.social.text}</span></span>}
         </button>
         {cells.map((c) => <Cell key={c.key} c={c} name={x.name} onOpen={() => onOpen(c)} />)}
         {cells.length === 1 && <><span className="q-blank" /><span className="q-blank" /></>}
@@ -275,12 +279,12 @@ function Row({ project, x, now, size, last, open, busy, onToggle, onOpen, onVers
         <span className="q-meta q-r">{x.version !== null ? `v${x.version}` : ""}</span>
         <span className="q-meta q-wait q-r" title={x.since ? `Since ${when(x.since)}` : undefined}>{x.since ? shortAge(x.since, now) : ""}</span>
         <span className="q-line2">
-          {allFinal ? <><Mark tone="ok" /><span className="q-words t-ok">Everything final</span></> : <><Mark tone={cellTone(next)} /><span className={`q-words t-${cellTone(next)}`}>{cellPhrase(next)}</span></>}
+          {social ? <><Mark tone={x.social!.tone} /><span className={`q-words t-${x.social!.tone}`}>{social.why}</span></> : allFinal ? <><Mark tone="ok" /><span className="q-words t-ok">Everything final</span></> : <><Mark tone={cellTone(next)} /><span className={`q-words t-${cellTone(next)}`}>{cellPhrase(next)}</span></>}
           {more > 0 && <span className="q-more">+{more} more</span>}
         </span>
         <button type="button" className="q-toggle" aria-expanded={open} aria-label={`Details of ${x.name}`} onClick={onToggle}><ChevronIcon /></button>
       </div>
-      {open && <Detail project={project} x={x} now={now} busy={busy} onOpen={onOpen} onVersion={onVersion} onKeep={onKeep} />}
+      {open && <Detail project={project} x={x} now={now} busy={busy} onOpen={onOpen} onPublish={onPublish} onVersion={onVersion} onKeep={onKeep} />}
     </li>
   );
 }
@@ -332,7 +336,7 @@ const Mark = ({ tone }: { tone: Tone }) => <svg className={`q-mark t-${tone}`} v
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
 
-function Detail({ project, x, now, busy, onOpen, onVersion, onKeep }: Pick<RowProps, "project" | "x" | "now" | "busy" | "onOpen" | "onVersion" | "onKeep">) {
+function Detail({ project, x, now, busy, onOpen, onPublish, onVersion, onKeep }: Pick<RowProps, "project" | "x" | "now" | "busy" | "onOpen" | "onPublish" | "onVersion" | "onKeep">) {
   const { view } = x;
   const covers = view.assets.filter(isCover);
   const cells = [x.video, ...view.assets.map((a) => assetCell(a, now, covers.length > 1))];
@@ -343,6 +347,12 @@ function Detail({ project, x, now, busy, onOpen, onVersion, onKeep }: Pick<RowPr
         {view.current?.activityAt && <span>{when(view.current.activityAt)}</span>}
         <Attends view={view} now={now} />
       </p>
+      {x.social?.needs && (
+        <p className="q-facts q-why">
+          <span><strong className={`t-${x.social.tone}`}>{x.social.kind === "failed" ? "Failed" : "Not sure"}.</strong> {x.social.needs.why}</span>
+          <button type="button" className="btn small" onClick={onPublish}>Open in Publish</button>
+        </p>
+      )}
       {view.piece && <PublishedLine project={project} piece={view.piece} />}
       <ul className="q-parts">
         {cells.map((c) => (

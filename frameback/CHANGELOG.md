@@ -29,7 +29,8 @@ versioning follows [SemVer](https://semver.org/).
   If the answer to the OK is lost, or takes more than ten seconds, the dialog stays on that question until the server tells whether it arrived; new for it in
   `GET /api/project/publish`: `requestId` in each publication, and `preparing`.
 - The Review list says what each piece has on social networks (BL-144): "Scheduled · today 9:00", "Publishing", "Published", "Failed" or
-  "Not sure", with what needs you first and a "Scheduled" filter. A date that passed without an answer is said as such. It reads the
+  "Not sure", with what needs you first and a "Scheduled" filter. "Failed" and
+  "Not sure" count in "Needs you", with the network and the reason, until you retry, close or publish it again. A date that passed without an answer is said as such. It reads the
   records on disk and asks the provider nothing; without publications, or for a reviewer, the list does not change.
 - An agent with nothing to change can give a sent review back: `frameback review <target> --state reviewing --note "…"`, or
   `frameback_set_review_state` with `note` (BL-141, PROTOCOL §7). The note is left as its message; a final stays final.

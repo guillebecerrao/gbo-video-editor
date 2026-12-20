@@ -535,7 +535,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
     : marks.out != null ? { start: marks.out, end: null } : null;
 
   const composer = !editable
-    ? <LockedComposer state={review.state} canReopen={canReopen} onReopen={reopen} />
+    ? <LockedComposer state={review.state} final={approvedAsFinal} canReopen={canReopen} onReopen={reopen} />
     : draft && !(mobile && isAdjustingRegion(rphase)) && (
       <Composer
         key={draft.id}

@@ -215,7 +215,7 @@ Then, in **Publish**, a piece whose video is final has **Publish to…**, on the
    number and lets you send nothing else of that piece until it can say whether it arrived.
 
 The Review list says it in each row, without opening it: "Scheduled · today 9:00", "Published", "Failed" or "Not sure", and can show
-only what is scheduled. The piece keeps saying which version is published and where, also after you reopen the final; reopening offers to cancel what
+only what is scheduled. What failed or is not sure counts in "Needs you", with its reason, until you settle it. The piece keeps saying which version is published and where, also after you reopen the final; reopening offers to cancel what
 is still scheduled. What was published from another computer, or before the project was moved or renamed, is only shown ("Not made by this
 Frameback"): cancel it at the provider.
 
