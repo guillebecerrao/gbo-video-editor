@@ -68,6 +68,12 @@ fieldset.pt-set { padding-top: 6px; }
 .pt-more summary { min-height: 32px; display: flex; align-items: center; cursor: pointer; color: var(--accent-2); }
 .pt-more summary::before { content: "▸"; margin-right: 6px; }
 .pt-more[open] summary::before { content: "▾"; }
+.pt-people { display: grid; gap: 14px; padding-top: 4px; }
+.pt-person-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.pt-person-add { display: flex; gap: 8px; }
+.pt-person-add input { flex: 1 1 auto; }
+.pt-persons { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pt-persons .btn { max-width: 100%; overflow-wrap: anywhere; }
 .pt-problem { color: #ffb3b3; overflow-wrap: anywhere; }
 .pt-problem::before { content: "! "; font-weight: 700; }
 .pt-note { color: var(--text-2); font-size: 13px; overflow-wrap: anywhere; }

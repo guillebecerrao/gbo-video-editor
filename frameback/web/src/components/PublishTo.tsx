@@ -22,8 +22,10 @@ import {
   acceptedOf, accountsOf, attemptOf, changedFinals, changedText, coverKinds, draftOf, duplicateKey, duplicateText, duplicatesIn, finalCovers, fromLocalInput, fullDate, inText, isConfirm, isPast, listOf, networkName, networksOf, onNewFinal,
   optionChoices, optionLabel, plural, problemText, problemsFor, problemsIn, sentence, startCompose, targetStatus, textBlock, textNotFinal, titleBlock, unconfirm, valueLabel, versionOf, whenText, withOption, type Compose,
 } from "../lib/publishTo";
+import { peoplePlace, rememberPeople, settlePeople, usedPeople } from "../lib/publishPeople";
 import { outboxOf, type Outgoing } from "../lib/publishOutbox";
 import { Modal } from "./Modal";
+import { PeopleFields, PeopleOf } from "./PeopleFields";
 import { PublishButton } from "./PublishButton";
 import { DateField } from "./PublishStatus";
 import "./PostEditor.css";
@@ -193,10 +195,22 @@ export function PublishTo({ projectPath, pkg: opened, overview, settings: saved,
     if (!compose.accounts.length) return showProblems([{ account: null, code: "no_accounts", message: "choose at least one account", blocking: true }]);
     const when = date.later ? fromLocalInput(date.value) : null;
     if (date.later && !when) return showProblems([{ account: null, code: "no_date", message: "choose the day and the time, or publish now", blocking: true }]);
+    // a user still being written counts too; one that is not a user is said here, not left out in silence
+    const settled = { ...compose, people: { ...compose.people } };
+    const wrong: PublishProblem[] = [];
+    for (const { network, people: limits } of provider.networks) {
+      const account = usable.find((a) => a.network === network && compose.accounts.includes(a.id))?.id;
+      if (!limits || !account) continue;
+      const s = settlePeople(compose.people?.[network] ?? {}, network, limits);
+      settled.people[network] = s.people;
+      wrong.push(...s.problems.map((message) => ({ account, code: "people", message, blocking: true })));
+    }
+    setCompose(settled);
+    if (wrong.length) return showProblems(wrong);
     working.current = true;
     setBusy(true);
     try {
-      const draft = draftOf({ path: projectPath, piece: pkg.piece, connection }, { ...compose, when }, usable, provider);
+      const draft = draftOf({ path: projectPath, piece: pkg.piece, connection }, { ...settled, when }, usable, provider);
       const check = await api.publishValidate(draft);
       if (!alive.current) return;
       if (await changed()) return; // read after the check, so what was checked is what is on screen
@@ -243,6 +257,7 @@ export function PublishTo({ projectPath, pkg: opened, overview, settings: saved,
   /** It is certain that Frameback has it: now the text can be saved, once. */
   const received = (kept: Kept) => {
     const mine = kept.edits;
+    for (const n of networksOf(kept.compose, usable)) if (connection) rememberPeople(peoplePlace(connection, settings?.profile ?? null, n), usedPeople(kept.compose.people?.[n]));
     kept.edits = [];
     if (mine.length) void saveText(projectPath, kept.pkg, mine).then((said) => { toasts.info(said); onPackage(); }, (e: Error) => toasts.error(new Error(`Frameback received the publication, but the text was not saved in the piece: ${e.message}`)));
     onPackage();
@@ -356,7 +371,7 @@ export function PublishTo({ projectPath, pkg: opened, overview, settings: saved,
     accountsError ? null : <p className="muted">Asking for your accounts…</p>
   ) : (
     <ComposeForm projectPath={projectPath} pkg={pkg} provider={provider} connection={connection} profile={accounts.profiles.find((p) => p.id === settings?.profile)?.name ?? null}
-      accounts={usable} compose={compose} onChange={edit} date={date} onDate={(d) => { setDate(d); setTouched(true); }} problems={problems} onSwitch={() => setChoosing(true)} />
+      peopleAt={(n) => peoplePlace(connection, settings?.profile ?? null, n)} accounts={usable} compose={compose} onChange={edit} date={date} onDate={(d) => { setDate(d); setTouched(true); }} problems={problems} onSwitch={() => setChoosing(true)} />
   );
   const count = summary?.draft.targets.length ?? 0;
 
@@ -478,12 +493,14 @@ function ChooseConnection({ projectPath, overview, current, onSaved, onCancel }:
 
 const Problems = ({ list }: { list: PublishProblem[] }) => <>{list.map((p) => <p key={p.message} className={p.blocking ? "pt-problem" : "pt-note"} data-code={p.code} role={p.blocking ? "alert" : undefined}>{problemText(p)}</p>)}</>;
 
-function ComposeForm({ projectPath, pkg, provider, connection, profile, accounts, compose, onChange, date, onDate, problems, onSwitch }: {
+function ComposeForm({ projectPath, pkg, provider, connection, profile, peopleAt, accounts, compose, onChange, date, onDate, problems, onSwitch }: {
   projectPath: string;
   pkg: PiecePackage;
   provider: ProviderView;
   connection: string;
   profile: string | null;
+  /** where the last people used are remembered */
+  peopleAt: (n: PublishNetwork) => string;
   accounts: PublishAccount[];
   compose: Compose;
   onChange: (c: Compose) => void;
@@ -518,7 +535,7 @@ function ComposeForm({ projectPath, pkg, provider, connection, profile, accounts
       <VideoAndCover projectPath={projectPath} pkg={pkg} kinds={coverKinds(provider, networks)} compose={compose} onChange={(cover) => onChange(unconfirm({ ...compose, cover }, provider))} />
       {networks.length > 0 && <p className="pt-note">{textSource(pkg)}</p>}
       {networks.map((n) => (
-        <NetworkFields key={n} network={n} names={accounts.filter((a) => a.network === n && compose.accounts.includes(a.id)).map((a) => a.name)} caps={provider.networks.find((x) => x.network === n)} blocks={blocks}
+        <NetworkFields key={n} network={n} names={accounts.filter((a) => a.network === n && compose.accounts.includes(a.id)).map((a) => a.name)} caps={provider.networks.find((x) => x.network === n)} blocks={blocks} peopleAt={peopleAt(n)}
           compose={compose} onText={(c) => onChange(unconfirm(c, provider, n))} onOption={onChange} problems={problemsFor(problems, accounts, n)} />
       ))}
     </>
@@ -577,11 +594,12 @@ function VideoAndCover({ projectPath, pkg, kinds, compose, onChange }: { project
   );
 }
 
-function NetworkFields({ network, names, caps, blocks, compose, onText, onOption, problems }: {
+function NetworkFields({ network, names, caps, blocks, peopleAt, compose, onText, onOption, problems }: {
   network: PublishNetwork;
   names: string[];
   caps: NetworkCapabilities | undefined;
   blocks: PostBlock[];
+  peopleAt: string;
   compose: Compose;
   onText: (c: Compose) => void;
   onOption: (c: Compose) => void;
@@ -613,6 +631,7 @@ function NetworkFields({ network, names, caps, blocks, compose, onText, onOption
       {caps && caps.titleMax !== null && <GrowField label="Title" value={compose.titles[network] ?? ""} max={caps.titleMax} missing={blocks.length > 0 && !titleBlock(blocks, network)} onChange={(v) => onText({ ...compose, titles: { ...compose.titles, [network]: v.replace(/\n/g, " ") } })} />}
       <GrowField label={caps && caps.titleMax !== null ? "Description" : "Text"} value={compose.texts[network] ?? ""} max={caps?.textMax ?? null} missing={blocks.length > 0 && !textBlock(blocks, network)} onChange={(v) => onText({ ...compose, texts: { ...compose.texts, [network]: v } })} />
       {must.length > 0 && <div className="pt-options">{must.map(select)}</div>}
+      {caps?.people && <PeopleFields network={network} limits={caps.people} people={compose.people?.[network] ?? {}} place={peopleAt} problem={problems.some((p) => /people|person/.test(p.code))} onChange={(p) => onText({ ...compose, people: { ...compose.people, [network]: p } })} />}
       {may.length > 0 && (
         <details className="pt-more">
           <summary>More options{may.some((o) => chosen[o.id] !== undefined) ? ` (${may.filter((o) => chosen[o.id] !== undefined).length} set)` : ""}</summary>
@@ -704,6 +723,7 @@ function Summary({ projectPath, pkg, draft, check, provider, profile, accepted, 
               {t.title !== undefined && <p className="pt-title">{t.title}</p>}
               {t.text.trim() ? <p className="pp-block-text">{t.text}</p> : <p className="pt-note">Without text.</p>}
               {options.length > 0 && <p className="pt-chosen">{options.map(([id, v]) => <span key={id}>{optionLabel(id)}: <strong>{valueLabel(v)}</strong></span>)}</p>}
+              <PeopleOf collaborators={t.collaborators} userTags={t.userTags} />
             </li>
           );
         })}

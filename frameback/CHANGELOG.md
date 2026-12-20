@@ -28,6 +28,10 @@ versioning follows [SemVer](https://semver.org/).
   New in `GET /api/project/package`, finals only: `approved` (the version a final came from, and when) and `file.sha256`.
   If the answer to the OK is lost, or takes more than ten seconds, the dialog stays on that question until the server tells whether it arrived; new for it in
   `GET /api/project/publish`: `requestId` in each publication, and `preparing`.
+- "Publish to…" can invite up to 3 collaborators and tag people on Instagram (BL-143), only where the provider declares it. Users are typed with or
+  without @, or pasted as the link of the profile. The summary, the retry and the record show them, and the last ones used are suggested,
+  never chosen. If Instagram leaves a collaborator out, the piece says who. New and optional in the publish contract: `collaborators`,
+  `userTags` and `droppedCollaborators`; records from before stay valid.
 - A final approved again is shown at once in Publish and Files: its address now carries what identifies its content.
 - Review list redesigned to go through many pieces with little scrolling (BL-139): one row per piece with its picture,
   its number and its name without the words every piece shares, and what its video, cover and text say. Grouped by whose

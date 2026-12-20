@@ -16,6 +16,7 @@ import {
   isPast, stillWaiting,
   sentence, shortWhen, targetStatus, valueLabel, versionOf, whenText, zoneName, type ViewTarget,
 } from "../lib/publishTo";
+import { PeopleOf } from "./PeopleFields";
 import { PublishButton } from "./PublishButton";
 import { PublishTo } from "./PublishTo";
 import "./PublishTo.css";
@@ -161,6 +162,7 @@ export function TargetRow({ projectPath, p, t, retried, now, onChanged }: { proj
     await onChanged();
   });
 
+  const left = p.foreign ? [] : t.droppedCollaborators ?? [];
   return (
     <li className="ps-target" data-network={t.network} data-state={t.state}>
       <div className="ps-line">
@@ -168,6 +170,8 @@ export function TargetRow({ projectPath, p, t, retried, now, onChanged }: { proj
         <span className={`ps-state ps-state--${st.tone}`}>{st.label}</span>
       </div>
       {st.text && <p className="ps-text">{st.text}</p>}
+      {!p.foreign && ask === null && <PeopleOf collaborators={t.collaborators} userTags={t.userTags} left={left.map((d) => d.username)} />}
+      {left.map((d) => <p key={d.username} className="pt-note" data-code="dropped_collaborator">{networkName(t.network)} left out @{d.username} as a collaborator; the post is up without them.{d.reason && ` The reason: ${sentence(d.reason)}`}</p>)}
       {retried && t.state === "failed" && <p className="ps-text">You sent it again: its state is in that publication.</p>}
       {ask === null && (
         <div className="ps-buttons">
@@ -213,6 +217,7 @@ export function WhatGoesOut({ p, t, when, now }: { p: PublicationView; t: ViewTa
       {t.title !== undefined && <p className="pt-title">{t.title}</p>}
       {t.text.trim() ? <p className="pp-block-text">{t.text}</p> : <p className="pt-note">Without text.</p>}
       {options.length > 0 && <p className="pt-chosen">{options.map(([id, v]) => <span key={id}>{optionLabel(id)}: <strong>{valueLabel(v)}</strong></span>)}</p>}
+      <PeopleOf collaborators={t.collaborators} userTags={t.userTags} />
     </div>
   );
 }

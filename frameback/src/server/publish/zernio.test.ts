@@ -175,6 +175,35 @@ describe("publishing", () => {
     expect(z.last("POST /posts/validations").json).toEqual(create.json);
   });
 
+  it("BL-143: collaborators and tags go as Zernio documents them, only on Instagram", async () => {
+    await publish({ targets: [{ ...IG, collaborators: ["creator.one"], userTags: ["friend", "other_one"] }, TT] });
+    const [ig, tt] = z.last("POST /posts").json.platforms;
+    expect(ig.platformOptions).toMatchObject({ collaborators: ["creator.one"], userTags: [{ username: "friend" }, { username: "other_one" }] });
+    expect(Object.keys(tt.platformOptions)).not.toEqual(expect.arrayContaining(["collaborators"]));
+    expect(z.last("POST /posts/validations").json.platforms[0]).toEqual(ig);
+    const people = provider.capabilities().networks.map((n) => [n.network, n.people?.map((x) => [x.id, x.max])]);
+    expect(people).toEqual([["instagram", [["collaborators", 3], ["userTags", 20]]], ["tiktok", undefined], ["youtube", undefined]]);
+  });
+
+  it("BL-143: who Instagram left out is asked for and read; a strange answer does not hide that it is published", async () => {
+    const seen = async (platformOptions: unknown) => {
+      z.posts = [{ id: "post-1", externalId: IDEM, status: "published", platforms: [{ accountId: "acc-ig", platform: "instagram", status: "published", platformOptions }] }];
+      return (await ask((ctx) => provider.status(ctx, "post-1"))).targets[0];
+    };
+    expect(await seen({ collaborators: ["a1", "b2"], droppedCollaborators: [{ username: "B2", reason: `not allowed\u202e ${KEY}` }, { username: "c3" }, { username: "<b>", reason: "x" }] }))
+      .toMatchObject({ state: "published", droppedCollaborators: [{ username: "b2", reason: expect.stringMatching(/^not allowed .*\[key\]/) }, { username: "c3", reason: "" }] });
+    expect(z.last("GET /posts/post-1").url.searchParams.get("include")).toBe("platformOptions");
+    for (const odd of [undefined, null, "x", {}, { droppedCollaborators: "x" }, { droppedCollaborators: [7] }]) {
+      const t = await seen(odd);
+      expect([t.state, t.droppedCollaborators]).toEqual(["published", undefined]);
+    }
+    await ask((ctx) => provider.find(ctx, IDEM));
+    expect(z.last("GET /posts").url.searchParams.get("include")).toBe("platformOptions");
+    // the answer to the creation does not bring it: it is read at the next question
+    z.once["POST /posts"] = (_h, res) => answer(res, 201, { id: "post-2", externalId: IDEM, status: "published", platforms: [{ accountId: "acc-ig", platform: "instagram", status: "published", platformPostUrl: "https://www.instagram.com/reel/a/" }] });
+    expect((await publish({ targets: [{ ...IG, collaborators: ["a1"] }] })).targets[0].state).toBe("publishing");
+  });
+
   it("schedules, with a frame as the cover where the network takes it", async () => {
     const when = new Date(Date.now() + HOUR).toISOString();
     const r = await publish({ when, cover: { kind: "frame", at: 1.25 } });

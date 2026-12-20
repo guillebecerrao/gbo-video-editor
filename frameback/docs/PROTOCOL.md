@@ -1717,11 +1717,11 @@ gives new ids. So that folder must be writable and kept.
 
 | Route | Does |
 |---|---|
-| `GET /api/publish` | `{connections: [{name, provider, source, available}], providers}`: each provider's networks, limits, options, and whether it can `validate`, `cancel`, `retry`, `find`. No network |
+| `GET /api/publish` | `{connections: [{name, provider, source, available}], providers}`: each provider's networks, limits, options, `people`, and whether it can `validate`, `cancel`, `retry`, `find`. No network |
 | `GET /api/publish/accounts?connection=` | `{profiles, accounts: [{id, network, name, profile, status: connected\|reconnect}]}`; asks the provider |
 | `GET /api/project/publish?path=[&piece=]` | `{settings, publications, preparing, unreadable, refreshAfter}` from the disk. No network. Each publication has its `requestId`; `preparing` has those of the confirmations received and not saved yet. A client that lost the answer looks for its own in both before saying that it did not arrive |
 | `PUT /api/project/publish/settings {path, connection, profile, accounts, confirmChange?}` | what the project remembers; another connection or profile than the saved one → 409 `confirm_change` unless confirmed |
-| `POST /api/project/publish/validate {path, piece, connection, cover, when, targets: [{account, text, title?, options}]}` | `{ok, problems: [{account, code, message, blocking}], duplicates, video: {file, from, sha256, …}, cover, accounts, publicUpload, when}`; sends nothing |
+| `POST /api/project/publish/validate {path, piece, connection, cover, when, targets: [{account, text, title?, options, collaborators?, userTags?}]}` | `{ok, problems: [{account, code, message, blocking}], duplicates, video: {file, from, sha256, …}, cover, accounts, publicUpload, when}`; sends nothing |
 | `POST /api/project/publish` the same plus `{sha256, requestId, confirm: true, allowDuplicates?}` | 202 and the publication; the upload goes on in the background. The same `requestId` again → 200 and the same publication; with anything else changed, cover included, 409 `request_reused` |
 | `POST /api/project/publish/refresh {path}` | asks the provider about what is in progress, at most four at a time; the same answer as the `GET` |
 | `POST /api/project/publish/cancel {path, id}` | cancels what is still scheduled (409 `not_supported` when the provider cannot; `not_scheduled`; `still_sending` with `retryAfter` seconds while a server is, or may be, sending part of it) |
@@ -1732,6 +1732,9 @@ gives new ids. So that folder must be writable and kept.
 - `options`: the ones of each network in `GET /api/publish`, of `visibility`, `comments`, `duet`, `stitch`, `aiContent`, `commercial`,
   `madeForKids`, `previewConfirmed`, `consentGiven`. `required: true` = there is no default (`option_required`). `confirm: true` = only
   `true` will do, and it must come from the person (`confirmation_required`): never fill it in for them.
+- `collaborators` (invited to share the post) and `userTags` (tagged in it): users in lower case and without `@` (`[a-z0-9._]`, 1 to 30, no
+  dot at an end nor two together; anything else, 400). Only where the network declares `people: [{id, max}]` in `GET /api/publish`. Blocking
+  problems: `people_not_supported`, `too_many_people`, `repeated_person`. Both are optional: leave them out when there is nobody.
 - Without `settings` nothing is assumed (409 `no_connection`); a page that names another connection than the project's gets the
   same. A successful request remembers its accounts.
 
@@ -1745,11 +1748,12 @@ hashed again while they are uploaded, and a changed file never arrives complete.
 
 **Records.** `.frameback/publish.json` = `{connection, connectionId, profile, accounts}`. `.frameback/publications/<id>.json` = one
 `Publication`: piece, video (file, `from`, `sha256`), cover, date, connection, provider, the provider's `ref`, the idempotency key
-and, per network, account, text, options, state, link and error. Never a key. Written by Frameback only, under the project
+and, per network, account, text, options, `collaborators` and `userTags` if any, state, link and error. Once published, `droppedCollaborators:
+[{username, reason}]` = the invited ones that the network left out, when the provider says so. Never a key. Written by Frameback only, under the project
 lock, with a `signature`: HMAC-SHA256 of `JSON.stringify(["frameback.publication", <real path of the project>, <the record without signature>])` with the secret of
 `$FRAMEBACK_HOME/publish-signature.json` (0600, made with the first record; 409 `signature_unavailable`, and nothing is sent, if it cannot be read or saved).
 
-A record without a valid signature (made on another computer, changed, copied, or the project was moved or renamed) is answered with `foreign: true`, without links, errors,
+A record without a valid signature (made on another computer, changed, copied, or the project was moved or renamed) is answered with `foreign: true`, without links, errors, `droppedCollaborators`,
 `requestId` nor `retryOf`, and with every `can…` false. `cancel`, `retry` and `close` answer 409 `foreign_record`, and `refresh` does not ask about it. Whatever state it says, it
 counts as a duplicate (`foreign: true`, `certain: false`) to be accepted like any other. So a project synchronised between two computers is followed only on the one
 that published; the other reads it.

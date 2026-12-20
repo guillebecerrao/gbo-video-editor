@@ -42,7 +42,7 @@ export interface OutgoingPublication {
   /** ISO; null = now */
   when: string | null;
   profile: string | null;
-  targets: { account: string; network: PublishNetwork; text: string; title?: string; options: PublishOptions }[];
+  targets: { account: string; network: PublishNetwork; text: string; title?: string; options: PublishOptions; collaborators?: string[]; userTags?: string[] }[];
 }
 
 export interface PublishProvider {

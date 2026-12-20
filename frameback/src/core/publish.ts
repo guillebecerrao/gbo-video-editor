@@ -23,6 +23,13 @@ export const PUBLISH_OPTIONS = {
 export type PublishOptionId = keyof typeof PUBLISH_OPTIONS;
 export type PublishOptions = Record<string, string | boolean>;
 
+/** People a publication may name, each with its own list: invited to share the post, or tagged in it. */
+export const PEOPLE_FIELDS = ["collaborators", "userTags"] as const;
+export type PeopleField = (typeof PEOPLE_FIELDS)[number];
+
+/** A user as it is sent and kept: lower case, without @. The shape is Instagram's, the only network with people so far. */
+export const USERNAME = /^(?!\.)(?!.*\.\.)(?!.*\.$)[a-z0-9._]{1,30}$/;
+
 /** What a provider can do on one network. */
 export interface NetworkCapabilities {
   network: PublishNetwork;
@@ -37,6 +44,8 @@ export interface NetworkCapabilities {
   /** `values` narrows the choices of PUBLISH_OPTIONS; `required` = the owner must choose, there is no default;
    *  `confirm` = only a yes of the person will do */
   options: { id: PublishOptionId; required: boolean; values?: string[]; confirm?: boolean }[];
+  /** who may be named and how many at most; absent = nobody */
+  people?: { id: PeopleField; max: number }[];
 }
 
 export interface ProviderCapabilities {
@@ -118,6 +127,10 @@ const HttpsUrl = z.string().max(2048).refine((v) => {
   }
 }, "must be an https URL");
 
+const Username = z.string().regex(USERNAME, "must be a user, in lower case and without @");
+/** Invited, and taken out by the network: the post is published without them. */
+const DroppedCollaborators = z.array(z.object({ username: Username, reason: z.string().max(400) })).max(20);
+
 /** Answer of publish, find, status, cancel and retry. An account left out keeps the state it had. */
 export const ProviderResult = z.object({
   ref: Ref,
@@ -129,6 +142,8 @@ export const ProviderResult = z.object({
     state: z.enum(["checking", "scheduled", "publishing", "published", "failed", "cancelled"]),
     url: HttpsUrl.nullish(),
     error: TargetError.nullish(),
+    /** with `published`; left out = the provider does not say */
+    droppedCollaborators: DroppedCollaborators.optional(),
   }).refine((t) => t.state !== "failed" || t.error?.code !== "unconfirmed", "a failure without proof is `checking`")).max(50),
 });
 export type ProviderResult = z.infer<typeof ProviderResult>;
@@ -154,6 +169,26 @@ export function networkLink(network: PublishNetwork, link: string | null | undef
   return LINK_HOSTS[network]?.some((h) => url.hostname === h || url.hostname.endsWith(`.${h}`)) ? url.href : null;
 }
 
+/** Places of Instagram that are not a profile. */
+const NOT_A_PROFILE = new Set(["p", "reel", "reels", "tv", "stories", "explore", "accounts", "direct", "about"]);
+
+/** The user in what a person wrote: `@user`, `user` or the link of the profile in `network`. null when it is none of them. */
+export function userIn(network: PublishNetwork, written: string): string | null {
+  const text = written.trim();
+  const hosts = LINK_HOSTS[network];
+  let user = text;
+  if (text.includes("/") || hosts.some((h) => text.toLowerCase().replace(/^www\./, "") === h)) {
+    const link = /^https?:\/\//i.test(text) ? text : `https://${text}`;
+    if (!URL.canParse(link)) return null;
+    const url = new URL(link);
+    const [first, ...more] = url.pathname.split("/").filter(Boolean);
+    if (!hosts.some((h) => url.hostname === h || url.hostname.endsWith(`.${h}`)) || !first || more.length || NOT_A_PROFILE.has(first.toLowerCase())) return null;
+    user = first;
+  }
+  user = user.replace(/^@+/, "").toLowerCase();
+  return USERNAME.test(user) ? user : null;
+}
+
 const Sha = z.string().regex(/^[0-9a-f]{64}$/);
 const PATH = z.string().min(1).max(4096);
 export const CONNECTION_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -173,6 +208,9 @@ const DraftTarget = z.object({
   text: Text,
   title: Text.optional(),
   options: z.record(z.string().max(40), z.union([z.boolean(), z.string().max(40)])).default({}),
+  // optional and never filled in: a record or a request from before BL-143 stays as it was
+  collaborators: z.array(Username).max(50).optional(),
+  userTags: z.array(Username).max(50).optional(),
 }).strict();
 
 export const PUBLICATION_ID = /^pub-[0-9a-f]{24}$/;
@@ -272,6 +310,7 @@ export const Publication = z.object({
     sends: z.number().int().min(1).default(1),
     url: z.string().nullable(),
     error: TargetError.extend({ code: z.enum([...TARGET_ERRORS, "unconfirmed", "closed_by_owner"]) }).nullable(),
+    droppedCollaborators: DroppedCollaborators.optional(),
     /** since when the provider says it failed without proof; null = it does not */
     unconfirmedSince: SavedDate.nullable().default(null),
     /** the owner looked at the network and said it had not gone out; kept even if the provider says otherwise later */

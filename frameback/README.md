@@ -207,6 +207,9 @@ Then, in **Publish**, a piece whose video is final has **Publish to…**, on the
 
 1. Choose the accounts (the project remembers them), now or on a date, and adjust the text of each network. What a network
    obliges you to choose, such as who can watch it on TikTok, is asked and never filled in.
+   On Instagram you can also invite up to 3 collaborators and tag people, by user or profile link. A collaborator needs a
+   public Business or Creator account and has to accept; if Instagram leaves one out, the piece says who. This browser
+   suggests the last ones you used and never chooses them.
 2. Check the summary: the video, its cover, where, when, the texts as they go out, and any problem. One OK sends it. The
    same video on the same account again needs its own yes. If the final changes while you do this, Frameback says so, shows
    the new one and asks you to review again.
