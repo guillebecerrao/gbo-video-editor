@@ -13,6 +13,9 @@ import { PublishError } from "./approved.js";
 export const SIGNATURE_FILE = "publish-signature.json";
 const HEX_256 = /^[0-9a-f]{64}$/;
 
+/** What is signed: a record of one kind is never valid as the other. */
+export type RecordKind = "frameback.publication" | "frameback.linked-post";
+
 export class RecordSigner {
   private readonly file: string;
 
@@ -53,21 +56,21 @@ export class RecordSigner {
     }
   }
 
-  private hmac(secret: Buffer, projectReal: string, content: object): Buffer {
-    return createHmac("sha256", secret).update(JSON.stringify(["frameback.publication", projectReal, content])).digest();
+  private hmac(secret: Buffer, kind: RecordKind, projectReal: string, content: object): Buffer {
+    return createHmac("sha256", secret).update(JSON.stringify([kind, projectReal, content])).digest();
   }
 
-  async sign<T extends object>(projectReal: string, content: T): Promise<T & { signature: string }> {
-    return { ...content, signature: this.hmac(await this.readOrMake(), projectReal, content).toString("hex") };
+  async sign<T extends object>(projectReal: string, content: T, kind: RecordKind = "frameback.publication"): Promise<T & { signature: string }> {
+    return { ...content, signature: this.hmac(await this.readOrMake(), kind, projectReal, content).toString("hex") };
   }
 
   /** `(file) => did this Frameback write it, here?`, for the parsed content of each file. Never throws: without the secret, none. */
-  async verifier(projectReal: string): Promise<(file: unknown) => boolean> {
+  async verifier(projectReal: string, kind: RecordKind = "frameback.publication"): Promise<(file: unknown) => boolean> {
     const secret = await this.read().catch(() => null);
     return (file) => {
       if (!secret || typeof file !== "object" || file === null) return false;
       const { signature, ...content } = file as { signature?: unknown };
-      return typeof signature === "string" && HEX_256.test(signature) && timingSafeEqual(Buffer.from(signature, "hex"), this.hmac(secret, projectReal, content));
+      return typeof signature === "string" && HEX_256.test(signature) && timingSafeEqual(Buffer.from(signature, "hex"), this.hmac(secret, kind, projectReal, content));
     };
   }
 }

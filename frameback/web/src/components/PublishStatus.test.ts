@@ -3,9 +3,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { PiecePackage } from "@core/api";
-import type { PublicationView } from "@core/publish";
+import type { LinkedPostView, ProjectMetrics, PublicationView, PublishedMetrics } from "@core/publish";
 import { ApiError } from "../api/client";
 import { publishErrorText } from "../hooks/usePublish";
+import { LinkedCard, NumbersFoot, PostNumbers } from "./PostNumbers";
 import { textEdits } from "./PublishTo";
 import { PublicationCard, PublishPanel, PublishedLine, ScheduledAfterReopen, TargetRow, WhatGoesOut } from "./PublishStatus";
 
@@ -27,6 +28,24 @@ describe("PublishStatus", () => {
     expect(row({ state: "published", url: "https://example.com/1" })).not.toContain("href");
     expect(row({ state: "published", url: "https://www.instagram.com/reel/1/" })).toContain(`href="https://www.instagram.com/reel/1/" target="_blank" rel="noopener noreferrer"`);
   });
+  it("BL-145: shows the numbers there are with their date, never a 0 for what is not available", () => {
+    const m: PublishedMetrics = { publication: "pub-1", piece: "reel", account: "ig", network: "instagram", status: "ready", at: "2026-12-20T10:00:00.000Z", publishedAt: null, numbers: { views: 1234, likes: 0, comments: null, shares: null, saves: null, averageWatch: 10.02 } };
+    const now = Date.parse("2026-12-20T12:00:00Z");
+    const h = renderToStaticMarkup(createElement(PostNumbers, { m, now }));
+    for (const x of ["Views", "1,234", "Likes", "<dd>0</dd>", "10 s", "Numbers from today"]) expect(h).toContain(x);
+    expect(h).not.toMatch(/Comments|Shares|Saves/);
+    const none = { views: null, likes: null, comments: null, shares: null, saves: null, averageWatch: null };
+    expect(renderToStaticMarkup(createElement(PostNumbers, { m: { ...m, status: "pending", numbers: none }, now }))).toContain("No numbers yet");
+    const foot = renderToStaticMarkup(createElement(NumbersFoot, { data: { path: "p", posts: [m], checkedAt: null, error: { code: "provider_error", message: XSS } }, busy: false, now, onUpdate: () => {} }));
+    expect(foot).toContain("These are the last ones");
+    expect(foot).not.toContain("<img");
+    const l = { id: "lnk-1", piece: "reel", connection: "demo", publishedAt: null, foreign: true, targets: [{ account: "ig", accountName: XSS, network: "instagram", url: "https://www.instagram.com/reel/1/" }] } as unknown as LinkedPostView;
+    const metrics: ProjectMetrics = { path: "p", posts: [{ ...m, publication: "lnk-1" }], checkedAt: null, error: null };
+    const card = (o: object) => renderToStaticMarkup(createElement(LinkedCard, { projectPath: "p", l: { ...l, ...o }, metrics, now, onChanged: async () => {} }));
+    expect(card({})).not.toMatch(/href|1,234|<img/);
+    expect(card({ foreign: false })).toMatch(/href="https:\/\/www\.instagram\.com.*/);
+    expect(card({ foreign: false })).not.toMatch(/Retry|Cancel|I checked/);
+  });
   it("offers only what the server allows", () => {
     expect(row({ canRetry: true })).toContain("Retry on Instagram");
     expect(row({ canRetry: true }, pub({}))).not.toContain("Retry on");
@@ -44,6 +63,20 @@ describe("PublishStatus", () => {
     const h = renderToStaticMarkup(createElement(WhatGoesOut, { p, t, when: null, now: 0 }));
     for (const x of ["my-brand", "TikTok", "@demo", "v01", "A title", "the whole text", "Who can watch it", "Everyone", "I checked the video and the text above", "I agree to send", "Now"]) expect(h).toContain(x);
     expect(h).not.toContain("<img");
+  });
+  it("BL-143: says who was invited, tagged and left out, by name; not from a record of somebody else", () => {
+    const people = { collaborators: ["creator.one", "left.out"], userTags: ["friend"] };
+    const what = renderToStaticMarkup(createElement(WhatGoesOut, { p: pub({}), t: target(people), when: null, now: 0 }));
+    for (const x of ["@creator.one, @left.out", "@friend"]) expect(what).toContain(x);
+    const out = { state: "published", ...people, droppedCollaborators: [{ username: "left.out", reason: XSS }] };
+    const h = row(out);
+    expect(h).toMatch(/Instagram left out @left\.out/);
+    expect(h).toContain("&lt;img");
+    expect(h).toContain("@creator.one");
+    expect(h).not.toContain("@creator.one, @left.out");
+    expect(row({ state: "published" })).not.toMatch(/ollaborator|agged/);
+    const foreign = renderToStaticMarkup(createElement(TargetRow, { projectPath: "p", p: pub({ foreign: true }), t: target(out), retried: undefined, now: 0, onChanged: async () => {} }));
+    expect(foreign).not.toMatch(/left\.out|creator/);
   });
   it("BL-135: a record not made by this Frameback is only read, whatever it says", () => {
     const p = pub({ foreign: true, canCancel: true, targets: [target({ state: "failed", canRetry: true, canClose: true }), target({ account: "tt", network: "tiktok", state: "published", url: "https://www.tiktok.com/@x/video/1" })] });

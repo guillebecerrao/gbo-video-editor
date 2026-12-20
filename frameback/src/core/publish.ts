@@ -23,6 +23,13 @@ export const PUBLISH_OPTIONS = {
 export type PublishOptionId = keyof typeof PUBLISH_OPTIONS;
 export type PublishOptions = Record<string, string | boolean>;
 
+/** People a publication may name, each with its own list: invited to share the post, or tagged in it. */
+export const PEOPLE_FIELDS = ["collaborators", "userTags"] as const;
+export type PeopleField = (typeof PEOPLE_FIELDS)[number];
+
+/** A user as it is sent and kept: lower case, without @. The shape is Instagram's, the only network with people so far. */
+export const USERNAME = /^(?!\.)(?!.*\.\.)(?!.*\.$)[a-z0-9._]{1,30}$/;
+
 /** What a provider can do on one network. */
 export interface NetworkCapabilities {
   network: PublishNetwork;
@@ -37,6 +44,8 @@ export interface NetworkCapabilities {
   /** `values` narrows the choices of PUBLISH_OPTIONS; `required` = the owner must choose, there is no default;
    *  `confirm` = only a yes of the person will do */
   options: { id: PublishOptionId; required: boolean; values?: string[]; confirm?: boolean }[];
+  /** who may be named and how many at most; absent = nobody */
+  people?: { id: PeopleField; max: number }[];
 }
 
 export interface ProviderCapabilities {
@@ -58,6 +67,10 @@ export interface ProviderView extends ProviderCapabilities {
   retry: boolean;
   /** can be asked whether an unanswered publication arrived; without it `checking` cannot be settled by Frameback */
   find: boolean;
+  /** tells how a published post is doing (views, likes…) */
+  metrics: boolean;
+  /** lists the latest posts of a profile, also those not made by Frameback, to link one to a piece */
+  recentPosts: boolean;
 }
 
 export interface ConnectionView {
@@ -118,6 +131,10 @@ const HttpsUrl = z.string().max(2048).refine((v) => {
   }
 }, "must be an https URL");
 
+const Username = z.string().regex(USERNAME, "must be a user, in lower case and without @");
+/** Invited, and taken out by the network: the post is published without them. */
+const DroppedCollaborators = z.array(z.object({ username: Username, reason: z.string().max(400) })).max(20);
+
 /** Answer of publish, find, status, cancel and retry. An account left out keeps the state it had. */
 export const ProviderResult = z.object({
   ref: Ref,
@@ -129,6 +146,8 @@ export const ProviderResult = z.object({
     state: z.enum(["checking", "scheduled", "publishing", "published", "failed", "cancelled"]),
     url: HttpsUrl.nullish(),
     error: TargetError.nullish(),
+    /** with `published`; left out = the provider does not say */
+    droppedCollaborators: DroppedCollaborators.optional(),
   }).refine((t) => t.state !== "failed" || t.error?.code !== "unconfirmed", "a failure without proof is `checking`")).max(50),
 });
 export type ProviderResult = z.infer<typeof ProviderResult>;
@@ -154,6 +173,75 @@ export function networkLink(network: PublishNetwork, link: string | null | undef
   return LINK_HOSTS[network]?.some((h) => url.hostname === h || url.hostname.endsWith(`.${h}`)) ? url.href : null;
 }
 
+/** Places of Instagram that are not a profile. */
+const NOT_A_PROFILE = new Set(["p", "reel", "reels", "tv", "stories", "explore", "accounts", "direct", "about"]);
+
+/** The user in what a person wrote: `@user`, `user` or the link of the profile in `network`. null when it is none of them. */
+export function userIn(network: PublishNetwork, written: string): string | null {
+  const text = written.trim();
+  const hosts = LINK_HOSTS[network];
+  let user = text;
+  if (text.includes("/") || hosts.some((h) => text.toLowerCase().replace(/^www\./, "") === h)) {
+    const link = /^https?:\/\//i.test(text) ? text : `https://${text}`;
+    if (!URL.canParse(link)) return null;
+    const url = new URL(link);
+    const [first, ...more] = url.pathname.split("/").filter(Boolean);
+    if (!hosts.some((h) => url.hostname === h || url.hostname.endsWith(`.${h}`)) || !first || more.length || NOT_A_PROFILE.has(first.toLowerCase())) return null;
+    user = first;
+  }
+  user = user.replace(/^@+/, "").toLowerCase();
+  return USERNAME.test(user) ? user : null;
+}
+
+/** A count from outside: a whole number, zero or more. Anything else is "not available" (null), never 0. */
+const Count = z.number().int().nonnegative().nullable().catch(null);
+
+/** How a post is doing on one network. null = the network or the provider does not give it. */
+export const PostNumbers = z.object({
+  views: Count,
+  likes: Count,
+  comments: Count,
+  shares: Count,
+  saves: Count,
+  /** seconds */
+  averageWatch: z.number().nonnegative().max(86_400).nullable().catch(null),
+});
+export type PostNumbers = z.infer<typeof PostNumbers>;
+
+/** A date from outside as `toISOString` writes it, or null. */
+const AnyDate = z.string().max(64).nullable().catch(null).transform((v) => {
+  const at = v ? Date.parse(v) : NaN;
+  return Number.isFinite(at) ? new Date(at).toISOString() : null;
+});
+
+/** Answer of `metrics`: one entry per network of each post. */
+export const PostMetrics = z.object({
+  posts: z.array(z.object({
+    ref: Ref,
+    account: Ref,
+    network: z.enum(PUBLISH_NETWORKS),
+    /** `pending`: the provider has not collected them yet · `unavailable`: it does not get them for this post */
+    status: z.enum(["ready", "pending", "unavailable"]),
+    /** when the provider read them from the network */
+    at: AnyDate,
+    /** when it went out on that network */
+    publishedAt: AnyDate,
+    numbers: PostNumbers,
+  })).max(2000),
+});
+export type PostMetrics = z.infer<typeof PostMetrics>;
+
+/** Answer of `recentPosts`, newest first; past a hundred the rest is left out. `text`: how it starts, to recognise it. */
+export const RecentPosts = z.object({
+  posts: z.array(z.unknown()).transform((list) => list.slice(0, 100)).pipe(z.array(z.object({
+    ref: Ref,
+    publishedAt: AnyDate,
+    text: z.string().max(200),
+    targets: z.array(z.object({ account: Ref, network: z.enum(PUBLISH_NETWORKS), url: z.string().max(2048).nullable() }).transform((t) => ({ ...t, url: networkLink(t.network, t.url) }))).min(1).max(50),
+  }))),
+});
+export type RecentPosts = z.infer<typeof RecentPosts>;
+
 const Sha = z.string().regex(/^[0-9a-f]{64}$/);
 const PATH = z.string().min(1).max(4096);
 export const CONNECTION_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -173,16 +261,21 @@ const DraftTarget = z.object({
   text: Text,
   title: Text.optional(),
   options: z.record(z.string().max(40), z.union([z.boolean(), z.string().max(40)])).default({}),
+  // optional and never filled in: a record or a request from before BL-143 stays as it was
+  collaborators: z.array(Username).max(50).optional(),
+  userTags: z.array(Username).max(50).optional(),
 }).strict();
 
 export const PUBLICATION_ID = /^pub-[0-9a-f]{24}$/;
 const PublicationId = z.string().regex(PUBLICATION_ID);
 
+export const LINKED_POST_ID = /^lnk-[0-9a-f]{24}$/;
+
 /**
  * "Publish this file there again": for each account, the very publication the person was shown and accepts repeating. Naming
  * it is what keeps a second click out: the publication that the first one made is not in the list.
  */
-export const AllowDuplicates = z.array(z.object({ account: Ref, publication: PublicationId }).strict()).max(500);
+export const AllowDuplicates = z.array(z.object({ account: Ref, /** or a linked post */ publication: z.union([PublicationId, z.string().regex(LINKED_POST_ID)]) }).strict()).max(500);
 export type AllowDuplicates = z.infer<typeof AllowDuplicates>;
 
 /** POST /api/project/publish/validate */
@@ -272,6 +365,7 @@ export const Publication = z.object({
     sends: z.number().int().min(1).default(1),
     url: z.string().nullable(),
     error: TargetError.extend({ code: z.enum([...TARGET_ERRORS, "unconfirmed", "closed_by_owner"]) }).nullable(),
+    droppedCollaborators: DroppedCollaborators.optional(),
     /** since when the provider says it failed without proof; null = it does not */
     unconfirmedSince: SavedDate.nullable().default(null),
     /** the owner looked at the network and said it had not gone out; kept even if the provider says otherwise later */
@@ -297,6 +391,70 @@ export interface PublicationView extends Omit<Publication, "targets" | "sender" 
   refreshError?: { code: string; message: string };
 }
 
+/**
+ * `.frameback/publication-links/<id>.json` — a post that was not made by Frameback (straight at the provider) and that the
+ * owner says is of this piece. Signed like a publication, but as another kind of record: it only serves to look at it and to
+ * warn before publishing that piece on the same account. Everything but the piece comes from the provider.
+ */
+export const LinkedPost = z.object({
+  schemaVersion: z.literal(1),
+  id: z.string().regex(LINKED_POST_ID),
+  createdAt: SavedDate,
+  by: z.enum(["local", "owner"]),
+  piece: z.string().min(1).max(80),
+  connection: ConnectionName,
+  connectionId: ConnectionId,
+  provider: z.string(),
+  ref: Ref,
+  publishedAt: SavedDate.nullable(),
+  targets: z.array(z.object({ account: Ref, accountName: z.string().max(200), network: z.enum(PUBLISH_NETWORKS), url: z.string().nullable() }).transform((t) => ({ ...t, url: networkLink(t.network, t.url) }))).min(1).max(50),
+});
+export type LinkedPost = z.infer<typeof LinkedPost>;
+
+/** `foreign`: as in a publication; without links, and nothing is asked about it. It can be removed. */
+export interface LinkedPostView extends LinkedPost {
+  foreign: boolean;
+}
+
+/** GET /api/project/publish/posts: what can be linked, without what this project already has. */
+export interface LinkablePosts {
+  connection: string;
+  posts: (Omit<RecentPosts["posts"][number], "targets"> & { targets: LinkedPost["targets"] })[];
+}
+
+/** One network of something published, and how it is doing. */
+export interface PublishedMetrics {
+  /** id of the publication or of the linked post */
+  publication: string;
+  piece: string;
+  account: string;
+  network: PublishNetwork;
+  status: PostMetrics["posts"][number]["status"];
+  /** date of the numbers; null = not known */
+  at: string | null;
+  /** when it went out; null = not known */
+  publishedAt: string | null;
+  numbers: PostNumbers;
+}
+
+/** The same out of what the server already knows, for a view of many projects. `numbers: null` = published, and not asked about yet. */
+export interface CachedMetrics extends Omit<PublishedMetrics, "numbers" | "status"> {
+  project: string;
+  accountName: string;
+  status: PublishedMetrics["status"];
+  numbers: PostNumbers | null;
+}
+
+/** POST /api/project/publish/metrics: the whole project in one question. Never saved in the project. */
+export interface ProjectMetrics {
+  path: string;
+  posts: PublishedMetrics[];
+  /** last time the provider answered about all of them; null = not yet */
+  checkedAt: string | null;
+  /** why the last question failed; `posts` has what was known */
+  error: { code: string; message: string } | null;
+}
+
 /** GET /api/project/publish and POST …/refresh */
 export interface ProjectPublishResponse {
   path: string;
@@ -304,6 +462,8 @@ export interface ProjectPublishResponse {
   settings: (PublishSettings & { available: boolean }) | null;
   /** newest first */
   publications: PublicationView[];
+  /** posts made elsewhere that the owner linked to a piece, newest first */
+  linked: LinkedPostView[];
   /** `requestId` of the confirmations this server received and is still checking: not in `publications` yet, and they may be */
   preparing: string[];
   /** record files that cannot be read; while there is one, nothing new is published (it could be a duplicate) */
@@ -327,6 +487,8 @@ export interface PublishDuplicate {
   /** false: it may be another account (another connection, or the same visible name), or the record is `foreign` */
   certain: boolean;
   foreign: boolean;
+  /** a post of this piece made elsewhere: it is not known whether it is the same file */
+  linked?: true;
 }
 
 /** In the answer of POST /api/project/final/reopen: what that piece still has scheduled, or may have. Nothing was cancelled. */
@@ -355,4 +517,5 @@ export type PublishErrorCode =
   | "no_final" | "final_reopened" | "final_changed" | "final_unverifiable"
   | "no_connection" | "confirm_change" | "provider_unavailable" | "provider_error" | "reconnect"
   | "problems" | "already_published" | "request_reused" | "unreadable_record"
-  | "choose_date" | "not_supported" | "not_failed" | "not_scheduled" | "not_in_doubt" | "still_sending" | "foreign_record" | "signature_unavailable";
+  | "choose_date" | "not_supported" | "not_failed" | "not_scheduled" | "not_in_doubt" | "still_sending" | "foreign_record" | "signature_unavailable"
+  | "already_linked" | "post_not_found";

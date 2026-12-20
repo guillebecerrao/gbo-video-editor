@@ -4,10 +4,10 @@
  * Every name comes from the disk and is rendered as text.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { DEFAULT_PARTS, type ArchiveDisk, type ArchiveFolders, type ArchiveJobView, type ArchivePart, type ArchiveParts, type ArchiveState, type ArchivedInfo, type ReleasePart, type ReleasePlan } from "@core/space";
+import type { ArchiveDisk, ArchiveFolders, ArchiveJobView, ArchivePart, ArchiveParts, ArchiveState, ArchivedInfo, ReleasePart, ReleasePlan } from "@core/space";
 import { api, ApiError } from "../api/client";
 import { formatSize } from "../lib/files";
-import { NOT_RECORDED, PART_TEXT, RELEASE_TEXT, formatDay, percent } from "../lib/space";
+import { DEFAULT_PARTS, NOT_RECORDED, PART_TEXT, RELEASE_TEXT, formatDay, percent } from "../lib/space";
 import { Blockers } from "./FreeSpace";
 import { ChevronIcon, FolderIcon } from "./icons";
 import { Modal } from "./Modal";

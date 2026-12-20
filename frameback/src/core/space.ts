@@ -136,8 +136,6 @@ export interface ArchiveFolders {
 
 export const ARCHIVE_PARTS = ["originals", "finals", "record", "workshop", "versions", "other"] as const;
 export type ArchivePart = (typeof ARCHIVE_PARTS)[number];
-/** Ticked when the owner has not chosen. */
-export const DEFAULT_PARTS: readonly ArchivePart[] = ["originals", "finals", "record"];
 
 export interface ArchivePartView {
   part: ArchivePart;

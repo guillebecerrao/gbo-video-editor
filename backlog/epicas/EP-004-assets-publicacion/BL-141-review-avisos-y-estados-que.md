@@ -5,7 +5,7 @@ tipo: fix
 via: evidencia
 acepta: "Un pedido de cover ya cumplido se cierra o se puede cerrar; una final no muestra a la vez terminada y en proceso; «Agent on your change» solo si hay un cambio pendiente"
 padre: EP-004
-estado: en-curso
+estado: en-validacion
 creado: 2026-12-19
 actualizado: 2026-12-20
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,8 @@ historial:
   - {estado: propuesto, fecha: 2026-12-19T23:54}
   - {estado: aprobado, fecha: 2026-12-20T00:12, por: "Guillermo, 2026-12-20"}
   - {estado: en-curso, fecha: 2026-12-20T00:12}
+  - {estado: en-revision, fecha: 2026-12-20T00:58, por: "orquestador: construido; se integra junto en integration-night"}
+  - {estado: en-validacion, fecha: 2026-12-20T01:05, por: "orquestador: integrado (2237 tests, 0 fallos)"}
 ---
 
 ## Problema / intención

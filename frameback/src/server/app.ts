@@ -453,6 +453,8 @@ export function createApp(opts: AppOptions): express.Express {
   app.get("/api/reviews/:rid", route(async (req, res) => {
     const entry = entryOf(req);
     const scope = scopeOf(res);
+    // BL-141: the agent may have given the review back from its own process: a cover change queued meanwhile goes in now
+    if (res.locals.principal !== "reviewer") await applyQueuedFor(entry);
     const seq = await lastSeq(entry.reviewDir); // before the data: the bundle holds at least every change up to `lastSeq`
     const [review, timeline, script, comments] = await Promise.all([
       readReview(entry.reviewDir),

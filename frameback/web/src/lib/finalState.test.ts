@@ -62,3 +62,19 @@ describe("finalState", () => {
     expect(projectChips({ ...p, reopenedFinals: 1 }).map((c) => c.text)).toEqual(["Reopened"]);
   });
 });
+
+describe("BL-141: what was sent to the agent, in one sentence", () => {
+  it("says processing only when an agent took it, and a final never reads as unfinished", async () => {
+    const { sentNotice } = await import("./finalState");
+    expect(sentNotice("submitted", false).title).toBe("Sent to the agent. It has not started yet.");
+    expect(sentNotice("processing", false).title).toBe("The agent is working on it.");
+    expect(sentNotice("submitted", true)).toMatchObject({ title: "This version is the final.", action: "Take it back" });
+    expect(sentNotice("submitted", true).text).toContain("no agent has started");
+    expect(sentNotice("processing", true).text).toContain("the agent is working on what you sent");
+  });
+});
+
+it("BL-141: a remark the agent read and answered is not a comment left to send", () => {
+  const c = (reply: string | null) => ({ human: { status: "open" }, agent: { status: "acknowledged", plan: null, reply }, thread: [], carriedFrom: null }) as never;
+  expect(unsentCount([c("Thanks"), c(null)])).toBe(1);
+});

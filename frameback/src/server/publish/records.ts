@@ -1,16 +1,18 @@
 /**
  * What a project keeps about publishing, without secrets: `.frameback/publish.json` (its connection, profile and accounts)
- * and `.frameback/publications/<id>.json` (one record per publication). Writers hold the project lock.
+ * `.frameback/publications/<id>.json` (one record per publication) and `.frameback/publication-links/<id>.json` (one per post
+ * made elsewhere that the owner linked to a piece). Writers hold the project lock.
  */
 import { constants as FS, promises as fsp } from "node:fs";
 import path from "node:path";
-import { FRAMEBACK_DIR, Publication, PublishSettings } from "../../core/index.js";
+import { FRAMEBACK_DIR, LinkedPost, Publication, PublishSettings } from "../../core/index.js";
 import { fsyncDir, plainDir, writeFileSynced } from "../finals.js";
 import { PublishError } from "./approved.js";
-import type { RecordSigner } from "./signature.js";
+import type { RecordKind, RecordSigner } from "./signature.js";
 
 export const SETTINGS_FILE = "publish.json";
 export const PUBLICATIONS_DIR = "publications";
+export const LINKS_DIR = "publication-links";
 /** 20 networks with the longest text and title */
 const MAX_RECORD_BYTES = 4 * 1024 * 1024;
 
@@ -48,24 +50,29 @@ export async function writeSettings(projectReal: string, settings: PublishSettin
   await writeFileSynced(path.join(dir, SETTINGS_FILE), `${JSON.stringify(settings, null, 2)}\n`);
 }
 
-const newestFirst = (a: Publication, b: Publication) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id);
+const newestFirst = (a: { createdAt: string; id: string }, b: { createdAt: string; id: string }) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id);
 
 /**
  * Every record, newest first, and the names of the files that cannot be read. `foreign`: not signed by this Frameback for this
  * project (`signature.ts`). They may be true, so they count as possible duplicates; nothing is ever done with them.
  */
-export async function readRecords(projectReal: string, signer: RecordSigner): Promise<{ records: Publication[]; foreign: Publication[]; unreadable: string[] }> {
-  const records: Publication[] = [];
-  const foreign: Publication[] = [];
+export const readRecords = (projectReal: string, signer: RecordSigner) => readSigned(projectReal, signer, PUBLICATIONS_DIR, "frameback.publication", (file) => Publication.parse(file));
+
+/** The same of the linked posts. */
+export const readLinks = (projectReal: string, signer: RecordSigner) => readSigned(projectReal, signer, LINKS_DIR, "frameback.linked-post", (file) => LinkedPost.parse(file));
+
+async function readSigned<T extends { id: string; createdAt: string }>(projectReal: string, signer: RecordSigner, folder: string, kind: RecordKind, parse: (file: unknown) => T): Promise<{ records: T[]; foreign: T[]; unreadable: string[] }> {
+  const records: T[] = [];
+  const foreign: T[] = [];
   const unreadable: string[] = [];
-  const dir = await plainDir(projectReal, `${FRAMEBACK_DIR}/${PUBLICATIONS_DIR}`, false);
+  const dir = await plainDir(projectReal, `${FRAMEBACK_DIR}/${folder}`, false);
   if (!dir) return { records, foreign, unreadable };
-  const signed = await signer.verifier(projectReal);
+  const signed = await signer.verifier(projectReal, kind);
   for (const name of await fsp.readdir(dir)) {
     if (name.startsWith(".") || !name.endsWith(".json")) continue;
     try {
       const file = JSON.parse((await readPlain(path.join(dir, name))) ?? "");
-      const rec = Publication.parse(file);
+      const rec = parse(file);
       if (`${rec.id}.json` !== name) throw new Error("name and id differ");
       (signed(file) ? records : foreign).push(rec);
     } catch {
@@ -90,4 +97,25 @@ export async function writeRecord(projectReal: string, signer: RecordSigner, rec
   const dir = (await plainDir(projectReal, `${FRAMEBACK_DIR}/${PUBLICATIONS_DIR}`, true))!;
   await writeFileSynced(path.join(dir, `${rec.id}.json`), `${JSON.stringify(signed, null, 2)}\n`);
   await fsyncDir(dir);
+}
+
+export async function writeLink(projectReal: string, signer: RecordSigner, link: LinkedPost): Promise<void> {
+  const signed = await signer.sign(projectReal, LinkedPost.parse(link), "frameback.linked-post");
+  const dir = (await plainDir(projectReal, `${FRAMEBACK_DIR}/${LINKS_DIR}`, true))!;
+  await writeFileSynced(path.join(dir, `${link.id}.json`), `${JSON.stringify(signed, null, 2)}\n`);
+  await fsyncDir(dir);
+}
+
+/** Whatever it says, signed or not: it only served to look. `id` must be a `LINKED_POST_ID`. false: it was not there. */
+export async function removeLink(projectReal: string, id: string): Promise<boolean> {
+  const dir = await plainDir(projectReal, `${FRAMEBACK_DIR}/${LINKS_DIR}`, false);
+  if (!dir) return false;
+  try {
+    await fsp.unlink(path.join(dir, `${id}.json`));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw e;
+  }
+  await fsyncDir(dir);
+  return true;
 }

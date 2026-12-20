@@ -32,6 +32,7 @@ import {
   resolveReviewDir,
   resolveTimeline,
   reviewExists,
+  returnReview,
   setReviewState,
   updateCommentAgent,
   type Comment,
@@ -533,20 +534,22 @@ program
 program
   .command("review")
   .argument("<target>", "video file or review dir")
-  .description("show the review state, or set it (agent: processing | delivered | closed)")
-  .option("--state <state>", "processing | delivered | closed")
+  .description("show the review state, or set it (agent: processing | delivered | closed, or reviewing to give it back with nothing to change)")
+  .option("--state <state>", "processing | delivered | closed | reviewing")
   .option("--next-video <path>", "the next version's file (required with --state delivered; must exist)")
+  .option("--note <text>", "why there is nothing to change (required with --state reviewing): the reviewer reads it as a message of yours")
   .option("--force", "skip the state-machine checks (processing only after submit, delivered only after processing, closed is final)")
   .option("--json", "print the review JSON")
   .action(
-    action(async (target: string, o: { state?: string; nextVideo?: string; force?: boolean; json?: boolean }) => {
+    action(async (target: string, o: { state?: string; nextVideo?: string; note?: string; force?: boolean; json?: boolean }) => {
       const dir = await existingReviewDir(target);
       let review = await readReview(dir);
       if (o.state) {
-        if (!["processing", "delivered", "closed"].includes(o.state)) {
-          throw new Error("--state must be one of: processing, delivered, closed (the reviewer controls the other states)");
+        if (!["processing", "delivered", "closed", "reviewing"].includes(o.state)) {
+          throw new Error("--state must be one of: processing, delivered, closed, reviewing (the reviewer controls the other states)");
         }
-        review = await setReviewState(dir, o.state as "processing" | "delivered" | "closed", { nextVideo: o.nextVideo ? path.resolve(o.nextVideo) : undefined, force: o.force });
+        if (o.state === "reviewing" && !o.note?.trim()) throw new Error("--state reviewing needs --note with the reason there is nothing to change");
+        review = o.state === "reviewing" ? await returnReview(dir, o.note!) : await setReviewState(dir, o.state as "processing" | "delivered" | "closed", { nextVideo: o.nextVideo ? path.resolve(o.nextVideo) : undefined, force: o.force });
       }
       if (o.json) return printJson({ review, counts: await countComments(dir) });
       out(`${review.id} state=${review.state} round=${review.round}${review.choice ? ` choice=${review.choice.variant}` : ""}${review.nextVideo ? ` next=${review.nextVideo}` : ""}`);

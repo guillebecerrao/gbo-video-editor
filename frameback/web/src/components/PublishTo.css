@@ -23,6 +23,17 @@
 .ps-state--bad { background: rgba(255, 107, 107, 0.14); color: #ffa3a3; }
 .ps-state--doubt { background: rgba(242, 184, 75, 0.14); color: var(--warn); }
 .ps-text { font-size: 13px; line-height: 1.45; color: var(--text-2); overflow-wrap: anywhere; }
+.ps-numbers { display: grid; gap: 4px; }
+.ps-numbers dl { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 0; }
+.ps-numbers dt { color: var(--text-3); font-size: 12px; }
+.ps-numbers dd { margin: 0; color: var(--text); font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ps-numbers-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; overflow-wrap: anywhere; }
+.ps-numbers-foot p { flex: 1 1 240px; }
+.ps-link { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; min-width: 0; }
+.ps-link-list { display: grid; gap: 10px; max-height: 360px; overflow-y: auto; }
+.ps-link-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+.ps-link-list li > div { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.ps-link-text { color: var(--text); }
 .ps-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .ps-buttons:empty { display: none; }
 .ps .btn, .ps-reopen .btn, .pt .btn { height: auto; min-height: 36px; padding: 6px 14px; text-decoration: none; }
@@ -30,6 +41,8 @@
 .ps-target .ps-ask { padding: 10px 12px; border-radius: 8px; background: var(--bg-3); }
 .ps-reopen { display: grid; gap: 12px; }
 .modal-body:has(> .ps-reopen) + .modal-foot .btn { justify-content: center; }
+
+.pt-shield { position: fixed; inset: 0; z-index: 1000; }
 
 /* the dialog: a card on a computer, the whole screen on a phone */
 .modal.bare:has(> .pt) { width: min(720px, 94vw); overflow: visible; }
@@ -68,6 +81,12 @@ fieldset.pt-set { padding-top: 6px; }
 .pt-more summary { min-height: 32px; display: flex; align-items: center; cursor: pointer; color: var(--accent-2); }
 .pt-more summary::before { content: "▸"; margin-right: 6px; }
 .pt-more[open] summary::before { content: "▾"; }
+.pt-people { display: grid; gap: 14px; padding-top: 4px; }
+.pt-person-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.pt-person-add { display: flex; gap: 8px; }
+.pt-person-add input { flex: 1 1 auto; }
+.pt-persons { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pt-persons .btn { max-width: 100%; overflow-wrap: anywhere; }
 .pt-problem { color: #ffb3b3; overflow-wrap: anywhere; }
 .pt-problem::before { content: "! "; font-weight: 700; }
 .pt-note { color: var(--text-2); font-size: 13px; overflow-wrap: anywhere; }

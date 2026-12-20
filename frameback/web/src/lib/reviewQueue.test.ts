@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AssetStatus, PieceSummary, ReviewableVideo } from "@core/api";
-import { around, cellPhrase, matches, ordered, pictureHeight, queueItems, shortAge, shortNames, visibleItems } from "./reviewQueue";
+import { around, onlySocial, passes, hiddenNote, networkState, cellPhrase, matches, ordered, pictureHeight, queueItems, shortAge, shortNames, visibleItems } from "./reviewQueue";
 
 const NOW = Date.parse("2026-12-01T12:00:00.000Z");
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
@@ -26,6 +26,10 @@ describe("short names", () => {
     expect(names("reel-1-hook", "reel-2-backstage")).toEqual(["1|Hook", "2|Backstage"]);
     expect(names("reel-1-studio-talk")).toEqual(["1|Studio talk"]);
     expect(names("yt", "reel")).toEqual(["|YouTube", "|Reel"]);
+  });
+  it("BL-142: a piece without a number says so next to numbered ones, unless it has a label", () => {
+    expect(names("reel", "reel-1-hook", "yt")).toEqual(["|Reel (no number)", "1|Hook", "YT|YouTube"]);
+    expect(shortNames([{ id: "reel", label: "Teaser" }, { id: "reel-1-hook" }]).get("reel")).toEqual({ num: "", name: "Teaser" });
   });
   it("keeps a label, and an id of another shape", () => {
     expect([...shortNames([{ id: "reel-1-a", label: "My reel" }, { id: "weird_name" }]).values()]).toEqual([{ num: "1", name: "My reel" }, { num: "", name: "weird_name" }]);
@@ -97,6 +101,83 @@ describe("order, filters, search, previous and next", () => {
     expect([at.index, at.total, at.prev?.num, at.next]).toEqual([1, 2, "10", null]);
     expect(around(items, "yt", shown)).toMatchObject({ index: 5, total: 7 });
     expect(around(items, "nope", shown)).toBeNull();
+  });
+});
+
+describe("BL-142: what a filter hides", () => {
+  const rows = [video("reel-1-hook", { isFinal: true }), video("reel-2-desk", {}, { counts: { total: 1, open: 1, toAnswer: 1 } })];
+  const items = queueItems(rows, rows.map((r) => piece(r.piece!, post())), NOW);
+  const shown = visibleItems(items, { filter: "needs", q: "", order: "turn" });
+  it("says how many, and which one was just left", () => {
+    expect(hiddenNote(items, shown, { filter: "needs", q: "" }, null)).toEqual({ text: "1 piece hidden by “Needs you”.", left: null });
+    expect(hiddenNote(items, shown, { filter: "needs", q: "" }, "reel-1-hook")).toEqual({ text: "1 piece hidden by “Needs you”.", left: "1 Hook is no longer in “Needs you”. Now: final." });
+    expect(hiddenNote(items, shown, { filter: "needs", q: "" }, "reel-2-desk")!.left).toBeNull(); // it is still there
+    expect(hiddenNote(items, [], { filter: "needs", q: "zzz" }, null)!.text).toBe("2 pieces hidden by “Needs you” and the search.");
+    expect(hiddenNote(items, items, { filter: null, q: "" }, "reel-1-hook")).toBeNull();
+  });
+});
+
+describe("BL-144: social networks in the row", () => {
+  type P = Parameters<typeof networkState>[0][number];
+  const soon = new Date(NOW + 3 * 3_600_000).toISOString();
+  const pub = (targets: [string, string, object?][], o: Partial<P> = {}): P => ({
+    id: "pub-1", piece: "reel", createdAt: ago(30), when: null, foreign: false, retryOf: null, video: { from: "entregas/reel/x_reel_v01.mp4" },
+    targets: targets.map(([network, state, more]) => ({ network, account: `a-${network}`, accountName: "@demo", state, error: null, url: null, ...more })), ...o,
+  }) as unknown as P;
+  const says = (...ps: P[]) => { const s = networkState(ps, NOW, "UTC"); return s && `${s.kind}|${s.text}`; };
+  it("scheduled: for when; a date that passed without an answer is not “Scheduled”", () => {
+    expect(says(pub([["instagram", "scheduled"]], { when: soon }))).toBe("scheduled|Scheduled · today 15:00");
+    expect(says(pub([["instagram", "scheduled"]], { when: ago(60) }))).toBe("due|Unconfirmed · today 11:00");
+    expect(says(pub([["tiktok", "scheduled"]], { when: new Date(NOW + 86_400_000).toISOString() }), pub([["instagram", "scheduled"]], { when: soon }))).toBe("scheduled|Scheduled · today 15:00");
+  });
+  it("what asks for attention goes first", () => {
+    expect(says(pub([["instagram", "published"]]))).toBe("published|Published");
+    expect(says(pub([["instagram", "published"], ["tiktok", "publishing"]]))).toBe("publishing|Publishing");
+    expect(says(pub([["instagram", "published"], ["tiktok", "checking"]]))).toBe("doubt|Not sure · TikTok");
+    expect(says(pub([["instagram", "scheduled"], ["tiktok", "failed"], ["youtube", "checking"]], { when: soon }))).toBe("failed|Failed · TikTok");
+  });
+  it("a failure sent again, or settled by the owner, stops counting; a cancelled or foreign record says nothing", () => {
+    expect(says(pub([["instagram", "published"]], { id: "pub-2", createdAt: ago(5) }), pub([["instagram", "failed"]]))).toBe("published|Published");
+    expect(says(pub([["instagram", "failed", { error: { code: "closed_by_owner", message: "x" } }]]))).toBeNull();
+    expect(says(pub([["instagram", "cancelled"]]))).toBeNull();
+    expect(says(pub([["instagram", "scheduled"]], { when: soon, foreign: true }))).toBeNull();
+    expect(says()).toBeNull();
+  });
+  it("BL-145: a linked post is published, never failed nor in doubt, and only for its piece", () => {
+    const link = (o: object = {}) => ({ id: "link-1", piece: "reel", foreign: false, connectionId: "con-1", createdAt: ago(1), publishedAt: ago(10), targets: [{ network: "instagram", account: "a-instagram", accountName: "@demo", url: null }], ...o }) as unknown as Parameters<typeof queueItems>[4] extends readonly (infer L)[] | undefined ? L : never;
+    const list = (ps: P[], ...ls: ReturnType<typeof link>[]) => { const x = queueItems([video("reel", { isFinal: true })], [piece("reel", post())], NOW, ps, ls)[0]; return x.social && `${x.social.text}${x.social.needs ? " !" : ""}`; };
+    expect(list([], link())).toBe("Published");
+    expect(list([], link({ publishedAt: null }))).toBe("Published");
+    expect(list([], link({ foreign: true }))).toBeNull();
+    expect(list([], link({ piece: "reel-2" }))).toBeNull();
+    for (const state of ["failed", "checking"]) {
+      const bad = pub([["instagram", state]], { connectionId: "con-1" });
+      expect(list([bad], link())).toBe("Published"); // it went out there afterwards
+      for (const other of [{ publishedAt: ago(60) }, { publishedAt: null }, { connectionId: "con-2" }, { targets: [{ network: "tiktok", account: "a-tiktok", accountName: "@demo", url: null }] }])
+        expect(list([bad], link(other))).toMatch(/^(Failed|Not sure) · Instagram !$/);
+    }
+    expect(list([pub([["instagram", "scheduled"]], { when: soon })], link())).toMatch(/^Scheduled/);
+  });
+  it("a failure or a doubt needs the owner, with its reason, until it is settled", () => {
+    const list = (...ps: P[]) => queueItems([video("reel", { isFinal: true })], [piece("reel", post())], NOW, ps)[0];
+    const refused = pub([["instagram", "failed", { error: { code: "rejected", message: "the video is too long" } }]]);
+    const x = list(refused);
+    expect(x).toMatchObject({ turn: "you", since: refused.createdAt, social: { needs: { why: "Instagram: The video is too long." } } });
+    expect([passes(x, "needs"), onlySocial(x)]).toEqual([true, true]);
+    const doubt = pub([["tiktok", "checking"]]);
+    expect(list(doubt)).toMatchObject({ turn: "you", social: { kind: "doubt", needs: { why: expect.stringMatching(/^TikTok: Frameback lost the answer/) } } });
+    const settled = [
+      list(pub([["instagram", "failed", { error: { code: "closed_by_owner", message: "x" } }]])),
+      list(refused, pub([["instagram", "published"]], { id: "pub-2", createdAt: ago(5) })), // published again
+      list(doubt, pub([["tiktok", "scheduled"]], { id: "pub-2", createdAt: ago(5), retryOf: "pub-1", when: soon })), // retried
+      list(pub([["instagram", "scheduled"]], { when: soon })),
+    ];
+    expect(settled.map((s) => [passes(s, "needs"), !!s.social?.needs])).toEqual(settled.map(() => [false, false]));
+  });
+  it("the list takes them by piece, and “Scheduled” is a filter", () => {
+    const items = queueItems([video("reel"), video("yt")], [piece("reel", post()), piece("yt", post())], NOW, [pub([["instagram", "scheduled"]], { when: soon })]);
+    expect(items.map((x) => [x.key, x.social?.kind ?? null])).toEqual(expect.arrayContaining([["reel", "scheduled"], ["yt", null]]));
+    expect(visibleItems(items, { filter: "scheduled", q: "", order: "turn" }).map((x) => x.key)).toEqual(["reel"]);
   });
 });
 

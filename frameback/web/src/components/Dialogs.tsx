@@ -8,8 +8,10 @@ import { coverChangeLine, pendingCover } from "../lib/videoCover";
 import { Modal } from "./Modal";
 import { SendIcon } from "./icons";
 
-export function ProcessDialog({ comments, fps, onConfirm, onClose, onSeek, presence = null }: {
+export function ProcessDialog({ comments, carries, fps, onConfirm, onClose, onSeek, presence = null }: {
   comments: Comment[];
+  /** the cover this version has */
+  carries: string | null;
   /** BL-077: say so when no agent is listening (the submit would wait) */
   presence?: ReviewPresence | null;
   fps: number;
@@ -32,7 +34,7 @@ export function ProcessDialog({ comments, fps, onConfirm, onClose, onSeek, prese
   const general = comments.filter(isGeneral).length;
   if (general > 0) rows.splice(1, 0, ["About the whole video", general]);
   // BL-105 r2: the cover change is one of the comments sent; name it so the send is not a mystery
-  const cover = pendingCover(comments);
+  const cover = pendingCover(comments, carries);
 
   const confirm = async () => {
     setBusy(true);

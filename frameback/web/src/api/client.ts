@@ -8,7 +8,7 @@ import type {
   Comment, CommentPatch, CreateCommentRequest, HumanStatus, OpenReviewRequest, OpenReviewResponse, PackageResponse, ProjectDetail, ProjectsResponse, Review, ReviewBundle, ReviewPresence,
   ReviewSeenResponse, ReviewSummary, ReloadSidecarsResult, SidecarsStatus, ScriptVersionDoc, ScriptVersionList, VideoInfo, VideoStatus, Waveform, MulticamView, ReelUsageView,
 } from "@core/api";
-import type { AllowDuplicates, ProjectPublishResponse, ProviderAccounts, PublicationView, PublishCheck, PublishDraft, PublishOverview, PublishRequest } from "@core/publish";
+import type { AllowDuplicates, LinkablePosts, LinkedPostView, ProjectMetrics, ProjectPublishResponse, ProviderAccounts, PublicationView, PublishCheck, PublishDraft, PublishOverview, PublishRequest } from "@core/publish";
 
 import type { ArchiveDisk, ArchiveFolders, ArchivePart, ArchiveParts, ArchiveState, CleanupPlan, CleanupResult, ReleasePart, ReleasePlan, ReleaseResult } from "@core/space";
 import { filesListUrl } from "../lib/files";
@@ -108,7 +108,7 @@ export const api = {
   /** EP-008 (BL-134, PROTOCOL §10.11): publishing a final to social networks. Owner / local only: a reviewer gets 403. */
   publishOverview: () => request<PublishOverview>("GET", "/api/publish"),
   publishAccounts: (connection: string) => request<ProviderAccounts>("GET", `/api/publish/accounts?connection=${encodeURIComponent(connection)}`),
-  projectPublish: (path: string, piece: string) => request<ProjectPublishResponse>("GET", `/api/project/publish?${new URLSearchParams({ path, piece })}`),
+  projectPublish: (path: string, piece?: string) => request<ProjectPublishResponse>("GET", `/api/project/publish?${new URLSearchParams(piece ? { path, piece } : { path })}`),
   publishSettings: (body: { path: string; connection: string; profile: string | null; accounts: string[]; confirmChange?: boolean }) =>
     request<ProjectPublishResponse>("PUT", "/api/project/publish/settings", body),
   publishValidate: (body: PublishDraft) => request<PublishCheck>("POST", "/api/project/publish/validate", body),
@@ -120,6 +120,12 @@ export const api = {
     request<PublicationView>("POST", "/api/project/publish/retry", body),
   /** "I checked, it was not posted" */
   publishClose: (body: { path: string; id: string; account: string }) => request<PublicationView>("POST", "/api/project/publish/close", { ...body, confirm: true }),
+  /** How what is published is doing (BL-145), the whole project in one question; the server asks the provider only now and then. */
+  publishMetrics: (path: string, refresh = false) => request<ProjectMetrics>("POST", "/api/project/publish/metrics", { path, ...(refresh ? { refresh } : {}) }),
+  /** The latest posts made outside this project, to link one to a piece; linking and unlinking change nothing at the provider. */
+  publishPosts: (path: string) => request<LinkablePosts>("GET", `/api/project/publish/posts?${new URLSearchParams({ path })}`),
+  publishLink: (body: { path: string; piece: string; ref: string }) => request<LinkedPostView>("POST", "/api/project/publish/link", body),
+  publishUnlink: (body: { path: string; id: string }) => request<ProjectPublishResponse>("POST", "/api/project/publish/unlink", body),
   /** EP-006 N10/N11: adopt the template. Plan: owner / local; apply and undo: this computer only. */
   adoptPlan: (path: string) => request<AdoptPlanView>("POST", "/api/project/adopt/plan", { path }),
   adoptApply: (body: AdoptApplyRequest) => request<AdoptApplyResponse>("POST", "/api/project/adopt/apply", body),

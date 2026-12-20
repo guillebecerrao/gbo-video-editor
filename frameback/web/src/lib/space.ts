@@ -9,6 +9,9 @@ export function formatDay(iso: string): string {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString("en", { month: "short", day: "numeric", year: "numeric" });
 }
 
+/** Ticked when the owner has not chosen. */
+export const DEFAULT_PARTS: readonly ArchivePart[] = ["originals", "finals", "record"];
+
 /** What each part of a project is, for someone who never saw its folders. */
 export const PART_TEXT: Record<ArchivePart, { label: string; hint: string }> = {
   originals: { label: "Originals", hint: "The footage and audio you recorded. It cannot be made again." },

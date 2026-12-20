@@ -3,7 +3,7 @@ import { FREED_LOCKED } from "../lib/space";
 import type { ReviewBundle, ReviewPresence } from "@core/api";
 import type { Comment, Review } from "@core/schema";
 import { filterCounts } from "../lib/comments";
-import { hasSomethingToProcess, pendingCover } from "../lib/videoCover";
+import { hasSomethingToProcess, openWork, pendingCover } from "../lib/videoCover";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { NO_HOVER_QUERY } from "../lib/layout";
 import { navigate, onLinkClick } from "../lib/routes";
@@ -101,11 +101,13 @@ export function ReopenedBanner({ bundle, comments }: { bundle: ReviewBundle; com
   );
 }
 
+const carriesOf = (b: ReviewBundle) => b.timeline?.cover ?? null;
+
 /** How many comments wait on a final that is not reopened, when Process review is disabled because of it (else 0). */
 function useUnsentOnFinal(bundle: ReviewBundle, review: Review, comments: Comment[]): number {
   const approved = useApprovedAsFinal(bundle);
   // a pending cover change keeps Process review enabled on a final (BL-105), and it sends every comment
-  return approved && !bundle.asset && review.state === "reviewing" && !pendingCover(comments) ? unsentCount(comments) : 0;
+  return approved && !bundle.asset && review.state === "reviewing" && !pendingCover(comments, carriesOf(bundle)) ? unsentCount(openWork(comments, carriesOf(bundle))) : 0;
 }
 
 /**
@@ -128,7 +130,7 @@ export function UnsentOnFinal({ bundle, review, comments }: { bundle: ReviewBund
 export function TopBar({ bundle, review, comments, live, onProcess, onHelp, compact, presence = null }: TopBarProps) {
   const counts = filterCounts(comments);
   const approvedAsFinal = useApprovedAsFinal(bundle);
-  const proc = processState(review.state, approvedAsFinal, !!pendingCover(comments), hasSomethingToProcess(comments), !!bundle.freed);
+  const proc = processState(review.state, approvedAsFinal, !!pendingCover(comments, carriesOf(bundle)), hasSomethingToProcess(openWork(comments, carriesOf(bundle))), !!bundle.freed);
   const inFrame = !!useFrame()?.project;
   const reopen = useReopenFinal(bundle, comments);
   const unsent = useUnsentOnFinal(bundle, review, comments);
