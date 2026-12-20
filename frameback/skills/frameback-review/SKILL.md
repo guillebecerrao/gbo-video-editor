@@ -143,6 +143,7 @@ frameback reply <video> --general "Three cover options for the next version" --a
    and `frameback open` refuses (without `--force`) when the file changed; a new cut is always a new `_v(N+1)` file.
    Prefer cheap previews to check risky edits before the full render.
 4. Mark each handled comment: `frameback update <video> <id> --status applied --applied-in <next stem>`.
+   If it answers NOT COVERED, the reviewer wrote more while you worked: do that too, then update again.
 5. `frameback review <video> --state delivered --next-video <next video path>`.
 6. `frameback open <next video>`: previous comments are carried over automatically as "verify" items. Announce the
    new URL and a two-line summary of what changed. Carried comments do not trigger new work.

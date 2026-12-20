@@ -94,6 +94,7 @@ lock with `seq = last seq + 1` (starting at 1).
     "reply": "Done in staging; will be in v3.",
     "appliedIn": null,     // stem of the version where it was applied, e.g. "final_v3"
     "seenRevision": 1,     // human.revision the agent acted on; < human.revision => STALE (human edited after)
+    "seenMessages": 2,     // messages of the thread the agent had read when it set the status; later human ones are not covered (§3.2)
     "updatedAt": "…",
     "proposal": null       // optional; a script change proposal — see §8.7
   },
@@ -217,11 +218,17 @@ saves them, and answers about one of them.
   cannot edit it (`PATCH` → `409`). It is never carried to the next version (a conversation about that version).
 - **When such a message is open** (BL-158, `isOpenComment` in `src/core/review-tally.ts`). It is not feedback, so it counts as an open comment
   (review list, home, approving, every `openComments`) only while it has an unanswered question (§3; what the agent adds after it does not answer it), while what the
-  human wrote in it is not applied, or when it is `reopened`. What the human writes sets `agent.status: "pending"`; the agent sets it to `applied` once it is done
+  human wrote in it is not applied, or when it is `reopened`. What the human writes sets `agent.status: "pending"`; the agent sets it to `applied` once it is done, which covers only what it had read (next point)
   (`frameback update <review> <id> --status applied`). Another message ("ok"), `needs_info` or `declined` do not settle it, and an answer is not told from an instruction: it
   stays open too until it is applied or closed. It is worked out when read: messages from before are right without being rewritten. The human closes it, in any review state, with `human.status: "resolved_by_human"` (*Close*; *Open again* sets `open`): the agent
   receives `comment.human_status` and has nothing to do. For agents it stays in `list`, `show`, MCP and `export`, named as a message: `agent-message` in
   `list`, `message` in MCP, its own group in `export`, `counts.messages`. `list --needs-work` brings it while what the human wrote is not applied.
+- **A status covers only what the agent had read**, in any comment. `agent.seenMessages` says how many messages of the thread that was: what the agent says
+  (`--seen-messages <n>`, MCP `seenMessages`; `thread.message` events carry their number, `data.message`) or, without it, the last one Frameback handed over in full
+  (`show`, `list --json`, `export`, `reply --json`, `update`; MCP `get_comment`, `wait_for_events`, `export`, `reply`, `update_comment`), noted in `.delivered.json` of the review.
+  What `watch` prints does not count by itself: it may go to a log that nobody read. If it is not known, it is not covered. A later human message on an `applied`, `prepared` or `declined` comment makes it work again
+  (`hasNewMessage`: `list --needs-work`, "Needs action" in `export`, `newMessages` in MCP). The answer to the update brings what was not covered (`notCovered` in JSON), and from then on it counts as read.
+  Comments from before this have no number: the dates of the messages and of `agent.updatedAt` decide.
 - Agent messages with attachments are ordinary agent messages: they count for the presence indicator (BL-077) and,
   with `asks: true`, as an unanswered question ("Agent asks").
 - **Compatibility.** All fields are optional and additive. Readers that predate them (frameback ≤ 0.1.2) parse the
@@ -243,7 +250,7 @@ Every line: `{ "seq": 12, "at": "ISO", "type": "<type>", "review": "<stem>", "co
 | `comment.human_status` | human | verified / reopened / resolved_by_human | `{ status, body, time, agentStatus }` |
 | `comment.agent_status` | agent | status / plan / reply / proposal change | `{ status, plan, reply, appliedIn, proposal, proposalChanged? }` |
 | `comment.proposal_accepted` | human | the reviewer accepted the agent's script change proposal (§8.7) | `{ revision, target, before, after, body, time }` |
-| `thread.message` | human\|agent | message appended | `{ author, text, asks?, attachments?, about?, opened?, scope? }` (`asks` on agent messages: true = question; `attachments` / `about` §3.2; `opened: true, scope: "video"` when the agent opened its own message with `reply --general`) |
+| `thread.message` | human\|agent | message appended | `{ message, author, text, asks?, attachments?, about?, opened?, scope? }` (`asks` on agent messages: true = question; `attachments` / `about` §3.2; `opened: true, scope: "video"` when the agent opened its own message with `reply --general`) |
 | `review.submitted` | human | **Process review** pressed | `{ counts: { total, open, … } }` |
 | `review.video_adopted` | human | `frameback open --force` accepted a video that changed after it was opened | `{ previous, current }` (fingerprints) |
 | `review.link_repaired` | system | the stored `nextVideo` no longer existed (the producer archived the version) and Frameback re-resolved it by name inside the project (§9.2) | `{ field: "nextVideo", from, to }` (paths relative to the review dir) |
@@ -262,7 +269,7 @@ Every line: `{ "seq": 12, "at": "ISO", "type": "<type>", "review": "<stem>", "co
 frameback watch <video|reviewDir> [--since <seq>] [--tail] [--cursor <name>] [--exit-on review.submitted] [--actor human,agent,system] [--json|--text]
 frameback list  <video|reviewDir> [--agent-status pending,needs_info] [--json]
 frameback show  <reviewDir> <commentId> [--json]
-frameback update <reviewDir> <commentId> --status <agentStatus> [--plan …] [--reply …] [--applied-in <stem>] [--seen-revision <n>] [--json]
+frameback update <reviewDir> <commentId> --status <agentStatus> [--plan …] [--reply …] [--applied-in <stem>] [--seen-revision <n>] [--seen-messages <n>] [--json]
                  [--propose-target <kind:id[:field]> --propose-before <text> --propose-after <text> | --proposal-file <json|-> | --clear-proposal]   # §8.7
 frameback reply <reviewDir> <commentId> [--ask] [--attach <path> [--label <text>]]… "<message>"   # informative by default; --ask = a question (asks: true); files §3.2
 frameback reply <reviewDir> --general [--ask] [--attach <path>]… "<message>"                       # a message of the agent's own (no comment to answer)
@@ -1151,6 +1158,8 @@ acknowledgeOpen?, dryRun?, seen?, choice?}` → `ApproveFinalResponse {piece, ar
   large video does not keep the owner waiting. `GET /media/project/file?…&seen=` serves only that content (else 409). Sent back when approving, the bytes that are copied must
   be those: else 409 `file_changed`, with nothing approved. `choice`: the variant chosen in the review of the covers; another one meanwhile → 409 `choice_changed`. Both are optional:
   without them nothing is compared.
+- **A final whose version changed.** If the file of the approved version changes under the same name, `final/` keeps what was approved. The preview says `changedSinceFinal: true` instead of `alreadyFinal`,
+  with the current final in `replaces`; approving is then an approval like any other, and the earlier copy goes to `.previous/`.
 
 - Only projects of the template (a valid manifest). A project without one answers 409 `template_required` ("Adopt the
   template first"): approving never creates a manifest; adoption does (§8.3 of the EP-006 spec). An invalid manifest →
@@ -2052,7 +2061,8 @@ once (and again only if a later mark is missed), 10 posts per connection and rou
 limits of "How a post is doing" (§10.11). `claims.json` in that folder tells all servers what is being asked about: a claim lasts 30 minutes if its server dies, and the
 waits double after each try (up to 2 hours without an answer, up to 24 with one that brings nothing new). It holds no history: if damaged, or not a plain file, it starts again.
 - **A post that fails** waits by itself, up to 24 hours, and the others go on. When a lot fails because of one post (refused, or without a clear answer), it is divided (10 times per reading at most;
-  what is left, in smaller lots the next time) until that post is alone; from then on it is asked about apart, and less often if it is refused. A limit or a key that is not accepted is of the
+  what is left, in smaller lots the next time) until that post is alone; from then on it is asked about apart, and less often if it is refused. A refusal is
+  of the post only while the connection answers about others: if it refuses them all, no wait passes 2 hours. A limit or a key that is not accepted is of the
   connection: the round stops there. So does an outage: two questions in a row without a clear answer and without a post in common.
 - **The clock.** What was noted with a date to come (the clock jumped ahead and was set right) does not count, in memory or on disk: it is asked again.
 - "Update numbers" goes before the questions that wait in the background; only the one already sent is waited for.

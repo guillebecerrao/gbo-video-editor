@@ -54,17 +54,32 @@ export function awaitsAnswer(c: Pick<Comment, "thread" | "agent"> & Partial<Pick
   return last?.author === "agent" && last.asks === true;
 }
 
+/** Messages of the thread, from the first, that the agent's last status covers. Without `seenMessages` (written before it existed), the dates tell. */
+export function coveredMessages(c: Pick<Comment, "thread" | "agent">): number {
+  if (c.agent.seenMessages != null) return c.agent.seenMessages;
+  const at = Date.parse(c.agent.updatedAt ?? "");
+  const later = c.thread.findIndex((m) => !(Date.parse(m.at) <= at));
+  return later < 0 ? c.thread.length : later;
+}
+
+/** What the owner wrote that the agent had not read when it set its status. `message`: 1 is the first of the thread. */
+export const uncoveredMessages = (c: Pick<Comment, "thread" | "agent">) =>
+  c.thread.map((m, i) => ({ message: i + 1, author: m.author, text: m.text, ...(m.about ? { about: m.about } : {}) })).slice(coveredMessages(c)).filter((m) => m.author === "human");
+
+/** The agent was done with it (applied, prepared or declined) and the owner had written something that it had not read: it is work again. */
+export const hasNewMessage = (c: Pick<Comment, "thread" | "agent" | "human">): boolean =>
+  isLiveForHuman(c) && ["applied", "prepared", "declined"].includes(c.agent.status) && uncoveredMessages(c).length > 0;
+
 type Conversation = Pick<Comment, "human" | "agent" | "thread"> & Partial<Pick<Comment, "openedBy">>;
 
 /**
  * BL-158: a message the agent opened, not closed, with something for the agent to do: the owner asked to look again, or wrote in
- * it and the agent has not set it to `applied` since. An instruction and a plain answer look the same, and "ok" applies nothing.
+ * it and no `applied` of the agent covers it. An instruction and a plain answer look the same, and "ok" applies nothing.
  */
 export function isReplyToAgent(c: Conversation): boolean {
   if (c.openedBy !== "agent" || !isLiveForHuman(c)) return false;
   if (c.human.status === "reopened") return true;
-  const written = c.thread[lastOfHuman(c)];
-  return !!written && !(c.agent.status === "applied" && !!c.agent.updatedAt && Date.parse(c.agent.updatedAt) >= Date.parse(written.at));
+  return lastOfHuman(c) >= 0 && (c.agent.status !== "applied" || hasNewMessage(c));
 }
 
 /**
@@ -86,9 +101,9 @@ export const isOnlyAnswered = (c: Pick<Comment, "agent" | "thread">): boolean =>
  * BL-141: a cover change (PROTOCOL §10.10) with nothing left to do: the agent applied it as it is asked now, or the video
  * already carries that cover. `carries` undefined: not known. Nothing is written: the comment stays the owner's to close.
  */
-export function isCoverDone(c: Pick<Comment, "request" | "agent" | "human">, carries?: string | null): boolean {
+export function isCoverDone(c: Pick<Comment, "request" | "agent" | "human" | "thread">, carries?: string | null): boolean {
   if (c.request?.kind !== "cover") return false;
-  return c.request.basedOn === carries || (c.agent.status === "applied" && (c.agent.seenRevision == null || c.agent.seenRevision === c.human.revision));
+  return c.request.basedOn === carries || (c.agent.status === "applied" && !hasNewMessage(c) && (c.agent.seenRevision == null || c.agent.seenRevision === c.human.revision));
 }
 
 export function tallyComments(comments: readonly TallyComment[], state: ReviewState): ReviewTally {
@@ -112,7 +127,7 @@ export function tallyComments(comments: readonly TallyComment[], state: ReviewSt
     if (open) out.open++;
     const verify = awaitsVerification(c);
     if (verify) out.toVerify++;
-    if (c.human.status === "verified" || c.human.status === "resolved_by_human" || (c.agent.status === "applied" && !verify && !(c.openedBy === "agent" && open))) out.resolved++;
+    if (c.human.status === "verified" || c.human.status === "resolved_by_human" || (c.agent.status === "applied" && !verify && !hasNewMessage(c) && !(c.openedBy === "agent" && open))) out.resolved++;
     if (live && awaitsAnswer(c)) {
       out.toAnswer++;
       since(c.thread[c.thread.length - 1]?.at);

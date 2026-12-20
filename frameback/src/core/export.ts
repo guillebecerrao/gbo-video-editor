@@ -9,7 +9,7 @@ import {
   readReview,
   videoPathOf,
 } from "./store.js";
-import { isReplyToAgent } from "./review-tally.js";
+import { hasNewMessage, isReplyToAgent } from "./review-tally.js";
 import type { Comment, CommentRequest, Review, ScriptTarget } from "./schema.js";
 
 /**
@@ -102,9 +102,9 @@ const GROUPS: { id: Group; title: string }[] = [
 ];
 
 function groupOf(c: Comment): Group {
-  if (c.human.status === "deleted" || c.agent.status === "declined") return "declined";
+  if (c.human.status === "deleted" || (c.agent.status === "declined" && !hasNewMessage(c))) return "declined";
   if (c.openedBy === "agent") return isReplyToAgent(c) ? "needs_action" : "messages";
-  if (isStale(c) || c.human.status === "reopened") return "needs_action";
+  if (isStale(c) || hasNewMessage(c) || c.human.status === "reopened") return "needs_action";
   switch (c.agent.status) {
     case "prepared":
       return "prepared";
@@ -158,7 +158,7 @@ export async function renderComment(reviewDir: string, c: Comment): Promise<stri
   const a = c.anchor;
   const head = [c.id, a.scope === "video" ? "Whole video (general comment)" : a.time ? formatSpan(a.time) : a.target ? formatTarget(a.target) : formatSpan(a.time), c.priority, c.action ? `${c.category}/${c.action}` : c.category];
   const out = [`### ${head.join(" · ")}`, ""];
-  const flags = [messageLabel(c), isStale(c) ? "STALE (the reviewer edited this after the agent acted)" : null, c.carriedFrom ? `carried from ${c.carriedFrom.review}/${c.carriedFrom.id} — verify` : null, c.human.status !== "open" ? `human: ${c.human.status}` : null]
+  const flags = [messageLabel(c), isStale(c) ? "STALE (the reviewer edited this after the agent acted)" : null, c.openedBy !== "agent" && hasNewMessage(c) ? "NEW MESSAGE (the reviewer wrote in the thread and the agent had not read it)" : null, c.carriedFrom ? `carried from ${c.carriedFrom.review}/${c.carriedFrom.id} — verify` : null, c.human.status !== "open" ? `human: ${c.human.status}` : null]
     .filter(Boolean);
   if (flags.length) out.push(`**${flags.join(" · ")}**`, "");
   out.push(c.body.trim());

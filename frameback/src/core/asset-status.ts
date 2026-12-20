@@ -9,7 +9,7 @@
  * `review.choice` lives in one round and is never copied to the next one (PROTOCOL §10.5), so the decision is the latest
  * one found in ANY round, the archived ones included.
  */
-import { awaitsAnswer, awaitsVerification, isOnlyAnswered, isOpenComment } from "./review-tally.js";
+import { awaitsAnswer, awaitsVerification, hasNewMessage, isOnlyAnswered, isOpenComment } from "./review-tally.js";
 import type { Comment, CommentRequest } from "./schema.js";
 
 export const COVER_STATUS_ARTIFACTS = ["cover-9x16", "thumb-16x9", "cover-4x5"] as const;
@@ -216,7 +216,7 @@ export function assetStatus(f: AssetFacts): AssetStatus {
     else if (c.openedBy === "agent") {
       if (isOpenComment(c)) wait(c.thread[c.thread.length - 1]?.at ?? c.createdAt, true); // what the owner replied to a message of the agent
     }
-    else if (c.agent.status === "pending" || editedSince(c)) wait(c.createdAt, true);
+    else if (c.agent.status === "pending" || editedSince(c) || hasNewMessage(c)) wait(c.createdAt, true);
     else if (c.agent.status === "declined") {
       if (c.thread[c.thread.length - 1]?.author !== "human") declined ??= { note: c.agent.reply?.trim() || null, file: false };
     } else if (c.agent.status !== "applied" && !isOnlyAnswered(c)) working = { change: true };

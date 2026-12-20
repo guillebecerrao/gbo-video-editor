@@ -14,7 +14,7 @@ import path from "node:path";
 import type { OwnerEdit, VideoStatus } from "./api.js";
 import { POST_LIMITS } from "./post.js";
 import { remapAnchor } from "./remap.js";
-import { awaitsAnswer, isOpenComment } from "./review-tally.js";
+import { awaitsAnswer, coveredMessages, isOpenComment } from "./review-tally.js";
 import { resolveProposal } from "./script.js";
 import { assetReviewStem, reviewableAssetName } from "./assets.js";
 import {
@@ -1066,6 +1066,9 @@ export async function updateCommentAgent(reviewDir: string, id: string, patch: A
     if (parsed.status && parsed.seenRevision === undefined && parsed.status !== "pending") {
       agent.seenRevision = c.human.revision;
     }
+    // the status covers the messages that the agent has read, not the ones that arrived while it worked; a note alone covers nothing
+    const covered = coveredMessages(c);
+    agent.seenMessages = Math.min(parsed.seenMessages ?? (parsed.status ? Math.max(covered, (await readDelivered(reviewDir))[id] ?? 0) : covered), c.thread.length);
     agent.updatedAt = now();
     const next: Comment = Comment.parse({ ...c, agent, updatedAt: agent.updatedAt });
     await atomicWriteJson(p.comment(reviewDir, id), next);
@@ -1153,14 +1156,56 @@ function buildThreadMessage(c: Comment, author: "human" | "agent", text: string,
 }
 
 /** What a `thread.message` event carries besides author and text. */
-function threadEventData(m: ThreadMessage): Record<string, unknown> {
+function threadEventData(m: ThreadMessage, message: number): Record<string, unknown> {
   return {
+    message,
     author: m.author,
     text: m.text,
     ...(m.author === "agent" ? { asks: m.asks === true } : {}),
     ...(m.attachments?.length ? { attachments: m.attachments } : {}),
     ...(m.about ? { about: m.about } : {}),
   };
+}
+
+// ---- what the agent was given to read of each thread ----
+
+const DELIVERED_FILE = ".delivered.json";
+const readDelivered = async (reviewDir: string): Promise<Record<string, number>> => {
+  const data = await readJson(path.join(reviewDir, DELIVERED_FILE)).catch(() => null);
+  return Object.fromEntries(Object.entries(data && typeof data === "object" ? data : {}).filter(([, n]) => Number.isInteger(n))) as Record<string, number>;
+};
+
+/**
+ * The agent was given these threads up to that message (CLI `show`, `list --json`, `export`…; MCP): a status set later covers them
+ * (`agent.seenMessages`). Never throws: what is not noted is not covered, and stays open.
+ */
+export async function noteDelivered(reviewDir: string, threads: readonly { id: string; messages: number }[]): Promise<void> {
+  const news = (known: Record<string, number>) => threads.filter((t) => t.messages > (known[t.id] ?? 0));
+  try {
+    if (!news(await readDelivered(reviewDir)).length) return;
+    await withLock(reviewDir, async () => {
+      const known = await readDelivered(reviewDir);
+      for (const t of news(known)) known[t.id] = t.messages;
+      await atomicWriteJson(path.join(reviewDir, DELIVERED_FILE), known);
+    });
+  } catch {
+    // read only, or busy
+  }
+}
+
+/** The same for messages that arrived as events: up to the first one of the human that was not among them. */
+export async function noteDeliveredEvents(reviewDir: string, events: readonly Event[]): Promise<void> {
+  const ids = new Set(events.filter((e) => e.type === "thread.message" && e.actor === "human" && e.commentId).map((e) => e.commentId!));
+  if (!ids.size) return;
+  const known = await readDelivered(reviewDir);
+  const threads = await Promise.all([...ids].map(async (id) => {
+    const c = await readComment(reviewDir, id).catch(() => null);
+    const given = new Set(events.filter((e) => e.type === "thread.message" && e.commentId === id).map((e) => e.data?.message));
+    let messages = Math.max(known[id] ?? 0, c?.agent.seenMessages ?? 0);
+    while (c && messages < c.thread.length && (c.thread[messages].author === "agent" || given.has(messages + 1))) messages++;
+    return { id, messages };
+  }));
+  await noteDelivered(reviewDir, threads);
 }
 
 /**
@@ -1182,7 +1227,7 @@ export async function addThreadMessage(
     const next: Comment = Comment.parse({ ...c, agent, thread: [...c.thread, msg], updatedAt: at });
     await atomicWriteJson(p.comment(reviewDir, id), next);
     await appendEventLocked(reviewDir, {
-      type: "thread.message", review: r.id, actor: author, commentId: id, data: threadEventData(msg),
+      type: "thread.message", review: r.id, actor: author, commentId: id, data: threadEventData(msg, next.thread.length),
     });
     return next;
   });
@@ -1224,7 +1269,7 @@ export async function openAgentComment(reviewDir: string, text: string, opts: Om
     await atomicWriteJson(p.comment(reviewDir, id), c);
     await appendEventLocked(reviewDir, {
       type: "thread.message", review: r.id, actor: "agent", commentId: id,
-      data: { ...threadEventData(msg), opened: true, scope: "video" },
+      data: { ...threadEventData(msg, 1), opened: true, scope: "video" },
     });
     return c;
   });

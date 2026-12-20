@@ -844,7 +844,14 @@ export class Publisher {
     const connection = (await this.connections()).find((c) => c.id === connectionId);
     const provider = connection && this.opts.providers.get(connection.provider);
     if (!connection || !provider?.samples) throw new PublishError(409, "not_supported", "this provider does not tell past numbers");
-    return this.numbers.inTurn(connectionId, () => this.ask(connection, PostSamples, (ctx) => provider.samples!(ctx, ref, between)));
+    const answer = await this.numbers.inTurn(connectionId, () => this.ask(connection, PostSamples, (ctx) => provider.samples!(ctx, ref, between)));
+    this.numbers.answered(connectionId);
+    return answer;
+  }
+
+  /** `MetricsCache.refuses` */
+  refuses(connectionId: string, ref: string): boolean {
+    return this.numbers.refuses(connectionId, ref);
   }
 
   /** What is kept of the posts of a piece. It asks nothing, so it is there also when the connection is not. */

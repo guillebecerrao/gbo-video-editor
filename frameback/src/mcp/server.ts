@@ -30,7 +30,10 @@ import {
   updateCommentAgent,
   REVIEW_DIR_NAME,
   REVIEW_FILE,
+  noteDelivered,
+  noteDeliveredEvents,
 } from "../core/store.js";
+import { uncoveredMessages } from "../core/review-tally.js";
 import { messageLabel, describeAsset, exportReview, formatRequest } from "../core/export.js";
 import { prepareAssetReview } from "../server/assets.js";
 import { HEARTBEAT_MS, MCP_TTL_MS, writeCursorFile } from "../core/presence.js";
@@ -48,7 +51,7 @@ const INSTRUCTIONS = [
   "2. Call frameback_wait_for_events with the returned lastSeq; each comment.created / comment.updated event carries the comment summary.",
   "3. Call frameback_get_comment to see the snapshot image, then mark it acknowledged / in_progress / prepared / needs_info via frameback_update_comment (ask questions with frameback_reply asks: true; informative notes are frameback_reply without asks or the reply field).",
   "4. When review.submitted arrives, set the state to processing, finish the remaining comments, render once, mark them applied.",
-  "5. Finish with frameback_set_review_state delivered (nextVideo = the new, existing file); with nothing to change, state reviewing + note instead, never a new version. Never edit human fields; keep replies short.",
+  "5. Finish with frameback_set_review_state delivered (nextVideo = the new, existing file); with nothing to change, state reviewing + note instead, never a new version. If frameback_update_comment answers notCovered, the reviewer wrote more while you worked: do that too and set the status again. Never edit human fields; keep replies short.",
   "Comments may point at the video's script (target: section, text, decision, animation...) with or without a time: call frameback_get_script to see exactly what the reviewer saw (sections, decisions, directions, animations). Record decisions in the NEXT version of your script, never in the frozen copy.",
   "General comments: scope \"video\" (compact comments, event data) means the comment is about the WHOLE video: it has no time and no target; listed first. Apply it across the whole cut, not at one moment.",
   "Script change proposals: for a POINT change (a sentence, a section title, a card label, a guideline) pass proposal {target:{kind,id,field?}, before, after} to frameback_update_comment; before must be copied exactly from the frozen script (or a part of it). The reviewer may accept it (event comment.proposal_accepted): then record it in the NEXT script version as a decision with origin {review, comment}. Big rewrites go in plan, not in a proposal.",
@@ -102,6 +105,8 @@ function compactComment(c: Comment) {
     carried: c.carriedFrom != null,
     hasSnapshot: c.snapshot != null,
     threadMessages: c.thread.length,
+    /** of the reviewer, not covered by your last status: read them with frameback_get_comment */
+    newMessages: uncoveredMessages(c).length,
     /** BL-089: "agent" = you opened this message yourself (frameback_reply general) */
     openedBy: c.openedBy ?? null,
     /** BL-158: null = feedback of the reviewer; else it is a message of yours, and whether they replied to it */
@@ -245,6 +250,7 @@ export function createMcpServer(opts: McpServerOptions = {}): McpServer {
     async ({ review, id }) => {
       const dir = await reviewDirOf(review);
       const comment = await readComment(dir, id);
+      await noteDelivered(dir, [{ id, messages: comment.thread.length }]);
       // BL-089: attachment paths (and a human `about.path`) are relative to `attachmentsRoot`
       const hasFiles = comment.thread.some((m) => m.attachments?.length || m.about);
       const attachmentsRoot = hasFiles ? await attachmentRoot(dir).catch(() => null) : null;
@@ -288,13 +294,18 @@ export function createMcpServer(opts: McpServerOptions = {}): McpServer {
       reply: z.string().nullable().optional().describe("Short note shown to the human on the card"),
       appliedIn: z.string().nullable().optional().describe("Stem of the video version where the change landed"),
       seenRevision: z.number().int().min(0).nullable().optional().describe("Human revision you acted on (defaults to the current one)"),
+      seenMessages: z.number().int().min(0).optional().describe("Messages of the thread you have read when setting the status (default: the ones these tools gave you). What the reviewer wrote later is not covered: it comes back in notCovered and the comment stays open"),
       proposal: ProposalInput.nullable().optional().describe(
         "Script change proposal for the NEXT version: {target:{kind,id,field?}, before, after}. kind: text (field title|purpose|text, needs a section id) | section | animation | decision | guideline | direction. before = the current text copied exactly from the frozen script (or an exact part; \"\" = addition), else it is rejected. Rewriting bumps its revision; null removes it.",
       ),
     },
     async ({ review, id, ...patch }) => {
       const dir = await reviewDirOf(review);
-      return text(compactComment(await updateCommentAgent(dir, id, patch)));
+      const c = await updateCommentAgent(dir, id, patch);
+      const notCovered = uncoveredMessages(c);
+      if (!notCovered.length) return text(compactComment(c));
+      await noteDelivered(dir, [{ id, messages: c.thread.length }]);
+      return text({ ...compactComment(c), notCovered, note: `The reviewer wrote notCovered and you had not read it, so the comment stays open. Once it is done too, set the status again with seenMessages ${c.thread.length}.` });
     },
   );
 
@@ -322,6 +333,7 @@ export function createMcpServer(opts: McpServerOptions = {}): McpServer {
     async ({ review, id, general, text: message, asks, attachments }) => {
       const dir = await reviewDirOf(review);
       const c = await agentReply(dir, { commentId: id, general: general === true, text: message, asks: asks === true, attachments: attachments ?? [], cwd: root });
+      await noteDelivered(dir, [{ id: c.id, messages: c.thread.length }]);
       return text({ id: c.id, openedBy: c.openedBy ?? null, thread: c.thread, attachmentsRoot: await attachmentRoot(dir).catch(() => null) });
     },
   );
@@ -380,6 +392,7 @@ export function createMcpServer(opts: McpServerOptions = {}): McpServer {
           cursor = fresh[fresh.length - 1].seq;
           const events = fresh.filter((e) => (!types || types.includes(e.type)) && (!actors || actors.includes(e.actor)));
           if (events.length) await beat(true);
+          if (events.length) await noteDeliveredEvents(dir, events);
           if (events.length) return text({ events, lastSeq: cursor, timedOut: false, reviewExists: true, reviewDir: dir, ...(reset ? { reset } : {}) });
         }
         if (Date.now() >= deadline || signal.aborted) {
@@ -399,7 +412,13 @@ export function createMcpServer(opts: McpServerOptions = {}): McpServer {
     "frameback_export",
     "Export the whole review as Markdown (default) or JSON, ready to read in one go.",
     { review: reviewArg, format: z.enum(["md", "json"]).default("md") },
-    async ({ review, format }) => text(await exportReview(await reviewDirOf(review), format)),
+    async ({ review, format }) => {
+      const dir = await reviewDirOf(review);
+      const given = (await listComments(dir, { includeDeleted: true })).map((c) => ({ id: c.id, messages: c.thread.length }));
+      const out = text(await exportReview(dir, format));
+      await noteDelivered(dir, given);
+      return out;
+    },
   );
 
   return server;

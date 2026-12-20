@@ -1,5 +1,5 @@
 /** Human-readable one-line renderings used by `watch --text` and `list`. */
-import { formatRequest, formatSpan, formatTarget, fromReview, isReplyToAgent, isStale, terminalSafe, WHOLE_VIDEO, type Comment, type Event } from "../core/index.js";
+import { formatRequest, formatSpan, formatTarget, fromReview, hasNewMessage, isReplyToAgent, isStale, terminalSafe, WHOLE_VIDEO, type Comment, type Event } from "../core/index.js";
 
 export function truncate(text: string, max = 80): string {
   const flat = text.replace(/\s+/g, " ").trim();
@@ -75,6 +75,7 @@ export function formatEventText(ev: Event, reviewDir: string): string {
       detail = [
         `${d.author}${d.opened ? " (new message)" : ""}${d.asks ? " asks" : ""}: ${quote(String(d.text ?? ""))}`,
         Array.isArray(d.attachments) && d.attachments.length ? `files=${(d.attachments as { path: string }[]).map((a) => a.path).join(",")}` : "",
+        d.author === "human" && d.message ? `message=${d.message}` : "",
         d.about && typeof d.about === "object" ? `about=${(d.about as { path: string }).path}` : "",
       ].filter(Boolean).join(" ");
       break;
@@ -106,7 +107,7 @@ export function formatEventText(ev: Event, reviewDir: string): string {
 
 /** One row of `frameback list`. */
 export function formatCommentRow(c: Comment, reviewDir: string): string {
-  const flags = [c.openedBy === "agent" ? (isReplyToAgent(c) ? "agent-message(replied)" : "agent-message") : "", isStale(c) ? "STALE" : "", c.carriedFrom ? "carried" : "", c.human.status !== "open" ? `human=${c.human.status}` : ""].filter(Boolean);
+  const flags = [c.openedBy === "agent" ? (isReplyToAgent(c) ? "agent-message(replied)" : "agent-message") : "", isStale(c) ? "STALE" : "", c.openedBy !== "agent" && hasNewMessage(c) ? "new-message" : "", c.carriedFrom ? "carried" : "", c.human.status !== "open" ? `human=${c.human.status}` : ""].filter(Boolean);
   const withTarget = c.anchor.time && c.anchor.target ? ` ${formatTarget(c.anchor.target)}` : "";
   const region = c.anchor.region && !c.anchor.time ? ` region(${c.anchor.region.shape})` : "";
   const request = c.request ? ` request(${formatRequest(c.request)})` : "";

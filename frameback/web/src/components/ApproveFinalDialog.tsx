@@ -148,6 +148,7 @@ export function ApproveFinalDialog({ projectPath, file, seen = null, onClose, on
             {preview && (!isVideo || changed || !opened.current) && <Content key={preview.seen} projectPath={projectPath} preview={preview} onShown={() => setShown(preview.seen)} onGone={() => void gone()} />}
             {otherChosen && <p className="warn-box" data-other-chosen>You chose cover <strong>{preview!.choice!.toUpperCase()}</strong>, and this is <strong>{preview!.variant?.toUpperCase()}</strong>.</p>}
             {changed && preview?.seen.startsWith("stat:") && <p className="muted small">Large video: compared by its size, date and file, without reading it whole.</p>}
+            {preview?.changedSinceFinal && <p className="warn-box" data-changed-since-final>The file of this version changed after it was approved. The final still is the earlier one. Approve to make this one the final.</p>}
             <p>{preview?.alreadyFinal
               ? "This version already is the final. Approving it again closes the reopening; the final file does not change."
               : "Frameback copies this version to the project’s final folder. The original stays where it is; nothing is deleted."}</p>

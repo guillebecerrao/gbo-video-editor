@@ -1,7 +1,7 @@
 /** BL-123: what a review's comments ask of the owner, from the existing comment states only. */
 import { describe, expect, it } from "vitest";
 import type { Comment } from "./schema.js";
-import { awaitsAnswer, awaitsVerification, isOpenComment, isReplyToAgent, tallyComments } from "./review-tally.js";
+import { awaitsAnswer, awaitsVerification, hasNewMessage, isOpenComment, isReplyToAgent, tallyComments } from "./review-tally.js";
 import { isUnansweredQuestion } from "./store.js";
 
 type C = Pick<Comment, "human" | "agent" | "thread" | "carriedFrom">;
@@ -95,5 +95,32 @@ describe("BL-158: messages the agent opened", () => {
     expect(isReplyToAgent(later("applied", m([...ask(false), ...human])))).toBe(false);
     expect(awaitsAnswer(m([...ask(true), ...ask(false)]))).toBe(true);
     expect([m(ask(false)), m([...ask(true), ...human]), m([...ask(false), ...human], { human: "resolved_by_human" }), c({ thread: human })].map(isReplyToAgent)).toEqual([false, true, false, false]);
+  });
+});
+
+describe("a status of the agent covers only what it had read", () => {
+  const at = (s: number) => `2026-12-01T00:00:0${s}.000Z`;
+  const say = (s: number, author: "human" | "agent" = "human") => ({ author, at: at(s), text: `m${s}` });
+  const of = (status: Comment["agent"]["status"], thread: Comment["thread"], seenMessages?: number) => {
+    const x = c({ agent: status, thread });
+    return { ...x, agent: { ...x.agent, updatedAt: at(5), ...(seenMessages === undefined ? {} : { seenMessages }) } };
+  };
+  it("what the owner wrote after what was read is new, whatever the dates say", () => {
+    for (const status of ["applied", "prepared", "declined"] as const) {
+      expect(hasNewMessage(of(status, [say(1), say(2)], 1)), status).toBe(true);
+      expect(hasNewMessage(of(status, [say(1), say(2)], 2)), status).toBe(false);
+      expect(hasNewMessage(of(status, [say(1), say(2, "agent")], 1)), status).toBe(false); // its own words
+    }
+    expect(isOpenComment({ ...of("applied", [say(1, "agent"), say(2), say(3)], 2), openedBy: "agent" })).toBe(true);
+    expect(isOpenComment({ ...of("applied", [say(1, "agent"), say(2), say(3)], 3), openedBy: "agent" })).toBe(false);
+  });
+  it("without that number (from before) the dates decide; closed by the owner, nothing is new", () => {
+    expect(hasNewMessage(of("applied", [say(1)]))).toBe(false);
+    expect(hasNewMessage(of("applied", [say(1), say(6)]))).toBe(true);
+    expect(hasNewMessage({ ...of("applied", [say(6)]), human: { status: "verified", revision: 1 } })).toBe(false);
+    expect(hasNewMessage(of("in_progress", [say(6)]))).toBe(false); // open already
+  });
+  it("it is not counted as resolved", () => {
+    expect(tallyComments([of("applied", [say(1), say(2)], 1), of("applied", [say(1)], 1)], "submitted").resolved).toBe(1);
   });
 });

@@ -196,7 +196,8 @@ export class HistoryTask {
   /**
    * A mark that went by without a reading on time (the computer was off, or it was published before there was a history) may be
    * among the readings that the provider kept: real numbers with their real date. Looked for once per post, and again only
-   * when a later mark is missed. A post that fails waits by itself, longer each time, and the others go on.
+   * when a later mark is missed. A post that fails waits by itself, longer each time, and the others go on; if the connection refuses
+   * them all it is not the post, and no wait grows past `FAILED_WAIT_MS`.
    */
   private async lookBack(posts: Post[], connectionId: string, signal?: AbortSignal): Promise<void> {
     const wanted = async () => {
@@ -214,17 +215,24 @@ export class HistoryTask {
     const key = `samples ${connectionId}`; // one server at a time; its wait is the one of the connection
     if (!(await wanted()).length || !(await this.store.claim([{ key, last: false }], this.now())).has(key)) return;
     let outcome: "done" | "failed" = "done";
+    let refused = 0;
+    let answered = false;
     for (const { p, mark } of (await wanted()).slice(0, LOOK_BACK)) {
       if (signal?.aborted) break;
       const dates = p.rec.targets.flatMap((t) => (t.publishedAt === null ? [] : [Date.parse(t.publishedAt)]));
       const to = Math.min(this.now(), Math.max(...dates) + (LAST_MARK + MARGIN_DAYS) * DAY_MS);
       const answer = await this.publisher.samples(connectionId, p.ref, { from: new Date(Math.min(...dates)), to: new Date(to) }).catch((e: unknown) => e as Error);
       if (answer instanceof Error) {
-        await this.store.settle(new Map([[p.rec.id, "failed"]]), this.now()); // also without a clear answer: next time another goes first
-        if (answer instanceof RequestRefused) continue;
+        const all = answer instanceof RequestRefused && !this.publisher.refuses(connectionId, p.ref);
+        await this.store.settle(new Map([[p.rec.id, "failed"]]), this.now(), all ? FAILED_WAIT_MS : undefined); // also without a clear answer: next time another goes first
+        if (answer instanceof RequestRefused) {
+          refused++;
+          continue;
+        }
         outcome = "failed"; // a limit, the key or an outage: the rest waits too
         break;
       }
+      answered = true;
       const askedAt = new Date(this.now()).toISOString();
       let saved = true;
       for (const t of p.rec.targets) {
@@ -237,6 +245,7 @@ export class HistoryTask {
       if (saved) await this.store.looked(p.rec.id, mark, this.now());
       else await this.store.settle(new Map([[p.rec.id, "failed"]]), this.now());
     }
-    await this.store.settle(new Map([[key, outcome]]), this.now());
+    const refusesAll = refused > 1 && !answered;
+    await this.store.settle(new Map([[key, refusesAll ? "failed" : outcome]]), this.now(), refusesAll ? FAILED_WAIT_MS : undefined);
   }
 }

@@ -88,9 +88,9 @@ describe("store", () => {
     expect(S.isUnansweredQuestion(got)).toBe(false);
     const events = (await S.readEvents(dir)).filter((e) => e.type === "thread.message");
     expect(events.map((e) => e.data)).toEqual([
-      { author: "agent", text: "done, I cut it", asks: false },
-      { author: "agent", text: "cut or zoom?", asks: true },
-      { author: "human", text: "cut" },
+      { message: 1, author: "agent", text: "done, I cut it", asks: false },
+      { message: 2, author: "agent", text: "cut or zoom?", asks: true },
+      { message: 3, author: "human", text: "cut" },
     ]);
   });
 

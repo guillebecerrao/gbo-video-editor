@@ -119,6 +119,29 @@ describe("frameback MCP server", () => {
     expect(S.isUnansweredQuestion(stored)).toBe(true);
   });
 
+  it("applied covers only what was handed over, and the answer brings what was not", async () => {
+    const c = await S.createComment(dir, nc("title"));
+    const apply = async (o = {}) => (await call("frameback_update_comment", { review: dir, id: c.id, status: "applied", ...o })).json();
+    await S.addThreadMessage(dir, c.id, "human", "change the title");
+    await call("frameback_get_comment", { review: dir, id: c.id });
+    await S.addThreadMessage(dir, c.id, "human", "and remove the music");
+    expect(await apply()).toMatchObject({ notCovered: [{ message: 2, text: "and remove the music" }], note: expect.stringContaining("seenMessages") });
+    expect((await call("frameback_get_review", { review: dir })).json().comments[0].newMessages).toBe(1);
+    expect((await apply()).notCovered).toBeUndefined();
+    // also read when it arrives as an event, only if nothing before it was skipped
+    const seq = await S.lastSeq(dir);
+    await S.addThreadMessage(dir, c.id, "human", "and the logo");
+    const { events } = (await call("frameback_wait_for_events", { review: dir, sinceSeq: seq, timeoutSec: 1 })).json();
+    expect(events[0].data.message).toBe(3);
+    expect((await apply()).notCovered).toBeUndefined();
+    await S.addThreadMessage(dir, c.id, "human", "four");
+    const skipped = await S.lastSeq(dir);
+    await S.addThreadMessage(dir, c.id, "human", "five");
+    await call("frameback_wait_for_events", { review: dir, sinceSeq: skipped, timeoutSec: 1 });
+    expect((await apply()).notCovered.map((m: { text: string }) => m.text)).toEqual(["four", "five"]);
+    expect((await apply({ seenMessages: 4 })).notCovered).toHaveLength(1);
+  });
+
   it("frameback_reply delivers attachments and opens general messages (BL-089)", async () => {
     const c = await S.createComment(dir, nc("variations"));
     const videoDir = path.dirname(await S.videoPathOf(dir));

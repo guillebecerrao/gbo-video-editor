@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Comment } from "@core/schema";
-import { canVerify, filterCounts, firstLine, hasUnansweredQuestion, isGeneral, isResolved, partitionResolved, isAnsweredWaiting, isCarriedOpen, needsVerification, sortByTime } from "./comments";
+import { canVerify, filterCounts, firstLine, hasUnansweredQuestion, isGeneral, isResolved, partitionResolved, isAnsweredWaiting, isCarriedOpen, matchesFilter, needsVerification, sortByTime } from "./comments";
+import { unsentCount } from "./finalState";
 
 const base = (over: Record<string, unknown>) => ({
   id: "c-0001",
@@ -35,6 +36,15 @@ describe("questions", () => {
     expect(hasUnansweredQuestion(base({ agent: { status: "needs_info" }, thread: [agentMsg()] }))).toBe(true);
     expect(hasUnansweredQuestion(base({ agent: { status: "needs_info" }, thread: [] }))).toBe(true);
     expect(hasUnansweredQuestion(base({ agent: { status: "prepared" }, thread: [agentMsg(true), msg("human")] }))).toBe(false);
+  });
+});
+
+describe("the owner wrote and the agent had not read it", () => {
+  const c = (seenMessages: number) => base({ agent: { status: "applied", seenMessages }, thread: [msg("human"), msg("human")] });
+  it("waits for the agent, also when it is applied", () => {
+    expect([c(1), c(2)].map(isAnsweredWaiting)).toEqual([true, false]);
+    expect([c(1), c(2)].map((x) => matchesFilter(x, "needs_action"))).toEqual([true, false]);
+    expect([c(1), c(2)].map((x) => unsentCount([x]))).toEqual([1, 0]);
   });
 });
 

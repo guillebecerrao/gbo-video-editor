@@ -1050,6 +1050,8 @@ export interface ApproveFinalPreview {
   replaces: string | null;
   /** BL-127: this version already is the final: approving writes nothing in `final/`, it only ends a reopening */
   alreadyFinal?: boolean;
+  /** this version was approved and its file changed since: the final still is the earlier file, until this one is approved */
+  changedSinceFinal?: boolean;
   /** open comments of the source's review (approving needs `acknowledgeOpen` when > 0) */
   openComments: number;
   /** what the file holds now: `sha256:…`, or `stat:…` (inode, size and dates) for a large one. `GET /media/project/file?…&seen=` serves only that */

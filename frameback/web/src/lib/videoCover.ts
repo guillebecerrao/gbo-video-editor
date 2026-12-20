@@ -6,7 +6,7 @@ import type { Comment } from "@core/schema";
  * The open cover change on a video review's comments: what makes "Process review" available on an approved version. Not one
  * that the agent applied or that the video (`carries`, from its sidecar) already has (BL-141).
  */
-export function pendingCover(comments: readonly Pick<Comment, "id" | "request" | "human" | "agent">[], carries?: string | null): { id: string; basedOn: string | null } | null {
+export function pendingCover(comments: readonly Pick<Comment, "id" | "request" | "human" | "agent" | "thread">[], carries?: string | null): { id: string; basedOn: string | null } | null {
   const c = comments.find((x) => x.request?.kind === "cover" && !isCoverDone(x, carries) && (x.human.status === "open" || x.human.status === "reopened"));
   return c && c.request?.kind === "cover" ? { id: c.id, basedOn: c.request.basedOn } : null;
 }

@@ -259,6 +259,28 @@ describe("agent commands", () => {
     expect(run("reply", video, "c-0001").stderr).toMatch(/message is empty/);
   });
 
+  it.each([["a comment of the owner", false], ["a message of the agent", true]])("%s: applied covers what the agent had read, and the answer says what it had not", async (_, opened) => {
+    const { dir } = await S.openReview(video);
+    const { id } = opened ? await S.openAgentComment(dir, "A draft.") : await S.createComment(dir, nc("title"));
+    const pending = () => run("list", video, "--needs-work").stdout.includes(id);
+    await S.addThreadMessage(dir, id, "human", "change the title");
+    expect(run("show", video, id).stdout).toContain("change the title");
+    await S.addThreadMessage(dir, id, "human", "and remove the music");
+    const first = run("update", video, id, "--status", "applied");
+    expect(first.stdout).toContain("and remove the music");
+    expect(first.stdout).not.toContain("change the title");
+    expect(first.stdout).toContain("--seen-messages");
+    expect(pending()).toBe(true);
+    expect(run("update", video, id, "--status", "applied").stdout.trim()).toBe(`${id} agent=applied`); // it was told
+    expect(pending()).toBe(false);
+    await S.addThreadMessage(dir, id, "human", "and the logo");
+    const n = (await S.readComment(dir, id)).thread.length;
+    expect(JSON.parse(run("update", video, id, "--status", "applied", "--seen-messages", String(n - 1), "--json").stdout).notCovered).toMatchObject([{ message: n, text: "and the logo" }]);
+    expect(pending()).toBe(true);
+    run("update", video, id, "--seen-messages", String(n));
+    expect(pending()).toBe(false);
+  });
+
   it("carry copies comments into the next version", async () => {
     const { dir } = await S.openReview(video);
     await S.createComment(dir, nc("carry me"));

@@ -33,7 +33,7 @@ versioning follows [SemVer](https://semver.org/).
 - History of results (EP-011, BL-152): `frameback serve` reads by itself how each published or linked post is doing 1, 3, 7 and 28 days after it went out on each network,
   and once a day at most in between. Each reading keeps its real date; a late one says so and a missed mark is shown as missed, unless the provider kept the numbers of that day
   ("recovered"). Next to the numbers of a piece: "History", and "Export history (CSV)" with everything. When publishing, what the video was like is noted too
-  (tags, duration, cover, time zone…). Kept in `$FRAMEBACK_HOME/publish-history/`, never in the projects. A post unlinked and linked to another piece of the project takes its history along. A post that the provider refuses waits by itself and does not hold back the others. Owner and local only. PROTOCOL §10.11.2. `scripts/browser-history.mjs` checks it in WebKit.
+  (tags, duration, cover, time zone…). Kept in `$FRAMEBACK_HOME/publish-history/`, never in the projects. A post unlinked and linked to another piece of the project takes its history along. A post that the provider refuses waits by itself and does not hold back the others; if it refuses them all, it is asked again within hours. Owner and local only. PROTOCOL §10.11.2. `scripts/browser-history.mjs` checks it in WebKit.
 - Performance view of the dashboard (EP-010, BL-150): total views, and the median per video of each network compared by topic, format, style, project or
   network, with how many videos are behind each number and how long they have been out. Fewer than 3 videos are not compared, and a number that is not
   known is never a 0. Opening it asks in the background for the numbers that are missing or
@@ -149,6 +149,9 @@ versioning follows [SemVer](https://semver.org/).
 - What is approved as final is what was on screen: if the file changes under the same name between looking at it and confirming, or another cover is chosen meanwhile,
   nothing is approved, and the dialog shows how it is now. The dialog shows the cover or the whole text everywhere. Videos over 32 MB are compared by size, date and file,
   not by their whole content. `POST /api/project/final` takes it as `seen` and `choice`, both optional. PROTOCOL §9.9.
+  If the file of a version that already is the final changes, the dialog says that the final still is the earlier one, and approving makes the new one the final.
+- What you write in a comment while the agent works is no longer lost when it sets that comment as applied: the status covers only what the agent had read, the rest stays as work for the agent,
+  and `frameback update` (and MCP) answers with it. Optional `--seen-messages` / `seenMessages`. PROTOCOL §3.2.
 - Messages that the agent opens by itself (BL-158) no longer count as open comments for ever: one that only informs is not pending anywhere, nor when you
   approve. One that asks is, until you answer or close it, and so is what you write in one until the agent sets it as applied or you close it: an "ok" does not settle it. Each has a *Close* button,
   also while the round is sent. Messages from before are right too, and no project file is rewritten. Agents see them named as messages. Closing one updates

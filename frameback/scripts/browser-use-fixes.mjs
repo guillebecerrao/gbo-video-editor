@@ -143,7 +143,10 @@ async function flow(browser, { tag, phone, project }) {
   await say("Ok.");
   await run(process.execPath, [cli, "reply", path.join(rootDir, project, videoOf("reel")), answered.id, "Ok."], { env });
   check("an ok of the agent does not settle it", (await openNow()) === 1, await openNow());
-  await run(process.execPath, [cli, "update", path.join(rootDir, project, videoOf("reel")), answered.id, "--status", "applied"], { env });
+  const apply = () => run(process.execPath, [cli, "update", path.join(rootDir, project, videoOf("reel")), answered.id, "--status", "applied"], { env });
+  const { stdout: told } = await apply();
+  check("applied without having read it, it stays open and the agent is told what it says", (await openNow()) === 1 && /The second one\./.test(told), told);
+  await apply();
   check("applied, nothing is open", (await openNow()) === 0, await openNow());
 
   // ---- a video replaced in place after the page opened it
@@ -167,7 +170,16 @@ async function flow(browser, { tag, phone, project }) {
   await page.locator("[data-file-changed]").waitFor();
   check("a video replaced after it was opened says so and shows the new one", (await page.getByRole("dialog").locator("video").count()) === 1);
   await look("seen-video-changed");
-  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  // it is approved meanwhile, and replaced again: the final is the earlier one
+  await api("POST", "/api/project/final", { path: project, file: videoOf("reel"), acknowledgeOpen: true });
+  await writeFile(video, Buffer.concat([bytes, Buffer.alloc(128)]));
+  await page.getByRole("dialog").getByRole("button", { name: /^Approve/ }).click();
+  await page.locator("[data-changed-since-final]").waitFor();
+  await look("seen-changed-since-final", "[data-changed-since-final]");
+  await page.getByRole("dialog").getByRole("button", { name: /^Approve/ }).click();
+  const result = await page.getByRole("dialog").getByRole("status").innerText();
+  check("a final whose version changed says so, and approving makes the new one the final", /Copied to/.test(result) && /previous final was kept/.test(result), result);
+  await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
   await writeFile(video, bytes);
 
   // ---- BL-156

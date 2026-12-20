@@ -76,7 +76,8 @@ import {
 } from "../core/index.js";
 import { newestVersion, readFinalState, reviewDirOf } from "./final-state.js";
 import { baseOf, pieceBaseOf } from "./piece-base.js";
-import { seenToken, statToken } from "./seen-file.js";
+import { HashCache } from "./publish/approved.js";
+import { SEEN_HASH_MAX, seenToken, statToken } from "./seen-file.js";
 import { can, type Principal } from "./capabilities.js";
 import { resolveProject, type ProjectIndex } from "./projects.js";
 
@@ -324,6 +325,23 @@ async function seenNow(abs: string): Promise<string> {
   }
 }
 
+const hashes = new HashCache();
+async function hashOf(abs: string): Promise<string | null> {
+  const fh = await fsp.open(abs, FS.O_RDONLY | FS.O_NOFOLLOW | FS.O_NONBLOCK);
+  try {
+    return await hashes.of(fh);
+  } finally {
+    await fh.close();
+  }
+}
+
+/** Does the version still hold what was approved? A large one that nobody touched since is not read. */
+async function sameAsFinal(plan: Plan, final: FinalPointer, finalAbs: string): Promise<boolean> {
+  const src = await fsp.stat(plan.srcAbs);
+  if (src.size > SEEN_HASH_MAX && src.ctimeMs < Date.parse(final.at)) return true;
+  return (await hashOf(plan.srcAbs)) === (final.sha256 ?? (await hashOf(finalAbs)));
+}
+
 // ----------------------------------------------------------------- commit ----
 
 /** Copies `src` into a new hidden temp file in `dir` (O_EXCL|O_NOFOLLOW), fsynced. Returns its path and the SHA-256 of the bytes copied. `seen`: those bytes must be the ones of that token. */
@@ -481,7 +499,10 @@ export async function approveFinal(projectAbs: string, dp: DiscoveredProject, in
   }
   // BL-107: approving the version that already is this piece's final is idempotent: nothing is written
   const current = (dp.manifest?.finals?.[plan0.piece] as Record<string, FinalPointer | undefined> | undefined)?.[plan0.artifact];
-  const alreadyFinal = !!current && current.from === plan0.fromRel && current.file === plan0.toRel && !!(await lstatOrNull(path.join(plan0.projectReal, ...plan0.toRel.split("/"))))?.isFile();
+  const finalAbs = path.join(plan0.projectReal, ...plan0.toRel.split("/"));
+  const isFinal = !!current && current.from === plan0.fromRel && current.file === plan0.toRel && !!(await lstatOrNull(finalAbs))?.isFile();
+  // its file may have changed since under the same name: then the final is the earlier one, and this is another approval
+  const alreadyFinal = isFinal && (await sameAsFinal(plan0, current, finalAbs));
   // BL-127: unless it was reopened: approving it again ends the reopening (final/ and the pointer stay as they are)
   const reopened = alreadyFinal && plan0.artifact === "video" && !!(await readFinalState(plan0.projectReal, dp, plan0.piece))?.reopened;
   if (!input.dryRun && alreadyFinal && reopened && (plan0.openComments === 0 || input.acknowledgeOpen)) await keepFinal(projectAbs, dp, { file: input.file, principal: input.principal }, { evenIfNewer: true });
@@ -502,7 +523,7 @@ export async function approveFinal(projectAbs: string, dp: DiscoveredProject, in
       to: plan0.toRel,
       srt: plan0.srtRel,
       replaces: alreadyFinal ? null : plan0.replaces?.rel ?? null,
-      ...(alreadyFinal ? { alreadyFinal: true } : {}),
+      ...(alreadyFinal ? { alreadyFinal: true } : isFinal ? { changedSinceFinal: true } : {}),
       openComments: plan0.openComments,
       seen: seen!,
       variant: plan0.variant,

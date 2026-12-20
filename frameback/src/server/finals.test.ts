@@ -320,14 +320,14 @@ describe("AC3 · open comments → 409 unless acknowledged", () => {
     expect(await open()).toBe(1);
     await S.addThreadMessage(dir, info.id, "agent", "ok");
     expect(await open()).toBe(1); // saying it is not doing it
-    await S.updateCommentAgent(dir, info.id, { status: "applied" });
+    await S.updateCommentAgent(dir, info.id, { status: "applied", seenMessages: 9 });
     expect(await open()).toBe(0);
     await S.addThreadMessage(dir, info.id, "human", "and the title in blue");
     expect(await open()).toBe(1);
     await S.updateCommentAgent(dir, info.id, { reply: "ok" });
     await S.updateCommentAgent(dir, info.id, { status: "needs_info" });
     expect(await open()).toBe(1);
-    await S.updateCommentAgent(dir, info.id, { status: "applied" });
+    await S.updateCommentAgent(dir, info.id, { status: "applied", seenMessages: 9 });
     expect(await open()).toBe(0);
     const question = await S.openAgentComment(dir, "Which one?", { asks: true });
     expect((await approve(port, { file: V07 })).json).toMatchObject({ code: "open_comments", open: 1 });
@@ -563,6 +563,25 @@ describe("what was seen is what is approved", () => {
     expect((await approve(port, { path: PROJECT, file: V07, seen })).json.code).toBe("file_changed");
     const ok = await approve(port, { path: PROJECT, file: V07, seen: (await look(port, V07)).seen });
     expect(ok.status, ok.body).toBe(200);
+  });
+
+  it.each([[COVER_A, 0], [V07, 0], [V07, 40]])("%s (%i MB): a version that is the final and whose file changed is offered again, and the earlier one is kept", async (file, mb) => {
+    const big = async (text: string) => { await put(file, text); if (mb) await fs.truncate(P(file), mb * 1024 ** 2); };
+    await big("the first");
+    const port = await local();
+    const body = { path: PROJECT, file, acknowledgeOpen: true };
+    const { final } = (await approve(port, body)).json;
+    expect(await look(port, file)).toMatchObject({ alreadyFinal: true, replaces: null });
+    await big("other one");
+    const now = await look(port, file);
+    expect(now).toMatchObject({ changedSinceFinal: true, replaces: final.file });
+    expect(now.alreadyFinal).toBeUndefined();
+    expect((await read(final.file)).slice(0, 9)).toBe("the first");
+    const ok = await approve(port, { ...body, seen: now.seen });
+    expect(ok.status, ok.body).toBe(200);
+    expect((await read(final.file)).slice(0, 9)).toBe("other one");
+    expect((await read(ok.json.replaced)).slice(0, 9)).toBe("the first");
+    expect(await look(port, file)).toMatchObject({ alreadyFinal: true });
   });
 
   it("the file is only shown if it is the one that was checked", async () => {

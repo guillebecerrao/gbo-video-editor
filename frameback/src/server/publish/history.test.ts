@@ -384,6 +384,35 @@ describe("one post that fails does not stop the others", () => {
     expect(fake.asked.length).toBeLessThan(11 * 24 * 2); // less than one question per round
   }, 60_000);
 
+  it.each([["many", 15], ["one", 1]])("three days refusing everything (%s): it is the connection, and the readings are back within hours", async (_, n) => {
+    const ids = await many(await published(), n);
+    const task = server();
+    fake.kept = kept;
+    for (clock = start; clock < start + 2.5 * DAY_MS; clock += HOUR / 2) await task.run();
+    fake.fail = fake.samplesFail = new ProviderError("rejected", "no");
+    for (const end = clock + 3 * DAY_MS; clock < end; clock += 10 * 60_000) await task.run();
+    fake.fail = fake.samplesFail = null;
+    const back = clock;
+    const live = async () => (await Promise.all(ids.map(async (x) => (await saved(x)).targets[0].readings.some((r) => Date.parse(r.askedAt) >= back)))).every(Boolean);
+    while (!(await live()) && clock < back + DAY_MS) { clock += 10 * 60_000; await task.run(); }
+    expect((clock - back) / HOUR).toBeLessThanOrEqual(3);
+  }, 60_000);
+
+  it.each([["many", 15], ["one", 1]])("the same for what the provider kept (%s)", async (_, n) => {
+    const ids = await many(await published(), n);
+    const task = server();
+    fake.kept = kept;
+    fake.samplesFail = fake.fail = null;
+    clock = start + 2.5 * DAY_MS;
+    await server().run(); // one reading of now: what is looked for has a date
+    fake.fail = fake.samplesFail = new ProviderError("rejected", "no");
+    for (const end = clock + 3 * DAY_MS; clock < end; clock += 10 * 60_000) await task.run();
+    fake.fail = fake.samplesFail = null;
+    const back = clock;
+    while ((await recovered(ids)) < n && clock < back + DAY_MS) { clock += 10 * 60_000; await task.run(); }
+    expect((clock - back) / HOUR).toBeLessThanOrEqual(3);
+  }, 60_000);
+
   it("a limit, a key that is not accepted or no internet is of the connection: nothing else is asked", async () => {
     await many(await published(), 150);
     for (const [error, most] of [[new ProviderError("rejected", "too many", "connection"), 1], [new Error("offline"), 3]] as const) { // an outage: two lots without a post in common

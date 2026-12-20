@@ -3,7 +3,8 @@
  * numbers, dates and ids only), to have them after a restart: never in a project nor in a signed record. A post is asked about every half hour at most, whoever looks; with `force`, every minute. After a failure the
  * last answer stays. Posts are asked in lots, one question at a time per connection, so several pages share the answer; what a
  * person asks for goes first. A lot that fails because of one post is divided until that post is alone; when lots without a post in
- * common fail one after another it is an outage, and nothing else is asked.
+ * common fail one after another it is an outage, and nothing else is asked. A refusal is of the post only
+ * while the connection answers about others: if it refuses them all, none waits longer each time.
  */
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -34,7 +35,7 @@ interface Entry {
   lot?: number;
   /** why it failed, asked about alone */
   error?: PublishError;
-  /** times in a row that the provider refused it alone */
+  /** times in a row that the provider refused it alone, while it answered about others */
   refusals?: number;
 }
 
@@ -55,6 +56,9 @@ export class MetricsCache {
   private readonly entries = new Map<string, Entry>();
   private readonly turns = new Map<string, Turns>();
   private readonly errors = new Map<string, PublishError>();
+
+  /** by connection, the posts refused since it last answered anything */
+  private readonly refused = new Map<string, Set<string>>();
 
   private loaded: Promise<void> | null = null;
 
@@ -111,6 +115,22 @@ export class MetricsCache {
     return e && Math.max(e.askedAt, e.answeredAt ?? 0) > this.now() ? { ...e, askedAt: 0, answeredAt: null } : e;
   }
 
+  answered(connectionId: string): void {
+    this.refused.delete(connectionId);
+  }
+
+  /** Is it because of the post? Only if the connection answers about others; if not, it may be refusing everything. */
+  refuses(connectionId: string, ref: string): boolean {
+    const posts = this.refused.get(connectionId) ?? new Set();
+    this.refused.set(connectionId, posts.add(ref));
+    return this.ofThePost(connectionId, ref);
+  }
+
+  private ofThePost(connectionId: string, ref: string): boolean {
+    const own = `${connectionId} ${ref}`;
+    return [...(this.refused.get(connectionId) ?? [])].every((r) => r === ref) && [...this.entries].some(([key, e]) => key !== own && key.startsWith(`${connectionId} `) && e.answeredAt !== null);
+  }
+
   /** One question about numbers at a time per connection; the ones of the history (BL-152) too. `first`: before those that wait without it. */
   inTurn<T>(connectionId: string, fn: () => Promise<T>, first = false): Promise<T> {
     const turns = this.turns.get(connectionId) ?? { busy: false, waiting: [] };
@@ -142,7 +162,8 @@ export class MetricsCache {
     const of = (ref: string) => this.entry(connectionId, ref);
     const isDue = (ref: string) => {
       const e = of(ref);
-      const wait = force ? FORCE_MS : Math.min(KEEP_MS * 2 ** Math.min(Math.max((e?.refusals ?? 0) - 1, 0), 10), LONGEST_MS);
+      const longer = e?.refusals && this.ofThePost(connectionId, ref) ? Math.min(e.refusals - 1, 10) : 0;
+      const wait = force ? FORCE_MS : Math.min(KEEP_MS * 2 ** longer, LONGEST_MS);
       return !e || this.now() - e.askedAt >= wait;
     };
     const note = (ref: string, askedAt: number, news: Partial<Entry>) => this.save(`${connectionId} ${ref}`, { answeredAt: null, rows: [], ...of(ref), askedAt, ...news });
@@ -171,6 +192,7 @@ export class MetricsCache {
         try {
           const { posts } = await ask(lot);
           answered = true;
+          this.answered(connectionId);
           grow *= 2;
           failing = [];
           this.errors.delete(connectionId);
@@ -191,7 +213,7 @@ export class MetricsCache {
             halves.push(lot.slice(0, half), lot.slice(half)); // both halves before the quarters: an outage shows in three questions
             return;
           }
-          const single = lot.length === 1 ? { error: e as PublishError, refusals: refused ? (of(lot[0])?.refusals ?? 0) + 1 : 0 } : {};
+          const single = lot.length === 1 ? { error: e as PublishError, refusals: refused && this.refuses(connectionId, lot[0]) ? (of(lot[0])?.refusals ?? 0) + 1 : 0 } : {};
           for (const ref of lot) note(ref, askedAt, { lot: lot.length, ...single });
           if (ofThese && (divisions > 0 || answered)) return void this.errors.delete(connectionId);
           // of the connection, or everything fails: the rest would too

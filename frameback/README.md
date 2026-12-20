@@ -450,7 +450,7 @@ Run `frameback <command> --help` for every option. Targets (`<target>`) are a vi
 | `watch <target> [--since n] [--tail] [--json\|--text] [--exit-on type]` | Stream review events, one per line |
 | `list <target> [--agent-status …] [--json]` | List comments; `--json` returns `{lastSeq, review, comments}` |
 | `show <target> <id> [--json]` | Show one comment |
-| `update <target> <id> --status s [--plan] [--reply] [--applied-in] [--seen-revision n] [--propose-target … --propose-before … --propose-after … \| --proposal-file f \| --clear-proposal] [--json]` | Set agent status, plan and reply; attach a script change proposal |
+| `update <target> <id> --status s [--plan] [--reply] [--applied-in] [--seen-revision n] [--seen-messages n] [--propose-target … --propose-before … --propose-after … \| --proposal-file f \| --clear-proposal] [--json]` | Set agent status, plan and reply; attach a script change proposal |
 | `reply <target> <id> "<message>" [--ask] [--attach <path> [--label <text>]]…` | Add an agent message to a comment thread, optionally with files the reviewer previews in Frameback (PROTOCOL §3.2) |
 | `reply <target> --general "<message>" [--attach <path>]…` | Open a message of the agent's own (no comment to answer), e.g. to deliver variations |
 | `review <target> --state processing\|delivered\|closed [--next-video p]` | Move the review state |
