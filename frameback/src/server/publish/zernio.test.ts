@@ -366,7 +366,7 @@ describe("following it", () => {
   it("a post deleted at Zernio: retry says that the way out is to publish again", async () => {
     z.posts = [];
     await certain(ask((ctx) => provider.status(ctx, "post-1")), /no longer has.*Retry cannot.*publish the piece again/); // what a retry asks first
-    await certain(ask((ctx) => provider.retry(ctx, "post-1", "acc-tt", "k")), /publish the piece again/);
+    await certain(ask((ctx) => provider.retry(ctx, "post-1", "acc-tt", IDEM)), /publish the piece again/);
   });
 
   it("the key, whole or in part, is not left by any cut of a text", async () => {
@@ -390,7 +390,7 @@ describe("following it", () => {
   it("an id cannot change the path that is asked", async () => {
     for (const ref of [".", "..", "", "..."]) {
       await expect(ask((ctx) => provider.status(ctx, ref))).rejects.toThrow();
-      await expect(ask((ctx) => provider.cancel(ctx, ref))).rejects.toThrow();
+      await expect(ask((ctx) => provider.cancel(ctx, ref, IDEM))).rejects.toThrow();
     }
     z.on["GET /posts/post-1"] = (_h, res) => answer(res, 200, { id: "..", status: "scheduled", platforms: [] });
     await doubtful(ask((ctx) => provider.status(ctx, "post-1")));
@@ -400,7 +400,7 @@ describe("following it", () => {
   it("the same account id in two networks: each result goes with its network, and a retry does not guess", async () => {
     const two = [{ accountId: "same", platform: "instagram", status: "published" }, { accountId: "same", platform: "tiktok", status: "failed", error: { category: "user_content" } }];
     expect((await seen({ status: "partial", platforms: two })).targets.map((t) => [t.network, t.state])).toEqual([["instagram", "published"], ["tiktok", "failed"]]);
-    await certain(ask((ctx) => provider.retry(ctx, "post-1", "same", "k")), /more than one network/);
+    await certain(ask((ctx) => provider.retry(ctx, "post-1", "same", IDEM)), /more than one network/);
     expect(z.count("POST /posts/post-1/retries")).toBe(0);
   });
 
@@ -435,8 +435,8 @@ describe("following it", () => {
   });
 
   it("cancels what is scheduled, only with time to be sure", async () => {
-    const cancel = () => ask((ctx) => provider.cancel(ctx, "post-1"));
-    const at = (minutes: number, ...platforms: object[]) => ((z.posts = [{ id: "post-1", status: "scheduled", scheduledFor: new Date(Date.now() + minutes * 60_000).toISOString(), platforms }]), undefined);
+    const cancel = () => ask((ctx) => provider.cancel(ctx, "post-1", IDEM));
+    const at = (minutes: number, ...platforms: object[]) => ((z.posts = [{ id: "post-1", externalId: IDEM, status: "scheduled", scheduledFor: new Date(Date.now() + minutes * 60_000).toISOString(), platforms }]), undefined);
     at(60, leg("instagram", "pending"), leg("youtube", "pending"), leg("tiktok", "failed", { error: { category: "user_content" } }));
     expect(states(await cancel())).toEqual({ "acc-in": "cancelled", "acc-yo": "cancelled", "acc-ti": "failed" });
     expect(z.posts).toEqual([]);
@@ -457,8 +457,8 @@ describe("following it", () => {
   });
 
   it("repeats only the network that failed, once the others ended", async () => {
-    const retry = () => ask((ctx) => provider.retry(ctx, "post-1", "acc-ti", "k"));
-    const post = (status: string, other: string, mine = "failed") => (z.posts = [{ id: "post-1", status, platforms: [leg("instagram", other), leg("tiktok", mine)] }]);
+    const retry = () => ask((ctx) => provider.retry(ctx, "post-1", "acc-ti", IDEM));
+    const post = (status: string, other: string, mine = "failed") => (z.posts = [{ id: "post-1", externalId: IDEM, status, platforms: [leg("instagram", other), leg("tiktok", mine)] }]);
     post("partial", "published");
     expect(await retry()).toEqual({ ref: "post-1", targets: [{ account: "acc-ti", network: "tiktok", state: "publishing" }] });
     expect(z.last("POST /posts/post-1/retries").json).toEqual({ platforms: [{ platform: "tiktok", accountId: "acc-ti" }] });
@@ -470,6 +470,16 @@ describe("following it", () => {
     post("partial", "published");
     z.once["POST /posts/post-1/retries"] = (_h, res) => res.socket!.destroy();
     await doubtful(retry());
+  });
+
+  it("BL-135: deletes and repeats only a post that Zernio says is ours", async () => {
+    for (const externalId of ["of-another-post", null, undefined, ""]) {
+      z.posts = [{ id: "post-1", externalId, status: "scheduled", scheduledFor: new Date(Date.now() + HOUR).toISOString(), platforms: [leg("instagram", "pending")] }];
+      await certain(ask((ctx) => provider.cancel(ctx, "post-1", IDEM)), /does not say that this post is the one Frameback made.*nothing was changed/);
+      z.posts = [{ id: "post-1", externalId, status: "failed", platforms: [leg("tiktok", "failed")] }];
+      await certain(ask((ctx) => provider.retry(ctx, "post-1", "acc-ti", IDEM)), /does not say that this post is the one Frameback made.*nothing was changed/);
+    }
+    expect([z.count("DELETE /posts/post-1"), z.count("POST /posts/post-1/retries")]).toEqual([0, 0]);
   });
 });
 

@@ -8,7 +8,7 @@ import { execFile } from "node:child_process";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DEFAULT_PORT } from "../core/index.js";
+import { DEFAULT_PORT, childEnv } from "../core/index.js";
 import { resolveRoot } from "./serve.js";
 
 export const SERVICE_LABEL = "dev.frameback.serve";
@@ -53,7 +53,7 @@ export interface InstallOptions {
 
 export const defaultRunner: Runner = (cmd, args) =>
   new Promise((resolve) => {
-    execFile(cmd, args, { timeout: 30_000 }, (err, stdout, stderr) => {
+    execFile(cmd, args, { timeout: 30_000, env: childEnv() }, (err, stdout, stderr) => {
       const code = err ? (typeof (err as NodeJS.ErrnoException).code === "number" ? ((err as NodeJS.ErrnoException).code as unknown as number) : 1) : 0;
       resolve({ code, stdout: String(stdout), stderr: String(stderr) });
     });

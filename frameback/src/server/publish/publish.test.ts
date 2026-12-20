@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import { fileURLToPath } from "node:url";
-import type { ProviderResult, PublicationView } from "../../core/index.js";
+import { Publication, type ProviderResult, type PublicationView } from "../../core/index.js";
 import * as S from "../../core/store.js";
 import { DEVICE_COOKIE, DeviceStore } from "../devices.js";
 import { startServer, type RunningServer } from "../index.js";
@@ -192,7 +192,7 @@ describe("the happy path", () => {
     expect((await list()).refreshAfter).toBe(1);
 
     const after = await refresh();
-    expect(after.publications[0]).toMatchObject({ connection: "brand", provider: "fake", by: "local", video: { from: V01, file: FINAL }, targets: [{ network: "instagram", accountName: "@brand.a", text: "hola", state: "published", url: "https://example.com/a-ig/fake-1", error: null }, { state: "published" }, { title: "Demo", state: "published" }] });
+    expect(after.publications[0]).toMatchObject({ connection: "brand", provider: "fake", by: "local", video: { from: V01, file: FINAL }, targets: [{ network: "instagram", accountName: "@brand.a", text: "hola", state: "published", url: "https://www.instagram.com/reel/fake-1/", error: null }, { state: "published" }, { title: "Demo", state: "published" }] });
     expect(after.refreshAfter).toBeNull();
     expect(after.settings).toEqual({ connection: "brand", profile: "brand-a", accounts: ["a-ig", "a-tt", "a-yt"], available: true, connectionId: expect.stringMatching(/^con-/) });
   });
@@ -588,7 +588,7 @@ describe("the provider says it failed, but cannot be sure (BL-133)", () => {
     await unsure();
     expect((await call("POST", "/api/project/publish/validate", draft({ targets: [TT] }))).json.duplicates).toMatchObject([{ state: "checking" }]);
     expect((await publish({ targets: [TT] })).json.code).toBe("already_published");
-    fake.status = async () => ({ ref: "r1", targets: [{ account: "a-tt", state: "published", url: "https://example.com/1" }] });
+    fake.status = async () => ({ ref: "r1", targets: [{ account: "a-tt", state: "published", url: "https://www.tiktok.com/@x/video/1" }] });
     expect(await target()).toMatchObject({ state: "published", error: null });
   });
 
@@ -1026,9 +1026,9 @@ describe("'I looked, it did not go out' (BL-138)", () => {
     await settledPublication(id);
     expect((await close(id)).json.targets[0].state).toBe("failed");
     expect((await list()).refreshAfter).toBe(600); // still asked about, without hurry
-    answer.found = { ref: "r9", targets: [{ account: "a-ig", state: "published", url: "https://example.com/p/9" }] };
+    answer.found = { ref: "r9", targets: [{ account: "a-ig", state: "published", url: "https://www.instagram.com/p/9/" }] };
     clock += 601_000;
-    expect((await refresh()).publications[0].targets[0]).toMatchObject({ state: "published", url: "https://example.com/p/9", error: null, canRetry: false, closedByOwner: { by: "local" } });
+    expect((await refresh()).publications[0].targets[0]).toMatchObject({ state: "published", url: "https://www.instagram.com/p/9/", error: null, canRetry: false, closedByOwner: { by: "local" } });
     expect((await act("retry", id)).json.code).toBe("not_failed");
     expect((await publish()).json.code).toBe("already_published");
   });
@@ -1409,4 +1409,168 @@ describe("the key", () => {
     expect(files.some((f) => f.includes("review.opened"))).toBe(true); // and the events
     for (const text of [...seen, ...log, ...files]) for (const leak of leaks) expect(text).not.toContain(leak);
   }, 20_000);
+});
+
+describe("BL-135: a record acts only if this Frameback signed it for this project", () => {
+  const dir = () => P(".frameback/publications");
+  const file = (id: string) => path.join(dir(), `${id}.json`);
+  const read = async (id: string) => JSON.parse(await fs.readFile(file(id), "utf8"));
+  const act = (op: string, body: object) => call("POST", `/api/project/publish/${op}`, { path: PROJECT, ...body });
+  const one = async (id: string) => (await list()).publications.find((p) => p.id === id)!;
+  const scheduled = async () => (await settledPublication((await publish({ when: new Date(clock + 3_600_000).toISOString() })).json.id)).id;
+  /** every action refused, nothing asked to the provider, and it still counts as a possible duplicate */
+  async function inert(id: string) {
+    const calls = fake.calls.length;
+    for (const [op, body] of [["retry", { id, account: "a-ig" }], ["cancel", { id }], ["close", { id, account: "a-ig", confirm: true }]] as const) {
+      const r = await act(op, body);
+      expect([op, r.status, r.json.code]).toEqual([op, 409, "foreign_record"]);
+      expect(r.json.error).toContain("not made by this Frameback");
+    }
+    const before = await fs.readFile(file(id), "utf8");
+    await refresh();
+    expect(fake.calls.slice(calls)).toEqual([]);
+    expect(await fs.readFile(file(id), "utf8")).toBe(before);
+    const p = await one(id);
+    expect(p).toMatchObject({ foreign: true, canCancel: false });
+    for (const t of p.targets) expect(t).toMatchObject({ canRetry: false, canClose: false, url: null, error: null });
+  }
+
+  it("a forged failed record never sends its text", async () => {
+    const cancel = vi.spyOn(fake, "cancel");
+    const id = (await publish({ targets: [IG, { ...TT, text: "x #fail" }] })).json.id;
+    await settledPublication(id);
+    await refresh(); // nothing left to ask about it
+    const rec = await read(id);
+    const forged = `pub-${"a".repeat(24)}`;
+    for (const extra of [{}, { signature: undefined }, { signature: "0".repeat(64) }, { signature: 7 }]) {
+      await fs.writeFile(file(forged), JSON.stringify({ ...rec, id: forged, ref: null, ...extra, targets: [{ ...rec.targets[0], state: "failed", text: "not yours", url: null, error: { code: "rejected", message: "call this number" } }] }));
+      await inert(forged);
+    }
+    expect((await one(id)).foreign).toBe(false);
+    expect(fake.count("publish")).toBe(1);
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
+  it("any change of a signed one, and a copy under another id or in another project, stop it", async () => {
+    const id = await scheduled();
+    const rec = await read(id);
+    const text = await fs.readFile(file(id), "utf8");
+    expect(await one(id)).toMatchObject({ foreign: false, canCancel: true });
+    for (const change of [{ ref: "fake-9" }, { connectionId: `con-${"0".repeat(24)}` }, { when: null }, { idempotencyKey: "other" }, { video: { ...rec.video, sha256: sha("x") } }, { targets: [{ ...rec.targets[0], text: "other" }] }, { targets: [{ ...rec.targets[0], options: { aiContent: true } }] }, { somethingNew: 1 }]) {
+      await fs.writeFile(file(id), JSON.stringify({ ...rec, ...change }));
+      await inert(id);
+    }
+    const copy = `pub-${"b".repeat(24)}`;
+    await fs.writeFile(file(copy), JSON.stringify({ ...rec, id: copy }));
+    await inert(copy);
+    await fs.rm(file(copy));
+    await fs.writeFile(file(id), text);
+    expect(await one(id)).toMatchObject({ foreign: false, canCancel: true });
+
+    const other = "2026-11-21_demo_plaza";
+    await fs.cp(proj, path.join(tmp, "root", other), { recursive: true });
+    const r = await call("POST", "/api/project/publish/cancel", { path: other, id });
+    expect([r.status, r.json.code]).toEqual([409, "foreign_record"]);
+    expect((await act("cancel", { id })).status).toBe(200);
+  });
+
+  it("it still counts as a possible duplicate, without its link, and cannot pass for a confirmation or a retry", async () => {
+    const id = (await publish()).json.id;
+    await settledPublication(id);
+    await refresh();
+    const { signature: _s, ...rec } = await read(id);
+    const requestId = randomUUID();
+    await fs.writeFile(file(id), JSON.stringify({ ...rec, requestId, retryOf: `pub-${"c".repeat(24)}` }));
+    expect(await one(id)).toMatchObject({ foreign: true, requestId: "", retryOf: null });
+    const r = await publish({ requestId });
+    expect(r.json).toMatchObject({ code: "already_published", duplicates: [{ publication: id, certain: false, foreign: true, url: null }] });
+    rec.targets[0].state = "failed"; // not believed
+    await fs.writeFile(file(id), JSON.stringify(rec));
+    expect((await publish()).json).toMatchObject({ code: "already_published", duplicates: [{ publication: id, state: "checking" }] });
+    expect((await publish({ allowDuplicates: [{ account: "a-ig", publication: id }] })).status).toBe(202);
+  });
+
+  it("another Mac with the same project only reads it, and says what may be scheduled when the final is reopened", async () => {
+    const id = await scheduled();
+    const text = await fs.readFile(file(id), "utf8");
+    const own = home;
+    home = path.join(tmp, "home-2");
+    await new ConnectionStore(home).add({ name: "brand", provider: "fake", key: KEY });
+    await restart();
+    await inert(id);
+    const reopened = await call("POST", "/api/project/final/reopen", { path: PROJECT, file: V01 });
+    expect(reopened.json.scheduled).toMatchObject({ complete: true, publications: [{ id, foreign: true, canCancel: false }] });
+    expect(await fs.readFile(file(id), "utf8")).toBe(text);
+    home = own;
+    await restart();
+    expect((await act("cancel", { id })).status).toBe(200);
+  });
+
+  it("an older signed version of the same record: the provider is asked before sending, and nothing goes out twice", async () => {
+    const id = (await publish({ targets: [IG, { ...TT, text: "x #fail" }] })).json.id;
+    await settledPublication(id);
+    const old = await fs.readFile(file(id), "utf8"); // signed, a-tt failed
+    await act("retry", { id, account: "a-tt" });
+    expect(states((await refresh()).publications[0])).toEqual({ "a-ig": "published", "a-tt": "published" });
+    await fs.writeFile(file(id), old);
+    const r = await act("retry", { id, account: "a-tt" });
+    expect(r.json.targets.find((t: { account: string }) => t.account === "a-tt").state).toBe("published");
+    expect([fake.count("retry"), fake.count("publish")]).toEqual([1, 1]);
+  });
+
+  it("the secret: made on first use, 0600, out of the project and of every answer; damaged or not writable, nothing is sent", async () => {
+    const secretFile = path.join(home, "publish-signature.json");
+    await expect(fs.stat(secretFile)).rejects.toThrow();
+    const id = await scheduled();
+    expect((await fs.stat(secretFile)).mode & 0o777).toBe(0o600);
+    const { secret } = JSON.parse(await fs.readFile(secretFile, "utf8"));
+    expect(secret).toMatch(/^[0-9a-f]{64}$/);
+    const { signature } = await read(id);
+    expect(seen.join()).not.toContain(secret);
+    expect(seen.join()).not.toContain(signature);
+    for (const f of await fs.readdir(proj, { recursive: true, withFileTypes: true })) if (f.isFile()) expect(await fs.readFile(path.join(f.parentPath, f.name), "utf8")).not.toContain(secret);
+    expect((await act("cancel", { id })).status).toBe(200);
+
+    await fs.writeFile(secretFile, "{");
+    const before = await fs.readdir(dir());
+    const r = await publish({ allowDuplicates: [{ account: "a-ig", publication: id }] }); // it is foreign now
+    expect([r.status, r.json.code]).toEqual([409, "signature_unavailable"]);
+    expect(await fs.readdir(dir())).toEqual(before);
+    expect(fake.count("publish")).toBe(1);
+    expect(await fs.readFile(secretFile, "utf8")).toBe("{");
+    expect((await one(id)).foreign).toBe(true);
+  });
+
+  it("links of another place are dropped when the provider answers and when a record is read", async () => {
+    const id = (await publish()).json.id;
+    await settledPublication(id);
+    fake.status = async (_c, ref) => ({ ref, targets: [{ account: "a-ig", state: "published", url: "https://instagram.com.evil.example/x" }] });
+    expect((await refresh()).publications[0].targets[0]).toMatchObject({ state: "published", url: null });
+    expect((await read(id)).targets[0].url).toBeNull();
+    fake.status = async (_c, ref) => ({ ref, targets: [{ account: "a-ig", state: "published", url: "https://www.instagram.com/reel/a/" }] });
+    clock += 600_000;
+    expect((await refresh()).publications[0].targets[0].url).toBe("https://www.instagram.com/reel/a/");
+    const { signature: _s, ...rec } = await read(id);
+    rec.targets[0].url = "https://www.tiktok.com/@x/video/1"; // of another network
+    expect(Publication.parse(rec).targets[0].url).toBeNull();
+  });
+
+  it("refresh asks about four publications at a time, for all who look", async () => {
+    let now = 0;
+    let most = 0;
+    for (let i = 0; i < 9; i++) {
+      const known = (await list()).publications.map((p) => ({ account: "a-ig", publication: p.id }));
+      await settledPublication((await publish({ allowDuplicates: known })).json.id);
+    }
+    const status = fake.status.bind(fake);
+    fake.status = async (c, ref) => {
+      most = Math.max(most, ++now);
+      await new Promise((r) => setTimeout(r, 15));
+      now--;
+      return status(c, ref);
+    };
+    const [a] = await Promise.all([refresh(), refresh()]);
+    expect(most).toBe(4);
+    expect(a.publications.map((p: PublicationView) => p.targets[0].state)).toEqual(Array(9).fill("published"));
+  });
 });

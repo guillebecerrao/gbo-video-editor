@@ -5,6 +5,15 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- Publishing (BL-135), before its first release: the publication records of a project are signed with a secret of this computer. One that was
+  forged, changed, copied or made on another computer is shown as "Not made by this Frameback" and does nothing; it only counts as a possible
+  duplicate. Retry shows the text, options, connection and account before the button that sends them. The Zernio adapter cancels or repeats a post only when Zernio confirms it is
+  the one Frameback made. Links are checked against their network also when read and shown. Keys: leftover temporary files are removed, open permissions are corrected with a
+  warning, no child process inherits them, and a `FRAMEBACK_HOME` inside the projects is refused. A refresh asks about four publications at a time.
+- `cross-spawn` (from the MCP SDK) 7.0.6 → 7.1.2: command injection on Windows (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f).
+
 ### Added
 
 - "Publish to…" (EP-008, BL-134): publish a final to Instagram, TikTok and YouTube, now or on a date, from Publish on the

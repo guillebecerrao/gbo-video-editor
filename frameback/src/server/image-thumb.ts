@@ -14,7 +14,7 @@ import { createHash } from "node:crypto";
 import { constants as fsc, promises as fsp } from "node:fs";
 import path from "node:path";
 import type { Express } from "express";
-import { MAX_ASSET_IMAGE_BYTES, checkRelPath, classify, findBinary, imageTypeOfExt, isReviewableVideo, safeResolve, sniffImage } from "../core/index.js";
+import { MAX_ASSET_IMAGE_BYTES, checkRelPath, childEnv, classify, findBinary, imageTypeOfExt, isReviewableVideo, safeResolve, sniffImage } from "../core/index.js";
 import { can } from "./capabilities.js";
 import { openedInside } from "./files.js";
 import { limiter } from "./multicam.js";
@@ -31,7 +31,7 @@ function shrink(ffmpeg: string, from: { image: Buffer } | { video: string; at: n
   const input = "image" in from ? ["-i", "pipe:0"] : ["-skip_frame", "nokey", "-noaccurate_seek", "-ss", String(from.at), "-i", from.video];
   const args = ["-v", "error", "-nostdin", "-threads", "1", ...input, "-frames:v", "1", "-vf", `scale='min(${max},iw)':'min(${max},ih)':force_original_aspect_ratio=decrease`, "-q:v", "5", "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1"];
   return new Promise((resolve) => {
-    const child = execFile(ffmpeg, args, { encoding: "buffer", maxBuffer: 2 << 20, timeout: 20_000 }, (err, out) => resolve(!err && out[0] === 0xff && out[1] === 0xd8 ? out : null));
+    const child = execFile(ffmpeg, args, { encoding: "buffer", maxBuffer: 2 << 20, timeout: 20_000, env: childEnv() }, (err, out) => resolve(!err && out[0] === 0xff && out[1] === 0xd8 ? out : null));
     child.stdin?.on("error", () => {}); // ffmpeg may stop reading early
     child.stdin?.end("image" in from ? from.image : undefined);
   });

@@ -1,5 +1,5 @@
 /** BL-132 — named connections: the user's 0600 file, the environment, and the CLI that never takes nor shows a key. */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { spawnSync } from "node:child_process";
 import { promises as fs } from "node:fs";
 import os from "node:os";
@@ -7,6 +7,7 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { readSecret } from "../../cli/publish.js";
+import { probeVideo } from "../../core/index.js";
 import { ConnectionStore } from "./connections.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -56,6 +57,96 @@ describe("ConnectionStore", () => {
     expect(await store.all()).toEqual([{ id: expect.stringMatching(/^con-[0-9a-f]{24}$/), name: "my-brand", provider: "fake", key: KEY, source: "env" }]);
     expect(await fs.readFile(file(), "utf8")).not.toContain(KEY);
     await expect(new ConnectionStore(home, { FRAMEBACK_PUBLISH_CONNECTION_X: KEY }).all()).rejects.toThrow(/^(?!.*canary).*CONNECTION_X/s);
+  });
+});
+
+describe("BL-135: where the keys are", () => {
+  const warned = () => {
+    const out: string[] = [];
+    vi.spyOn(process.stderr, "write").mockImplementation((t) => (out.push(String(t)), true));
+    return out;
+  };
+  afterEach(() => vi.restoreAllMocks());
+
+  it("a .tmp with keys left by a cut write goes with the next write, and with disconnect even when there is nothing to remove", async () => {
+    const store = new ConnectionStore(home, {});
+    await store.add({ name: "brand", provider: "fake", key: KEY });
+    const left = async () => {
+      for (const n of ["publish.json.123.0a1b2c3d.tmp", "publish.json.9.ffffffff.tmp"]) await fs.writeFile(path.join(home, n), KEY);
+      for (const n of ["devices.json.9.ffffffff.tmp", "publish.json.notes.tmp"]) await fs.writeFile(path.join(home, n), "x");
+    };
+    const names = async () => (await fs.readdir(home)).sort();
+    const kept = ["devices.json.9.ffffffff.tmp", "publish.json", "publish.json.notes.tmp"];
+    await left();
+    await store.add({ name: "other", provider: "fake", key: KEY });
+    expect(await names()).toEqual(kept);
+    await left();
+    expect(await store.remove("nothing")).toBe(false);
+    expect(await names()).toEqual(kept);
+  });
+
+  it("permissions too open are corrected, and it says so without a path or a key", async () => {
+    const store = new ConnectionStore(home, {});
+    await store.add({ name: "brand", provider: "fake", key: KEY });
+    await fs.chmod(file(), 0o644);
+    await fs.chmod(home, 0o755);
+    const out = warned();
+    expect(await store.all()).toHaveLength(1);
+    expect([(await fs.stat(file())).mode & 0o777, (await fs.stat(home)).mode & 0o777]).toEqual([0o600, 0o700]);
+    expect(out.join("")).toMatch(/publish\.json.*0600/);
+    expect(out.join("")).toMatch(/folder.*0700/);
+    expect(out.join("")).not.toMatch(/canary|fb-conn-/);
+    out.length = 0;
+    await store.all();
+    expect(out).toEqual([]);
+  });
+
+  it("a FRAMEBACK_HOME inside the projects is refused; the usual places are not", async () => {
+    const base = path.dirname(home);
+    const add = (h: string, root?: string) => new ConnectionStore(h, {}, root).add({ name: "brand", provider: "fake", key: KEY });
+    const projects = path.join(base, "projects");
+    await fs.mkdir(path.join(projects, "demo"), { recursive: true });
+    await fs.writeFile(path.join(projects, "demo", "proyecto.json"), "{}");
+    await fs.symlink(projects, path.join(base, "link"));
+    for (const [h, root] of [[projects, projects], [path.join(projects, "private"), projects], [path.join(projects, "demo", ".frameback"), projects], [path.join(base, "link", "private"), projects], [path.join(projects, "demo", ".frameback"), undefined]] as const) {
+      await expect(add(h, root), h).rejects.toThrow(/FRAMEBACK_HOME is inside the projects/);
+      await expect(fs.stat(path.join(h, "publish.json"))).rejects.toThrow();
+    }
+    await add(path.join(base, ".frameback"), projects); // ~/.frameback, the root in another folder
+    await add(path.join(projects, ".frameback"), projects); // the root is the home folder itself
+    await add(path.join(base, "projects-private"), projects);
+    // one that is already there is not used
+    await fs.mkdir(path.join(projects, "old"));
+    await fs.copyFile(path.join(projects, ".frameback", "publish.json"), path.join(projects, "old", "publish.json"));
+    await expect(new ConnectionStore(path.join(projects, "old"), {}, projects).all()).rejects.toThrow(/inside the projects/);
+  });
+
+  it("no child process receives the keys of the environment", async () => {
+    const bin = path.join(path.dirname(home), "ffprobe");
+    const dump = path.join(path.dirname(home), "env.txt");
+    await fs.writeFile(bin, `#!/bin/sh\nenv > '${dump}'\n`, { mode: 0o755 });
+    const before = { ...process.env };
+    process.env.FFPROBE = bin;
+    process.env.FRAMEBACK_PUBLISH_CONNECTION_BRAND = `fake:${KEY}`;
+    process.env.FRAMEBACK_TEST_KEPT = "kept";
+    try {
+      await probeVideo("/nothing.mp4");
+      const env = await fs.readFile(dump, "utf8");
+      expect(env).toContain("FRAMEBACK_TEST_KEPT=kept");
+      expect(env).not.toMatch(/canary|PUBLISH_CONNECTION/);
+      expect(process.env.FRAMEBACK_PUBLISH_CONNECTION_BRAND).toBe(`fake:${KEY}`);
+    } finally {
+      for (const k of ["FFPROBE", "FRAMEBACK_PUBLISH_CONNECTION_BRAND", "FRAMEBACK_TEST_KEPT"]) if (before[k] === undefined) delete process.env[k]; else process.env[k] = before[k];
+    }
+    // every place that starts one, so a new one does not forget it
+    const src = path.join(root, "src");
+    for (const f of await fs.readdir(src, { recursive: true })) {
+      if (!f.endsWith(".ts") || f.endsWith(".test.ts")) continue;
+      const text = await fs.readFile(path.join(src, f), "utf8");
+      const starts = text.match(/(?<![.\w])(execFile|spawn|execFileSync|spawnSync|fork|exec)\(/g)?.length ?? 0;
+      expect(text.match(/env: childEnv\(\)/g)?.length ?? 0, f).toBe(starts);
+      if (/from "open"/.test(text)) expect(f).toBe(path.join("cli", "browser.ts"));
+    }
   });
 });
 

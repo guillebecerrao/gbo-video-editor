@@ -133,7 +133,9 @@ owner is not explicitly allowed to call (including unknown ones) is 403.
 Optional. Without a connection Frameback asks no provider and opens no connection. Contract: PROTOCOL §10.11.
 
 - **The key** is kept only in `$FRAMEBACK_HOME/publish.json` (0600, in clear: whoever can read your files can read it) or in the
-  environment of the server. It is typed without echo or read from stdin, and refused as an argument. No route answers it;
+  environment of the server, from which no process that Frameback starts inherits it. If the file or its folder are open to other users of the computer, Frameback corrects
+  them (0600 / 0700) and says so; a write that was cut leaves nothing behind after the next one, or after `disconnect`. A `FRAMEBACK_HOME` inside the
+  projects is refused (`~/.frameback` is fine, also with your home folder as the root). It is typed without echo or read from stdin, and refused as an argument. No route answers it;
   connections cannot be changed over HTTP, so not from a phone either. What a provider answers is stripped of the key, in its
   usual encodings and also of any 8 characters in a row of it, before it is cut, stored or shown, and an unexpected error is replaced by a fixed sentence. Tests look for the key
   in every response, log, event and project file. Prefer a key limited to the profiles you use and with an expiry date; `connect` says when yours can do more than needed.
@@ -142,13 +144,21 @@ Optional. Without a connection Frameback asks no provider and opens no connectio
   keys in the environment, `$FRAMEBACK_HOME/publish-env.json` (0600) recognises the same key by a salted hash, not the key.
 - **Who publishes.** The owner, also from a paired device or with the owner link. A reviewer link gets 403 on every route and
   learns no connection, account or publication. There is no MCP tool and no CLI command that publishes.
+- **Records are signed.** Cancel, retry, "it was not posted", asking the provider and showing a link need a record signed by this
+  Frameback: HMAC-SHA256 over the whole record and the real path of its project, with a random secret in
+  `$FRAMEBACK_HOME/publish-signature.json` (0600, made on first use; no route answers it and no log has it). A record that was forged, changed,
+  copied to another project, or made on another computer is only shown, as "Not made by this Frameback", and still counts as a possible
+  duplicate. Moving or renaming the project, or losing the secret, does the same to its own records: what is scheduled is then cancelled at the provider.
+- **Only our posts are touched.** Before deleting a post or sending it again, the Zernio adapter requires that Zernio gives it the `externalId`
+  of this publication; if it is another, or Zernio does not say, nothing is done.
+- **A retry shows what it sends** (text, options, connection, account, date) before the button that sends it.
 - **What is published.** Only the file approved as final, checked by its SHA-256 before and during the upload; never through a
   symlink, never a reopened final, nor one whose review cannot be read to tell. The hash is in the project manifest: it protects against a file that changed by mistake or
   behind your back, not against someone who can write both the file and the manifest.
 - **Where it connects (Zernio, BL-133).** Over https to `api.zernio.com`, and to the upload address it answers if its host is
   `*.r2.cloudflarestorage.com`. These are fixed in the code; no setting or variable changes them. Redirects are never followed
   and no proxy is used. The key goes to `api.zernio.com` only, never to the storage. Answers have a limit of time and size (5 MB),
-  are validated, and a link is shown only if it is https and of the network it says. Any customer of that storage service has an
+  are validated, and a link is kept and shown only if it is https and of the network it says; the same when a record is read. Any customer of that storage service has an
   address of the same form, so the check does not prove that the bucket is Zernio's: for that Frameback trusts `api.zernio.com`.
 - **Your video becomes public before it is published.** Zernio keeps the file at a public address that is not listed but works for
   anyone who has it, also for a post scheduled for later or one that fails. Zernio documents that a file no post uses expires
@@ -167,9 +177,12 @@ Limits you should know:
   an accepted limit (decided by the product owner, 2026-12-19). If you do not trust what runs on this computer, do not add a
   connection.
 - **A stolen paired device or owner link can publish** until it is revoked or expires, with the connections that already exist.
-- **Someone who can write in the project** can edit its records: hide that something was published, or choose another of your
-  connections. The confirmation always names the connection and the accounts: read it.
-- **A copied project** carries its publication records (account names, texts, links), but never a key. The check against
+- **Someone who can write in the project** cannot make a record act, but can delete one, which hides that something was published, and can choose
+  another of your connections. The confirmation always names the connection and the accounts: read it.
+- **An older version of a record, signed in its day, is still valid** if somebody puts it back. Its content cannot be another, and before a retry the
+  provider is asked: if it says that the network went out, is scheduled or on its way, nothing is sent. It is not enough when the provider no longer has the post, only gives
+  a failure without proof, or cannot look for a publication whose reference was lost; then a retry that you confirm could publish twice. Zernio can look for it.
+- **A copied project** carries its publication records (account names, texts, links), but never a key nor the secret that signs them, so in the copy they are only read. The check against
   publishing twice looks at one project: the same video in two projects can be published twice.
 - **In doubt, it waits.** When it cannot be known whether something went out (a cut answer, a failure that the provider cannot prove, another server on the same folder,
   a replaced key), the network stays in `checking` with no retry. Only the owner can say "I looked, it did not go out", and the

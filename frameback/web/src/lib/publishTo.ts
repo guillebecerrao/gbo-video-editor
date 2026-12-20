@@ -1,11 +1,11 @@
 /**
  * "Publish to…" (BL-134, EP-008; PROTOCOL §10.11): the rules behind PublishTo.tsx and PublishStatus.tsx. The server decides
  * what may be published; here is only what to show, the words for it, and the request built from what is on screen. Words that
- * come from a provider are plain text, and its links are used only when they are https. No DOM (publishTo.test.ts).
+ * come from a provider are plain text, and its links are used only through `networkLink`. No DOM (publishTo.test.ts).
  */
 import type { PackageElement, PiecePackage } from "@core/api";
 import {
-  PUBLISH_OPTIONS,
+  PUBLISH_OPTIONS, networkLink,
   type AllowDuplicates, type NetworkCapabilities, type ProjectPublishResponse, type ProviderAccounts, type ProviderView, type PublicationView, type PublishAccount, type PublishCheck,
   type PublishDraft, type PublishDuplicate, type PublishNetwork, type PublishOptions, type PublishOverview, type PublishProblem, type PublishRequest, type ScheduledOfPiece,
 } from "@core/publish";
@@ -35,14 +35,6 @@ export const sentence = (text: string): string => {
   const t = text.trim();
   return t && `${t[0].toUpperCase()}${t.slice(1)}${/[.!?…]$/.test(t) ? "" : "."}`;
 };
-
-/** A link of the provider, or null when it is not plain https. */
-export function safeLink(url: string | null | undefined): string | null {
-  try {
-    const u = new URL(url ?? "");
-    return u.protocol === "https:" && !u.username && !u.password ? u.href : null;
-  } catch { return null; }
-}
 
 // ------------------------------------------------------------- what is shown ----
 
@@ -308,7 +300,7 @@ export const acceptedOf = (duplicates: PublishDuplicate[], accepted: ReadonlySet
 /** "Published on @brand, yesterday 9:00" */
 export function duplicateText(d: PublishDuplicate, now: number): string {
   const what = d.state === "published" ? "published" : d.state === "scheduled" ? `scheduled${d.when ? ` for ${inText(whenText(d.when, now))}` : ""}` : d.state === "checking" ? "in doubt: it may have gone out" : "on its way";
-  return `${d.certain ? "Already" : "Maybe already"} ${what}, on ${d.accountName}${d.certain ? "" : ` (connection ${d.connection}; it may be another account)`}.`;
+  return `${d.certain ? "Already" : "Maybe already"} ${what}, on ${d.accountName}${d.foreign ? " (a record not made by this Frameback)" : d.certain ? "" : ` (connection ${d.connection}; it may be another account)`}.`;
 }
 
 // -------------------------------------------------------------------- status ----
@@ -317,8 +309,9 @@ export type StatusTone = "busy" | "ok" | "bad" | "doubt" | "off";
 export interface TargetStatus { tone: StatusTone; label: string; text: string | null }
 
 /** One network of a publication, in plain words. */
-export function targetStatus(p: Pick<PublicationView, "when" | "connection" | "connectionMissing" | "unverifiable">, t: Pick<ViewTarget, "state" | "error" | "network" | "accountName" | "canClose">, now: number): TargetStatus {
+export function targetStatus(p: Pick<PublicationView, "when" | "connection" | "connectionMissing" | "unverifiable" | "foreign">, t: Pick<ViewTarget, "state" | "error" | "network" | "accountName" | "canClose">, now: number): TargetStatus {
   const net = networkName(t.network);
+  if (p.foreign) return { tone: "off", label: "Not verified", text: `The record says: ${t.state === "checking" ? "in doubt" : t.state}.` };
   const lost = p.connectionMissing ? ` The connection “${p.connection}” it was sent with is gone or has another key, so Frameback cannot ask: look at ${net}.` : "";
   switch (t.state) {
     case "sending": return { tone: "busy", label: "Uploading", text: "You can leave this page. Keep Frameback running on the computer until it ends." };
@@ -349,19 +342,19 @@ export const inProgress = (publications: PublicationView[]): boolean => publicat
 export const stillWaiting = (p: PublicationView): boolean => p.targets.some(going);
 
 /** A publication that needs to be in sight: in progress, or with a failure nobody sent again. */
-export const needsEyes = (all: PublicationView[], p: PublicationView): boolean => p.targets.some((t) => going(t) || (t.state === "failed" && !retriedIn(all, p, t.account)));
+export const needsEyes = (all: PublicationView[], p: PublicationView): boolean => p.targets.some((t) => going(t) || (t.state === "failed" && !p.foreign && !retriedIn(all, p, t.account)));
 
 export interface PublishedAt { version: string; places: { network: PublishNetwork; accountName: string; url: string | null }[] }
 
-/** What is out there, newest version first, each account once per version. A reopened or newer final changes nothing of it. */
+/** What is out there for certain, newest version first, each account once per version. A reopened or newer final changes nothing of it. */
 export function publishedVersions(publications: PublicationView[]): PublishedAt[] {
   const out: PublishedAt[] = [];
   for (const p of publications) for (const t of p.targets) {
-    if (t.state !== "published") continue;
+    if (p.foreign || t.state !== "published") continue;
     const version = versionOf(p.video.from) || "A version";
     let v = out.find((x) => x.version === version);
     if (!v) out.push((v = { version, places: [] }));
-    if (!v.places.some((x) => x.network === t.network && x.accountName === t.accountName)) v.places.push({ network: t.network, accountName: t.accountName, url: safeLink(t.url) });
+    if (!v.places.some((x) => x.network === t.network && x.accountName === t.accountName)) v.places.push({ network: t.network, accountName: t.accountName, url: networkLink(t.network, t.url) });
   }
   return out.sort((a, b) => b.version.localeCompare(a.version, "en", { numeric: true }));
 }

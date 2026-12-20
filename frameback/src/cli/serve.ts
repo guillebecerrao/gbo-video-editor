@@ -1,9 +1,9 @@
 /** `frameback serve` — start the server without a video, over a projects root (EP-006 N2). */
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import open from "open";
 import { DEV_UI_PORT } from "../server/app.js";
 import { startServer } from "../server/index.js";
+import { openBrowser } from "./browser.js";
 import { devicesNotice } from "./devices.js";
 import { DEFAULT_SHARE_TTL_HOURS, exposureWarning, shareWarning, type ShareMode } from "../server/share.js";
 import { formatOwnerShare } from "./open.js";
@@ -67,13 +67,7 @@ export async function serveCommand(opts: ServeCommandOptions): Promise<void> {
       console.error(await devicesNotice());
     }
     if (opts.dev) console.error(`frameback: dev mode — the API is served here, the UI comes from the Vite dev server (port ${DEV_UI_PORT})`);
-    if (opts.open) {
-      try {
-        await open(`${server.url}/`);
-      } catch (e) {
-        console.error(`frameback: could not open a browser (${(e as Error).message}); open the URL above manually`);
-      }
-    }
+    if (opts.open) await openBrowser(`${server.url}/`);
     const shutdown = () => void server.close().then(() => process.exit(0));
     process.once("SIGINT", shutdown);
     process.once("SIGTERM", shutdown);

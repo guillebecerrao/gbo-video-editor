@@ -7,7 +7,7 @@ import type { PublicationView } from "@core/publish";
 import { ApiError } from "../api/client";
 import { publishErrorText } from "../hooks/usePublish";
 import { textEdits } from "./PublishTo";
-import { PublishPanel, PublishedLine, ScheduledAfterReopen, TargetRow } from "./PublishStatus";
+import { PublicationCard, PublishPanel, PublishedLine, ScheduledAfterReopen, TargetRow, WhatGoesOut } from "./PublishStatus";
 
 const XSS = `<img src=x onerror=alert(1)>`;
 const target = (t: object) => ({ account: "ig", network: "instagram", accountName: "@demo", text: "", options: {}, state: "failed", url: null, error: null, closedByOwner: null, canRetry: false, canClose: false, ...t }) as PublicationView["targets"][number];
@@ -24,7 +24,8 @@ describe("PublishStatus", () => {
     expect(h).not.toContain("<img");
     expect(h).toContain("&lt;img");
     expect(row({ state: "published", url: "javascript:alert(1)" })).not.toContain("href");
-    expect(row({ state: "published", url: "https://example.com/1" })).toContain(`href="https://example.com/1" target="_blank" rel="noopener noreferrer"`);
+    expect(row({ state: "published", url: "https://example.com/1" })).not.toContain("href");
+    expect(row({ state: "published", url: "https://www.instagram.com/reel/1/" })).toContain(`href="https://www.instagram.com/reel/1/" target="_blank" rel="noopener noreferrer"`);
   });
   it("offers only what the server allows", () => {
     expect(row({ canRetry: true })).toContain("Retry on Instagram");
@@ -36,6 +37,22 @@ describe("PublishStatus", () => {
     expect(unconfirmed).not.toContain("Retry on");
     expect(row({ canRetry: true, error: { code: "choose_date", message: "the date passed" } })).toContain("Retry on Instagram");
     expect(row({ state: "checking" })).not.toContain("I checked, it was not posted");
+  });
+  it("BL-135: what a retry sends is shown in full: text, options, connection, account, video, cover and date", () => {
+    const p = pub({ connection: "my-brand", when: null, cover: { kind: "image", artifact: "cover-9x16", file: "final/reel/c.jpg", sha256: "0", size: 1 } });
+    const t = target({ network: "tiktok", accountName: "@demo", title: "A title", text: `${XSS} the whole text`, options: { visibility: "public", previewConfirmed: true, consentGiven: true } });
+    const h = renderToStaticMarkup(createElement(WhatGoesOut, { p, t, when: null, now: 0 }));
+    for (const x of ["my-brand", "TikTok", "@demo", "v01", "A title", "the whole text", "Who can watch it", "Everyone", "I checked the video and the text above", "I agree to send", "Now"]) expect(h).toContain(x);
+    expect(h).not.toContain("<img");
+  });
+  it("BL-135: a record not made by this Frameback is only read, whatever it says", () => {
+    const p = pub({ foreign: true, canCancel: true, targets: [target({ state: "failed", canRetry: true, canClose: true }), target({ account: "tt", network: "tiktok", state: "published", url: "https://www.tiktok.com/@x/video/1" })] });
+    const h = renderToStaticMarkup(createElement(PublicationCard, { projectPath: "p", p, all: [p], now: 0, stale: null, onChanged: async () => {} }));
+    expect(h).toContain("Not made by this Frameback");
+    expect(h).not.toMatch(/<button|href/);
+    const after = renderToStaticMarkup(createElement(ScheduledAfterReopen, { projectPath: "p", scheduled: { publications: [pub({ foreign: true, targets: [target({ state: "scheduled" })] })], complete: true } }));
+    expect(after).toContain("not made by this Frameback");
+    expect(after).not.toMatch(/you had scheduled|<button/);
   });
   it("says why an action was refused with the server's words, whatever the code", () => {
     const e = (code: string, message: string, body: object = {}) => publishErrorText(Object.assign(new ApiError(message, 409, code), { body }));

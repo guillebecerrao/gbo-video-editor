@@ -1,10 +1,11 @@
 // BL-134: the rules behind "Publish to…". Made-up names only.
 import { describe, expect, it} from "vitest";
 import type { PackageElement } from "@core/api";
+import { networkLink } from "@core/publish";
 import type { ProjectPublishResponse, ProviderView, PublicationView, PublishAccount, PublishCheck, PublishDuplicate, PublishOverview } from "@core/publish";
 import {
-  acceptedOf, attemptOf, changedFinals, createPressGuard, draftOf, duplicateKey, duplicatesIn, fromLocalInput, fullDate, inProgress, needsEyes, newRequestId, onNewFinal, changedText, optionLabel, problemText, problemsFor, publishView, publishedText,
-  publishedVersions, retriedIn, safeLink, shortWhen, startCompose, targetStatus, textNotFinal, unconfirm, versionOf, waitText, whenText, withOption, zoneName, type ViewTarget,
+  acceptedOf, attemptOf, changedFinals, createPressGuard, draftOf, duplicateKey, duplicateText, duplicatesIn, fromLocalInput, fullDate, inProgress, needsEyes, newRequestId, onNewFinal, changedText, optionLabel, problemText, problemsFor, publishView, publishedText,
+  publishedVersions, retriedIn, shortWhen, startCompose, targetStatus, textNotFinal, unconfirm, versionOf, waitText, whenText, withOption, zoneName, type ViewTarget,
 } from "./publishTo";
 
 const NOW = Date.parse("2026-12-19T15:00:00Z");
@@ -27,7 +28,7 @@ const pkg = {
     { key: "post", status: "final", version: 2, file: { path: "final/reel/p.md", name: "p.md" }, blocks: [block("instagram", "Hello"), block("youtube-title", "Title"), block("youtube-description", "Words")] },
   ] as unknown as PackageElement[],
 };
-const target = (t: Partial<ViewTarget>): ViewTarget => ({ account: "ig", network: "instagram", accountName: "@ig", text: "", options: {}, state: "published", url: "https://example.com/1", error: null, unconfirmedSince: null, closedByOwner: null, canRetry: false, canClose: false, ...t });
+const target = (t: Partial<ViewTarget>): ViewTarget => ({ account: "ig", network: "instagram", accountName: "@ig", text: "", options: {}, state: "published", url: "https://www.instagram.com/reel/1/", error: null, unconfirmedSince: null, closedByOwner: null, canRetry: false, canClose: false, ...t });
 const pub = (p: Partial<PublicationView> & { targets: ViewTarget[] }) => ({ id: "pub-1", piece: "reel", when: null, connection: "demo", connectionMissing: false, unverifiable: false, retryOf: null, video: { from: "entregas/reel/x_reel_v01.mp4" }, ...p }) as PublicationView;
 
 describe("what is shown", () => {
@@ -170,7 +171,7 @@ describe("a press on the publish button", () => {
 
 describe("repeated videos", () => {
   it("duplicates: nothing is accepted until it is ticked, and a new one is not covered by an old tick", () => {
-    const d = (publication: string): PublishDuplicate => ({ account: "ig", publication, accountName: "@ig", connection: "demo", state: "published", when: null, url: null, certain: true });
+    const d = (publication: string): PublishDuplicate => ({ account: "ig", publication, accountName: "@ig", connection: "demo", state: "published", when: null, url: null, certain: true, foreign: false });
     expect(acceptedOf([d("pub-1")], new Set())).toEqual([]);
     const ticked = new Set([duplicateKey(d("pub-1"))]);
     expect(acceptedOf([d("pub-1"), d("pub-2")], ticked)).toEqual([{ account: "ig", publication: "pub-1" }]);
@@ -220,8 +221,16 @@ describe("states", () => {
     expect(text).not.toContain("Goes out");
     expect(text).toContain("has passed");
   });
-  it("only https links, without credentials", () => {
-    expect(["https://a.example/1", "http://a.example", "javascript:alert(1)", "https://u:p@a.example", null].map(safeLink)).toEqual(["https://a.example/1", null, null, null, null]);
+  it("only https links of that network, without credentials", () => {
+    expect(["https://www.instagram.com/p/1/", "http://www.instagram.com/p/1/", "javascript:alert(1)", "https://u:p@www.instagram.com/", "https://instagram.com.evil.example/", "https://www.tiktok.com/@a/video/1", null].map((u) => networkLink("instagram", u))).toEqual(["https://www.instagram.com/p/1/", null, null, null, null, null, null]);
+  });
+  it("BL-135: a record not made by this Frameback says nothing as certain", () => {
+    const foreign = pub({ foreign: true, targets: [target({ url: null })] });
+    expect(publishedVersions([foreign])).toEqual([]);
+    expect(targetStatus(foreign, target({}), 0)).toEqual({ tone: "off", label: "Not verified", text: "The record says: published." });
+    expect(needsEyes([foreign], foreign)).toBe(false);
+    expect(needsEyes([foreign], pub({ foreign: true, targets: [target({ state: "scheduled" })] }))).toBe(true);
+    expect(duplicateText({ account: "ig", publication: "pub-1", accountName: "@ig", connection: "demo", state: "published", when: null, url: null, certain: false, foreign: true }, 0)).toBe("Maybe already published, on @ig (a record not made by this Frameback).");
   });
   it("the retry is in one place, and what is settled is not asked about", () => {
     const failed = pub({ targets: [target({ state: "failed" })] });

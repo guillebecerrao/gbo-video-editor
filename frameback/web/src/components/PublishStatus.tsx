@@ -1,19 +1,20 @@
 /**
  * What a piece has on social networks (BL-134, EP-008): which version is published and where, and the state of every
  * publication network by network, with what can be done about it. Nothing is drawn without access, or with no connection and
- * nothing published. Text of the provider is shown as text; its links only when they are https.
+ * nothing published. Text of the provider is shown as text; its links only when they are of that network.
+ * A record not made by this Frameback is only read.
  */
 import { useEffect, useRef, useState } from "react";
 import type { PiecePackage } from "@core/api";
-import type { PublicationView, PublishDuplicate, ScheduledOfPiece } from "@core/publish";
+import { networkLink, type PublicationView, type PublishDuplicate, type ScheduledOfPiece } from "@core/publish";
 import { api, ApiError } from "../api/client";
 import { publishErrorText, usePublish } from "../hooks/usePublish";
 import { inDoubt } from "../lib/publishOutbox";
 import { isReopened } from "../lib/publishPackage";
 import {
-  acceptedOf, deviceZone, duplicateKey, duplicateText, duplicatesIn, fromLocalInput, fullDate, inProgress, inText, listOf, needsEyes, networkName, publishView, publishedText, publishedVersions, retriedIn,
+  acceptedOf, deviceZone, duplicateKey, duplicateText, duplicatesIn, fromLocalInput, fullDate, inProgress, inText, listOf, needsEyes, networkName, optionLabel, publishView, publishedText, publishedVersions, retriedIn,
   isPast, stillWaiting,
-  safeLink, sentence, shortWhen, targetStatus, versionOf, whenText, zoneName, type ViewTarget,
+  sentence, shortWhen, targetStatus, valueLabel, versionOf, whenText, zoneName, type ViewTarget,
 } from "../lib/publishTo";
 import { PublishButton } from "./PublishButton";
 import { PublishTo } from "./PublishTo";
@@ -36,7 +37,7 @@ export function PublishPanel({ projectPath, pkg, onPackage }: { projectPath: str
   const main = all.filter((p) => eyes.includes(p) || p === all[0]);
   const rest = all.filter((p) => !main.includes(p));
   const reopened = !!video && isReopened(video);
-  const stale = (p: PublicationView) => p.targets.some((t) => t.state === "scheduled") && (reopened || (!!video?.finalState?.source && video.finalState.source !== p.video.from));
+  const stale = (p: PublicationView) => !p.foreign && p.targets.some((t) => t.state === "scheduled") && (reopened || (!!video?.finalState?.source && video.finalState.source !== p.video.from));
   const card = (p: PublicationView) => <PublicationCard key={p.id} projectPath={projectPath} p={p} all={all} now={now} stale={stale(p) ? (reopened ? "reopened" : "replaced") : null} onChanged={reload} />;
   return (
     <section className="ps" aria-label="Social networks" ref={section} data-publish-panel>
@@ -74,7 +75,7 @@ function useNow(ticking: boolean): number {
 
 // -------------------------------------------------------------- publication ----
 
-function PublicationCard({ projectPath, p, all, now, stale, onChanged }: { projectPath: string; p: PublicationView; all: PublicationView[]; now: number; stale: "reopened" | "replaced" | null; onChanged: () => Promise<void> }) {
+export function PublicationCard({ projectPath, p, all, now, stale, onChanged }: { projectPath: string; p: PublicationView; all: PublicationView[]; now: number; stale: "reopened" | "replaced" | null; onChanged: () => Promise<void> }) {
   const version = versionOf(p.video.from);
   return (
     <li className="ps-pub" data-publication={p.id}>
@@ -82,12 +83,13 @@ function PublicationCard({ projectPath, p, all, now, stale, onChanged }: { proje
         <strong>{version || "Video"}</strong>
         <span className="muted">{p.when ? `for ${inText(whenText(p.when, now))}` : `sent ${inText(shortWhen(p.createdAt, now))}`} · {p.connection}</span>
       </p>
+      {p.foreign && <p className="warn-box" data-foreign><strong>Not made by this Frameback.</strong> The record of this publication comes from another computer, the project was moved, or somebody changed it. It can only be read here: look at the network or at the provider.</p>}
       {stale && <p className="warn-box">{stale === "reopened" ? "You reopened this final" : "Another version is the final now"}, {p.when && isPast(p.when, now) ? `and the date of ${version || "this one"} has passed: it may already be out.` : `and ${version || "this one"} will still go out on its date. Cancel it if you do not want that.`}</p>}
       <ul className="ps-targets">
         {p.targets.map((t) => <TargetRow key={`${t.network}:${t.account}`} projectPath={projectPath} p={p} t={t} retried={retriedIn(all, p, t.account)} now={now} onChanged={onChanged} />)}
       </ul>
       {p.refreshError && <p className="muted small">The provider could not be asked just now: {sentence(p.refreshError.message)}</p>}
-      {p.canCancel && <CancelButton projectPath={projectPath} p={p} onChanged={onChanged} />}
+      {p.canCancel && !p.foreign && <CancelButton projectPath={projectPath} p={p} onChanged={onChanged} />}
     </li>
   );
 }
@@ -131,9 +133,9 @@ export function CancelButton({ projectPath, p, onChanged }: { projectPath: strin
 
 export function TargetRow({ projectPath, p, t, retried, now, onChanged }: { projectPath: string; p: PublicationView; t: ViewTarget; retried: PublicationView | undefined; now: number; onChanged: () => Promise<void> }) {
   const st = targetStatus(p, t, now);
-  const url = t.state === "published" ? safeLink(t.url) : null;
+  const url = t.state === "published" && !p.foreign ? networkLink(t.network, t.url) : null;
   const { busy, error, run } = useAction();
-  const [ask, setAsk] = useState<"close" | "date" | "duplicates" | null>(null);
+  const [ask, setAsk] = useState<"close" | "send" | "date" | "duplicates" | null>(null);
   const [duplicates, setDuplicates] = useState<PublishDuplicate[]>([]);
   /** the date chosen for this retry; undefined = the original one */
   const [when, setWhen] = useState<string | null | undefined>(undefined);
@@ -170,8 +172,8 @@ export function TargetRow({ projectPath, p, t, retried, now, onChanged }: { proj
       {ask === null && (
         <div className="ps-buttons">
           {url && <a className="btn" href={url} target="_blank" rel="noopener noreferrer">Open on {networkName(t.network)}</a>}
-          {t.canRetry && !retried && <PublishButton onPress={() => void retry(undefined)} disabled={busy}>{busy ? "Sending…" : `Retry on ${networkName(t.network)}`}</PublishButton>}
-          {t.canClose && <button type="button" className="btn" onClick={() => setAsk("close")}>I checked, it was not posted</button>}
+          {t.canRetry && !retried && !p.foreign && <button type="button" className="btn" onClick={() => { setWhen(undefined); setAsk(p.when && isPast(p.when, now) ? "date" : "send"); }}>Retry on {networkName(t.network)}</button>}
+          {t.canClose && !p.foreign && <button type="button" className="btn" onClick={() => setAsk("close")}>I checked, it was not posted</button>}
         </div>
       )}
       {ask === "close" && (
@@ -183,10 +185,35 @@ export function TargetRow({ projectPath, p, t, retried, now, onChanged }: { proj
           </div>
         </div>
       )}
+      {(ask === "send" || ask === "date" || ask === "duplicates") && <WhatGoesOut p={p} t={t} when={ask === "date" ? undefined : when === undefined ? p.when : when} now={now} />}
+      {ask === "send" && (
+        <div className="ps-buttons">
+          <PublishButton onPress={() => void retry(undefined)} disabled={busy}>{busy ? "Sending…" : "Send it again"}</PublishButton>
+          <button type="button" className="btn" onClick={() => setAsk(null)} disabled={busy}>Not now</button>
+        </div>
+      )}
       {ask === "date" && <RetryDate busy={busy} date={p.when} now={now} onChoose={(d) => void retry(d)} onCancel={() => setAsk(null)} />}
       {ask === "duplicates" && <RetryDuplicates busy={busy} duplicates={duplicates} now={now} onAccept={() => void retry(when, duplicates)} onCancel={() => setAsk(null)} />}
       {error && <p className="pp-error" role="alert">{error}</p>}
     </li>
+  );
+}
+
+/** What a retry sends, before the button that sends it. `when` undefined: it is being asked. */
+export function WhatGoesOut({ p, t, when, now }: { p: PublicationView; t: ViewTarget; when: string | null | undefined; now: number }) {
+  const options = Object.entries(t.options);
+  return (
+    <div className="ps-ask" data-retry-what>
+      <p>This is what goes out:</p>
+      <dl className="pt-facts">
+        <div><dt>Where</dt><dd><strong>{networkName(t.network)} {t.accountName}</strong><span className="muted">Connection {p.connection}</span></dd></div>
+        <div><dt>What</dt><dd><strong>{versionOf(p.video.from) || "Video"}</strong><span className="muted">{!p.cover ? "The network chooses the cover" : p.cover.kind === "frame" ? `Cover: the frame at second ${p.cover.at.toFixed(1)}` : "With its approved cover"}</span></dd></div>
+        {when !== undefined && <div><dt>When</dt><dd>{when ? <><strong>{whenText(when, now)}</strong><span className="muted">{fullDate(when)}</span></> : <strong>Now</strong>}</dd></div>}
+      </dl>
+      {t.title !== undefined && <p className="pt-title">{t.title}</p>}
+      {t.text.trim() ? <p className="pp-block-text">{t.text}</p> : <p className="pt-note">Without text.</p>}
+      {options.length > 0 && <p className="pt-chosen">{options.map(([id, v]) => <span key={id}>{optionLabel(id)}: <strong>{valueLabel(v)}</strong></span>)}</p>}
+    </div>
   );
 }
 
@@ -239,12 +266,14 @@ export function DateField({ value, onChange, now }: { value: string; onChange: (
 export function ScheduledAfterReopen({ projectPath, scheduled }: { projectPath: string; scheduled: ScheduledOfPiece }) {
   const [list, setList] = useState(scheduled.publications);
   const now = Date.now();
-  const waiting = list.filter(stillWaiting);
+  const own = list.filter((p) => !p.foreign);
+  const waiting = own.filter(stillWaiting);
   return (
     <div className="ps-reopen" data-scheduled-after-reopen>
-      {list.length > 0 && (waiting.length
-        ? <p role="status">The final is reopened. <strong>{waiting.length < list.length ? "Some of what you had scheduled" : "What you had scheduled"} was not cancelled</strong>{waiting.every((p) => p.when && isPast(p.when, now)) ? ", and its date has passed: it may already be out:" : " and will go out on its date:"}</p>
-        : <p role="status">The final is reopened. {list.every((p) => p.targets.every((t) => t.state === "cancelled")) ? <strong>What was scheduled is cancelled.</strong> : <strong>Nothing is waiting for its date any more.</strong>}</p>)}
+      {own.length > 0 && (waiting.length
+        ? <p role="status">The final is reopened. <strong>{waiting.length < own.length ? "Some of what you had scheduled" : "What you had scheduled"} was not cancelled</strong>{waiting.every((p) => p.when && isPast(p.when, now)) ? ", and its date has passed: it may already be out:" : " and will go out on its date:"}</p>
+        : <p role="status">The final is reopened. {own.every((p) => p.targets.every((t) => t.state === "cancelled")) ? <strong>What was scheduled is cancelled.</strong> : <strong>Nothing is waiting for its date any more.</strong>}</p>)}
+      {own.length < list.length && <p role="status">{own.length ? "There is also a record" : "The final is reopened. There is a record"} not made by this Frameback that says something may still go out. Look at the provider.</p>}
       <ul className="ps-list">
         {list.map((p) => (
           <li key={p.id} className="ps-pub">
@@ -255,9 +284,9 @@ export function ScheduledAfterReopen({ projectPath, scheduled }: { projectPath: 
                 return <li key={`${t.network}:${t.account}`} className="ps-target" data-state={t.state}><div className="ps-line"><span className="ps-where"><strong>{networkName(t.network)}</strong> <span className="muted">{t.accountName}</span></span><span className={`ps-state ps-state--${st.tone}`}>{st.label}</span></div></li>;
               })}
             </ul>
-            {p.canCancel
+            {p.canCancel && !p.foreign
               ? <CancelButton projectPath={projectPath} p={p} onChanged={(after) => setList((all) => all.map((x) => (x.id === after.id ? after : x)))} />
-              : p.targets.some((t) => t.state !== "cancelled") && <p className="ps-text">Frameback cannot cancel it from here{p.connectionMissing ? `: the connection “${p.connection}” is gone` : ""}. Cancel it at the provider.</p>}
+              : p.targets.some((t) => t.state !== "cancelled") && <p className="ps-text">Frameback cannot cancel it from here{p.connectionMissing ? `: the connection “${p.connection}” is gone` : p.foreign ? ": the record was not made by this Frameback" : ""}. Cancel it at the provider.</p>}
           </li>
         ))}
       </ul>
@@ -277,7 +306,7 @@ export function PublishedLine({ project, piece }: { project: string; piece: stri
     return () => { live = false; };
   }, [project, piece]);
   const now = Date.now();
-  const waiting = list.filter((p) => p.when && p.targets.some((t) => t.state === "scheduled"));
+  const waiting = list.filter((p) => !p.foreign && p.when && p.targets.some((t) => t.state === "scheduled"));
   const versions = publishedVersions(list);
   if (!versions.length && !waiting.length) return null;
   return (

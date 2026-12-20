@@ -17,7 +17,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { Express, Request, RequestHandler, Response } from "express";
 import {
-  MULTICAM_COLORS, MULTICAM_LIMITS, attachmentRoot, checkAttachment, fallbackDurations, findBinary, multicamContext,
+  MULTICAM_COLORS, MULTICAM_LIMITS, attachmentRoot, checkAttachment, childEnv, fallbackDurations, findBinary, multicamContext,
   peaksToOutput, placeable, probeVideo, readReview, readTimeline, refSegments, PEAK_WINDOW_RATE,
   type MulticamAudioRef, type MulticamSpeaker, type MulticamView, type PeakPart, type Timeline, type Waveform,
 } from "../core/index.js";
@@ -79,13 +79,14 @@ export function limiter(n: number) {
   let active = 0;
   const queue: (() => void)[] = [];
   return async <T>(job: () => Promise<T>): Promise<T> => {
-    if (active >= n) await new Promise<void>((resolve) => queue.push(resolve));
-    active++;
+    if (active >= n) await new Promise<void>((resolve) => queue.push(resolve)); // it is given the place of the one that ends
+    else active++;
     try {
       return await job();
     } finally {
-      active--;
-      queue.shift()?.();
+      const next = queue.shift();
+      if (next) next();
+      else active--;
     }
   };
 }
@@ -351,7 +352,7 @@ export async function renderStrip(file: string, times: number[]): Promise<Buffer
   const stack = times.length > 1 ? `${times.map((_, i) => `[t${i}]`).join("")}hstack=inputs=${times.length}[o]` : "[t0]null[o]";
   args.push("-filter_complex", [...chains, stack].join(";"), "-map", "[o]", "-frames:v", "1", "-q:v", "6", "-f", "image2", "-c:v", "mjpeg", "pipe:1");
   return new Promise((resolve) => {
-    execFile(ffmpeg, args, { encoding: "buffer", maxBuffer: 8 << 20, timeout: 60_000 }, (err, stdout) => {
+    execFile(ffmpeg, args, { encoding: "buffer", maxBuffer: 8 << 20, timeout: 60_000, env: childEnv() }, (err, stdout) => {
       resolve(!err && stdout.length > 3 && stdout[0] === 0xff && stdout[1] === 0xd8 ? stdout : null);
     });
   });

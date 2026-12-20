@@ -18,7 +18,7 @@ import { pipeline } from "node:stream";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
 import type { ProviderAccounts, ProviderCapabilities, ProviderResult, PublishNetwork, PublishProblem } from "../../core/index.js";
-import { PUBLISH_NETWORKS, REF_PATTERN } from "../../core/index.js";
+import { PUBLISH_NETWORKS, REF_PATTERN, networkLink } from "../../core/index.js";
 import { ProviderError, cleanText, type MediaFile, type OutgoingPublication, type ProviderContext, type PublishProvider } from "./provider.js";
 
 const MAX_ANSWER = 5 * 1024 * 1024;
@@ -40,8 +40,6 @@ const COVER_FORMATS: Record<PublishNetwork, string[]> = { instagram: ["jpg", "jp
 const COVER_MAX: Record<PublishNetwork, number> = { instagram: 8 * 1024 ** 2, tiktok: 20 * 1024 ** 2, youtube: 50 * 1024 ** 2 };
 const TIKTOK_PRIVACY: Record<string, string> = { public: "PUBLIC_TO_EVERYONE", followers: "FOLLOWER_OF_CREATOR", friends: "MUTUAL_FOLLOW_FRIENDS", private: "SELF_ONLY" };
 const COMMERCIAL: Record<string, string> = { none: "none", own: "brand_organic", "third-party": "brand_content" };
-/** CONFIRM: where the link of each network lives; another address is not shown */
-const LINK_HOSTS: Record<PublishNetwork, string[]> = { instagram: ["instagram.com"], tiktok: ["tiktok.com"], youtube: ["youtube.com", "youtu.be"] };
 
 /** Codes of a 4xx that do not prove that nothing was created. */
 const AMBIGUOUS = new Set(["platform_api_error", "idempotency_conflict", "idempotency_key_reused", "internal_error", "temporarily_unavailable"]);
@@ -275,6 +273,13 @@ export class ZernioProvider implements PublishProvider {
     return this.read(ctx, Post, `/posts/${segment(ref)}`);
   }
 
+  /** The post, only if Zernio says that it was created with `key`: before deleting it or sending it again. */
+  private async ownPost(ctx: ProviderContext, ref: string, key: string): Promise<Post> {
+    const post = await this.post(ctx, ref);
+    if (!key || post.externalId !== key) throw new ProviderError("rejected", "Zernio does not say that this post is the one Frameback made, so nothing was changed: do it at Zernio");
+    return post;
+  }
+
   // --------------------------------------------------------------- accounts ----
 
   private async pages<T>(read: (cursor: string | undefined) => Promise<{ data: T[]; pagination: z.infer<typeof Page> }>): Promise<T[]> {
@@ -476,8 +481,8 @@ export class ZernioProvider implements PublishProvider {
    * Deleting is how a scheduled post is cancelled, and afterwards Zernio knows nothing about it. So only when no network is on
    * its way and there is time enough for "cancelled" to be true.
    */
-  async cancel(ctx: ProviderContext, ref: string): Promise<ProviderResult> {
-    const post = await this.post(ctx, ref);
+  async cancel(ctx: ProviderContext, ref: string, key: string): Promise<ProviderResult> {
+    const post = await this.ownPost(ctx, ref, key);
     const now = this.result(ctx, post);
     const scheduled = now.targets.filter((t) => t.state === "scheduled");
     if (!scheduled.length) return now;
@@ -496,9 +501,9 @@ export class ZernioProvider implements PublishProvider {
     return { ref, targets: now.targets.map((t) => (t.state === "scheduled" ? { account: t.account, network: t.network, state: "cancelled" } : t)) };
   }
 
-  async retry(ctx: ProviderContext, ref: string, account: string, _key: string): Promise<ProviderResult> {
-    // this call takes no idempotency key: it repeats only what failed, and is sent once
-    const post = await this.post(ctx, ref);
+  async retry(ctx: ProviderContext, ref: string, account: string, key: string): Promise<ProviderResult> {
+    // the call itself takes no idempotency key: it repeats only what failed, and is sent once
+    const post = await this.ownPost(ctx, ref, key);
     const now = this.result(ctx, post);
     const [leg, twin] = post.platforms.filter((l) => l.accountId === account);
     if (!leg || !isNetwork(leg.platform)) throw new ProviderError("rejected", "Zernio does not have this account in the publication");
@@ -516,7 +521,7 @@ export class ZernioProvider implements PublishProvider {
       ref: post.id,
       targets: post.platforms.flatMap((leg): ProviderResult["targets"] => {
         if (!isNetwork(leg.platform)) return [];
-        const where = { account: leg.accountId, network: leg.platform, url: linkOf(leg) };
+        const where = { account: leg.accountId, network: leg.platform, url: networkLink(leg.platform, leg.platformPostUrl) };
         const state = stateOf(post, leg);
         if (state !== "failed") return state ? [{ ...where, state, error: null }] : [];
         const { category, message } = leg.error ?? {};
@@ -553,11 +558,4 @@ function stateOf(post: Post, leg: Leg): ProviderResult["targets"][number]["state
     default:
       return null;
   }
-}
-
-/** A link is shown only if it is of the network it says. */
-function linkOf(leg: Leg): string | null {
-  const url = leg.platformPostUrl && leg.platformPostUrl.length <= 2048 && URL.canParse(leg.platformPostUrl) ? new URL(leg.platformPostUrl) : null;
-  if (!url || url.protocol !== "https:" || url.username || url.password || url.port) return null;
-  return LINK_HOSTS[leg.platform as PublishNetwork].some((h) => url.hostname === h || url.hostname.endsWith(`.${h}`)) ? url.href : null;
 }
