@@ -5,7 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ArchiveOptions } from "./archive.js";
 import { CopyNames, portable } from "./archive-plan.js";
-import { Journal, readState } from "./archive-store.js";
+import { Journal, readState, startedOf } from "./archive-store.js";
 import type { DiskRoot, Disks } from "./disks.js";
 import { PROJECT, makeLab, tree, type Api, type Lab } from "./space.fixture.js";
 
@@ -49,7 +49,7 @@ beforeEach(async () => {
   await fs.symlink(path.join(lab.proj, RAW), path.join(lab.proj, "edit/source.mov"));
   await fs.symlink(path.join(outside, "music.wav"), path.join(lab.proj, "edit/music.wav"));
   await lab.manifest({ reel: { video: { file: FINAL, from: V(2), at: AT } } });
-  opts = { lookEveryMs: 0 };
+  opts = { lookEveryMs: 0, uncache: async (files) => new Set(files) };
   await serve();
 });
 afterEach(() => lab.close());
@@ -120,7 +120,7 @@ describe("the copy", () => {
   it("names that would be one on the disk are told apart: case, accents' form, replaced characters", () => {
     const n = new CopyNames(true);
     expect([n.of("a/Clip.mov"), n.of("a/clip.mov"), n.of("a/x:1.mov"), n.of("a/x?1.mov")]).toEqual(["a/Clip.mov", "a/clip~2.mov", "a/x_1.mov", "a/x_1~2.mov"]);
-    expect([n.of("d\u00eda/1"), n.of("di\u0301a/1")]).toEqual(["d\u00eda/1", "di\u0301a~2/1"]);
+    expect([n.of("d\u00eda/1"), n.of("di\u0301a/1")]).toEqual(["d\u00eda/1", "d\u00eda~2/1"]);
     expect(n.of("frameback-archive.json")).toBe("frameback-archive~2.json");
     expect([portable("end. "), portable("a\u0007b")]).toEqual(["end__", "a_b"]);
   });
@@ -239,7 +239,7 @@ describe("cuts", () => {
     await copy();
     const f = path.join(lab.proj, ".frameback/archive/state.json");
     const s = JSON.parse(await fs.readFile(f, "utf8"));
-    s.job = { ...s.job, phase: "copying", pause: null, runner: { pid: 999_999, at: Date.now() } };
+    s.job = { ...s.job, phase: "copying", pause: null, runner: { pid: 999_999, started: null, at: Date.now(), token: "gone" } };
     await fs.writeFile(f, JSON.stringify(s));
     await serve();
     expect((await state()).job).toMatchObject({ phase: "paused", pause: { code: "restart" } });
@@ -271,9 +271,12 @@ describe("cuts", () => {
     opts.onBlock = async (p, r) => {
       if (p !== "checking" || r !== RAW || times-- <= 0) return;
       const { job } = await readState(lab.proj);
-      const fh = await fs.open(path.join(disk, "Archivo", job!.tmpName!, RAW), "r+");
+      const file = path.join(disk, "Archivo", job!.tmpName, RAW);
+      const { mtime } = await fs.stat(file);
+      const fh = await fs.open(file, "r+");
       await fh.write("damage", big.length - 10);
       await fh.close();
+      await fs.utimes(file, mtime, mtime); // a disk that fails does not say it
     };
     const s = await copy();
     expect(s.job).toBeNull();
@@ -479,5 +482,250 @@ describe("freeing the space afterwards", () => {
   it("only from the page: without Origin, 403", async () => {
     for (const u of ["archive/start", "archive/resume", "archive/cancel", "archive/release"]) expect((await api.post(`/api/project/${u}`, { path: PROJECT }, {})).status, u).toBe(403);
     expect((await api.post("/api/archive/folders", { path: PROJECT }, {})).status).toBe(403);
+  });
+});
+
+describe("review of 127c4c0: only what is named and just checked can go", () => {
+  const J = (id: string) => path.join(lab.proj, ".frameback/archive", `${id}.ndjson`);
+  const S = () => path.join(lab.proj, ".frameback/archive/state.json");
+  const editState = async (change: (s: any) => void) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+    const s = JSON.parse(await fs.readFile(S(), "utf8"));
+    change(s);
+    await fs.writeFile(S(), JSON.stringify(s));
+  };
+  const stopAt = (rel: string) => {
+    let done = false;
+    opts.onBlock = (p, r) => {
+      if (done || p !== "copying" || r !== rel) return;
+      done = true;
+      throw Object.assign(new Error("full"), { code: "ENOSPC" });
+    };
+  };
+  /** whatever is in the Trash is named in the manifest of the copy, and its copy is equal */
+  const onlyNamed = async () => {
+    const m = await manifestOf();
+    const item = (await fs.readdir(lab.trash.dir))[0];
+    for (const f of await lab.trash.files()) {
+      const named = m.files.find((x: { path: string }) => x.path === f);
+      const st = await fs.lstat(path.join(lab.trash.dir, item, f));
+      if (st.isSymbolicLink()) expect(m.links.map((l: { path: string }) => l.path), f).toContain(f);
+      else {
+        expect(named, f).toBeTruthy();
+        expect(sha(await fs.readFile(path.join(COPY(), named.copiedAs ?? f))), f).toBe(sha(await fs.readFile(path.join(lab.trash.dir, item, f))));
+      }
+    }
+  };
+  const staying = async (part = "originals") => (await plan()).parts.find((p: { part: string }) => p.part === part).stays.list.map((x: { file: string }) => x.file);
+
+  it("1 · folders with odd names are copied; what is left out, or appeared later, is named and stays", async () => {
+    for (const d of [".lock", ".cursors", "._x"]) await lab.put(`raw/${d}/take.mov`);
+    await lab.put("raw/day/._res", "resource fork");
+    await lab.put("raw/day/a.mov");
+    await fs.symlink("a.mov", path.join(lab.proj, "raw/day/same.mov"));
+    await copy();
+    await fs.symlink(path.join(outside, "music.wav"), path.join(lab.proj, "raw/late.wav"));
+    expect((await free(["originals"])).status).toBe(200);
+    await onlyNamed();
+    expect((await manifestOf()).leftOut).toContain("raw/day/._res");
+    expect((await staying()).sort()).toEqual(["raw/day/._res", "raw/late.wav"]);
+    for (const f of ["raw/day/._res", "raw/late.wav"]) expect(await lab.has(f), f).toBe(true);
+    for (const f of ["raw/.lock", "raw/.cursors", "raw/._x", "raw/day/same.mov", "raw/día 1"]) expect(await lab.has(f), f).toBe(false);
+    expect(await lab.has("raw")).toBe(true);
+  });
+
+  it("2 · a review inside raw/ stays, and an open round there stops everything", async () => {
+    const { entry } = await api.registry.register(path.join(lab.proj, "raw/día 1/b.mov"));
+    const file = path.join(entry.reviewDir, "review.json");
+    const inside = path.relative(lab.proj, file);
+    const original = await fs.readFile(file, "utf8");
+    await copy();
+    await fs.writeFile(file, JSON.stringify({ ...JSON.parse(original), state: "processing" }));
+    expect(await free(["originals"])).toMatchObject({ status: 409, json: { code: "busy" } });
+    expect(await start()).toMatchObject({ status: 409 });
+    await fs.writeFile(file, original);
+    expect((await free(["originals"])).status).toBe(200);
+    expect(await lab.has(inside)).toBe(true);
+    expect(await lab.has("raw/día 1/b.mov")).toBe(false);
+  });
+
+  it("2 · finals stay wherever the layout puts them", async () => {
+    await lab.put("raw/final/reel/demo_calle_reel_final.mp4", `data of ${V(2)}`);
+    await fs.writeFile(path.join(lab.proj, "proyecto.json"), JSON.stringify({ schemaVersion: 1, kind: "frameback.project", name: "Demo", layout: { final: "raw/final" }, finals: { reel: { video: { file: "raw/final/reel/demo_calle_reel_final.mp4", from: V(2), at: AT } } } }));
+    await copy();
+    await free(["originals"]);
+    expect(await lab.has("raw/final/reel/demo_calle_reel_final.mp4")).toBe(true);
+    expect(await lab.has(RAW)).toBe(false);
+  });
+
+  it("3 · a copy that disappears or changes after being read, before its original moves", async () => {
+    await copy();
+    const dst = path.join(COPY(), RAW);
+    const bytes = await fs.readFile(dst);
+    for (const harm of [() => fs.rm(dst), async () => { await fs.rm(dst); await fs.writeFile(dst, "ORIGINAL ONE"); }]) {
+      opts.onReread = async (rel) => { if (rel === RAW) await harm(); };
+      expect(await free(["originals"])).toMatchObject({ status: 409, json: { code: "bad_copy" } });
+      expect(await lab.trash.files()).toEqual([]);
+      expect(await lab.has(RAW)).toBe(true);
+      opts.onReread = undefined;
+      await fs.writeFile(dst, bytes);
+    }
+  });
+
+  it("3 · when it cannot be sure of reading the disk, it does not say so and frees nothing", async () => {
+    opts.uncache = async () => new Set();
+    const s = await copy();
+    expect(s.archived.fromDisk).toBe(false);
+    expect((await manifestOf()).note).not.toMatch(/read back from this disk/);
+    const r = await free(["originals"]);
+    expect(r).toMatchObject({ status: 409, json: { code: "cannot_verify" } });
+    expect(r.json.error).toMatch(/[Ee]ject/);
+    expect(await lab.trash.files()).toEqual([]);
+  });
+
+  it("4 · another copy after freeing never forgets the one that holds the originals", async () => {
+    const first = (await copy()).archived;
+    await free(["originals"]);
+    const s = await copy({ parts: ["finals", "record"] });
+    expect(s.archived.id).not.toBe(first.id);
+    expect(s.earlier).toMatchObject([{ id: first.id, disk: "Respaldo", folder: first.folder, released: [{ parts: ["originals"] }] }]);
+    expect(await fs.readFile(J(first.id), "utf8")).toContain(sha("original one"));
+  });
+
+  it("5 · a tampered journal never makes Cancel delete what is not its own", async () => {
+    await fs.writeFile(path.join(outside, "victim.txt"), "precious");
+    await fs.writeFile(path.join(disk, "victim.txt"), "precious");
+    const line = (dst: string) => JSON.stringify({ src: "raw/x", dst, size: 8, mtimeMs: 0, dstMtimeMs: 0, ctimeMs: 0, ino: 1, sha256: sha("precious") }) + "\n";
+    const cases: ((job: { id: string; folder: string }) => Promise<void>)[] = [
+      (j) => fs.appendFile(J(j.id), line("../../victim.txt")),
+      async (j) => {
+        await fs.symlink(outside, path.join(disk, j.folder, "way"));
+        await fs.appendFile(J(j.id), line("way/victim.txt"));
+      },
+      async (j) => {
+        await fs.writeFile(path.join(disk, j.folder, "victim.txt"), "precious"); // of the owner, inside the copy
+        await fs.appendFile(J(j.id), line("victim.txt"));
+      },
+    ];
+    for (const [i, tamper] of cases.entries()) {
+      stopAt(RAW);
+      const { job } = await copy();
+      await tamper(job);
+      const r = await act("cancel");
+      expect(await fs.readFile(path.join(outside, "victim.txt"), "utf8")).toBe("precious");
+      expect(await fs.readFile(path.join(disk, "victim.txt"), "utf8")).toBe("precious");
+      expect(r, String(i)).toMatchObject({ status: 200, json: { left: job.folder, state: { job: null } } });
+      if (i === 2) expect(await fs.readFile(path.join(disk, job.folder, "victim.txt"), "utf8")).toBe("precious");
+    }
+  });
+
+  it("5 · a tampered state is refused whole", async () => {
+    stopAt(RAW);
+    await copy();
+    const good = await fs.readFile(S(), "utf8");
+    const before = await tree(disk);
+    for (const change of [(s: any) => (s.job.tmpName = "../../library"), (s: any) => (s.job.id = "../../../x"), (s: any) => (s.job.finalName = ".."), (s: any) => (s.job.tmpName = "Archivo")]) { // eslint-disable-line @typescript-eslint/no-explicit-any
+      await editState(change);
+      for (const a of ["cancel", "resume"] as const) expect(await act(a)).toMatchObject({ status: 409, json: { code: "unreadable_state" } });
+      await fs.writeFile(S(), good);
+    }
+    expect(await tree(disk)).toEqual(before);
+    expect((await act("cancel")).json.left).toBeNull();
+  });
+
+  it("6 · an original that a version, through any number of links, leads to stays, and it says who needs it", async () => {
+    await fs.symlink("b.mov", path.join(lab.proj, "raw/día 1/hop.mov"));
+    await fs.symlink(path.join(lab.proj, "raw/día 1/hop.mov"), path.join(lab.proj, "entregas/reel/linked.mov"));
+    await copy();
+    await free(["originals"]);
+    expect(await fs.readFile(path.join(lab.proj, "entregas/reel/linked.mov"), "utf8")).toBe("original two");
+    expect(await lab.has(RAW)).toBe(false);
+    const part = (await plan()).parts[0];
+    expect(part.stays.list.map((x: { file: string }) => x.file).sort()).toEqual(["raw/día 1/b.mov", "raw/día 1/hop.mov"]);
+    expect(part.stays.list[0].why).toContain("entregas/reel/linked.mov");
+  });
+
+  it("7 · a cut while the folder of the copy was being created: Resume goes on, Cancel cleans it", async () => {
+    const half = async (inside: (dir: string) => Promise<unknown>) => {
+      stopAt(RAW);
+      const { job } = await copy();
+      const dir = path.join(disk, job.folder);
+      await fs.rm(dir, { recursive: true });
+      await fs.rm(J(job.id));
+      await fs.mkdir(dir);
+      await inside(dir);
+      await editState((s) => (s.job.ready = false));
+      return job.folder as string;
+    };
+    await half(async () => undefined);
+    await act("resume");
+    expect((await stops()).archived).toBeTruthy();
+    await half((d) => fs.writeFile(path.join(d, "frameback-archive.json"), "{"));
+    expect((await act("cancel")).json.left).toBeNull();
+    const folder = await half((d) => fs.writeFile(path.join(d, "mine.txt"), "mine"));
+    await act("resume");
+    expect((await stops()).job.pause.code).toBe("in_the_way");
+    expect((await act("cancel")).json.left).toBe(folder);
+    expect(await fs.readFile(path.join(disk, folder, "mine.txt"), "utf8")).toBe("mine");
+  });
+
+  it("8 · files that cannot be read, and files too big for the disk, are said plainly", async () => {
+    let first = true;
+    opts.onBlock = () => { if (first) { first = false; throw Object.assign(new Error("big"), { code: "EFBIG" }); } };
+    const { job } = await copy();
+    expect(job.pause).toMatchObject({ code: "too_big" });
+    expect(job.pause.message).toMatch(/4 GB/);
+    await act("resume");
+    await stops();
+    await fs.writeFile(path.join(COPY(), "frameback-archive.json"), "{ not json");
+    expect((await plan()).problem).toMatch(/cannot be read/);
+    await fs.writeFile(S(), "{ not json");
+    const s = await api.get(`/api/project/archive?path=${PROJECT}`);
+    expect(s).toMatchObject({ status: 200, json: { job: null, archived: null } });
+    expect(s.json.problem).toMatch(/cannot be read/);
+    expect(await start()).toMatchObject({ status: 409, json: { code: "unreadable_state" } });
+    expect(await fs.readFile(S(), "utf8")).toBe("{ not json");
+  });
+
+  it("8 · letters that some disks take for the same get different names", () => {
+    const n = new CopyNames(false);
+    expect([n.of("a/stra\u00dfe.mov"), n.of("a/STRASSE.mov")]).toEqual(["a/stra\u00dfe.mov", "a/STRASSE~2.mov"]);
+    expect(n.clash("a/stra\u00dfe.mov")).toBe("a/stra\u00dfe~3.mov");
+  });
+
+  it("10 · a copy that another live Frameback makes cannot be resumed, however old its last sign", async () => {
+    stopAt(RAW);
+    await copy();
+    const started = await startedOf(process.ppid);
+    expect(started).toBeTruthy();
+    const runner = { pid: process.ppid, started, at: Date.now() - 600_000, token: "other" };
+    await editState((s) => Object.assign(s.job, { phase: "copying", pause: null, runner }));
+    expect((await state()).job.phase).toBe("copying");
+    for (const a of ["resume", "cancel"] as const) expect(await act(a)).toMatchObject({ status: 409, json: { code: "busy" } });
+    await editState((s) => (s.job.runner.started = "Thu Jan  1 00:00:00 1970")); // the same number, another program
+    expect((await state()).job).toMatchObject({ phase: "paused", pause: { code: "restart" } });
+    expect((await act("resume")).status).toBe(200);
+    expect((await stops()).archived).toBeTruthy();
+  });
+
+  it("a folder of the copy that leads back to the project is not a copy", async () => {
+    await copy();
+    await fs.rename(path.join(COPY(), "raw"), path.join(disk, "raw-away"));
+    await fs.symlink(path.join(lab.proj, "raw"), path.join(COPY(), "raw"));
+    expect(await free(["originals"])).toMatchObject({ status: 409, json: { code: "bad_copy" } });
+    await fs.rm(path.join(COPY(), "raw"));
+    await fs.mkdir(path.join(COPY(), "raw/día 1"), { recursive: true });
+    for (const f of [RAW, "raw/día 1/b.mov"]) await fs.link(path.join(lab.proj, f), path.join(COPY(), f)); // the very same files
+    expect(await free(["originals"])).toMatchObject({ status: 409, json: { code: expect.stringMatching(/bad_copy|held_back/) } });
+    expect(await lab.trash.files()).toEqual([]);
+    expect(await lab.has(RAW)).toBe(true);
+  });
+
+  it("a manifest of the copy that does not name a file holds the originals back", async () => {
+    await copy();
+    const f = path.join(COPY(), "frameback-archive.json");
+    const m = JSON.parse(await fs.readFile(f, "utf8"));
+    m.files = m.files.filter((x: { path: string }) => x.path !== RAW);
+    await fs.writeFile(f, JSON.stringify(m));
+    expect(await free(["originals"])).toMatchObject({ status: 409, json: { code: "held_back" } });
   });
 });

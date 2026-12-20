@@ -5,7 +5,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createApp } from "./app.js";
+import { createApp, type AppOptions } from "./app.js";
 import { Registry } from "./registry.js";
 import { DeviceStore, framebackHome } from "./devices.js";
 import { ConnectionStore } from "./publish/connections.js";
@@ -39,6 +39,8 @@ export interface StartServerOptions {
   /** serve the built web UI (disable when the Vite dev server fronts this one) */
   serveWeb?: boolean;
   dev?: boolean;
+  /** tests: the Trash and the disks (freeing and archiving a project) */
+  space?: AppOptions["space"];
   /** also listen on private networks; untrusted peers need the key (see share.ts). `true` = "lan" */
   share?: boolean | ShareMode;
   /** hours the share key stays valid (default 12, max 24) */
@@ -135,6 +137,7 @@ export async function startServer(opts: StartServerOptions = {}): Promise<Runnin
     dev: opts.dev,
     share: cfg,
     root: projectsRoot,
+    space: opts.space,
     uploads: opts.maxUploadGb !== undefined ? { maxUploadBytes: Math.floor(parseMaxUploadGb(opts.maxUploadGb) * GIB) } : undefined,
     shareLinks: net && cfg ? (rid) => reviewerLinks(rid) : undefined,
     devices: cfg ? new DeviceStore(opts.devicesHome ?? framebackHome()) : undefined,

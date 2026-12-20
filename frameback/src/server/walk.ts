@@ -53,3 +53,10 @@ export async function linkTarget(root: string, rel: string): Promise<{ text: str
   const to = path.relative(root, real);
   return { text, inside: to.startsWith("..") || path.isAbsolute(to) ? null : to.split(path.sep).join("/") };
 }
+
+/** Removes a folder that holds nothing at all. A Mac's `rmdir` also takes one that only holds `._…` files, and them with it: so it is looked at before. */
+export async function rmdirIfEmpty(dir: string): Promise<boolean> {
+  if ((await fsp.readdir(dir).catch(() => ["?"])).length) return false;
+  // exFAT on a Mac lists an accented name in one form and only removes it in the other
+  return fsp.rmdir(dir).catch(() => fsp.rmdir(dir.normalize("NFC"))).then(() => true, () => false);
+}

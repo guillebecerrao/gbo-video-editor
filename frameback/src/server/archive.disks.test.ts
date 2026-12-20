@@ -3,6 +3,7 @@
  * /Volumes nor shown by the Finder. Only what is mounted here is unmounted. Mac only.
  */
 import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -77,6 +78,28 @@ describe.skipIf(process.platform !== "darwin")("real disks", () => {
     expect((await fs.stat(path.join(at("apfs"), PROJECT, RAW))).size).toBe(9 * MB);
   });
 
+  it("a copy that went bad on the disk after being written is noticed, though this computer still remembers the good one", async () => {
+    const bytes = randomBytes(5 * MB);
+    const take = await lab.put("raw/take.mov", bytes);
+    for (const kind of ["exfat", "apfs"]) {
+      const s = await copy(kind);
+      expect(s).toMatchObject({ job: null, archived: { fromDisk: true } });
+      const own = path.join(at(kind), s.archived.folder, "raw/take.mov");
+      const where = (await fs.readFile(image(kind))).indexOf(bytes.subarray(3 * MB, 3 * MB + 64));
+      expect(where).toBeGreaterThan(0);
+      const img = await fs.open(image(kind), "r+"); // under the mounted disk
+      await img.write("damage", where);
+      await img.sync();
+      await img.close();
+      expect((await fs.readFile(own)).equals(bytes)).toBe(true); // an ordinary reading says all is well
+      const { planHash } = (await api.get(`/api/project/archive/release?path=${PROJECT}`)).json;
+      expect(await api.post("/api/project/archive/release", { path: PROJECT, parts: ["originals"], planHash, confirm: true })).toMatchObject({ status: 409, json: { code: "bad_copy" } });
+      expect(await lab.trash.files()).toEqual([]);
+      await fs.rename(path.join(at(kind), s.archived.folder), path.join(at(kind), ".done")); // `rm` cannot remove accented folders from exFAT on a Mac
+    }
+    await fs.rm(take);
+  });
+
   it("the disk is pulled out in the middle: nothing is written on the Mac, and it goes on when it is back", async () => {
     let pulled = false;
     opts.onBlock = async (p, r) => {
@@ -92,6 +115,33 @@ describe.skipIf(process.platform !== "darwin")("real disks", () => {
     await mount("exfat");
     await api.post("/api/project/archive/resume", { path: PROJECT });
     expect(await stops()).toMatchObject({ job: null, archived: { folder: `${PROJECT}-2` } });
+  });
+
+  it("exFAT: a cut while the folder of the copy was being made leaves nothing behind when cancelled", async () => {
+    const file = path.join(lab.proj, ".frameback/archive/state.json");
+    let stop = true;
+    opts.onBlock = () => { if (stop) { stop = false; throw Object.assign(new Error("full"), { code: "ENOSPC" }); } };
+    const { job } = await copy("exfat");
+    const dir = path.join(at("exfat"), job.folder);
+    for (const n of await fs.readdir(dir)) if (n !== "frameback-archive.json" && !n.startsWith("._")) await run("/bin/rm", ["-rf", path.join(dir, n)]);
+    expect((await fs.readdir(dir)).filter((n) => !n.startsWith("._"))).toEqual(["frameback-archive.json"]);
+    const s = JSON.parse(await fs.readFile(file, "utf8"));
+    s.job.ready = false;
+    await fs.writeFile(file, JSON.stringify(s));
+    expect((await api.post("/api/project/archive/cancel", { path: PROJECT })).json.left).toBeNull();
+    expect((await fs.readdir(at("exfat"))).filter((n) => n.includes(".copying-"))).toEqual([]);
+  });
+
+  it("exFAT: cancelling takes away accented folders too, in either form", async () => {
+    const extra = await lab.put("raw/di\u0301a 2/x.mov", "x");
+    const copied: string[] = [];
+    opts.onBlock = (p, r) => { copied.push(r); if (p === "checking") throw Object.assign(new Error("full"), { code: "ENOSPC" }); };
+    const before = await visible("exfat");
+    expect((await copy("exfat")).job).toBeTruthy();
+    expect(copied.join()).toContain("a 2/x.mov");
+    expect((await api.post("/api/project/archive/cancel", { path: PROJECT })).json.left).toBeNull();
+    expect(await visible("exfat")).toEqual(before);
+    await fs.rm(path.dirname(extra), { recursive: true });
   });
 
   it("a disk that is really full: it stops, and cancelling cleans up", async () => {

@@ -114,7 +114,7 @@ export interface CleanupResult {
 export interface ArchiveDisk {
   id: string;
   name: string;
-  kind: "internal" | "external";
+  kind: "internal" | "external" | "network" | "image";
   /** bytes; null when it could not be read */
   free: number | null;
   /** why nothing can be copied there (read-only, macOS denied it); null = usable */
@@ -171,8 +171,10 @@ export interface ArchivedInfo {
   bytes: number;
   /** symlinks that leave the project: noted, never followed */
   outsideLinks: number;
-  /** files left out (temporary or half-uploaded) */
+  /** files left out (the Finder's, temporary or half-uploaded) */
   skipped: number;
+  /** every copy was read back from its disk; false = this computer may have answered from its memory */
+  fromDisk: boolean;
   /** what was moved to the Trash afterwards */
   released: { at: string; parts: ArchivePart[]; bytes: number }[];
 }
@@ -182,7 +184,12 @@ export interface ArchiveState {
   /** null: it can be done here; else why not */
   unavailable: string | null;
   job: ArchiveJobView | null;
+  /** the last copy */
   archived: ArchivedInfo | null;
+  /** the copies before it, newest first: one of them may hold the only copy of what was freed */
+  earlier: ArchivedInfo[];
+  /** what Frameback wrote about the copies cannot be read: nothing is done until it can */
+  problem: string | null;
 }
 
 /** GET /api/project/archive/parts?path= */
@@ -201,6 +208,8 @@ export interface ReleasePart {
   copied: boolean;
   /** why it cannot go (changed since the copy); null = it can */
   problem: string | null;
+  /** what stays of this part, and why; `list` holds the first ones */
+  stays: { files: number; list: { file: string; why: string }[] };
 }
 
 /** GET /api/project/archive/release?path= */
@@ -210,7 +219,7 @@ export interface ReleasePlan {
   /** why nothing can be freed now (the disk is not connected…); null = it can */
   problem: string | null;
   parts: ReleasePart[];
-  /** links of what stays that lead into the originals: they stop working if the originals go */
+  /** links of the edit folder that lead into the originals: they stop working if the originals go */
   linksToOriginals: number;
   planHash: string;
 }

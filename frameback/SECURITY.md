@@ -127,7 +127,7 @@ owner is not explicitly allowed to call (including unknown ones) is 403.
   undo). It never deletes, renames or runs anything over the network, with one exception the owner confirms each time: freeing
   space (EP-009) moves files of a project to this Mac's Trash with `/usr/bin/trash`, never deletes them, and only files on a
   list the server made itself (the client sends back its hash, never a path). No symlink is followed. Archiving (EP-009) writes a
-  new folder on the disk the owner picked; cancelling it deletes only what that copy wrote there.
+  new folder on the disk the owner picked; cancelling it deletes only what that copy wrote there and still is as it left it.
 - Files are served with their type only for media, images and small text; `svg`, `html`, `xhtml`, `xml`, `js`, `css`,
   `wasm` and similar are always `application/octet-stream` + `attachment` + `X-Content-Type-Options: nosniff` + a
   `sandbox` CSP, whatever the request asks. Uploads refuse those extensions (allowlist of media, images and documents).
@@ -191,7 +191,10 @@ Limits you should know:
 - **Archiving writes outside the projects root (EP-009).** It is the one function that does: in a disk and folder the owner picks, only in a new
   folder of its own, never inside the projects root nor into an existing folder. The owner can list folder names (not files, not hidden
   ones) of this Mac's home and of the connected disks; a paired device or owner link can too. Clients see a disk's id and name and
-  folders relative to it, never an absolute path; links are not followed. A copy is not encrypted: whoever has the disk reads it.
+  folders relative to it, never an absolute path; links are not followed. The state and the journal of a copy live in the project, which may come from someone else:
+  their names and paths are validated, and files are deleted only inside the folder with the mark of that copy, through plain folders, and when size and date are the
+  ones written down. In doubt nothing is deleted, and the page says what is left. Frameback runs `osascript` with a fixed script to read a copy from its disk and not from
+  memory; the paths are its arguments, and it drives no other application. A copy is not encrypted: whoever has the disk reads it.
 - **The same holds for freeing space (EP-009).** There is no CLI command or MCP tool for it, the owner's OK names what goes, and a
   request without an `Origin` header is refused, so an agent does not do it by mistake. A program that forges the header could:
   it runs as you and could move those files itself. A stolen paired device or owner link can do it too. What goes is in the Trash.

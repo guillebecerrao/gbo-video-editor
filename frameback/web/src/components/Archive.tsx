@@ -43,7 +43,7 @@ export function ArchiveButton({ projectPath }: { projectPath: string }) {
   if (!state || state.unavailable) return null;
   return (
     <>
-      <button type="button" className="files-btn ar-open" onClick={() => setOpen(true)}>{state.job || state.archived ? "Archive…" : "Archive project…"}</button>
+      <button type="button" className="files-btn ar-open" onClick={() => setOpen(true)}>{state.job || state.archived || state.problem ? "Archive…" : "Archive project…"}</button>
       {open && <ArchiveDialog projectPath={projectPath} onClose={() => setOpen(false)} />}
     </>
   );
@@ -82,9 +82,10 @@ function ArchiveDialog({ projectPath, onClose }: { projectPath: string; onClose:
   return (
     <Modal title={title} onClose={onClose} wide>
       {!state ? <div className="modal-body ar"><p className="muted">Loading…</p></div>
+        : state.problem ? <><div className="modal-body ar"><p className="warn-box" role="alert">{state.problem}</p></div><footer className="modal-foot final-dialog"><button type="button" className="btn primary" onClick={onClose}>Close</button></footer></>
         : state.job ? <Progress projectPath={projectPath} job={state.job} onChanged={changed} onClose={onClose} />
         : view === "free" ? <Release projectPath={projectPath} onBack={() => setView("main")} onFreed={load} onClose={onClose} />
-        : state.archived && view === "main" ? <Done archived={state.archived} onAgain={() => setView("again")} onFree={() => setView("free")} onClose={onClose} />
+        : state.archived && view === "main" ? <Done archived={state.archived} earlier={state.earlier} onAgain={() => setView("again")} onFree={() => setView("free")} onClose={onClose} />
         : <Choose projectPath={projectPath} onStarted={changed} onClose={onClose} />}
     </Modal>
   );
@@ -157,6 +158,8 @@ function Choose({ projectPath, onStarted, onClose }: { projectPath: string; onSt
   );
 }
 
+const DISK_KIND: Record<ArchiveDisk["kind"], string> = { internal: "Internal disk", external: "External disk", network: "Network disk", image: "Disk image" };
+
 /** Like the Finder: disks, folders inside, the way back, and a new folder. Only disk ids and relative folders. */
 function DiskPicker({ projectPath, onChange }: { projectPath: string; onChange: (d: ArchiveFolders | null) => void }) {
   const [disks, setDisks] = useState<ArchiveDisk[] | null>(null);
@@ -199,7 +202,7 @@ function DiskPicker({ projectPath, onChange }: { projectPath: string; onChange: 
           <li key={d.id}>
             <button type="button" className="folder-row" disabled={!!d.problem} onClick={() => setAt({ disk: d.id, folder: "" })}>
               <FolderIcon />
-              <span className="ar-part-text"><strong>{d.name}</strong><span className="muted">{d.problem ?? `${d.kind === "external" ? "External disk" : "Internal disk"}${d.free === null ? "" : ` · ${formatSize(d.free)} free`}`}</span></span>
+              <span className="ar-part-text"><strong>{d.name}</strong><span className="muted">{d.problem ?? `${DISK_KIND[d.kind]}${d.free === null ? "" : ` · ${formatSize(d.free)} free`}`}</span></span>
               <ChevronIcon />
             </button>
           </li>
@@ -274,7 +277,7 @@ function Progress({ projectPath, job, onChanged, onClose }: { projectPath: strin
   };
   if (left) return (
     <>
-      <div className="modal-body ar"><p>The copy was cancelled. The project is as it was.</p><p className="warn-box">A folder stays on “{job.disk}”: <span className="mono sp-name">{left}</span>. Frameback could not remove all of it, or it holds files it did not write. You can delete it in the Finder.</p></div>
+      <div className="modal-body ar"><p>The copy was cancelled. The project is as it was.</p><p className="warn-box">A folder stays on “{job.disk}”: <span className="mono sp-name">{left}</span>. Frameback only deletes what it is sure it wrote, so it left the rest there. Look inside before you delete it in the Finder.</p></div>
       <footer className="modal-foot final-dialog"><button type="button" className="btn primary" onClick={onChanged}>OK</button></footer>
     </>
   );
@@ -300,7 +303,13 @@ function Progress({ projectPath, job, onChanged, onClose }: { projectPath: strin
   );
 }
 
-function Done({ archived: a, onAgain, onFree, onClose }: { archived: ArchivedInfo; onAgain: () => void; onFree: () => void; onClose: () => void }) {
+/** What left this Mac after a copy. */
+function Released({ copy }: { copy: ArchivedInfo }) {
+  return <>{copy.released.map((r) => <p key={r.at} className="muted">On {formatDay(r.at)}, {r.parts.map((p) => PART_TEXT[p].label.toLowerCase()).join(" and ")} went to the Trash ({formatSize(r.bytes)}).</p>)}</>;
+}
+const onlyCopy = (c: ArchivedInfo) => c.released.some((r) => r.parts.includes("originals") && c.parts.includes("originals"));
+
+function Done({ archived: a, earlier, onAgain, onFree, onClose }: { archived: ArchivedInfo; earlier: ArchivedInfo[]; onAgain: () => void; onFree: () => void; onClose: () => void }) {
   return (
     <>
       <div className="modal-body ar sp-dialog final-dialog">
@@ -308,8 +317,25 @@ function Done({ archived: a, onAgain, onFree, onClose }: { archived: ArchivedInf
         <p>On “{a.disk}”, in <span className="mono sp-name">{a.folder}</span>. The list of files with their fingerprints is there, in <span className="mono">frameback-archive.json</span>.</p>
         <p>It holds: {a.parts.map((p) => PART_TEXT[p].label.toLowerCase()).join(", ")}.</p>
         {a.outsideLinks > 0 && <p className="muted">{a.outsideLinks === 1 ? "1 link leads" : `${a.outsideLinks} links lead`} outside the project: written down, not copied.</p>}
-        {a.skipped > 0 && <p className="muted">{files(a.skipped)} left out because they were half written. They are named in the list.</p>}
-        {a.released.map((r) => <p key={r.at} className="muted">On {formatDay(r.at)}, {r.parts.map((p) => PART_TEXT[p].label.toLowerCase()).join(" and ")} went to the Trash ({formatSize(r.bytes)}).</p>)}
+        {a.skipped > 0 && <p className="muted">{files(a.skipped)} left out (system or half-written files). They are named in the list, and they stay on this Mac.</p>}
+        {!a.fromDisk && <p className="warn-box">Every file was read back and is equal, but this Mac may have answered from its memory and not from the disk. Frameback reads the disk again before it frees anything.</p>}
+        <Released copy={a} />
+        {onlyCopy(a) && <p className="warn-box">This copy holds originals that left this Mac. Keep this disk.</p>}
+        {earlier.length > 0 && (
+          <>
+            <h3>Earlier copies</h3>
+            <ul className="sp-files ar-copies">
+              {earlier.map((c) => (
+                <li key={c.id}>
+                  <p><strong>{formatDay(c.at)}</strong> · on “{c.disk}”, in <span className="mono sp-name">{c.folder}</span></p>
+                  <p className="muted">{c.parts.map((p) => PART_TEXT[p].label).join(", ")} · {formatSize(c.bytes)}</p>
+                  <Released copy={c} />
+                  {onlyCopy(c) && <p className="warn-box">This copy holds originals that left this Mac. Keep this disk.</p>}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
       </div>
       <footer className="modal-foot final-dialog">
         <button type="button" className="btn" onClick={onClose}>Close</button>
@@ -377,9 +403,16 @@ function Release({ projectPath, onBack, onFreed, onClose }: { projectPath: strin
     <li key={p.part}>
       <label className="ar-part">
         <input type="checkbox" checked={chosen.has(p.part)} disabled={!!p.problem || busy} onChange={() => toggle(p.part)} />
-        <span className="ar-part-text"><strong>{RELEASE_TEXT[p.part]}</strong>{p.problem && <span className="ar-held">Stays: {p.problem}</span>}</span>
+        <span className="ar-part-text"><strong>{RELEASE_TEXT[p.part]}</strong>{p.problem && p.files > 0 && <span className="ar-held">Stays: {p.problem}</span>}</span>
         <span className="ar-size">{formatSize(p.bytes)}<span className="muted">{files(p.files)}</span></span>
       </label>
+      {p.stays.files > 0 && (
+        <details className="ar-stays">
+          <summary>{files(p.stays.files)} {p.stays.files === 1 ? "stays" : "stay"} on this Mac</summary>
+          <ul className="sp-blockers">{p.stays.list.map((s) => <li key={s.file}><span className="mono sp-name">{s.file}</span>: {s.why}</li>)}</ul>
+          {p.stays.files > p.stays.list.length && <p className="muted">And {p.stays.files - p.stays.list.length} more.</p>}
+        </details>
+      )}
     </li>
   );
   const copied = plan?.parts.filter((p) => p.copied) ?? [];
@@ -392,8 +425,8 @@ function Release({ projectPath, onBack, onFreed, onClose }: { projectPath: strin
         {!why && plan && plan.blockers.length > 0 && <div className="warn-box">Not now: <Blockers blockers={plan.blockers} /></div>}
         {plan && !held && (
           <>
-            <p>What you choose goes to the Trash. <strong>The finals, the comments and the history stay on this Mac</strong>, and the project keeps opening.</p>
-            {copied.length > 0 && <><h3>In the copy</h3><p className="muted">Every copied file is read again from the disk before anything moves.</p><ul className="sp-files">{copied.map(row)}</ul></>}
+            <p>What you choose goes to the Trash. <strong>The finals, the comments and the history stay on this Mac</strong>, and the project keeps opening. The space comes back when you empty the Trash.</p>
+            {copied.length > 0 && <><h3>In the copy</h3><p className="muted">Every copied file is read again from its disk, not from this Mac's memory, before anything moves.</p><ul className="sp-files">{copied.map(row)}</ul></>}
             {only.length > 0 && <><h3 className="ar-danger">NOT in the copy: no other copy exists</h3><p className="muted">If you choose these, the only copy goes to the Trash, and it is gone for good when you empty it.</p><ul className="sp-files ar-only">{only.map(row)}</ul></>}
             {!plan.parts.length && <p>There is nothing left to free here.</p>}
             {chosen.has("originals") && plan.linksToOriginals > 0 && !chosen.has("workshop") && <p className="warn-box">{plan.linksToOriginals === 1 ? "1 link" : `${plan.linksToOriginals} links`} of the edit lead to the originals. To edit this video again you will have to bring the originals back to the same place.</p>}

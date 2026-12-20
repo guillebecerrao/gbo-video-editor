@@ -17,8 +17,10 @@ export interface DiskRoot {
   /** stays the same when the disk is connected again (the volume's UUID) */
   id: string;
   name: string;
-  kind: "internal" | "external";
+  kind: ArchiveDisk["kind"];
   readOnly: boolean;
+  /** why it is not used, whatever the folder; it is not even read */
+  problem?: string;
   /** absolute, never sent to a client */
   path: string;
 }
@@ -31,35 +33,63 @@ export interface Disks {
 export const DISK_PERMISSION_HELP =
   "macOS does not let Frameback use this disk. On the Mac, open System Settings › Privacy & Security › Files and Folders (or Full Disk Access), allow it for the program that runs Frameback (your terminal, or “node” when it runs in the background), restart Frameback and try again.";
 
-const VOLUMES = "/Volumes";
+const VOLUMES = "/Volumes/";
 const MAX_FOLDERS = 500;
 
-const diskutil = (mount: string): Promise<string> =>
-  new Promise((resolve) => execFile("/usr/sbin/diskutil", ["info", "-plist", mount], { env: childEnv(), timeout: 15_000 }, (e, out) => resolve(e ? "" : out)));
+/**
+ * A command of the system, with a time limit: "" when it fails or does not answer. Whatever may touch a disk that went away goes
+ * through here: a network disk that is down never answers, and asking from this process would leave it waiting for ever.
+ */
+export type Ask = (cmd: string, args: string[], ms: number) => Promise<string>;
+export const ask: Ask = (cmd, args, ms) =>
+  new Promise((resolve) => {
+    const p = execFile(cmd, args, { env: { ...childEnv(), LC_ALL: "en_US.UTF-8" }, maxBuffer: 8 * 1024 * 1024 }, (e, out) => {
+      clearTimeout(t);
+      resolve(e ? "" : out);
+    });
+    const t = setTimeout(() => {
+      p.kill("SIGKILL");
+      p.unref(); // it may be stuck inside the system and not even die: nobody waits for it
+      resolve("");
+    }, ms);
+  });
 
-export const systemDisks: Disks = {
+const unescape = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+
+/** The disks, from the table of what is mounted (which touches none of them) and what each one answers. */
+export const macDisks = (run: Ask): Disks => ({
   unavailable: () => (process.platform === "darwin" ? null : "Archiving on another disk is only available on a Mac."),
   async list() {
-    const out: DiskRoot[] = [{ id: "home", name: "This Mac", kind: "internal", readOnly: false, path: os.homedir() }];
-    const dev = (await fsp.lstat(VOLUMES)).dev;
-    for (const name of (await fsp.readdir(VOLUMES)).sort()) {
-      const mount = path.join(VOLUMES, name);
-      const st = await lstatOrNull(mount).catch(() => null);
-      if (name.startsWith(".") || !st?.isDirectory() || st.dev === dev) continue; // the startup disk is a symlink here
-      const info = await diskutil(mount);
+    const [table, tm] = await Promise.all([run("/sbin/mount", [], 5000), run("/usr/bin/tmutil", ["destinationinfo", "-X"], 5000)]);
+    const timeMachine = new Set([...tm.matchAll(/<key>MountPoint<\/key>\s*<string>([^<]*)<\/string>/g)].map((m) => unescape(m[1])));
+    const mounted = table.split("\n").map((l) => /^.* on (\/Volumes\/.+) \(([^()]*)\)$/.exec(l)).filter((m) => m !== null).map((m) => ({ mount: m[1], flags: m[2].split(", ") }))
+      .filter((m) => !m.flags.includes("nobrowse") && !path.basename(m.mount).startsWith("."));
+    const found = await Promise.all(mounted.map(async ({ mount, flags }): Promise<DiskRoot> => {
+      const name = mount.slice(VOLUMES.length);
+      const network = !flags.includes("local");
+      const answers = (p: string) => run("/usr/bin/stat", ["-f", "%i", p], 4000).then((s) => s !== "");
+      const [info, alive, backups] = await Promise.all([network ? "" : run("/usr/sbin/diskutil", ["info", "-plist", mount], 15_000), answers(mount), answers(`${mount}/Backups.backupdb`)]);
       const flag = (k: string) => new RegExp(`<key>${k}</key>\\s*<(true|false)/>`).exec(info)?.[1];
-      const uuid = /<key>VolumeUUID<\/key>\s*<string>([0-9A-Fa-f-]{8,40})<\/string>/.exec(info)?.[1];
-      out.push({
+      const text = (k: string) => new RegExp(`<key>${k}</key>\\s*<string>([^<]*)</string>`).exec(info)?.[1];
+      const uuid = /^[0-9A-Fa-f-]{8,40}$/.exec(text("VolumeUUID") ?? "")?.[0];
+      return {
         id: uuid ?? `name-${createHash("sha256").update(name).digest("hex").slice(0, 24)}`,
         name,
-        kind: flag("Internal") === "true" ? "internal" : "external",
-        readOnly: flag("WritableVolume") === "false",
+        kind: network ? "network" : text("BusProtocol") === "Disk Image" ? "image" : flag("Internal") === "true" ? "internal" : "external",
+        readOnly: flags.includes("read-only") || flag("WritableVolume") === "false",
         path: mount,
-      });
-    }
-    return out;
+        ...(!alive ? { problem: "This disk does not answer. Connect it again, or eject it" } : timeMachine.has(mount) || backups ? { problem: "This disk is for Time Machine's backups: choose another one" } : {}),
+      };
+    }));
+    return [{ id: "home", name: "This Mac", kind: "internal", readOnly: false, path: os.homedir() }, ...found];
   },
-};
+});
+
+/** The real ones. A test must bring its own: it would be reading the disks of whoever runs it. */
+export const systemDisks: Disks = macDisks((...a) => {
+  if (process.env.VITEST) throw new Error("tests must give their own `space.disks`");
+  return ask(...a);
+});
 
 export async function freeBytes(dir: string): Promise<{ free: number; block: number }> {
   const s = await fsp.statfs(dir);
@@ -67,6 +97,7 @@ export async function freeBytes(dir: string): Promise<{ free: number; block: num
 }
 
 export async function diskView(d: DiskRoot): Promise<ArchiveDisk> {
+  if (d.problem) return { id: d.id, name: d.name, kind: d.kind, free: null, problem: d.problem };
   const free = await freeBytes(d.path).then((s) => s.free, () => null);
   let problem = d.readOnly ? "This disk is read-only" : null;
   if (!problem) problem = await fsp.readdir(d.path).then(() => null, (e: unknown) => (isPermissionError(e) ? DISK_PERMISSION_HELP : "This disk cannot be read"));
@@ -74,7 +105,9 @@ export async function diskView(d: DiskRoot): Promise<ArchiveDisk> {
 }
 
 export async function findDisk(disks: Disks, id: string): Promise<DiskRoot | null> {
-  return (await disks.list()).find((d) => d.id === id) ?? null;
+  const d = (await disks.list()).find((d) => d.id === id) ?? null;
+  if (d?.problem) throw new FinalError(409, "disk_gone", `“${d.name}” cannot be used now. ${d.problem}.`);
+  return d;
 }
 
 /** `folder` of a connected disk as an absolute path: plain folders on that disk, no symlink, nothing hidden. */
@@ -118,7 +151,9 @@ export async function listFolders(d: DiskRoot, folder: string, projectsRoot: str
   return {
     disk, folder: segments.join("/"), folders: names.slice(0, MAX_FOLDERS), truncated: names.length > MAX_FOLDERS,
     problem: await destinationProblem(abs, projectsRoot, d),
-    notice: same ? "This is the same disk the project is on: the copy would not protect it if the disk fails, nor leave more free space." : null,
+    notice: same ? "This is the same disk the project is on: the copy would not protect it if the disk fails, nor leave more free space."
+      : d.kind === "image" ? "This is a disk image: a file kept on some other disk. The copy is only as safe as that file."
+      : d.kind === "network" ? "This is a network disk: the copy may be slow, and it stops if the connection drops." : null,
   };
 }
 

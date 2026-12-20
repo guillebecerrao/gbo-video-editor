@@ -22,6 +22,9 @@
 .ar-only li { box-shadow: inset 3px 0 0 var(--danger, #f06262); }
 .ar-sure { display: flex; gap: 12px; align-items: center; cursor: pointer; }
 .ar-progress { width: 100%; height: 10px; accent-color: var(--accent); }
+.ar-stays { flex: 1 1 100%; color: var(--text-2); overflow-wrap: anywhere; }
+.ar-stays summary { cursor: pointer; min-height: 28px; }
+.ar-copies li { display: grid; gap: 4px; }
 .ar-free { margin-left: auto; }
 .ar-disks .folder-row { min-height: 56px; }
 .ar-disks .folder-row:disabled { opacity: 0.6; }

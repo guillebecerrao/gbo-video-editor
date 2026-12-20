@@ -401,7 +401,7 @@ async function summarize(
   const hasFinal = manifestFinals || scan.files.some((f) => f.cls.class === "final" && f.type === "file");
   // BL-112: the agent requests at a glance (owner / local only, as every project route)
   const requests = await summarizeRequests(await fsp.realpath(projectAbs).catch(() => projectAbs), dp).catch(() => null);
-  const archived = (await readState(await fsp.realpath(projectAbs)).catch(() => null))?.archived;
+  const archived = (await readState(await fsp.realpath(projectAbs)).catch(() => null))?.copies.at(-1);
   return {
     path: dp.path,
     name: dp.name,

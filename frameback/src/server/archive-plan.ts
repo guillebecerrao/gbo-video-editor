@@ -7,12 +7,16 @@
  */
 import path from "node:path";
 import { classify, type ArchivePart, type DiscoveredProject } from "../core/index.js";
+import { FinalError } from "./finals.js";
+import { readPlain } from "./hash-file.js";
+import { isRel } from "./archive-store.js";
 import { walk, type Walked } from "./walk.js";
 
 /** The manifest of the copy, at its top. */
 export const COPY_MANIFEST = "frameback-archive.json";
 
-const fold = (s: string) => s.normalize("NFC").toLowerCase();
+/** What a disk may take for the same name: case, accents' form, letters with a two-letter capital. */
+const fold = (s: string) => s.normalize("NFC").toUpperCase().toLowerCase().normalize("NFC");
 
 export function partOf(rel: string, dp: Pick<DiscoveredProject, "layout" | "template" | "manifestFile">): ArchivePart {
   const l = dp.layout;
@@ -20,19 +24,21 @@ export function partOf(rel: string, dp: Pick<DiscoveredProject, "layout" | "temp
   const segs = rel.split("/");
   const review = segs.indexOf("review");
   if (segs[0] === ".frameback" || under(l.context) || rel === dp.manifestFile) return "record";
-  if (review >= 0 && review < segs.length - 2 && !under(l.raw)) return "record"; // <dir>/review/<stem>/…
-  if (under(l.raw)) return "originals";
-  if (under(l.final)) return "finals";
-  if (under(l.deliveries)) return classify(rel, { layout: l, template: dp.template }).asset?.sidecar || /\.(srt|vtt)$/i.test(rel) ? "record" : "versions";
-  if (under(l.workshop)) return "workshop";
+  if (review >= 0 && review < segs.length - 2) return "record"; // <dir>/review/<stem>/…, wherever it is
+  if (under(l.final)) return "finals"; // before the others: the layout may put it inside one of them
+  // the innermost folder says what it is
+  const areas = ([[l.deliveries, "versions"], [l.raw, "originals"], [l.workshop, "workshop"]] as const).filter(([dir]) => under(dir)).sort((a, b) => b[0].length - a[0].length);
+  const area = areas[0]?.[1];
+  if (area === "versions") return classify(rel, { layout: l, template: dp.template }).asset?.sidecar || /\.(srt|vtt)$/i.test(rel) ? "record" : "versions";
+  if (area) return area;
   if (segs.length === 1 && /\.(md|txt|json|pdf)$/i.test(rel)) return "record";
   return "other";
 }
 
-/** Frameback's own transient state and the Finder's: not part of the project, not mentioned. */
-export const isJunk = (rel: string) => /(^|\/)(\.DS_Store|\.lock|\.cursors|\._[^/]*)$/.test(rel) || /^\.frameback\/(archive|to-trash)$/.test(rel);
-/** Half-written files: left out, and the owner is told. */
-const isPartial = (rel: string) => /(^|\/)\.[^/]+\.(part|tmp)$/.test(rel) || /\.part$/.test(rel) || /^\.frameback\/.+\.tmp$/.test(rel);
+/** The state of this very function: not part of the project. */
+const isOwnState = (rel: string) => /^\.frameback\/(archive|to-trash|\.lock)$/.test(rel);
+/** FILES that are not copied: the Finder's, locks and half-written ones. They are named, and never leave the project. A folder is never left out by its name. */
+const isLeftOut = (rel: string) => /(^|\/)(\.DS_Store|\.lock|\._[^/]*)$/.test(rel) || /(^|\/)\.[^/]+\.(part|tmp)$/.test(rel) || /\.part$/.test(rel) || /^\.frameback\/.+\.tmp$/.test(rel);
 
 export interface SourceFile extends Walked {
   part: ArchivePart;
@@ -41,16 +47,16 @@ export interface ProjectContents {
   files: SourceFile[];
   links: { rel: string; part: ArchivePart }[];
   dirs: string[];
-  /** left out: half-written files, sockets, other disks */
+  /** left out: the Finder's, locks, half-written files, sockets, other disks */
   skipped: string[];
 }
 
 export async function readContents(projectReal: string, dp: DiscoveredProject): Promise<ProjectContents> {
   const out: ProjectContents = { files: [], links: [], dirs: [], skipped: [] };
-  for (const w of await walk(projectReal, isJunk)) {
+  for (const w of await walk(projectReal, isOwnState)) {
     if (w.kind === "dir") out.dirs.push(w.rel);
     else if (w.kind === "link") out.links.push({ rel: w.rel, part: partOf(w.rel, dp) });
-    else if (w.kind === "other" || isPartial(w.rel)) out.skipped.push(w.rel);
+    else if (w.kind === "other" || isLeftOut(w.rel)) out.skipped.push(w.rel);
     else out.files.push({ ...w, part: partOf(w.rel, dp) });
   }
   return out;
@@ -61,7 +67,8 @@ export async function readContents(projectReal: string, dp: DiscoveredProject): 
 /** What exFAT, FAT and Windows do not take in a name, and a dot or space at the end. */
 // eslint-disable-next-line no-control-regex
 const ILLEGAL = /[:*?"<>|\\\u0000-\u001f]/g;
-export const portable = (seg: string) => seg.replace(ILLEGAL, "_").replace(/[. ]+$/, (m) => "_".repeat(m.length)) || "_";
+/** In NFC: a Mac cannot delete from exFAT a name written in the other form. */
+export const portable = (seg: string) => seg.normalize("NFC").replace(ILLEGAL, "_").replace(/[. ]+$/, (m) => "_".repeat(m.length)) || "_";
 
 /**
  * Names of the copy, folder by folder. They are the original ones unless the disk cannot take them (`simple`) or two
@@ -86,6 +93,13 @@ export class CopyNames {
     }
   }
 
+  /** Something else has the name given to `rel`: another one. */
+  clash(rel: string): string {
+    this.used.set(fold(this.of(rel)), "\0");
+    this.dirs.delete(rel);
+    return this.of(rel);
+  }
+
   of(rel: string): string {
     const known = this.dirs.get(rel);
     if (known !== undefined) return known;
@@ -101,5 +115,41 @@ export class CopyNames {
       this.dirs.set(rel, to);
       return to;
     }
+  }
+}
+
+// ------------------------------------------------------- the manifest of the copy ----
+
+export interface CopyManifest {
+  id: string;
+  state: string;
+  archivedAt: string;
+  /** by its path in the project */
+  files: Map<string, { path: string; copiedAs?: string; size: number; sha256: string }>;
+  links: Map<string, { target: string; inside: boolean }>;
+  leftOut: string[];
+  fromDisk: boolean;
+}
+
+/** null: there is none. Throws when it is there and cannot be understood. */
+export async function readManifest(copy: string): Promise<CopyManifest | null> {
+  const bad = new FinalError(409, "unreadable_manifest", `The list of the copy (${COPY_MANIFEST}) cannot be read or was changed, so Frameback cannot tell what is in it. Archive the project again.`);
+  let text: string;
+  try {
+    text = await readPlain(path.join(copy, COPY_MANIFEST));
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return null;
+    throw bad;
+  }
+  try {
+    const m = JSON.parse(text) as { id: string; state: string; archivedAt?: string; readFromDisk?: boolean; files?: { path: string; copiedAs?: string; size: number; sha256: string }[]; links?: { path: string; target: string; inside: boolean }[]; leftOut?: string[] };
+    if (typeof m.id !== "string" || typeof m.state !== "string") throw bad;
+    const files = m.files ?? [];
+    const links = m.links ?? [];
+    if (!files.every((f) => isRel(f.path) && (f.copiedAs === undefined || isRel(f.copiedAs))) || !links.every((l) => isRel(l.path) && typeof l.target === "string")) throw bad;
+    return { id: m.id, state: m.state, archivedAt: m.archivedAt ?? "", files: new Map(files.map((f) => [f.path, f])), links: new Map(links.map((l) => [l.path, l])), leftOut: m.leftOut ?? [], fromDisk: m.readFromDisk === true };
+  } catch {
+    throw bad;
   }
 }

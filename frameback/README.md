@@ -103,9 +103,9 @@ npm run demo:projects && frameback serve --root examples/projects-demo   # from 
   MCP tool for agents. Needs macOS 15 or later.
 - **Archive project…** (Files, on a Mac): copies a project to another disk, also from the phone. You choose the disk and folder, and what
   goes (originals, finals, comments and context by default), with the weight of each part. The copy runs in Frameback, can be cancelled, and
-  resumes after a disconnection or a restart. Every file is read back and compared, and a readable `frameback-archive.json` stays
-  with the copy. Nothing leaves your Mac until you press **Free up space on this Mac…**, a separate step that checks the copy again
-  and tells apart what has no other copy. The project stays in the list, marked Archived, with its finals, comments and history.
+  resumes after a disconnection or a restart. Every file is read back from the disk and compared, and a readable `frameback-archive.json` stays
+  with the copy. Nothing leaves your Mac until you press **Free up space on this Mac…**, a separate step that reads the copy again
+  and tells apart what has no other copy; the space comes back when you empty the Trash. If you archive again, Frameback keeps showing where every earlier copy is. The project stays in the list, marked Archived, with its finals, comments and history.
 - **Requests** lists what you asked the agent from Publish or Files (Pending / Taken / Done / Declined), with the
   agent's note and a link to what it delivered. Requests are files in `contexto/pedidos/`, so a session that was not
   listening picks them up next time.

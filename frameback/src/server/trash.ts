@@ -20,6 +20,7 @@ import { promises as fsp, constants as FS } from "node:fs";
 import path from "node:path";
 import { FRAMEBACK_DIR, FREED_FILE, TO_TRASH_DIR as STAGING, childEnv, readFreedFile, readOwn, type ArchivePart, type FreedFile } from "../core/index.js";
 import { updateState } from "./archive-store.js";
+import { rmdirIfEmpty } from "./walk.js";
 import { FinalError, appendLog, fsyncDir, lstatOrNull, plainDir, withProjectLock, writeFileSynced } from "./finals.js";
 
 export interface Trash {
@@ -61,7 +62,7 @@ export interface StageItem {
   /** relative to the project */
   rel: string;
   ino: number;
-  /** files: what the owner saw; a folder is checked by the caller's `verify` */
+  /** what the owner saw */
   size?: number;
   mtimeMs?: number;
 }
@@ -71,6 +72,12 @@ export interface Staged {
   abs: string;
   moved: string[];
 }
+export interface StageChecks {
+  /** right before each one moves; throws to move nothing */
+  before?(rel: string): Promise<void>;
+  /** once they are all in the folder */
+  verify?(stagedAbs: string): Promise<boolean>;
+}
 /** What will be written down once the files are in the Trash. */
 export interface FreedRecord {
   by: FreedFile["by"];
@@ -79,8 +86,8 @@ export interface FreedRecord {
   named: string[];
   /** the line of the project log; the name in the Trash is added */
   log: Record<string, unknown>;
-  /** an archived project: what left, for its `released` list */
-  released?: { parts: ArchivePart[]; bytes: number };
+  /** an archived project: what left, for the `released` list of the copy that holds it */
+  released?: { copy: string; parts: ArchivePart[]; bytes: number };
 }
 interface FreedNote extends FreedRecord {
   pid: number;
@@ -102,9 +109,9 @@ const changed = () => new FinalError(409, "plan_stale", "the files changed meanw
 
 /**
  * Gathers `items` in a folder called `name`. Call it under the project lock. Throws with everything back in its place when
- * an item is not the one seen, is reached through a symlink, or `verify` refuses.
+ * an item is not the one seen, is reached through a symlink, or `checks` refuse.
  */
-export async function stage(projectReal: string, name: string, items: StageItem[], record: FreedRecord, verify?: (stagedAbs: string) => Promise<boolean>): Promise<Staged> {
+export async function stage(projectReal: string, name: string, items: StageItem[], record: FreedRecord, checks: StageChecks = {}): Promise<Staged> {
   const root = (await plainDir(projectReal, `${FRAMEBACK_DIR}/${STAGING}`, true))!;
   let abs = "";
   for (let n = 1; ; n++) {
@@ -134,12 +141,13 @@ export async function stage(projectReal: string, name: string, items: StageItem[
       if (dir !== "." && !(await plainDir(projectReal, dir, false))) throw changed();
       const st = await lstatOrNull(inProject(projectReal, i.rel));
       if (!st || st.ino !== i.ino || (i.size !== undefined && (st.size !== i.size || st.mtimeMs !== i.mtimeMs))) throw changed();
+      await checks.before?.(i.rel);
       const to = inProject(abs, i.rel);
       await fsp.mkdir(path.dirname(to), { recursive: true });
       await fsp.rename(inProject(projectReal, i.rel), to);
     }
     await fsyncDir(abs);
-    if (verify && !(await verify(abs))) throw changed();
+    if (checks.verify && !(await checks.verify(abs))) throw changed();
     return staged;
   } catch (e) {
     const stuck = await putBack(staged);
@@ -218,7 +226,9 @@ async function complete(projectReal: string, fbDir: string, abs: string): Promis
     for (const f of note.named) if (gone.includes(f)) all[path.posix.basename(f)] = { path: f, at: note.at, by: note.by };
     await writeFileSynced(target, JSON.stringify({ schemaVersion: 1, files: all }, null, 2) + "\n");
     if (note.released) await updateState(projectReal, (s) => {
-      if (s.archived && !s.archived.released.some((r) => r.at === note.at)) s.archived.released.push({ at: note.at, ...note.released! });
+      const { copy, parts, bytes } = note.released!;
+      const c = s.copies.find((x) => x.id === copy);
+      if (c && !c.released.some((r) => r.at === note.at)) c.released.push({ at: note.at, parts, bytes });
     });
     await appendLog(fbDir, { ...note.log, trash: path.basename(abs) });
   }
@@ -231,10 +241,10 @@ async function readNote(file: string): Promise<FreedNote | null> {
   return n && [n.files, n.named].every((l) => Array.isArray(l) && l.every(isRel)) && typeof n.at === "string" && (n.by === "cleanup" || n.by === "archive") ? n : null;
 }
 
-/** Removes `dir` and its folders if they hold nothing at all (`rmdir` refuses otherwise). */
+/** Removes `dir` and its folders if they hold nothing at all . */
 async function removeEmptyDirs(dir: string): Promise<void> {
   for (const e of await fsp.readdir(dir, { withFileTypes: true }).catch(() => [])) if (e.isDirectory()) await removeEmptyDirs(path.join(dir, e.name));
-  await fsp.rmdir(dir).catch(() => undefined);
+  await rmdirIfEmpty(dir);
 }
 
 const otherAtWork = (note: { pid: number; at: string }) => note.pid !== process.pid && alive(note.pid) && Date.now() - Date.parse(note.at) < OTHER_PROCESS_MS;
@@ -272,5 +282,20 @@ export async function putBackStaged(projectReal: string): Promise<void> {
     if (!name.endsWith(".json") || active.has(abs) || (await lstatOrNull(abs))) continue;
     const note = await readNote(noteOf(abs));
     if (note && !otherAtWork(note)) await withProjectLock(projectReal, (fbDir) => complete(projectReal, fbDir, abs));
+  }
+}
+
+/** After freeing: the folders these files left empty go away, up to `top` (which stays). */
+export async function removeEmptied(projectReal: string, files: string[], tops: string[]): Promise<void> {
+  const dirs = new Set<string>();
+  for (const f of files) {
+    const top = tops.find((t) => f.toLowerCase().startsWith(`${t.toLowerCase()}/`));
+    if (!top) continue;
+    const depth = top.split("/").length;
+    for (let d = path.posix.dirname(f); d.split("/").length > depth; d = path.posix.dirname(d)) dirs.add(d);
+  }
+  for (const d of [...dirs].sort((a, b) => b.split("/").length - a.split("/").length)) {
+    const abs = await plainDir(projectReal, d, false).catch(() => null);
+    if (abs) await rmdirIfEmpty(abs);
   }
 }
