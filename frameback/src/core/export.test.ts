@@ -107,3 +107,19 @@ describe("exportReview", () => {
     expect(parsed.comments[0]).toMatchObject({ id: c.id, group: "needs_action", stale: false, snapshotPath: null });
   });
 });
+
+describe("BL-158: messages the agent opened", () => {
+  it("are listed apart from the work, until the reviewer replies", async () => {
+    const m = await S.openAgentComment(dir, "Three covers are ready.");
+    let md = await exportReview(dir);
+    expect(md).toContain("## Messages from the agent (nothing to do) (1)");
+    expect(md).toContain("1 opened by the agent (messages)");
+    expect(md).not.toMatch(/## (Applied|Needs action)/);
+    await S.addThreadMessage(dir, m.id, "human", "Use B");
+    md = await exportReview(dir);
+    expect(md).toContain("## Needs action (1)");
+    expect(md).toContain("the reviewer replied");
+    await S.setHumanStatus(dir, m.id, "resolved_by_human");
+    expect(await exportReview(dir)).toContain("## Messages from the agent");
+  });
+});

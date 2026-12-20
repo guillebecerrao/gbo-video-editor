@@ -4,7 +4,7 @@ import type { ReviewBundle } from "@core/api";
 import type { Comment, Review } from "@core/schema";
 import { api, seqOf } from "../api/client";
 import { openEventStream } from "../api/events";
-import { FINAL_CHANGED, isFinalEvent } from "../lib/finalState";
+import { FRAME_CHANGED, isFinalEvent } from "../lib/finalState";
 import { SeqGate, applyLocalComment } from "../lib/reviewOrder";
 
 export type ReviewData =
@@ -128,6 +128,8 @@ export function useReview(rid: string): ReviewApi {
     live.current = {
       applyComment: (c) => {
         if (!now) return;
+        // BL-158: closed, opened again or answered: the piece bar and the navigation count it too
+        if (c.openedBy === "agent") window.dispatchEvent(new Event(FRAME_CHANGED));
         const seq = seqOf(c);
         const comments = applyLocalComment(now.comments, c, seq, commentsGate.have, removedAt);
         if (comments === now.comments) return;
@@ -155,7 +157,7 @@ export function useReview(rid: string): ReviewApi {
           },
           onEvent: (e) => {
             // BL-127: approved, reopened or kept elsewhere: the project frame re-reads its facts
-            if (isFinalEvent(e.type)) window.dispatchEvent(new Event(FINAL_CHANGED));
+            if (isFinalEvent(e.type)) window.dispatchEvent(new Event(FRAME_CHANGED));
             // EP-004 (BL-059): a variant chosen elsewhere (another device, the agent's view) changes the review too
             const [gate, fetch] = e.type.startsWith("review.") || e.type === "choice.set" ? [bundleGate, bundleFetch] : [commentsGate, commentsFetch];
             gate.expect(e.seq);

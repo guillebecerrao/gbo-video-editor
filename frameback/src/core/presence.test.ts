@@ -35,6 +35,23 @@ describe("readPresence (BL-077)", () => {
     expect(await readPresence(dir, { now: LATER() })).toMatchObject({ status: "none", attention: "unread_comments" });
   });
 
+  it("BL-158: closing a message of the agent, or opening it again, is not unread work; a reply and verifying a comment are", async () => {
+    const c = await S.createComment(dir, nc("a"));
+    const m = await S.openAgentComment(dir, "Which one?", { asks: true });
+    const now = LATER();
+    await cursor("watch", beat(await S.lastSeq(dir), { stoppedAt: new Date().toISOString() }), now - 100_000);
+    const read = async () => { const r = await readPresence(dir, { now }); return [r.unread.count, r.attention]; };
+    await S.setHumanStatus(dir, m.id, "resolved_by_human");
+    await S.setHumanStatus(dir, m.id, "open");
+    expect(await read()).toEqual([0, null]);
+    expect((await S.readEvents(dir, 0)).filter((e) => e.type === "comment.human_status")).toHaveLength(2); // still told to who listens
+    await S.setHumanStatus(dir, c.id, "resolved_by_human");
+    expect(await read()).toEqual([1, "unread_comments"]);
+    await S.addThreadMessage(dir, m.id, "human", "B");
+    await S.setHumanStatus(dir, m.id, "reopened");
+    expect(await read()).toEqual([3, "unread_comments"]);
+  });
+
   it("watcher running: listening and read up to the last human event", async () => {
     await S.createComment(dir, nc("a"));
     const now = LATER();

@@ -1,4 +1,5 @@
 /** Pure helpers over comments: filtering, labels, counts. */
+import { awaitsAnswer, isOpenComment } from "@core/review-tally";
 import type { AgentStatus, Category, Comment, Priority, ReviewState } from "@core/schema";
 
 export const AGENT_LABEL: Record<AgentStatus, string> = {
@@ -76,10 +77,8 @@ export function isAlive(c: Comment): boolean {
  * only `needs_info` or an explicit question (`asks: true`) counts; an informative agent reply never does.
  */
 export function hasUnansweredQuestion(c: Comment): boolean {
-  const last = c.thread[c.thread.length - 1];
-  if (last?.author === "human") return false;
-  if (c.agent.status === "needs_info") return true;
-  return last?.author === "agent" && last.asks === true;
+  if (c.openedBy === "agent" && isResolved(c)) return false; // closed without an answer (BL-158)
+  return awaitsAnswer(c);
 }
 
 /** The agent asked, the human answered, and the agent has not picked it up yet. */
@@ -90,6 +89,8 @@ export function isAnsweredWaiting(c: Comment): boolean {
 const ACTION_STATUSES: AgentStatus[] = ["pending", "acknowledged", "in_progress", "needs_info"];
 
 export function matchesFilter(c: Comment, f: FilterId): boolean {
+  // BL-158: a message the agent opened is not work that it prepared or applied; only what is open in it counts
+  if (c.openedBy === "agent" && f !== "all") return isOpenComment(c) && f === (hasUnansweredQuestion(c) ? "needs_info" : "needs_action");
   switch (f) {
     case "all": return true;
     case "needs_action": return ACTION_STATUSES.includes(c.agent.status) || isStale(c);

@@ -4,6 +4,7 @@
  *
  * - `resolved`: the human is done with it (verified / resolved by hand) or the agent applied it and nothing is left to
  *   verify on this version.
+ * - `open`: `isOpenComment`; a message of the agent that asks nothing is not (BL-158).
  * - `toVerify`: carried over from the previous version, applied there, still `open` here: the owner checks it (§7 "verify").
  * - `toAnswer`: the agent asked and the human has not answered (same rule as `isUnansweredQuestion` in store.ts, BL-073).
  * - `toProcess`: comments the owner wrote on a review still `reviewing` that no agent touched yet (agent `pending`): they
@@ -14,7 +15,7 @@ import type { Comment, ReviewState } from "./schema.js";
 export interface ReviewTally {
   /** live comments (deleted ones excluded) */
   total: number;
-  /** human status open | reopened */
+  /** `isOpenComment` */
   open: number;
   resolved: number;
   toVerify: number;
@@ -24,7 +25,7 @@ export interface ReviewTally {
   needsSince: string | null;
 }
 
-type TallyComment = Pick<Comment, "human" | "agent" | "thread" | "carriedFrom"> & Partial<Pick<Comment, "request" | "createdAt">>;
+type TallyComment = Pick<Comment, "human" | "agent" | "thread" | "carriedFrom"> & Partial<Pick<Comment, "request" | "createdAt" | "openedBy">>;
 
 /**
  * BL-136: the live notice of an asset request (PROTOCOL §10.9) sits in the video's review but is work on a cover or a
@@ -32,7 +33,7 @@ type TallyComment = Pick<Comment, "human" | "agent" | "thread" | "carriedFrom"> 
  */
 export const isAssetNotice = (c: Partial<Pick<Comment, "request">>): boolean => !!c.request?.requestId && c.request.kind !== "cover";
 
-const isLiveForHuman = (c: TallyComment) => c.human.status === "open" || c.human.status === "reopened";
+const isLiveForHuman = (c: Pick<Comment, "human">) => c.human.status === "open" || c.human.status === "reopened";
 
 /** Carried from the previous version, applied there, waiting for the human to verify or reopen it (UI: "verify"). */
 export function awaitsVerification(c: TallyComment): boolean {
@@ -45,6 +46,27 @@ export function awaitsAnswer(c: Pick<Comment, "thread" | "agent">): boolean {
   if (last?.author === "human") return false;
   if (c.agent.status === "needs_info") return true;
   return last?.author === "agent" && last.asks === true;
+}
+
+type Conversation = Pick<Comment, "human" | "agent" | "thread"> & Partial<Pick<Comment, "openedBy">>;
+
+/** BL-158: a message the agent opened, not closed, where the owner wrote last (or asked to look again): the agent has it to read. */
+export const isReplyToAgent = (c: Conversation): boolean =>
+  c.openedBy === "agent" && isLiveForHuman(c) && (c.human.status === "reopened" || c.thread[c.thread.length - 1]?.author === "human");
+
+/**
+ * BL-158: is this comment still open? The one rule behind every count of open comments. One of the owner is open until they
+ * settle it. One the agent opened (`openedBy: "agent"`) is a message: it is open only while its question waits for an
+ * answer, or while what the owner replied to an informative one waits for the agent, so an instruction left there is not
+ * lost when approving. Answering a question settles it. Worked out when read: nothing is stored.
+ */
+export function isOpenComment(c: Conversation): boolean {
+  if (!isLiveForHuman(c)) return false;
+  if (c.openedBy !== "agent" || c.human.status === "reopened") return true;
+  const lastOfAgent = c.thread.map((m) => m.author).lastIndexOf("agent");
+  const asked = awaitsAnswer({ agent: c.agent, thread: c.thread.slice(0, lastOfAgent + 1) });
+  const replied = c.thread.length > lastOfAgent + 1;
+  return asked !== replied;
 }
 
 /** BL-141: the agent read it and answered, with nothing planned: a remark, not a change to make. */
@@ -77,10 +99,11 @@ export function tallyComments(comments: readonly TallyComment[], state: ReviewSt
       continue;
     }
     out.total++;
-    if (live) out.open++;
+    const open = isOpenComment(c);
+    if (open) out.open++;
     const verify = awaitsVerification(c);
     if (verify) out.toVerify++;
-    if (c.human.status === "verified" || c.human.status === "resolved_by_human" || (c.agent.status === "applied" && !verify)) out.resolved++;
+    if (c.human.status === "verified" || c.human.status === "resolved_by_human" || (c.agent.status === "applied" && !verify && !(c.openedBy === "agent" && open))) out.resolved++;
     if (live && awaitsAnswer(c)) {
       out.toAnswer++;
       since(c.thread[c.thread.length - 1]?.at);

@@ -127,6 +127,9 @@ describe("frameback MCP server", () => {
     expect(got.thread.at(-1)).toMatchObject({ author: "agent", attachments: [{ path: "var-a.png", label: "A", kind: "image" }] });
     const general = (await call("frameback_reply", { review: dir, general: true, text: "Here is a draft", attachments: [{ path: path.join(videoDir, "var-a.png") }] })).json();
     expect(general.openedBy).toBe("agent");
+    const all = (await call("frameback_get_review", { review: dir })).json().comments as { id: string; message: string | null }[];
+    expect(all.find((x) => x.id === general.id)!.message).toBe("message opened by the agent"); // BL-158
+    expect(all.find((x) => x.id === c.id)!.message).toBeNull();
     const res = await call("frameback_reply", { review: dir, id: c.id, text: "x", attachments: [{ path: "/etc/hosts" }] });
     expect(res.res.isError).toBe(true);
     expect(res.content[0].text).toMatch(/outside the project folder/);

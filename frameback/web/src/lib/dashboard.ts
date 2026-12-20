@@ -3,7 +3,7 @@ import { BOARD_SECTIONS, missingOf, place, type BoardPiece, type BoardResponse, 
 import { PUBLISH_NETWORKS, type PublishNetwork } from "@core/publish";
 import { TAG_FIELDS, tagKey, type PieceTags, type TagField, type TagValues } from "@core/tags";
 import { inText, listOf, networkName, sentence, shortWhen } from "./publishTo";
-import { shortNames } from "./reviewQueue";
+import { pieceTitles } from "./reviewQueue";
 import { DASHBOARD } from "./routes";
 
 /** The value of a tag filter for the pieces that have none in that field (no tag can be confused with it: see `tagMatches`). */
@@ -54,7 +54,7 @@ export const pieceKey = (p: { project: string; id: string }): string => `${p.pro
 
 /** "3 · The hook", as the Review list of its project says it, and the name of the project. */
 export function pieceNames(data: BoardResponse): Map<string, { name: string; project: string }> {
-  return new Map(data.projects.flatMap((p) => [...shortNames(p.pieces)].map(([id, n]) => [pieceKey({ project: p.path, id }), { name: [n.num, n.name].filter(Boolean).join(" · "), project: p.name }] as const)));
+  return new Map(data.projects.flatMap((p) => [...pieceTitles(p.pieces)].map(([id, name]) => [pieceKey({ project: p.path, id }), { name, project: p.name }] as const)));
 }
 
 export type LineTone = "good" | "warn" | "bad" | null;

@@ -4,7 +4,7 @@
  * and a collaborator whose name starts with `dropped` is left out by the network.
  */
 import { networkLink } from "../../core/index.js";
-import type { PostMetrics, ProviderAccounts, ProviderCapabilities, ProviderResult, PublishProblem, RecentPosts } from "../../core/index.js";
+import type { PostFile, PostMetrics, ProviderAccounts, ProviderCapabilities, ProviderResult, PublishProblem, RecentPosts } from "../../core/index.js";
 import type { OutgoingPublication, ProviderContext, PublishProvider } from "./provider.js";
 
 interface FakePost {
@@ -27,6 +27,8 @@ const DIRECT = [
   { ref: "fake-direct-2", profile: "brand-a", days: 9, text: "A tip for your next cut", targets: [{ account: "a-yt", network: "youtube" }] },
   { ref: "fake-direct-3", profile: "brand-b", days: 1, text: "Another brand", targets: [{ account: "b-ig", network: "instagram" }] },
 ] as const;
+/** BL-157: the files of those posts; it says nothing of the others */
+const DIRECT_FILES: Record<string, PostFile> = { "fake-direct-1": { name: "demo_talk_reel-2-hook_final.mp4", size: 2_000_000 } };
 const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
 
 export class FakeProvider implements PublishProvider {
@@ -120,6 +122,10 @@ export class FakeProvider implements PublishProvider {
     return {
       posts: DIRECT.filter((p) => !profile || p.profile === profile).map((p) => ({ ref: p.ref, publishedAt: daysAgo(p.days), text: p.text, targets: p.targets.map((t) => ({ ...t, url: `${PLACES[t.network]}${p.ref}/` })) })),
     };
+  }
+
+  async postFile(_ctx: ProviderContext, ref: string): Promise<PostFile> {
+    return DIRECT_FILES[ref] ?? null;
   }
 
   private post(ref: string): FakePost {

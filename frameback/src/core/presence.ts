@@ -148,7 +148,10 @@ export async function readPresence(reviewDir: string, opts: PresenceOptions = {}
     if (e.type === "review.submitted") submitted = e.seq;
     else if (e.type === "review.state" && e.actor === "agent") moved = submitted;
   }
-  const unreadEvents = human.filter((e) => e.seq > Math.max(readSeq ?? 0, moved));
+  // BL-158: closing a message of the agent, or opening it again, asks nothing of it; a reply, or `reopened`, does
+  const messages = new Set(events.filter((e) => e.type === "thread.message" && e.actor === "agent" && e.data?.opened === true).map((e) => e.commentId));
+  const asksNothing = (e: Event) => e.type === "comment.human_status" && messages.has(e.commentId) && e.data?.status !== "reopened";
+  const unreadEvents = human.filter((e) => e.seq > Math.max(readSeq ?? 0, moved) && !asksNothing(e));
   const unread = {
     count: unreadEvents.length,
     includesSubmit: unreadEvents.some((e) => e.type === "review.submitted"),

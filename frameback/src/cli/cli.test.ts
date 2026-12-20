@@ -250,6 +250,12 @@ describe("agent commands", () => {
     const opened = JSON.parse(g.stdout);
     expect(opened).toMatchObject({ id: "c-0002", openedBy: "agent", anchor: { scope: "video" }, body: "Three covers", attachmentsRoot: await fs.realpath(tmp) });
     expect(run("show", video, "c-0002").stdout).toContain("vars/a.png");
+    // BL-158: listed as a message; work only when the reviewer replied to it
+    const row = (...args: string[]) => run("list", video, ...args).stdout.split("\n").find((l) => l.startsWith("c-0002"));
+    expect(row()).toContain("agent-message");
+    expect(row("--needs-work")).toBeUndefined();
+    await S.addThreadMessage(dir, "c-0002", "human", "B");
+    expect(row("--needs-work")).toContain("agent-message(replied)");
     expect(run("reply", video, "c-0001").stderr).toMatch(/message is empty/);
   });
 

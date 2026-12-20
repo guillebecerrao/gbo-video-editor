@@ -207,6 +207,10 @@ export function shortNames(pieces: readonly { id: string; label?: string }[]): M
   }));
 }
 
+/** "2 · Hook": the short name of each piece in one text, as every screen says it. */
+export const pieceTitles = (pieces: readonly { id: string; label?: string }[]): Map<string, string> =>
+  new Map([...shortNames(pieces)].map(([id, n]) => [id, [n.num, n.name].filter(Boolean).join(" · ")]));
+
 // -------------------------------------------------------------------- items ----
 
 export function queueItems(reviewables: readonly ReviewableVideo[], pieces: readonly PieceSummary[], now: number, publications: readonly PublicationView[] = [], linked: readonly LinkedPostView[] = []): QueueItem[] {

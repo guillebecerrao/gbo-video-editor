@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FREED_LOCKED } from "../lib/space";
 import type { ReviewBundle, ReviewPresence } from "@core/api";
+import { isOpenComment } from "@core/review-tally";
 import type { Comment, Review } from "@core/schema";
 import { filterCounts } from "../lib/comments";
 import { hasSomethingToProcess, openWork, pendingCover } from "../lib/videoCover";
@@ -73,7 +74,7 @@ export function useReopenFinal(bundle: ReviewBundle, comments: Comment[]) {
   const file = frame?.reviewFile ?? null;
   const isSource = !!state && !!file && state.source === file;
   const action: ReopenAction | null = !isSource || frame?.project?.template !== "v1" ? null : !state.reopened ? "reopen" : canKeep(state) ? "keep" : null;
-  const openComments = comments.filter((c) => c.human.status === "open" || c.human.status === "reopened").length;
+  const openComments = comments.filter(isOpenComment).length;
   const dialog = open && frame?.project && file ? (
     <ReopenFinalDialog action={open} projectPath={frame.project.path} file={file} version={state?.version ?? null} openComments={openComments} onClose={() => setOpen(null)} onChanged={() => frame.refresh?.()} />
   ) : null;

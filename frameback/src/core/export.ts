@@ -9,6 +9,7 @@ import {
   readReview,
   videoPathOf,
 } from "./store.js";
+import { isReplyToAgent } from "./review-tally.js";
 import type { Comment, CommentRequest, Review, ScriptTarget } from "./schema.js";
 
 /**
@@ -84,17 +85,25 @@ export function describeAsset(review: Pick<Review, "subject" | "choice">): strin
   return `image-set ${s.artifact} · variants ${s.variants.map((v) => v.id).join(",")} · ${review.choice ? `choice ${review.choice.variant}` : "no choice yet"}`;
 }
 
-type Group = "needs_action" | "prepared" | "applied" | "declined";
+/** BL-158: what a message the agent opened is, for agents: not feedback, unless the reviewer answered it. Null for a comment. */
+export function messageLabel(c: Comment): string | null {
+  if (c.openedBy !== "agent") return null;
+  return isReplyToAgent(c) ? "message opened by the agent: the reviewer replied" : "message opened by the agent";
+}
+
+type Group = "messages" | "needs_action" | "prepared" | "applied" | "declined";
 
 const GROUPS: { id: Group; title: string }[] = [
   { id: "needs_action", title: "Needs action" },
   { id: "prepared", title: "Prepared" },
   { id: "applied", title: "Applied" },
+  { id: "messages", title: "Messages from the agent (nothing to do)" },
   { id: "declined", title: "Declined / deleted" },
 ];
 
 function groupOf(c: Comment): Group {
   if (c.human.status === "deleted" || c.agent.status === "declined") return "declined";
+  if (c.openedBy === "agent") return isReplyToAgent(c) ? "needs_action" : "messages";
   if (isStale(c) || c.human.status === "reopened") return "needs_action";
   switch (c.agent.status) {
     case "prepared":
@@ -127,7 +136,7 @@ export async function exportReview(reviewDir: string, format: "md" | "json" = "m
     "",
     `- Video: ${video}`,
     `- State: ${review.state} (round ${review.round})`,
-    `- Comments: ${counts.total} total · ${counts.pending} pending · ${counts.prepared} prepared · ${counts.applied} applied · ${counts.reopened} reopened · ${counts.needs_info} needs info · ${counts.must} must`,
+    `- Comments: ${counts.total} total · ${counts.pending} pending · ${counts.prepared} prepared · ${counts.applied} applied · ${counts.reopened} reopened · ${counts.needs_info} needs info · ${counts.must} must${counts.messages ? ` · ${counts.messages} opened by the agent (messages)` : ""}`,
   ];
   const asset = describeAsset(review);
   if (asset) lines.push(`- Asset: ${asset}`);
@@ -149,7 +158,7 @@ export async function renderComment(reviewDir: string, c: Comment): Promise<stri
   const a = c.anchor;
   const head = [c.id, a.scope === "video" ? "Whole video (general comment)" : a.time ? formatSpan(a.time) : a.target ? formatTarget(a.target) : formatSpan(a.time), c.priority, c.action ? `${c.category}/${c.action}` : c.category];
   const out = [`### ${head.join(" · ")}`, ""];
-  const flags = [isStale(c) ? "STALE (the reviewer edited this after the agent acted)" : null, c.carriedFrom ? `carried from ${c.carriedFrom.review}/${c.carriedFrom.id} — verify` : null, c.human.status !== "open" ? `human: ${c.human.status}` : null]
+  const flags = [messageLabel(c), isStale(c) ? "STALE (the reviewer edited this after the agent acted)" : null, c.carriedFrom ? `carried from ${c.carriedFrom.review}/${c.carriedFrom.id} — verify` : null, c.human.status !== "open" ? `human: ${c.human.status}` : null]
     .filter(Boolean);
   if (flags.length) out.push(`**${flags.join(" · ")}**`, "");
   out.push(c.body.trim());

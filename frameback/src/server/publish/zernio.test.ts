@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { PassThrough, Readable } from "node:stream";
 import { connectCommand } from "../../cli/publish.js";
-import { PostMetrics, ProviderAccounts, ProviderResult, RecentPosts, type PublicationView } from "../../core/index.js";
+import { PostFile, PostMetrics, ProviderAccounts, ProviderResult, RecentPosts, type PublicationView } from "../../core/index.js";
 import * as S from "../../core/store.js";
 import { startServer } from "../index.js";
 import { ConnectionStore } from "./connections.js";
@@ -594,6 +594,19 @@ describe("frameback publish connect zernio", () => {
     z.on["GET /accounts"] = (_h, res) => res.socket!.destroy();
     expect(await connect(KEY)).toEqual({ text: expect.stringMatching(/could not be checked.*Nothing was saved/), saved: [] });
   });
+});
+
+it("BL-157: the file of a post, only when Zernio tells the name and the size of its one video", async () => {
+  const file = async (body: object) => {
+    z.on["GET /posts/post-9"] = (_h, res) => answer(res, 200, { id: "post-9", ...body });
+    return askProvider(KEY, PostFile, 5000, (ctx) => provider.postFile(ctx, "post-9"));
+  };
+  const video = { type: "video", url: "https://media.example.com/a", filename: "demo_reel_final.mp4", size: 1234 };
+  expect(await file({ mediaItems: [video, { type: "image", filename: "cover.jpg", size: 5 }] })).toEqual({ name: "demo_reel_final.mp4", size: 1234 });
+  for (const mediaItems of [[], [null], [{ ...video, filename: null }], [{ ...video, size: null }], [{ type: "video" }], [{ ...video, size: "1234" }], [video, video]]) expect(await file({ mediaItems })).toBeNull();
+  expect(z.hits.every((h) => h.method === "GET")).toBe(true);
+  z.on["GET /posts/post-9"] = (_h, res) => refuse(res, 404, "post_not_found");
+  await expect(askProvider(KEY, PostFile, 5000, (ctx) => provider.postFile(ctx, "post-9"))).rejects.toThrow();
 });
 
 describe("how the posts do (BL-145)", () => {

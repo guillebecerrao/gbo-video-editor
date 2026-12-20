@@ -215,6 +215,12 @@ saves them, and answers about one of them.
   human answers) and `thread[0]` = the agent message with its attachments and `asks`. Allowed in any review state. The
   UI shows it pinned at the top as "From the agent", without repeating the body; the human answers in its thread and
   cannot edit it (`PATCH` → `409`). It is never carried to the next version (a conversation about that version).
+- **When such a message is open** (BL-158, `isOpenComment` in `src/core/review-tally.ts`). It is not feedback, so it counts as an open comment
+  (review list, home, approving, every `openComments`) only while it has an unanswered question (§3), while a reply of the human to an informative
+  one waits for the agent, or when it is `reopened`. Answering its question settles it. It is worked out when read: messages from before are right without being
+  rewritten. The human closes it, in any review state, with `human.status: "resolved_by_human"` (*Close*; *Open again* sets `open`): the agent
+  receives `comment.human_status` and has nothing to do. For agents it stays in `list`, `show`, MCP and `export`, named as a message: `agent-message` in
+  `list`, `message` in MCP, its own group in `export`, `counts.messages`. `list --needs-work` brings it only when the human replied.
 - Agent messages with attachments are ordinary agent messages: they count for the presence indicator (BL-077) and,
   with `asks: true`, as an unanswered question ("Agent asks").
 - **Compatibility.** All fields are optional and additive. Readers that predate them (frameback ≤ 0.1.2) parse the
@@ -492,7 +498,8 @@ version (`_v(N+1)`) instead. A review without a fingerprint adopts the current f
   `submitted`, the submit was read, nobody listens and no agent event followed it for 2 min. Read-only; the reviewer
   link may call it. The UI shows it as "Agent listening · read up to your last comment", "No agent listening" or a
   warning ("Agent hasn't read your submit"). A `review.state` written by the agent proves that it read the submit before it,
-  also without a consumer (BL-141): `unread` and `attention` count from there; `readSeq` does not change. On a version
+  also without a consumer (BL-141): `unread` and `attention` count from there; `readSeq` does not change. Closing a message the agent opened, or
+  opening it again (§3.2), is in the events but never in `unread` nor `attention` (BL-158). On a version
   approved as final with a round in flight the UI says both things in one notice and does not show this one.
 
 **Carry-over** never re-triggers work: carried comments keep their agent fields and emit `comment.carried`.
@@ -1043,7 +1050,7 @@ Served only when a root is configured (`frameback serve --root <dir>` or `FRAMEB
     the state (`review.final_approved`, §4), so a final keeps `state: "reviewing"`. `review.isFinal` says the same.
   - `review.counts` adds `resolved`, `toVerify`, `toAnswer` and `toProcess`, computed only from the existing comment
     states (`tallyComments`, `src/core/review-tally.ts`): resolved = human `verified` / `resolved_by_human`, or agent
-    `applied` with nothing left to verify; toVerify = carried over, applied, still `open` (§7 "verify"); toAnswer = an
+    `applied` with nothing left to verify (a message of the agent, while open, is not: §3.2); toVerify = carried over, applied, still `open` (§7 "verify"); toAnswer = an
     unanswered question (§3, BL-073); toProcess = on a `reviewing` review, live comments no agent touched yet (agent
     `pending`, no agent message). "Needs you" in the UI = toVerify + toAnswer + 1 when toProcess > 0; a final or a
     superseded version (in `anteriores/`, or `delivered` / `closed`) asks for nothing.
@@ -1143,7 +1150,7 @@ acknowledgeOpen?, dryRun?}` → `ApproveFinalResponse {piece, artifact, final, r
   template first"): approving never creates a manifest; adoption does (§8.3 of the EP-006 spec). An invalid manifest →
   409 `invalid_manifest`.
 - `file` must be classified `current` or `previous` with a `_vNN` name and not be a sidecar (400 `not_versioned`). When
-  the review next to it (`<dir>/review/<stem>/`) has open or reopened comments → 409 `open_comments` with `open`, unless
+  the review next to it (`<dir>/review/<stem>/`) has open comments (§3.2 says which messages of the agent count) → 409 `open_comments` with `open`, unless
   `acknowledgeOpen: true`.
 - Frameback **copies** the file to `final/<piece>/<topic>_<situation>_<piece>[_<artifact>]_final.<ext>` (BL-090) — the variant letter is
   dropped (`finalNameOf`) — and the `.srt` with the same stem to `<final stem>.srt`. The source is never touched.
@@ -1954,6 +1961,10 @@ in place of `"frameback.publication"`), so it is never valid as a publication: i
 on what may be the same account it counts as a duplicate (`linked: true`, `certain: false`), accepted by its id in `allowDuplicates`. Without a valid signature
 it is `foreign: true`: no link, not asked about, still a possible duplicate. One that cannot be read stops new publications. `unlink` removes it in any case.
 
+*Is it of another piece?* (BL-157). For the post the owner picks, and only that one, `postFile` (optional) gives the name and size of its video. When both are exactly those of the approved
+video of other pieces (its final, or the version it is a copy of) and not of the chosen one, `link` answers 409 `other_piece` with `pieces: [id]`, and the owner links it to the right
+one or repeats with `acknowledgeOtherPiece: true`. Without name or size, or when the provider does not answer, nothing is said and the link goes on.
+
 **Agents.** An agent may prepare the post text (§10.4). It must not publish: there is no MCP tool and no CLI command for it,
 and an agent must not call these routes. See the limits in [SECURITY.md](../SECURITY.md).
 
@@ -1978,7 +1989,8 @@ receive the idempotency key of the publication: the adapter must check that the 
 - If the date passes during the upload, the post is not created (Zernio would publish it at once): `failed` / `choose_date`.
 - Metrics: `GET /metrics/posts` by `postId`. Zernio updates them about every 90 minutes. `averageWatchTime` is read as milliseconds: documented
   for v1 (`igReelsAvgWatchTime`); the v2 page gives no unit. The key needs analytics. YouTube gives views, likes and comments.
-- Posts made elsewhere: the newest 100 of the last 90 days of the project's profile, on its three networks.
+- Posts made elsewhere: the newest 100 of the last 90 days of the project's profile, on its three networks. That list brings no file name nor size; `GET /posts/{id}` does (`mediaItems[].filename`, `size`),
+  either may be null, and a post not made through Zernio is not there. Frameback uploads with neutral names, so a post it made is not recognised by them.
 - A frame as cover: Instagram and TikTok. An image: the three. YouTube takes videos of up to 3 minutes here (Shorts).
 
 #### 10.11.1 Dashboard — `GET /api/board` (EP-010, BL-148)
@@ -1995,6 +2007,9 @@ has an approved video or a publication, with its cover and text decisions (§10.
   minutes at most. The answer is saved in the record as `refresh` does. Meanwhile the publication has `confirming: {since, asking}` and reads "Checking…"; it goes to
   `attention` 15 minutes after its date, or after `since` when that is later (kept in memory: a restart begins again). Without its connection nobody can be asked.
 - `problem`: `publications` = some record cannot be read, so a piece may be out already; `project` = its files cannot be read.
+- **Cover and text of a ready piece** (BL-156). Choosing (§10.5) and approving as final (§9.9) are two steps, and only what is approved is published; every screen
+  says "chosen but not approved as final" (`missingOf`, `CHOSEN_NOT_FINAL`). `settle: {cover: {file, choose} | null, text: {file} | null}` is what the owner can do from the card:
+  approve `file` with `POST /api/project/final` after seeing the cover or the whole text, or (`choose: true`) go to Review and choose one.
 - `foreign` records (made elsewhere) tell their history and are marked as not verified; a failure they tell is not believed.
 - `tags` of each piece and `tagValues` (§9.16).
 - `metrics` (BL-150): one entry per published post and network, `{project, piece, publication, network, at, publishedAt, numbers}`, out of what the server already

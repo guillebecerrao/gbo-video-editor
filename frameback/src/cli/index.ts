@@ -20,6 +20,7 @@ import {
   countComments,
   edlToTimeline,
   fromReview,
+  isReplyToAgent,
   isStale,
   exportReview,
   lastSeq,
@@ -371,7 +372,7 @@ program
   .description("list a review's comments (deleted ones are left out unless --all)")
   .option("--agent-status <list>", "only these agent statuses (comma separated), e.g. pending,needs_info")
   .option("--human-status <list>", "only these human statuses (comma separated): open,verified,reopened,resolved_by_human,deleted")
-  .option("--needs-work", "only comments the agent still has to act on: pending/acknowledged/in_progress/needs_info, stale or reopened")
+  .option("--needs-work", "only comments the agent still has to act on: pending/acknowledged/in_progress/needs_info, stale or reopened; a message the agent opened only when the reviewer replied")
   .option("--stale", "only comments the reviewer edited after the agent acted")
   .option("--all", "include deleted comments")
   .option("--json", "print { lastSeq, review, comments, deleted }; resume with `watch --since <lastSeq>`")
@@ -387,7 +388,7 @@ program
         (!wanted || wanted.includes(c.agent.status)) &&
         (!wantedHuman || wantedHuman.includes(c.human.status)) &&
         (!o.stale || isStale(c)) &&
-        (!o.needsWork || (c.human.status !== "deleted" && (open.includes(c.agent.status) || isStale(c) || c.human.status === "reopened")));
+        (!o.needsWork || (c.openedBy === "agent" ? isReplyToAgent(c) : c.human.status !== "deleted" && (open.includes(c.agent.status) || isStale(c) || c.human.status === "reopened")));
       const showDeleted = o.all || wantedHuman?.includes("deleted");
       const live = everything.filter((c) => c.human.status !== "deleted");
       const deleted = everything.filter((c) => c.human.status === "deleted");

@@ -11,6 +11,7 @@ const st = (o: Partial<AssetStatus> = {}): AssetStatus => ({
   declined: null, answered: null, unreadable: false, toVerify: 0, toAnswer: 0, final: null, since: null, inVideo: null, thumb: null, open: null, needs: 0, ...o,
 });
 const texts = (a: AssetStatus) => workChips(a, NOW).map((c) => c.text);
+const CHOSEN = "Not approved as final"; // next to "Chosen B v01"
 const chosen = (o: Partial<AssetStatus> = {}) => st({ decision: "chosen", version: 1, variant: "b", options: 3, ...o });
 
 describe("what a row says (BL-136)", () => {
@@ -26,15 +27,15 @@ describe("what a row says (BL-136)", () => {
     expect([assetLabel(st()), assetLabel(st(), true), assetLabel(st({ artifact: "thumb-16x9" })), assetLabel(st({ artifact: "post" }))]).toEqual(["Cover", "Cover 9:16", "Thumbnail", "Text"]);
   });
   it("the work, apart from the decision; a request not taken warns at 10 minutes", () => {
-    expect(texts(chosen({ waiting: { since: ago(3), change: true } }))).toEqual(["Change requested"]);
+    expect(texts(chosen({ waiting: { since: ago(3), change: true } }))).toEqual(["Change requested", CHOSEN]);
     expect(workChips(chosen({ waiting: { since: ago(10), change: true } }), NOW)[0]).toMatchObject({ text: "Not taken 10 min", tone: "late", title: "Change requested 10 min ago. No agent has taken it yet" });
-    expect(texts(chosen({ working: { change: true } }))).toEqual(["Agent on your change"]);
-    expect(texts(chosen({ news: { version: 2, count: 3, seen: false } }))).toEqual(["3 new options"]);
-    expect(texts(chosen({ news: { version: 2, count: 3, seen: true }, inVideo: "next" }))).toEqual(["3 new options, not decided", "In next version"]);
+    expect(texts(chosen({ working: { change: true } }))).toEqual(["Agent on your change", CHOSEN]);
+    expect(texts(chosen({ news: { version: 2, count: 3, seen: false } }))).toEqual(["3 new options", CHOSEN]);
+    expect(texts(chosen({ news: { version: 2, count: 3, seen: true }, inVideo: "next" }))).toEqual(["3 new options, not decided", CHOSEN, "In next version"]);
     expect(texts(st({ decision: "options", options: 1 }))).toEqual(["1 option"]);
     expect(texts(st({ declined: { note: "No footage", file: true } }))).toEqual(["Declined: No footage"]);
     expect(texts(st({ decision: "unknown", why: "A review cannot be read", unreadable: true }))).toEqual(["A review cannot be read", "Request status unknown"]);
-    expect(texts(chosen({ inVideo: "carried" }))).toEqual([]);
+    expect(texts(chosen({ inVideo: "carried" }))).toEqual([CHOSEN]); // BL-156: approving it is still missing
   });
   it("BL-139: another cover chosen after the final says both, with the words Publish uses", () => {
     const a = chosen({ version: 2, final: { version: 1, variant: "a" } });

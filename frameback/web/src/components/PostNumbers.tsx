@@ -5,10 +5,12 @@
  */
 import { useState } from "react";
 import { networkLink, type LinkablePosts, type LinkedPostView, type ProjectMetrics, type PublishedMetrics } from "@core/publish";
-import { api } from "../api/client";
+import { api, ApiError } from "../api/client";
 import { publishErrorText } from "../hooks/usePublish";
 import { numberItems } from "../lib/metrics";
 import { inText, listOf, networkName, sentence, shortWhen } from "../lib/publishTo";
+import { formatRoute, onLinkClick } from "../lib/routes";
+import { useFrame } from "./AppShell";
 
 export const metricsOf = (data: ProjectMetrics | null, publication: string, t: { account: string; network: string }): PublishedMetrics | undefined =>
   data?.posts.find((m) => m.publication === publication && m.account === t.account && m.network === t.network);
@@ -87,12 +89,31 @@ export function LinkedCard({ projectPath, l, metrics, now, onChanged }: { projec
   );
 }
 
+/** BL-157: the post's file is the approved video of other pieces. Of one, linking it there goes first; of several, they are only named. */
+export function OtherPiece({ pieces, nameOf, busy, onLink, onAnyway }: { pieces: string[]; nameOf: (id: string) => string; busy: boolean; onLink: (piece: string) => void; onAnyway: () => void }) {
+  const one = pieces.length === 1 ? pieces[0] : null;
+  return (
+    <div className="warn-box ps-other" role="alert" data-other-piece>
+      <p><strong>{one ? `This looks like “${nameOf(one)}”, not this piece.` : "This may be another piece."}</strong> The file of the post has the name and size of the approved video of {one ? "that piece" : listOf(pieces.map((id) => `“${nameOf(id)}”`))}.</p>
+      <div className="ps-buttons">
+        {one && <button type="button" className="btn primary" onClick={() => onLink(one)} disabled={busy} data-link-other>Link it to “{nameOf(one)}”</button>}
+        <button type="button" className="btn" onClick={onAnyway} disabled={busy} data-link-anyway>Link it to this piece anyway</button>
+      </div>
+    </div>
+  );
+}
+
 /** The latest posts of the project's accounts, to say which one is of this piece. */
 export function LinkPost({ projectPath, piece, ready, now, onLinked }: { projectPath: string; piece: string; /** the project has its connection */ ready: boolean; now: number; onLinked: () => Promise<void> }) {
   const [found, setFound] = useState<LinkablePosts | null>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** BL-157: the post's file is the approved video of these other pieces */
+  const [other, setOther] = useState<{ ref: string; pieces: string[] } | null>(null);
+  const [linkedTo, setLinkedTo] = useState<string | null>(null);
+  const names = useFrame()?.pieceNames;
+  const nameOf = (id: string) => names?.get(id) ?? id;
   const run = async (what: string, fn: () => Promise<void>) => {
     setBusy(what);
     setError(null);
@@ -101,14 +122,32 @@ export function LinkPost({ projectPath, piece, ready, now, onLinked }: { project
   const start = () => {
     setOpen(true);
     setFound(null);
+    setOther(null);
+    setLinkedTo(null);
     if (ready) void run("list", async () => setFound(await api.publishPosts(projectPath)));
   };
-  const link = (ref: string) => run(ref, async () => {
-    await api.publishLink({ path: projectPath, piece, ref });
+  const link = (ref: string, to = piece, acknowledgeOtherPiece = false) => run(ref, async () => {
+    try {
+      await api.publishLink({ path: projectPath, piece: to, ref, ...(acknowledgeOtherPiece ? { acknowledgeOtherPiece } : {}) });
+    } catch (e) {
+      const named = e instanceof ApiError && e.code === "other_piece" ? e.body?.pieces : null;
+      if (!Array.isArray(named)) throw e;
+      return setOther({ ref, pieces: named.map(String) });
+    }
     await onLinked();
+    setOther(null);
+    setLinkedTo(to === piece ? null : to);
     setOpen(false);
   });
-  if (!open) return <button type="button" className="btn ps-older" onClick={start} data-link-post>Link a post made elsewhere</button>;
+  if (!open) {
+    const href = linkedTo && formatRoute(projectPath, "publish", [linkedTo]);
+    return (
+      <>
+        {href && <p className="ps-text" role="status" data-linked-to={linkedTo}>Linked to <a href={href} onClick={(e) => onLinkClick(e, href)}>{nameOf(linkedTo)}</a>.</p>}
+        <button type="button" className="btn ps-older" onClick={start} data-link-post>Link a post made elsewhere</button>
+      </>
+    );
+  }
   return (
     <div className="ps-link" data-link-posts>
       <p><strong>Which post is this piece?</strong> <span className="muted">Recent posts that were not made from this project. Linking one only shows here how it is doing.</span></p>
@@ -128,6 +167,7 @@ export function LinkPost({ projectPath, piece, ready, now, onLinked }: { project
                 })}</p>
               </div>
               <button type="button" className="btn" onClick={() => void link(p.ref)} disabled={busy !== null}>{busy === p.ref ? "Linking…" : "Link this one"}</button>
+              {other?.ref === p.ref && <OtherPiece pieces={other.pieces} nameOf={nameOf} busy={busy !== null} onLink={(to) => void link(p.ref, to)} onAnyway={() => void link(p.ref, piece, true)} />}
             </li>
           ))}
         </ul>

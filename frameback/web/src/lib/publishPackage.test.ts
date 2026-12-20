@@ -31,7 +31,7 @@ describe("publishPackage helpers", () => {
     expect(statusText(el("cover-9x16"))).toBe("★ b · v02");
     expect(statusText(el("post"))).toBe("v03");
     expect(statusText(el("thumb-16x9"))).toBe("not produced");
-    expect(statusLong(el("cover-9x16"))).toBe("Cover 9:16: variant b chosen (v02), not final yet");
+    expect(statusLong(el("cover-9x16"))).toBe("Cover 9:16: variant b (v02) chosen but not approved as final");
     expect(finalCount(pkg).text).toBe("3 of 6 final");
   });
   it("chips lead to the review of the current version, subtitles to the video's, missing ones to the deliveries folder", () => {

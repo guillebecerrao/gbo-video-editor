@@ -4,7 +4,7 @@
  * the file to final/<piece>/ (BL-090); nothing is moved out of the deliveries and nothing is deleted (a replaced final
  * goes to final/<piece>/.previous/). Names are rendered as text.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { ApproveFinalPreview, ApproveFinalResponse } from "@core/api";
 import { api, ApiError } from "../api/client";
 import { Modal } from "./Modal";
@@ -26,10 +26,13 @@ function errorText(e: unknown): string {
   return (e as Error)?.message ?? "Something went wrong.";
 }
 
-export function ApproveFinalDialog({ projectPath, file, onClose, onApproved }: {
+export function ApproveFinalDialog({ projectPath, file, ready = true, children, onClose, onApproved }: {
   projectPath: string;
   /** versioned file, relative to the project */
   file: string;
+  /** BL-156: what is being approved, shown first where it is not already on screen; `ready`: it can be seen */
+  children?: ReactNode;
+  ready?: boolean;
   onClose: () => void;
   onApproved?: (res: ApproveFinalResponse) => void;
 }) {
@@ -79,6 +82,7 @@ export function ApproveFinalDialog({ projectPath, file, onClose, onApproved }: {
           </p>
         ) : (
           <>
+            {children}
             <p>{preview?.alreadyFinal
               ? "This version already is the final. Approving it again closes the reopening; the final file does not change."
               : "Frameback copies this version to the project’s final folder. The original stays where it is; nothing is deleted."}</p>
@@ -107,7 +111,7 @@ export function ApproveFinalDialog({ projectPath, file, onClose, onApproved }: {
         ) : (
           <>
             <button className="btn" onClick={onClose}>Cancel</button>
-            <button className="btn primary" onClick={() => void confirm()} disabled={!preview || busy} autoFocus>
+            <button className="btn primary" onClick={() => void confirm()} disabled={!preview || !ready || busy} autoFocus>
               {busy ? "Copying…" : open > 0 ? "Approve anyway" : "Approve as final"}
             </button>
           </>

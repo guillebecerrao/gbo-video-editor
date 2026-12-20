@@ -31,7 +31,7 @@ import {
   REVIEW_DIR_NAME,
   REVIEW_FILE,
 } from "../core/store.js";
-import { describeAsset, exportReview, formatRequest } from "../core/export.js";
+import { messageLabel, describeAsset, exportReview, formatRequest } from "../core/export.js";
 import { prepareAssetReview } from "../server/assets.js";
 import { HEARTBEAT_MS, MCP_TTL_MS, writeCursorFile } from "../core/presence.js";
 import { VERSION } from "../core/index.js";
@@ -104,6 +104,8 @@ function compactComment(c: Comment) {
     threadMessages: c.thread.length,
     /** BL-089: "agent" = you opened this message yourself (frameback_reply general) */
     openedBy: c.openedBy ?? null,
+    /** BL-158: null = feedback of the reviewer; else it is a message of yours, and whether they replied to it */
+    message: messageLabel(c),
     /** BL-089: files delivered in the thread (paths relative to the attachment root) and the last human reference to one */
     attachments: c.thread.flatMap((m) => m.attachments ?? []).map((a) => a.path),
     lastAbout: [...c.thread].reverse().find((m) => m.author === "human" && m.about)?.about ?? null,

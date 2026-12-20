@@ -19,7 +19,7 @@ const CancelBody = Path.extend({ id: Id }).strict();
 const RetryBody = CancelBody.extend({ account: z.string().min(1).max(200), when: PublishDraft.shape.when.removeDefault().optional(), allowDuplicates: AllowDuplicates.optional() }).strict();
 const CloseBody = CancelBody.extend({ account: z.string().min(1).max(200), confirm: z.literal(true) }).strict();
 const MetricsBody = Path.extend({ refresh: z.boolean().optional() }).strict();
-const LinkBody = Path.extend({ piece: z.string().regex(PIECE_RE), ref: z.string().regex(REF_PATTERN) }).strict();
+const LinkBody = Path.extend({ piece: z.string().regex(PIECE_RE), ref: z.string().regex(REF_PATTERN), acknowledgeOtherPiece: z.boolean().optional() }).strict();
 const UnlinkBody = Path.extend({ id: z.string().regex(LINKED_POST_ID) }).strict();
 
 function parse<S extends z.ZodType>(schema: S, body: unknown): z.infer<S> {
@@ -107,7 +107,7 @@ export function mountPublishRoutes(app: Express, { publisher, index }: { publish
   }));
   app.post("/api/project/publish/link", json, route(async (req, res) => {
     const body = parse(LinkBody, req.body);
-    await inProject(res, body.path, (p) => publisher.link(p, body.piece, body.ref, by(req, res)));
+    await inProject(res, body.path, (p) => publisher.link(p, body.piece, body.ref, by(req, res), body.acknowledgeOtherPiece));
   }));
   app.post("/api/project/publish/unlink", json, route(async (req, res) => {
     const body = parse(UnlinkBody, req.body);
