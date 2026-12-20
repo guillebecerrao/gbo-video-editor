@@ -4,7 +4,7 @@
  */
 import type { ArtifactState, FinalState } from "@core/api";
 import type { Comment } from "@core/schema";
-import { awaitsVerification, isOnlyAnswered } from "@core/review-tally";
+import { awaitsVerification, isOnlyAnswered, isOpenComment } from "@core/review-tally";
 
 export const REOPENED = "Reopened";
 
@@ -20,8 +20,8 @@ export const finalSourceOf = (a: Pick<ArtifactState, "final" | "finalState">): s
 export const canKeep = (s: FinalState | null | undefined): boolean => !!s?.reopened && !s.reopened.newer;
 
 /** Comments still asking for a change (open, not applied, answered as a remark, declined or waiting to be verified): on a closed final they go nowhere. */
-export const unsentCount = (comments: readonly Pick<Comment, "human" | "agent" | "thread" | "carriedFrom">[]): number =>
-  comments.filter((c) => (c.human.status === "open" || c.human.status === "reopened") && !awaitsVerification(c) && !isOnlyAnswered(c) && c.agent.status !== "applied" && c.agent.status !== "declined").length;
+export const unsentCount = (comments: readonly Pick<Comment, "human" | "agent" | "thread" | "carriedFrom" | "openedBy">[]): number =>
+  comments.filter((c) => isOpenComment(c) && !awaitsVerification(c) && !isOnlyAnswered(c) && c.agent.status !== "applied" && c.agent.status !== "declined").length;
 
 /** Why the disabled Process review does not send them. */
 export const unsentText = (n: number): string =>

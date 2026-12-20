@@ -14,6 +14,7 @@ import path from "node:path";
 import type { OwnerEdit, VideoStatus } from "./api.js";
 import { POST_LIMITS } from "./post.js";
 import { remapAnchor } from "./remap.js";
+import { isOpenComment } from "./review-tally.js";
 import { resolveProposal } from "./script.js";
 import { assetReviewStem, reviewableAssetName } from "./assets.js";
 import {
@@ -583,6 +584,8 @@ export async function countComments(reviewDir: string) {
     /** comments the reviewer reopened (the agent status is reset to pending when that happens) */
     reopened: live.filter((c) => c.human.status === "reopened").length,
     must: live.filter((c) => c.priority === "must").length,
+    /** BL-158: of the total, the ones the agent opened itself: messages, not feedback to work on */
+    messages: live.filter((c) => c.openedBy === "agent").length,
   };
 }
 
@@ -794,7 +797,7 @@ export async function clearFinalReopened(reviewDir: string, final: { file: strin
       const stored = Review.parse(await readJson(p.review(reviewDir)));
       const sent = stored.state === "submitted" || stored.state === "processing";
       const r = sent ? await backToReviewingLocked(reviewDir, stored) : stored;
-      const openComments = (await listComments(reviewDir)).filter((c) => c.human.status === "open" || c.human.status === "reopened").length;
+      const openComments = (await listComments(reviewDir)).filter(isOpenComment).length;
       await fs.rm(path.join(reviewDir, FINAL_REOPENED_FILE), { force: true });
       await appendEventLocked(reviewDir, { type: "review.final_kept", review: r.id, actor: "human", data: { ...final, openComments } });
       return { changed: true };

@@ -46,6 +46,7 @@ import {
   checkRelPath,
   classify,
   finalNameOf,
+  isOpenComment,
   listComments,
   markApprovedFinal,
   markFinalReopened,
@@ -265,7 +266,7 @@ async function makePlan(projectAbs: string, dp: DiscoveredProject, file: string)
       if (lst?.isDirectory() && !lst.isSymbolicLink()) {
         if (await reviewExists(rd.abs)) reviewAbs = rd.abs;
         const comments = await listComments(rd.abs);
-        openComments = comments.filter((c) => c.human.status === "open" || c.human.status === "reopened").length;
+        openComments = comments.filter(isOpenComment).length;
       }
     }
   }

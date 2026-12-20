@@ -215,6 +215,12 @@ saves them, and answers about one of them.
   human answers) and `thread[0]` = the agent message with its attachments and `asks`. Allowed in any review state. The
   UI shows it pinned at the top as "From the agent", without repeating the body; the human answers in its thread and
   cannot edit it (`PATCH` → `409`). It is never carried to the next version (a conversation about that version).
+- **When such a message is open** (BL-158, `isOpenComment` in `src/core/review-tally.ts`). It is not feedback, so it counts as an open comment
+  (review list, home, approving, every `openComments`) only while it has an unanswered question (§3), while a reply of the human to an informative
+  one waits for the agent, or when it is `reopened`. Answering its question settles it. It is worked out when read: messages from before are right without being
+  rewritten. The human closes it, in any review state, with `human.status: "resolved_by_human"` (*Close*; *Open again* sets `open`): the agent
+  receives `comment.human_status` and has nothing to do. For agents it stays in `list`, `show`, MCP and `export`, named as a message: `agent-message` in
+  `list`, `message` in MCP, its own group in `export`, `counts.messages`. `list --needs-work` brings it only when the human replied.
 - Agent messages with attachments are ordinary agent messages: they count for the presence indicator (BL-077) and,
   with `asks: true`, as an unanswered question ("Agent asks").
 - **Compatibility.** All fields are optional and additive. Readers that predate them (frameback ≤ 0.1.2) parse the
@@ -1043,7 +1049,7 @@ Served only when a root is configured (`frameback serve --root <dir>` or `FRAMEB
     the state (`review.final_approved`, §4), so a final keeps `state: "reviewing"`. `review.isFinal` says the same.
   - `review.counts` adds `resolved`, `toVerify`, `toAnswer` and `toProcess`, computed only from the existing comment
     states (`tallyComments`, `src/core/review-tally.ts`): resolved = human `verified` / `resolved_by_human`, or agent
-    `applied` with nothing left to verify; toVerify = carried over, applied, still `open` (§7 "verify"); toAnswer = an
+    `applied` with nothing left to verify (a message of the agent, while open, is not: §3.2); toVerify = carried over, applied, still `open` (§7 "verify"); toAnswer = an
     unanswered question (§3, BL-073); toProcess = on a `reviewing` review, live comments no agent touched yet (agent
     `pending`, no agent message). "Needs you" in the UI = toVerify + toAnswer + 1 when toProcess > 0; a final or a
     superseded version (in `anteriores/`, or `delivered` / `closed`) asks for nothing.
@@ -1143,7 +1149,7 @@ acknowledgeOpen?, dryRun?}` → `ApproveFinalResponse {piece, artifact, final, r
   template first"): approving never creates a manifest; adoption does (§8.3 of the EP-006 spec). An invalid manifest →
   409 `invalid_manifest`.
 - `file` must be classified `current` or `previous` with a `_vNN` name and not be a sidecar (400 `not_versioned`). When
-  the review next to it (`<dir>/review/<stem>/`) has open or reopened comments → 409 `open_comments` with `open`, unless
+  the review next to it (`<dir>/review/<stem>/`) has open comments (§3.2 says which messages of the agent count) → 409 `open_comments` with `open`, unless
   `acknowledgeOpen: true`.
 - Frameback **copies** the file to `final/<piece>/<topic>_<situation>_<piece>[_<artifact>]_final.<ext>` (BL-090) — the variant letter is
   dropped (`finalNameOf`) — and the `.srt` with the same stem to `<final stem>.srt`. The source is never touched.

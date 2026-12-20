@@ -1,5 +1,5 @@
 /** Human-readable one-line renderings used by `watch --text` and `list`. */
-import { formatRequest, formatSpan, formatTarget, fromReview, isStale, terminalSafe, WHOLE_VIDEO, type Comment, type Event } from "../core/index.js";
+import { formatRequest, formatSpan, formatTarget, fromReview, isReplyToAgent, isStale, terminalSafe, WHOLE_VIDEO, type Comment, type Event } from "../core/index.js";
 
 export function truncate(text: string, max = 80): string {
   const flat = text.replace(/\s+/g, " ").trim();
@@ -106,7 +106,7 @@ export function formatEventText(ev: Event, reviewDir: string): string {
 
 /** One row of `frameback list`. */
 export function formatCommentRow(c: Comment, reviewDir: string): string {
-  const flags = [isStale(c) ? "STALE" : "", c.carriedFrom ? "carried" : "", c.human.status !== "open" ? `human=${c.human.status}` : ""].filter(Boolean);
+  const flags = [c.openedBy === "agent" ? (isReplyToAgent(c) ? "agent-message(replied)" : "agent-message") : "", isStale(c) ? "STALE" : "", c.carriedFrom ? "carried" : "", c.human.status !== "open" ? `human=${c.human.status}` : ""].filter(Boolean);
   const withTarget = c.anchor.time && c.anchor.target ? ` ${formatTarget(c.anchor.target)}` : "";
   const region = c.anchor.region && !c.anchor.time ? ` region(${c.anchor.region.shape})` : "";
   const request = c.request ? ` request(${formatRequest(c.request)})` : "";

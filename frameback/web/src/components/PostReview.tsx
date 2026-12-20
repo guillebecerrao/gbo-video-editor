@@ -15,6 +15,7 @@ import { useFrame } from "./AppShell";
 import { PostEditor, usePostText } from "./PostEditor";
 import { navigate } from "../lib/routes";
 import { FreedNotice } from "./FreeSpace";
+import { openWork } from "../lib/videoCover";
 import { versionOfName, versionLabel } from "../lib/postEdit";
 
 /**
@@ -58,6 +59,8 @@ export function PostReview({ rid, bundle, review, comments, api: store }: Props)
   const shownComments = useMemo(() => (asset?.error ? comments : withMissing(blocks, comments)), [asset?.error, blocks, comments]);
 
   const byBlock = useMemo(() => commentsByBlock(blocks, comments), [blocks, comments]);
+  /** a message of the agent nobody answered is nothing to send (BL-158) */
+  const toSend = openWork(comments).length > 0;
   const focused = comments.find((c) => c.id === focusId) ?? null;
 
   // ---- selection: a settled selection inside ONE block text becomes a "Comment on selection" offer
@@ -141,7 +144,7 @@ export function PostReview({ rid, bundle, review, comments, api: store }: Props)
         </div>
         <div className="pr-top-actions">
           {editable
-            ? <button className="btn primary" onClick={submit} disabled={comments.length === 0} title={comments.length ? "Send everything to the agent" : "Write a comment first"}><SendIcon /> Submit round</button>
+            ? <button className="btn primary" onClick={submit} disabled={!toSend} title={toSend ? "Send everything to the agent" : "Write a comment first"}><SendIcon /> Submit round</button>
             : !bundle.freed && (review.state === "submitted" || review.state === "processing") && <button className="btn" onClick={reopen}>Add more feedback</button>}
         </div>
       </header>

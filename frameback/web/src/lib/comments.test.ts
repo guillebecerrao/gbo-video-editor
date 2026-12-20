@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Comment } from "@core/schema";
-import { canVerify, firstLine, hasUnansweredQuestion, isGeneral, isResolved, partitionResolved, isAnsweredWaiting, isCarriedOpen, needsVerification, sortByTime } from "./comments";
+import { canVerify, filterCounts, firstLine, hasUnansweredQuestion, isGeneral, isResolved, partitionResolved, isAnsweredWaiting, isCarriedOpen, needsVerification, sortByTime } from "./comments";
 
 const base = (over: Record<string, unknown>) => ({
   id: "c-0001",
@@ -90,5 +90,20 @@ describe("BL-141: verify what was asked and applied in the same version", () => 
     expect(canVerify(base({ agent: { status: "prepared" } }), "reviewing")).toBe(false);
     expect(canVerify({ ...applied, openedBy: "agent" } as typeof applied, "reviewing")).toBe(false);
     expect(canVerify({ ...applied, human: { ...applied.human, status: "verified" } } as typeof applied, "reviewing")).toBe(false);
+  });
+});
+
+describe("BL-158: messages the agent opened", () => {
+  const m = (over: Record<string, unknown>) => base({ openedBy: "agent", agent: { status: "applied" }, thread: [{ ...msg("agent"), asks: false }], ...over });
+  const q = [{ ...msg("agent"), asks: true }];
+  it("are not work applied; they count while they ask or while a reply waits", () => {
+    expect(filterCounts([m({})])).toMatchObject({ all: 1, needs_action: 0, applied: 0, needs_info: 0 });
+    expect(filterCounts([m({ thread: q })])).toMatchObject({ needs_action: 0, needs_info: 1 });
+    expect(filterCounts([m({ thread: [...q, msg("human")] })])).toMatchObject({ needs_action: 0, needs_info: 0 });
+    expect(filterCounts([m({ thread: [{ ...msg("agent"), asks: false }, msg("human")] })])).toMatchObject({ needs_action: 1 });
+  });
+  it("a question closed without an answer is not asked any more", () => {
+    expect(hasUnansweredQuestion(m({ thread: q }))).toBe(true);
+    expect(hasUnansweredQuestion(m({ thread: q, human: { status: "resolved_by_human" } }))).toBe(false);
   });
 });

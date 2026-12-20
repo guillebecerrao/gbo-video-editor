@@ -205,6 +205,8 @@ function CommentCard({ comment: c, rid, fps, state, focused, onFocus, onPatch, o
   const question = hasUnansweredQuestion(c);
   const answeredWaiting = isAnsweredWaiting(c);
   const carriedOpen = isCarriedOpen(c);
+  /** BL-158: a message of the agent is closed with one tap, in any state of the review; closed, it takes no reply that nobody would see */
+  const closed = agentOpened && isResolved(c);
   const done = c.human.status === "verified" || c.human.status === "resolved_by_human";
   const region = c.anchor.region;
   const general = isGeneral(c);
@@ -360,8 +362,12 @@ function CommentCard({ comment: c, rid, fps, state, focused, onFocus, onPatch, o
 
       {!editing && (
         <footer className="card-foot">
-          {!replying && !question && <button className="link" onClick={() => setReplying(true)}>Reply</button>}
+          {agentOpened && !replying && (
+            <button type="button" className="btn small" onClick={() => onStatus(c.id, closed ? "open" : "resolved_by_human")} data-close-message>{closed ? "Open again" : <><CheckIcon /> {question ? "Close without answering" : "Close"}</>}</button>
+          )}
+          {!replying && !question && !closed && <button className="link" onClick={() => setReplying(true)}>Reply</button>}
           <span className="spacer" />
+          {!agentOpened && <>
           <button className="icon-btn" disabled={!editable} onClick={() => setEditing(true)} title={editable ? "Edit" : "Locked while the review is not in progress"} aria-label="Edit comment"><EditIcon /></button>
           {confirmDelete ? (
             <>
@@ -371,6 +377,7 @@ function CommentCard({ comment: c, rid, fps, state, focused, onFocus, onPatch, o
           ) : (
             <button className="icon-btn" disabled={!editable} onClick={() => setConfirmDelete(true)} title={editable ? "Delete" : "Locked while the review is not in progress"} aria-label="Delete comment"><TrashIcon /></button>
           )}
+          </>}
         </footer>
       )}
     </article>

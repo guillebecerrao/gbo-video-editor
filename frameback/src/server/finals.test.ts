@@ -306,6 +306,30 @@ describe("AC3 · open comments → 409 unless acknowledged", () => {
     expect(ok.status, ok.body).toBe(200);
     expect(await read(FINAL)).toBe("video-v07");
   });
+
+  it("BL-158: messages the agent opened before this version do not count, and are not rewritten; a question or a reply does", async () => {
+    const { dir } = await S.openReview(P(V07));
+    const info = await S.openAgentComment(dir, "Here are three covers.");
+    const file = path.join(dir, "comments", `${info.id}.json`);
+    const before = await fs.readFile(file, "utf8");
+    const port = await local();
+    const open = async () => (await approve(port, { file: V07, dryRun: true })).json.openComments;
+    expect(await open()).toBe(0);
+    expect(await fs.readFile(file, "utf8")).toBe(before);
+    await S.addThreadMessage(dir, info.id, "human", "use the second one");
+    expect(await open()).toBe(1);
+    await S.addThreadMessage(dir, info.id, "agent", "Done.");
+    expect(await open()).toBe(0);
+    const question = await S.openAgentComment(dir, "Which one?", { asks: true });
+    expect((await approve(port, { file: V07 })).json).toMatchObject({ code: "open_comments", open: 1 });
+    await S.submitReview(dir); // closing works on a locked round too
+    const [review, seq] = [await S.readReview(dir), await S.lastSeq(dir)];
+    const closed = await S.setHumanStatus(dir, question.id, "resolved_by_human");
+    expect(closed.agent).toEqual(question.agent); // no work for the agent
+    expect(await S.readReview(dir)).toEqual(review); // no round, no approval
+    expect(await S.readEvents(dir, seq)).toMatchObject([{ type: "comment.human_status", actor: "human", data: { status: "resolved_by_human" } }]);
+    expect((await approve(port, { file: V07 })).status).toBe(200);
+  });
 });
 
 describe("AC4 · template required; only versioned files", () => {

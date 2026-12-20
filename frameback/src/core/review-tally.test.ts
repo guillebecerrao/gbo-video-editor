@@ -1,7 +1,7 @@
 /** BL-123: what a review's comments ask of the owner, from the existing comment states only. */
 import { describe, expect, it } from "vitest";
 import type { Comment } from "./schema.js";
-import { awaitsAnswer, awaitsVerification, tallyComments } from "./review-tally.js";
+import { awaitsAnswer, awaitsVerification, isOpenComment, isReplyToAgent, tallyComments } from "./review-tally.js";
 import { isUnansweredQuestion } from "./store.js";
 
 type C = Pick<Comment, "human" | "agent" | "thread" | "carriedFrom">;
@@ -53,5 +53,39 @@ describe("tallyComments", () => {
     expect(awaitsVerification(c({ carried: true, appliedIn: "demo_v2" }))).toBe(true);
     expect(awaitsVerification(c({ carried: true, agent: "applied", human: "verified" }))).toBe(false);
     expect(awaitsVerification(c({ agent: "applied" }))).toBe(false);
+  });
+});
+
+describe("BL-158: messages the agent opened", () => {
+  const m = (thread: Comment["thread"], o: Parameters<typeof c>[0] = {}) => ({ ...c({ agent: "applied", ...o, thread }), openedBy: "agent" as const });
+  it("is open only while it asks, or while a reply to an informative one waits for the agent", () => {
+    const info = ask(false), question = ask(true);
+    const table: [string, ReturnType<typeof m>, boolean][] = [
+      ["informative", m(info), false],
+      ["informative, without `asks`", m(ask(undefined)), false],
+      ["asks", m(question), true],
+      ["needs_info", m(info, { agent: "needs_info" }), true],
+      ["asked and answered", m([...question, ...human]), false],
+      ["needs_info and answered", m([...info, ...human], { agent: "needs_info" }), false],
+      ["answered twice", m([...question, ...human, ...human]), false],
+      ["an instruction left on it", m([...info, ...human]), true],
+      ["that the agent answered", m([...info, ...human, ...info]), false],
+      ["that the agent answered with a question", m([...info, ...human, ...question]), true],
+      ["asked to look again", m(info, { human: "reopened", agent: "pending" }), true],
+    ];
+    for (const [name, x, open] of table) expect(isOpenComment(x), name).toBe(open);
+    for (const status of ["verified", "resolved_by_human", "deleted"] as const)
+      for (const [name, x] of table) expect(isOpenComment({ ...x, human: { status, revision: 1 } }), `${name}, ${status}`).toBe(false);
+  });
+  it("changes nothing for a comment of the owner", () => {
+    for (const status of ["open", "reopened", "verified", "resolved_by_human", "deleted"] as const)
+      for (const thread of [[], ask(true), ask(false), [...ask(true), ...human]])
+        expect(isOpenComment(c({ human: status, agent: "applied", thread }))).toBe(status === "open" || status === "reopened");
+  });
+  it("the review list counts the same", () => {
+    expect(tallyComments([m(ask(false)), m(ask(true)), m([...ask(false), ...human]), c()], "reviewing")).toMatchObject({ total: 4, open: 3, toAnswer: 1, toProcess: 1, resolved: 1 });
+  });
+  it("what the owner answered is for the agent to read, closed or not asked it is not", () => {
+    expect([m(ask(false)), m([...ask(true), ...human]), m([...ask(false), ...human], { human: "resolved_by_human" }), c({ thread: human })].map(isReplyToAgent)).toEqual([false, true, false, false]);
   });
 });
