@@ -17,7 +17,7 @@ depende_de: []
 asignacion: {carril: null, agente: "arreglos-uso", worktree: "../frameback-bl156", rama: "bl-156-use-fixes"}
 lote: null
 trazabilidad: {objetivo: null, origen: "Guillermo, 2026-12-20, usando el tablero", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
-retrabajos: 0
+retrabajos: 1
 prs: []
 release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
@@ -43,3 +43,4 @@ historial:
 ## Registro
 
 - 2026-12-20 — creado (Guillermo, 2026-12-20, usando el tablero).
+- 2026-12-20 — retrabajo 1: revisión: si el archivo cambia entre ver y confirmar, se aprueba lo que no se vio

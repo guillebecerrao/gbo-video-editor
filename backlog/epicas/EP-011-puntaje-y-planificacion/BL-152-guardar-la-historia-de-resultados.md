@@ -17,7 +17,7 @@ depende_de: []
 asignacion: {carril: null, agente: "metricas", worktree: "../frameback-bl152", rama: "bl-152-history"}
 lote: null
 trazabilidad: {objetivo: null, origen: "Guillermo, 2026-12-20", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
-retrabajos: 0
+retrabajos: 1
 prs: []
 release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
@@ -51,3 +51,4 @@ historial:
 - Al publicar se guarda una foto de las características: tema, formato, estilo, duración, red, día y hora de salida, largo del texto, hashtags y si llevaba cover propio. Lo desconocido queda como desconocido.
 - Cubre los videos ya publicados y los enlazados. Se puede exportar.
 - Datos personales: viven fuera de los proyectos y del repo.
+- 2026-12-20 — retrabajo 1: revisión: con pocos posts, uno que falla siempre deja a los vecinos sin lecturas; antes, M1 y M2 corregidos

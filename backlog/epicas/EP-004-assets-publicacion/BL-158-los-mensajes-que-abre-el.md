@@ -17,7 +17,7 @@ depende_de: []
 asignacion: {carril: null, agente: "arreglos-uso", worktree: "../frameback-bl156", rama: "bl-156-use-fixes"}
 lote: null
 trazabilidad: {objetivo: null, origen: "Guillermo, 2026-12-20, revisando covers", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
-retrabajos: 0
+retrabajos: 1
 prs: []
 release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
@@ -51,3 +51,4 @@ historial:
 - No bloquean la aprobación: el botón depende de que haya una variante elegida. Pero la confirmación los cuenta como «open comments» y cambia el botón a «Approve anyway».
 - El arreglo debe resolver también los que ya existen, sin reescribir los archivos de los proyectos.
 - Relacionado: BL-156 (aprobar el cover desde el tablero).
+- 2026-12-20 — retrabajo 1: revisión: una pregunta del agente o una instrucción del dueño podían dejar de contar
