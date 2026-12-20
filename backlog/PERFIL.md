@@ -41,7 +41,7 @@ revisado: 2026-11-22
 
 ## Recursos
 
-- **Carriles máximos:** 4.
+- **Carriles máximos:** 4. Excepción la noche del 2026-12-20: 5, porque Guillermo pidió tener todo al despertar; las suites completas corren de a una.
 
 ## Riesgo
 

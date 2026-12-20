@@ -36,3 +36,4 @@ Desde el MacBook la subida es muy rápida: unos 500 MB en menos de un minuto (Gu
 
 ## Próximo (cuando haya capacidad)
 BL-103 (endurecer avisos de assets) · BL-110 (EIO al reinstalar el servicio) · BL-113 (CLI del PATH vs servicio) · BL-102 (texto del log del servicio) · BL-106 (reordenar proyectos antiguos).
+10. **Noche del 2026-12-20, autorizado por Guillermo:** construir EP-009 (archivar y liberar espacio), EP-010 (tablero), BL-143 (colaboradores), BL-145 (métricas) y BL-140, 141, 142 y 144 (Review). Si pasan pruebas y revisiones, **actualizar esa noche el servicio y la CLI** con lo terminado, aunque algo quede pendiente. Sin publicaciones de prueba en cuentas reales y sin archivar ni limpiar proyectos reales.

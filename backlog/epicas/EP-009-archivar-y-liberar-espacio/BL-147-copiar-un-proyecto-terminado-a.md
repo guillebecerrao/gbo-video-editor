@@ -1,0 +1,43 @@
+---
+id: BL-147
+titulo: "Copiar un proyecto terminado a otro disco y liberar espacio"
+tipo: historia
+via: evidencia
+acepta: "Se elige destino y partes, se copia con avance, se comprueba archivo por archivo y, con otro OK, lo copiado va a la Papelera"
+padre: EP-009
+estado: en-curso
+creado: 2026-12-20
+actualizado: 2026-12-20
+valor: {estrategico: null, urgencia: null, habilita: null}
+tamano: null          # XS | S | M | L
+riesgo: null          # bajo | medio | alto
+puntaje: null
+toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+depende_de: []
+asignacion: {carril: null, agente: "general-purpose", worktree: "../frameback-ep009", rama: "ep-009-archive"}
+lote: null
+trazabilidad: {objetivo: null, origen: "Guillermo, 2026-12-20", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
+retrabajos: 0
+prs: []
+release: null
+resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+historial:
+  - {estado: aprobado, fecha: 2026-12-20T00:21}
+  - {estado: en-curso, fecha: 2026-12-20T00:22}
+---
+
+## Problema / intención
+
+## Resultado esperado
+
+## Criterios de aceptación
+
+- [ ]
+
+## Fuera de alcance
+
+## Preguntas abiertas
+
+## Registro
+
+- 2026-12-20 — creado (Guillermo, 2026-12-20).
