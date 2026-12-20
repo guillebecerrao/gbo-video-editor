@@ -1,15 +1,16 @@
 /** EP-010: filters in the URL and the words of the dashboard. Made-up names only. */
 import { describe, expect, it } from "vitest";
 import { place, type BoardPiece, type BoardPublication, type BoardResponse } from "@core/board";
-import { dashHref, latestSends, linesOf, pieceKey, pieceNames, placedPieces, readFilters } from "./dashboard";
+import { mergeTags } from "@core/tags";
+import { UNTAGGED, proposedOf, settledOf, dashHref, latestSends, linesOf, pieceKey, pieceNames, placedPieces, readFilters } from "./dashboard";
 
 const NOW = Date.parse("2026-12-20T12:00:00.000Z");
 const pub = (states: [BoardPublication["targets"][number]["network"], BoardPublication["targets"][number]["state"]][], p: Partial<BoardPublication> = {}): BoardPublication => ({
   id: "pub-1", createdAt: "2026-12-18T12:00:00.000Z", updatedAt: "2026-12-18T12:00:00.000Z", when: null, version: 1, current: true, foreign: false,
   targets: states.map(([network, state]) => ({ network, accountName: "@brand", state, url: null, error: state === "failed" ? "the network refused it" : null })), ...p,
 });
-const piece = (p: Partial<BoardPiece> = {}): BoardPiece => ({ project: "demo", id: "reel-1-talk-hook", thumb: null, final: { version: 1, at: "2026-12-17T12:00:00.000Z" }, reopened: false, cover: "final", text: "final", publications: [], ...p });
-const data = (pieces: BoardPiece[]): BoardResponse => ({ root: { configured: true }, truncated: false, projects: [{ path: "demo", name: "Demo", pieces: [{ id: "reel-1-talk-hook" }, { id: "reel-2-talk-end" }], inReview: 0, problem: null }], pieces });
+const piece = (p: Partial<BoardPiece> = {}): BoardPiece => ({ project: "demo", id: "reel-1-talk-hook", thumb: null, final: { version: 1, at: "2026-12-17T12:00:00.000Z" }, reopened: false, cover: "final", text: "final", tags: mergeTags({}, {}), publications: [], ...p });
+const data = (pieces: BoardPiece[]): BoardResponse => ({ root: { configured: true }, truncated: false, projects: [{ path: "demo", name: "Demo", pieces: [{ id: "reel-1-talk-hook" }, { id: "reel-2-talk-end" }], inReview: 0, problem: null }], pieces, tagValues: { topic: [], format: [], style: [] } });
 
 describe("filters", () => {
   it("go to the URL and back, combined; what the URL cannot mean is ignored", () => {
@@ -22,6 +23,22 @@ describe("filters", () => {
   it("project and network apply together", () => {
     const d = data([piece({ publications: [pub([["tiktok", "published"]])] }), piece({ project: "other", publications: [pub([["tiktok", "published"]])] }), piece({ id: "b", publications: [pub([["instagram", "published"]])] })]);
     expect(placedPieces(d, readFilters(new URLSearchParams("project=demo&network=tiktok")), NOW).map((x) => pieceKey(x.piece))).toEqual(["demo\nreel-1-talk-hook"]);
+  });
+});
+
+describe("tags", () => {
+  const tags = mergeTags({ topic: ["Edición"], format: ["talk"] }, { style: ["fast"] });
+  it("filter with project and network, whatever the case or accents; untagged is a filter too", () => {
+    const d = data([piece({ tags }), piece({ id: "b" })]);
+    const ids = (q: string) => placedPieces(d, readFilters(new URLSearchParams(q)), NOW).map((x) => x.piece.id);
+    expect(ids("topic=edicion&style=FAST&project=demo")).toEqual(["reel-1-talk-hook"]);
+    expect(ids("topic=edicion&style=slow")).toEqual([]);
+    expect(ids(`topic=${encodeURIComponent(UNTAGGED)}`)).toEqual(["b"]);
+  });
+  it("confirming settles only what was proposed; saving, also what changed, and leaves the empty fields open", () => {
+    expect(proposedOf(tags)).toEqual({ topic: ["Edición"], format: ["talk"] });
+    expect(settledOf(tags, { topic: ["Edición"], format: [], style: ["fast"] })).toEqual({ topic: ["Edición"], format: [] });
+    expect(settledOf(mergeTags({}, {}), { topic: [], format: [], style: ["slow"] })).toEqual({ style: ["slow"] });
   });
 });
 

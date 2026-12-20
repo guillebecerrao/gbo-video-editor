@@ -97,6 +97,7 @@ import { mountFinalRoutes, type FinalOptions } from "./finals.js";
 import { mountPackageRoutes } from "./package.js";
 import { mountPostTextRoutes } from "./post-text.js";
 import { mountBoardRoute } from "./board.js";
+import { mountTagsRoute } from "./tags.js";
 import { mountPublishRoutes } from "./publish/routes.js";
 import { ConnectionStore } from "./publish/connections.js";
 import { builtinProviders } from "./publish/provider.js";
@@ -744,6 +745,7 @@ export function createApp(opts: AppOptions): express.Express {
   mountPackageRoutes(app, { index, registry });
   mountPackageRoutes(app, { index, registry });
   mountPublishRoutes(app, { publisher, index });
+  mountTagsRoute(app, { index });
   mountBoardRoute(app, { index, detailOf, publisher });
   mountAdoptRoutes(app, { index, registry });
   mountFolderRoutes(app, { index });

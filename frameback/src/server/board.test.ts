@@ -49,13 +49,13 @@ async function publishRecord(project: string, states: Record<string, string>) {
   const real = await fs.realpath(path.join(root, project));
   await write(project, `.frameback/publications/${id}.json`, JSON.stringify(await new RecordSigner(home, root).sign(real, rec)));
 }
-function get(url: string, headers: Record<string, string> = {}): Promise<{ status: number; text: string }> {
+function get(url: string, headers: Record<string, string> = {}, body?: unknown): Promise<{ status: number; text: string }> {
   return new Promise((resolve, reject) => {
-    http.get({ host: "127.0.0.1", port: s.port, path: url, headers: { Host: `127.0.0.1:${s.port}`, ...headers } }, (res) => {
+    http.request({ host: "127.0.0.1", port: s.port, path: url, method: body ? "POST" : "GET", headers: { Host: `127.0.0.1:${s.port}`, "Content-Type": "application/json", ...headers } }, (res) => {
       let text = "";
       res.on("data", (c) => (text += c));
       res.on("end", () => resolve({ status: res.statusCode ?? 0, text }));
-    }).on("error", reject);
+    }).on("error", reject).end(body ? JSON.stringify(body) : undefined);
   });
 }
 const board = async () => JSON.parse((await get("/api/board")).text) as BoardResponse;
@@ -100,4 +100,53 @@ it("a reviewer link gets 403; the owner sees it", async () => {
   await fs.writeFile(path.join(tmp, "x.mp4"), "v");
   await s.registry.register(path.join(tmp, "x.mp4")).catch(() => null);
   expect((await ask(`${shareCookieName(share)}=${share.key}`)).status).toBe(403);
+  expect((await get("/api/project/tags", { Host: TS_NAME, "X-Forwarded-For": "100.64.0.20", Cookie: `${shareCookieName(share)}=${share.key}` }, { path: "2026-12-01_demo_charla", piece: "reel", tags: { topic: ["x"] } })).status).toBe(403);
+});
+
+const ONE = "2026-12-01_demo_charla";
+const settle = async (tags: Record<string, string[]>, path = ONE) => { const r = await get("/api/project/tags", {}, { path, piece: "reel", tags }); return { status: r.status, json: JSON.parse(r.text) }; };
+const propose = (tags: unknown, project = ONE) => write(project, "contexto/etiquetas/reel.json", typeof tags === "string" ? tags : JSON.stringify(tags));
+const tagsOf = async (project = ONE) => (await board()).pieces.find((p) => p.project === project)!.tags;
+
+it("tags: the agent proposes, the owner settles one field, and a later proposal does not change it", async () => {
+  expect((await tagsOf()).topic).toEqual({ values: [], by: null });
+  await propose({ topic: ["ia"], format: ["talking head"] });
+  expect((await tagsOf()).topic).toEqual({ values: ["ia"], by: "agent" });
+  expect((await settle({ topic: ["Editing"] })).json.tags.topic).toEqual({ values: ["Editing"], by: "owner" });
+  await propose({ topic: ["something else"], format: ["street"] });
+  expect(await tagsOf()).toEqual({ topic: { values: ["Editing"], by: "owner" }, format: { values: ["street"], by: "agent" }, style: { values: [], by: null } });
+  // the agent's file is only read
+  expect(JSON.parse(await fs.readFile(path.join(root, ONE, "contexto/etiquetas/reel.json"), "utf8")).topic).toEqual(["something else"]);
+});
+
+it("tags: one spelling in every project, offered as a suggestion", async () => {
+  await propose({ topic: ["edicion"] });
+  await settle({ topic: ["Edición"] }, "2026-12-02_demo_charla");
+  expect((await tagsOf()).topic).toEqual({ values: ["Edición"], by: "agent" });
+  expect((await board()).tagValues.topic).toEqual(["Edición"]);
+});
+
+it("tags: two pieces settled at once both stay; a proposal that is not JSON is untagged; bad values are refused", async () => {
+  const both = await Promise.all(["reel", "reel-2-edit"].map((piece) => get("/api/project/tags", {}, { path: ONE, piece, tags: { style: ["fast"] } })));
+  expect(both.map((r) => r.status)).toEqual([200, 200]);
+  expect(Object.keys(JSON.parse(await fs.readFile(path.join(root, ONE, ".frameback/tags.json"), "utf8")).pieces).sort()).toEqual(["reel", "reel-2-edit"]);
+  await propose("{ not json");
+  expect((await tagsOf()).topic).toEqual({ values: [], by: null });
+  expect((await settle({ topic: ["x".repeat(41)] })).status).toBe(400);
+  expect((await settle({})).status).toBe(400);
+});
+
+it("tags: a damaged file of the owner is said and never written over", async () => {
+  await write(ONE, ".frameback/tags.json", "{ broken");
+  expect((await settle({ topic: ["x"] })).status).toBe(409);
+  expect(await fs.readFile(path.join(root, ONE, ".frameback/tags.json"), "utf8")).toBe("{ broken");
+  expect((await board()).projects[0].tagsUnreadable).toBe(true);
+});
+
+it("tags: a link in place of the agent's folder is not followed", async () => {
+  await fs.mkdir(path.join(tmp, "outside"));
+  await fs.writeFile(path.join(tmp, "outside/reel.json"), JSON.stringify({ topic: ["leak"] }));
+  await fs.mkdir(path.join(root, ONE, "contexto"), { recursive: true });
+  await fs.symlink(path.join(tmp, "outside"), path.join(root, ONE, "contexto/etiquetas"));
+  expect((await tagsOf()).topic.values).toEqual([]);
 });

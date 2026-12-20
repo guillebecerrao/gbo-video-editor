@@ -1282,6 +1282,26 @@ client. The answer names other pieces, so **a reviewer link gets 403** (the rout
 In the UI, `?t=<seconds>` on a review URL opens the video at that moment; `from`, `fp` and `ft` on a reel's URL carry the
 long video's rid, piece and moment for "Back to …".
 
+### 9.15 Tags of a piece — topic, format and editing style (EP-010, BL-149)
+
+What a piece is about, to filter the dashboard and compare results. The agent that edits proposes them; the owner settles them. Two files, so that
+neither ever writes over the other:
+
+| File | Written by | Content |
+|---|---|---|
+| `<context>/etiquetas/<piece>.json` | the agent | `{"topic": ["ai agents"], "format": ["talking head"], "style": ["fast cuts", "captions only"]}` |
+| `.frameback/tags.json` | Frameback only, when the owner saves | `{"version": 1, "pieces": {"<piece>": {"topic": ["editing"]}}}` |
+
+- Every field is optional and a list: up to 8 values of 1 to 40 characters, on one line. `topic` = what it talks about; `format` = how it is told (talking
+  head, interview, screen demo); `style` = how it is edited (fast cuts, b-roll heavy). Values that break this are left out; a file that is not JSON counts as no proposal.
+- **The owner wins, field by field, for good.** A field that is in `.frameback/tags.json` is the owner's whatever the agent writes later, also when it is
+  an empty list ("none applies"). The other fields stay proposed. The agent may rewrite its own file at any time, and must never write `.frameback/tags.json`.
+- **One tag, one spelling.** Case, accents and repeated spaces do not make another tag. Everywhere it is shown as the owner writes it, or else in its most used form;
+  the files are not changed. Before proposing, look at the values in use (`tagValues` of `GET /api/board`, or the same files of the other projects) and reuse them.
+- A piece without tags is "Untagged": nothing is wrong with it.
+- `POST /api/project/tags {path, piece, tags: {topic?, format?, style?}}` → `{tags: {<field>: {values, by: "agent" | "owner" | null}}}`: settles the fields it names
+  (confirming a proposal is sending the same values). Capability `review.open`: never a reviewer. 409 `unreadable_tags` when `.frameback/tags.json` is damaged: it is not written over.
+
 ## 10. Publishing assets — covers, thumbnails and post text (EP-004)
 
 Covers, thumbnails and the post text are reviewed **with the same pattern as the video**: a viewer, anchored comments,

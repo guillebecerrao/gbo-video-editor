@@ -5,9 +5,10 @@
 import { promises as fsp } from "node:fs";
 import path from "node:path";
 import type { Express } from "express";
-import { legacyVersionOf, type BoardPiece, type BoardProject, type BoardPublication, type BoardResponse, type DiscoveredProject, type PieceSummary, type ProjectDetail, type PublicationView } from "../core/index.js";
+import { legacyVersionOf, unifyTags, type BoardPiece, type BoardProject, type BoardPublication, type BoardResponse, type DiscoveredProject, type PieceSummary, type PieceTags, type ProjectDetail, type PublicationView } from "../core/index.js";
 import { can } from "./capabilities.js";
 import { pool, principalOf, sendError, type ProjectIndex } from "./projects.js";
+import { readTags } from "./tags.js";
 import type { Publisher } from "./publish/publisher.js";
 
 interface BoardOptions {
@@ -31,7 +32,7 @@ function publicationOf(p: PublicationView, final: { sha256?: string; from: strin
   };
 }
 
-function pieceOf(project: string, p: PieceSummary, publications: PublicationView[]): BoardPiece | null {
+function pieceOf(project: string, p: PieceSummary, publications: PublicationView[], tags: PieceTags): BoardPiece | null {
   const video = p.artifacts.find((a) => a.artifact === "video");
   const state = video?.finalState ?? null;
   if (!state && !publications.length) return null;
@@ -48,6 +49,7 @@ function pieceOf(project: string, p: PieceSummary, publications: PublicationView
     reopened: !!state?.reopened,
     cover: covers[0]?.decision ?? null,
     text: p.assets?.find((a) => a.artifact === "post")?.decision ?? "none",
+    tags,
     publications: publications.map((x) => publicationOf(x, video?.final ?? null)),
   };
 }
@@ -62,7 +64,8 @@ export function mountBoardRoute(app: Express, { index, detailOf, publisher }: Bo
     } catch {
       return { project: { ...project, problem: "project" }, pieces: [] }; // one project never takes the others down
     }
-    const published = await publisher.project({ abs, dp }).catch(() => null);
+    const [published, tags] = await Promise.all([publisher.project({ abs, dp }).catch(() => null), readTags(abs, dp)]);
+    if (tags.unreadable) project.tagsUnreadable = true;
     if (!published || published.unreadable.length) project.problem = "publications";
     project.pieces = detail.pieces.map((p) => ({ id: p.id, ...(p.label ? { label: p.label } : {}) }));
     project.inReview = detail.pieces.filter((p) => {
@@ -75,22 +78,25 @@ export function mountBoardRoute(app: Express, { index, detailOf, publisher }: Bo
     // published once, and its files are gone: it is still history
     const gone = [...byPiece.keys()].filter((id) => !known.has(id)).map((id): PieceSummary => ({ id, format: "reel", declared: false, artifacts: [], assets: [] }));
     project.pieces.push(...gone.map(({ id }) => ({ id })));
-    return { project, pieces: [...detail.pieces, ...gone].map((p) => pieceOf(dp.path, p, byPiece.get(p.id) ?? [])).filter((p) => p !== null) };
+    return { project, pieces: [...detail.pieces, ...gone].map((p) => pieceOf(dp.path, p, byPiece.get(p.id) ?? [], tags.of(p.id))).filter((p) => p !== null) };
   };
 
   app.get("/api/board", (req, res, next) => {
     void (async () => {
       res.setHeader("Cache-Control", "no-store");
       if (!can(principalOf(req, res), "publish.social")) return sendError(res, 403, "forbidden", "not available for this access");
-      if (!index) return void res.json({ root: { configured: false }, truncated: false, projects: [], pieces: [] } satisfies BoardResponse);
+      if (!index) return void res.json({ root: { configured: false }, truncated: false, projects: [], pieces: [], tagValues: { topic: [], format: [], style: [] } } satisfies BoardResponse);
       const found = await index.get();
       const rootReal = await fsp.realpath(index.root).catch(() => index.root);
       const all = await pool(found.projects, 8, (dp) => read(rootReal, dp));
+      const pieces = all.flatMap((x) => x.pieces);
+      const { tags, values } = unifyTags(pieces.map((p) => p.tags));
       res.json({
         root: { configured: true, error: found.rootError },
         truncated: found.truncated,
         projects: all.map((x) => x.project).sort((a, b) => a.name.localeCompare(b.name)),
-        pieces: all.flatMap((x) => x.pieces),
+        pieces: pieces.map((p, i) => ({ ...p, tags: tags[i] })),
+        tagValues: values,
       } satisfies BoardResponse);
     })().catch(next);
   });

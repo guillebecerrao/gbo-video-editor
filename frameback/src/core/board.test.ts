@@ -1,13 +1,14 @@
 /** EP-010 (BL-148): the sections of the dashboard. Made-up names only. */
 import { describe, expect, it } from "vitest";
 import { inSection, missingOf, place, sendsOf, type BoardPiece, type BoardPublication, type BoardTarget } from "./board.js";
+import { mergeTags } from "./tags.js";
 
 const NOW = Date.parse("2026-12-20T12:00:00.000Z");
 const at = (h: number) => new Date(NOW + h * 3_600_000).toISOString();
 const target = (network: BoardTarget["network"], state: BoardTarget["state"], accountName = "@brand"): BoardTarget => ({ network, accountName, state, url: null, error: null });
 let n = 0;
 const pub = (targets: BoardTarget[], p: Partial<BoardPublication> = {}): BoardPublication => ({ id: `pub-${++n}`, createdAt: at(-48), updatedAt: at(-48), when: null, version: 1, current: true, foreign: false, targets, ...p });
-const piece = (publications: BoardPublication[] = [], p: Partial<BoardPiece> = {}): BoardPiece => ({ project: "a/demo", id: "reel", thumb: null, final: { version: 1, at: at(-72) }, reopened: false, cover: "final", text: "final", publications, ...p });
+const piece = (publications: BoardPublication[] = [], p: Partial<BoardPiece> = {}): BoardPiece => ({ project: "a/demo", id: "reel", thumb: null, final: { version: 1, at: at(-72) }, reopened: false, cover: "final", text: "final", tags: mergeTags({}, {}), publications, ...p });
 const sections = (p: BoardPiece, network: BoardTarget["network"] | null = null) => place(p, NOW, network).sections;
 
 describe("sections of a piece", () => {

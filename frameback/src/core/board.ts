@@ -6,6 +6,7 @@
  */
 import type { AssetDecision } from "./asset-status.js";
 import type { PublicationView, PublishNetwork } from "./publish.js";
+import type { PieceTags, TagValues } from "./tags.js";
 
 export interface BoardTarget {
   network: PublishNetwork;
@@ -44,6 +45,8 @@ export interface BoardPiece {
   /** null: its video takes no cover */
   cover: AssetDecision | null;
   text: AssetDecision;
+  /** BL-149: proposed by the agent or settled by the owner, each tag spelled one way everywhere */
+  tags: PieceTags;
   /** newest first */
   publications: BoardPublication[];
 }
@@ -57,6 +60,8 @@ export interface BoardProject {
   inReview: number;
   /** something of the project could not be read, so a piece may be missing or may be out already */
   problem: "project" | "publications" | null;
+  /** what the owner settled about its tags cannot be read */
+  tagsUnreadable?: boolean;
 }
 
 /** GET /api/board: from the disk only. `pieces`: those with a final or a publication. */
@@ -65,6 +70,8 @@ export interface BoardResponse {
   truncated: boolean;
   projects: BoardProject[];
   pieces: BoardPiece[];
+  /** tags in use in every project, the most used first */
+  tagValues: TagValues;
 }
 
 // --------------------------------------------------------------- the rules ----

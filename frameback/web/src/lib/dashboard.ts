@@ -1,11 +1,16 @@
 /** EP-010: what the dashboard shows and the words for it. Its filters live in the URL. Rules of the states: @core/board. */
 import { BOARD_SECTIONS, missingOf, place, type BoardPiece, type BoardResponse, type BoardSection, type Placed, type Send } from "@core/board";
 import { PUBLISH_NETWORKS, type PublishNetwork } from "@core/publish";
+import { TAG_FIELDS, tagKey, type PieceTags, type TagField, type TagValues } from "@core/tags";
 import { inText, listOf, networkName, sentence, shortWhen } from "./publishTo";
 import { shortNames } from "./reviewQueue";
 import { DASHBOARD } from "./routes";
 
-export interface DashFilters {
+/** The value of a tag filter for the pieces that have none in that field (no tag can be confused with it: see `tagMatches`). */
+export const UNTAGGED = "(untagged)";
+export const TAG_LABEL: Record<TagField, string> = { topic: "Topic", format: "Format", style: "Style" };
+
+export interface DashFilters extends Record<TagField, string | null> {
   project: string | null;
   network: PublishNetwork | null;
   /** one section alone, in full */
@@ -15,7 +20,7 @@ export interface DashFilters {
 const oneOf = <T extends string>(all: readonly T[], v: string | null): T | null => ((all as readonly (string | null)[]).includes(v) ? (v as T) : null);
 
 export function readFilters(q: URLSearchParams): DashFilters {
-  return { project: q.get("project") || null, network: oneOf(PUBLISH_NETWORKS, q.get("network")), show: oneOf(BOARD_SECTIONS, q.get("show")) };
+  return { project: q.get("project") || null, network: oneOf(PUBLISH_NETWORKS, q.get("network")), show: oneOf(BOARD_SECTIONS, q.get("show")), topic: q.get("topic") || null, format: q.get("format") || null, style: q.get("style") || null };
 }
 
 /** The address of the dashboard with some filters changed; what is off is left out. */
@@ -28,7 +33,18 @@ export function dashHref(q: URLSearchParams, change: Record<string, string | nul
 export const SECTION_TITLE: Record<BoardSection, string> = { attention: "Needs attention", ready: "Ready to schedule", scheduled: "Scheduled", published: "Published" };
 export const SECTION_EMPTY: Record<BoardSection, string> = { attention: "Nothing failed or in doubt.", ready: "No final waits to go out.", scheduled: "Nothing has a date.", published: "Nothing published yet." };
 
-export const matchesFilters = (p: BoardPiece, f: DashFilters): boolean => !f.project || p.project === f.project;
+const tagMatches = (values: string[], wanted: string | null): boolean => !wanted || (wanted === UNTAGGED ? !values.length : values.some((v) => tagKey(v) === tagKey(wanted)));
+export const matchesFilters = (p: BoardPiece, f: DashFilters): boolean => (!f.project || p.project === f.project) && TAG_FIELDS.every((t) => tagMatches(p.tags[t].values, f[t]));
+
+export const isFiltered = (f: DashFilters): boolean => !!(f.project || f.network || TAG_FIELDS.some((t) => f[t]));
+
+/** What the agent proposed and the owner has not settled: one tap confirms it. */
+export const proposedOf = (t: PieceTags): Partial<TagValues> => Object.fromEntries(TAG_FIELDS.filter((f) => t[f].by === "agent").map((f) => [f, t[f].values]));
+
+/** What saving settles: what changed, and every proposal that was on screen. A field nobody filled stays open for the agent. */
+export function settledOf(before: PieceTags, after: TagValues): Partial<TagValues> {
+  return Object.fromEntries(TAG_FIELDS.filter((f) => before[f].by === "agent" || before[f].values.join("\n") !== after[f].join("\n")).map((f) => [f, after[f]]));
+}
 
 export function placedPieces(data: BoardResponse, f: DashFilters, now: number): Placed[] {
   return data.pieces.filter((p) => matchesFilters(p, f)).map((p) => place(p, now, f.network)).filter((x) => x.sections.length > 0);

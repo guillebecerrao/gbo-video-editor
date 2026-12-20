@@ -9,6 +9,7 @@ import type {
   ReviewSeenResponse, ReviewSummary, ReloadSidecarsResult, SidecarsStatus, ScriptVersionDoc, ScriptVersionList, VideoInfo, VideoStatus, Waveform, MulticamView, ReelUsageView,
 } from "@core/api";
 import type { BoardResponse } from "@core/board";
+import type { PieceTags, TagValues } from "@core/tags";
 import type { AllowDuplicates, ProjectPublishResponse, ProviderAccounts, PublicationView, PublishCheck, PublishDraft, PublishOverview, PublishRequest } from "@core/publish";
 
 import { filesListUrl } from "../lib/files";
@@ -87,6 +88,8 @@ export const api = {
   },
   /** EP-010: every project's videos, for the dashboard (owner / local only). Asks no provider. */
   board: () => request<BoardResponse>("GET", "/api/board"),
+  /** BL-149: the fields named stay as the owner says, whatever the agent proposes later. */
+  setTags: (body: { path: string; piece: string; tags: Partial<TagValues> }) => request<{ tags: PieceTags }>("POST", "/api/project/tags", body),
   project: (path: string) => request<ProjectDetail>("GET", `/api/project?path=${encodeURIComponent(path)}`),
   openReview: (body: OpenReviewRequest) => request<OpenReviewResponse>("POST", "/api/project/open-review", body),
   /** EP-006 N6: one page of a project directory (owner / local only). */
