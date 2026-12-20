@@ -97,7 +97,7 @@ import { mountFileRoutes, sendConfinedFile } from "./files.js";
 import { attachmentFile, attachmentKindOf } from "../core/attachments.js";
 import { mountFinalRoutes, type FinalOptions } from "./finals.js";
 import { mountCleanupRoutes } from "./cleanup.js";
-import { systemTrash, type Trash } from "./trash.js";
+import { putBackStaged, systemTrash, type Trash } from "./trash.js";
 import { mountPackageRoutes } from "./package.js";
 import { mountPostTextRoutes } from "./post-text.js";
 import { mountPublishRoutes } from "./publish/routes.js";
@@ -524,11 +524,13 @@ export function createApp(opts: AppOptions): express.Express {
   }));
 
   app.post("/api/reviews/:rid/submit", route(async (req, res) => {
+    await refuseFreed(entryOf(req));
     await sendWritten(res, entryOf(req).reviewDir, await submitReview(entryOf(req).reviewDir));
   }));
 
   app.post("/api/reviews/:rid/reopen", route(async (req, res) => {
     const entry = entryOf(req);
+    await refuseFreed(entry);
     const reopened = await reopenReview(entry.reviewDir);
     await applyQueuedFor(entry); // BL-105: a cover change queued while the review was sent
     await sendWritten(res, entry.reviewDir, reopened);
@@ -755,6 +757,7 @@ export function createApp(opts: AppOptions): express.Express {
   mountPackageRoutes(app, { index, registry });
   mountPackageRoutes(app, { index, registry });
   mountPublishRoutes(app, { publisher, index });
+  if (index) void putBackAll(index); // EP-009: what a crash left half way, without waiting for someone to open the project
   mountCleanupRoutes(app, { index, publisher, uploads, trash: opts.space?.trash ?? systemTrash });
   mountAdoptRoutes(app, { index, registry });
   mountFolderRoutes(app, { index });
@@ -796,6 +799,15 @@ export function createApp(opts: AppOptions): express.Express {
 }
 
 // ----------------------------------------------------------------- helpers ----
+
+async function putBackAll(index: ProjectIndex): Promise<void> {
+  try {
+    const root = await fs.realpath(index.root);
+    for (const p of (await index.get()).projects) await putBackStaged(path.join(root, ...p.path.split("/"))).catch(() => undefined);
+  } catch {
+    /* no root yet: opening a project does it too */
+  }
+}
 
 function toHttpError(err: unknown): { status: number; body: { error: string; code?: string; candidates?: string[] } } {
   if (err instanceof ChainAmbiguousError) return { status: 409, body: { error: `several files fit the ${err.direction} version; pick one by hand`, code: "ambiguous", candidates: err.candidates } };
@@ -872,6 +884,11 @@ async function sendRegisteredFile(res: Response, file: string): Promise<void> {
       else resolve();
     });
   });
+}
+
+/** EP-009: no new round starts from a version whose file is not here: the agent could not see it. */
+async function refuseFreed(entry: RegistryEntry): Promise<void> {
+  if (await freedInfo(entry)) throw new HttpError(409, "the file of this version was removed to free up space: send your comments on a newer version", "file_freed");
 }
 
 /** EP-009: the file of this review is missing because the owner freed its space. */

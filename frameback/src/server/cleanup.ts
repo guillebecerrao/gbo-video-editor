@@ -2,8 +2,12 @@
  * EP-009 (BL-146): free the space of a finished piece. With an approved final, the versions BEFORE the approved one
  * (videos, covers, texts) go to the Trash after the owner's OK.
  *
+ * The rule when something is not certain: it stays, and the screen says why. The manifest alone decides nothing: the final and
+ * the version it came from must be on the disk, be of this piece and be equal.
+ *
  * Always kept, whatever happens: the finals; the version each final came from and everything newer; any version that was
- * ever approved; a round where the owner chose a variant after the approval; files another file of the project links to;
+ * ever approved (its review, or the project log); a round where the owner chose a variant after the approval; files a link of
+ * the project leads to, directly or through a folder;
  * and, because they are never candidates, sidecars, subtitles, reviews, comments, history, publishing records and any file
  * whose name does not follow the convention. An artifact without an approved final keeps every version.
  */
@@ -14,15 +18,16 @@ import type { Express } from "express";
 import { z } from "zod";
 import {
   ARTIFACT_KEYS,
+  FRAMEBACK_DIR,
   FREED_FILE,
   PIECE_RE,
   classify,
-  legacyVersionOf,
   pieceSearchDirs,
   readFreed,
   readReview,
   reviewDirForVideo,
   type ArtifactKey,
+  type AssetName,
   type CleanupFile,
   type CleanupPlan,
   type CleanupResult,
@@ -32,16 +37,25 @@ import {
 } from "../core/index.js";
 import { blockersOf, type BusyDeps } from "./busy.js";
 import { currentSource } from "./final-state.js";
-import { FinalError, appendLog, lstatOrNull, plainDir, withFreshManifest, withProjectLock, writeFileSynced } from "./finals.js";
+import { hashFile } from "./hash-file.js";
+import { FinalError, PROJECT_LOG, appendLog, lstatOrNull, plainDir, withFreshManifest, withProjectLock, writeFileSynced } from "./finals.js";
 import { baseOf, pieceBaseOf } from "./piece-base.js";
 import { resolveProject, type ProjectIndex } from "./projects.js";
 import { parseBody, spaceRoute } from "./space-guard.js";
 import { discard, stage, type StageItem, type Trash } from "./trash.js";
-import { linkTarget, walk } from "./walk.js";
+import { idOf, walk } from "./walk.js";
 
 export type Removable = CleanupFile & { ino: number; mtimeMs: number; nlink: number };
+/** An approved final and the version it was copied from, as found on the disk. */
+interface FinalPair {
+  final: string;
+  source: string;
+  version: number;
+  sig: string;
+}
 export interface PieceVersions {
   finals: ArtifactKey[];
+  pairs: FinalPair[];
   noFinal: ArtifactKey[];
   remove: Removable[];
   keep: { file: string; why: string }[];
@@ -49,19 +63,84 @@ export interface PieceVersions {
 
 const KIND_OF = (a: ArtifactKey) => (a === "video" ? "video" : a === "post" ? "text" : "image");
 
-/** Every path of the project (relative) a symlink of the project leads to. */
-export async function linkedPaths(projectReal: string): Promise<Set<string>> {
-  const out = new Set<string>();
-  for (const w of await walk(projectReal)) if (w.kind === "link") out.add((await linkTarget(projectReal, w.rel)).inside ?? "");
+/**
+ * What the symlinks of the project lead to, by identity: a file, or a folder and so everything under it. `unreadable`: a link
+ * Frameback could not follow (not a broken one, which leads to nothing), so it cannot tell what depends on it.
+ */
+export interface Linked {
+  ids: Set<string>;
+  unreadable: string | null;
+}
+export async function linkedFiles(projectReal: string): Promise<Linked> {
+  const out: Linked = { ids: new Set(), unreadable: null };
+  for (const w of await walk(projectReal)) {
+    if (w.kind !== "link") continue;
+    try {
+      out.ids.add(idOf(await fsp.stat(path.join(projectReal, w.rel))));
+    } catch (e) {
+      if (!["ENOENT", "ENOTDIR", "ELOOP"].includes((e as NodeJS.ErrnoException).code ?? "")) out.unreadable ??= w.rel;
+    }
+  }
   return out;
 }
 
+/** Why the links of the project keep `file`; null = none leads to it nor to a folder above it. */
+async function linkKeeps(projectReal: string, file: string, linked: Linked): Promise<string | null> {
+  if (linked.unreadable) return `a link of the project cannot be read (${linked.unreadable}), so it may need it`;
+  const segs = file.split("/");
+  for (let n = segs.length; n >= 0; n--)
+    if (linked.ids.has(idOf(await fsp.lstat(path.join(projectReal, ...segs.slice(0, n)))))) return n === segs.length ? "another file of the project links to it" : "a link of the project leads to its folder";
+  return null;
+}
+
+/** The lines of the project log that name an approved final (or cannot be read): a version they name was approved once. Throws if the log cannot be read. */
+async function approvalsOf(projectReal: string): Promise<string[]> {
+  const file = path.join(projectReal, FRAMEBACK_DIR, PROJECT_LOG);
+  if (!(await lstatOrNull(file))) return [];
+  return (await fsp.readFile(file, "utf8")).split("\n").filter((line) => {
+    try {
+      return String((JSON.parse(line) as { action?: unknown }).action).startsWith("final");
+    } catch {
+      return line !== "";
+    }
+  });
+}
+
+/**
+ * The approved final and the version it came from, checked against the disk and the names: a manifest that was edited, or is
+ * old, decides nothing. Returns the reason when something does not add up.
+ */
+async function approvedOf(projectReal: string, dp: DiscoveredProject, piece: string, artifact: ArtifactKey, base: string | null, pointer: FinalPointer): Promise<FinalPair | string> {
+  const opts = { layout: dp.layout, template: dp.template };
+  const plain = async (rel: string) => {
+    if (!(await plainDir(projectReal, path.posix.dirname(rel), false).catch(() => null))) return null;
+    const st = await lstatOrNull(path.join(projectReal, ...rel.split("/")));
+    return st?.isFile() ? st : null;
+  };
+  const mine = (a: AssetName | null | undefined) => !!a && !a.sidecar && a.piece === piece && a.artifact === artifact && a.mediaKind === KIND_OF(artifact) && (!base || baseOf(a) === base);
+
+  const final = classify(pointer.file, opts);
+  if (final.class !== "final" || !mine(final.asset) || !final.asset!.final) return "the project manifest does not point to a final file of this piece";
+  const copy = await plain(pointer.file);
+  if (!copy?.size) return "its approved final is missing from the final folder";
+  const from = await currentSource(projectReal, dp, piece, pointer.from, artifact);
+  const source = classify(from, opts);
+  if ((source.class !== "current" && source.class !== "previous") || !mine(source.asset) || source.asset!.version === null) return "the project manifest says the final came from something that is not a version of it";
+  const original = await plain(from);
+  if (!original) return "the version the final came from is not in the project, so Frameback cannot tell which ones are older";
+  if (original.size !== copy.size) return "the final is not equal to the version the project manifest says it came from";
+  const sig = (st: { size: number; mtimeMs: number; ino: number }) => [st.size, st.mtimeMs, st.ino].join(":");
+  return { final: pointer.file, source: from, version: source.asset!.version, sig: `${sig(copy)}|${sig(original)}` };
+}
+
 /** Which versions of the piece could go and which stay, from the disk. `dp` with a fresh manifest. */
-export async function pieceVersions(projectReal: string, dp: DiscoveredProject, piece: string, linked: Set<string>): Promise<PieceVersions> {
-  const out: PieceVersions = { finals: [], noFinal: [], remove: [], keep: [] };
+export async function pieceVersions(projectReal: string, dp: DiscoveredProject, piece: string, linked: Linked): Promise<PieceVersions> {
+  const out: PieceVersions = { finals: [], pairs: [], noFinal: [], remove: [], keep: [] };
   if (dp.template !== "v1" || dp.manifestError) return out;
   const base = await pieceBaseOf(projectReal, dp, piece);
   const pointers = (dp.manifest?.finals?.[piece] ?? {}) as Partial<Record<ArtifactKey, FinalPointer>>;
+
+  const approvals = await approvalsOf(projectReal).catch(() => null);
 
   for (const artifact of ARTIFACT_KEYS) {
     const versions: Removable[] = [];
@@ -81,21 +160,21 @@ export async function pieceVersions(projectReal: string, dp: DiscoveredProject, 
       if (versions.length) out.noFinal.push(artifact);
       continue;
     }
-    const keepAll = (why: string) => void out.keep.push(...versions.map((v) => ({ file: v.file, why })));
-    const copy = await lstatOrNull(path.join(projectReal, ...pointer.file.split("/")));
-    const source = await currentSource(projectReal, dp, piece, pointer.from, artifact);
-    const finalVersion = legacyVersionOf(path.posix.basename(source));
-    if (!copy?.isFile() || !copy.size) {
-      keepAll("its approved final is missing from the final folder");
+    const approved = await approvedOf(projectReal, dp, piece, artifact, base, pointer);
+    if (typeof approved === "string") {
+      out.keep.push(...versions.map((v) => ({ file: v.file, why: approved })));
       continue;
     }
-    if (finalVersion === null) {
-      keepAll("Frameback cannot tell which version the final came from");
-      continue;
-    }
+    out.pairs.push(approved);
     out.finals.push(artifact);
     for (const v of versions.sort((a, b) => a.version - b.version || (a.file < b.file ? -1 : 1))) {
-      const why = v.version === finalVersion ? "the final came from it" : v.version > finalVersion ? "it is newer than the final" : linked.has(v.file) ? "another file of the project links to it" : v.nlink > 1 ? "it shares its data with another file, so removing it frees nothing" : await reviewKeeps(projectReal, v.file, pointer);
+      const why =
+        v.version === approved.version ? "the final came from it"
+        : v.version > approved.version ? "it is newer than the final"
+        : approvals === null ? "the project log cannot be read, so it may have been a final before"
+        : approvals.some((line) => line.includes(path.posix.basename(v.file))) ? "it was approved as final before"
+        : v.nlink > 1 ? "it shares its data with another file, so removing it frees nothing"
+        : ((await linkKeeps(projectReal, v.file, linked)) ?? (await reviewKeeps(projectReal, v.file, pointer)));
       if (why) out.keep.push({ file: v.file, why });
       else out.remove.push(v);
     }
@@ -114,18 +193,16 @@ async function reviewKeeps(projectReal: string, file: string, pointer: FinalPoin
   return null;
 }
 
-const hashOf = (files: Removable[], pointers: unknown) => createHash("sha256").update(JSON.stringify([files.map((f) => [f.file, f.size, f.mtimeMs, f.ino]), pointers ?? null])).digest("hex");
+const hashOf = (files: Removable[], pointers: unknown, pairs: FinalPair[]) => createHash("sha256").update(JSON.stringify([files.map((f) => [f.file, f.size, f.mtimeMs, f.ino]), pointers ?? null, pairs])).digest("hex");
 
-/** Adds names to `.frameback/freed.json` (under the project lock). Returns the undo. */
-export async function recordFreed(projectReal: string, fbDir: string, files: string[], by: FreedFile["by"], at: string): Promise<() => Promise<void>> {
+/** Adds names to `.frameback/freed.json` (under the project lock). Only once the files ARE in the Trash: it says what happened, not a plan. */
+export async function recordFreed(projectReal: string, fbDir: string, files: string[], by: FreedFile["by"], at: string): Promise<void> {
   const target = path.join(fbDir, FREED_FILE);
   const st = await lstatOrNull(target);
   if (st && !st.isFile()) throw new FinalError(403, "outside_root", `${FREED_FILE} must be a regular file`);
-  const before = st ? await fsp.readFile(target, "utf8") : null;
   const all = Object.fromEntries(await readFreed(projectReal));
   for (const f of files) all[path.posix.basename(f)] = { path: f, at, by };
   await writeFileSynced(target, JSON.stringify({ schemaVersion: 1, files: all }, null, 2) + "\n");
-  return () => (before === null ? fsp.rm(target, { force: true }) : writeFileSynced(target, before));
 }
 
 export const toItem = (f: Removable): StageItem => ({ rel: f.file, ino: f.ino, size: f.size, mtimeMs: f.mtimeMs });
@@ -141,15 +218,15 @@ export interface CleanupDeps extends BusyDeps {
   trash: Trash;
 }
 
-async function planOf(projectReal: string, dp: DiscoveredProject, piece: string, linked: Set<string>) {
+async function planOf(projectReal: string, dp: DiscoveredProject, piece: string, linked: Linked) {
   const fresh = await withFreshManifest(projectReal, dp);
   const v = await pieceVersions(projectReal, fresh, piece, linked);
-  return { ...v, planHash: hashOf(v.remove, fresh.manifest?.finals?.[piece]) };
+  return { ...v, planHash: hashOf(v.remove, fresh.manifest?.finals?.[piece], v.pairs) };
 }
 
 export async function cleanupPlan(abs: string, dp: DiscoveredProject, piece: string, deps: CleanupDeps): Promise<CleanupPlan> {
   const projectReal = await fsp.realpath(abs);
-  const [unavailable, blockers, v] = await Promise.all([deps.trash.unavailable(), blockersOf(abs, dp, deps, piece), linkedPaths(projectReal).then((l) => planOf(projectReal, dp, piece, l))]);
+  const [unavailable, blockers, v] = await Promise.all([deps.trash.unavailable(), blockersOf(abs, dp, deps, piece), linkedFiles(projectReal).then((l) => planOf(projectReal, dp, piece, l))]);
   return {
     piece,
     unavailable,
@@ -174,29 +251,29 @@ export async function assertFree(abs: string, dp: DiscoveredProject, deps: Clean
 export async function cleanup(abs: string, dp: DiscoveredProject, input: { piece: string; planHash: string; principal: string }, deps: CleanupDeps): Promise<CleanupResult> {
   const projectReal = await fsp.realpath(abs);
   await assertFree(abs, dp, deps, input.piece);
-  const linked = await linkedPaths(projectReal); // reads every folder: not under the lock
+  const linked = await linkedFiles(projectReal); // reads every folder: not under the lock
   const now = new Date();
   const at = now.toISOString();
-  const { staged, files, undo } = await withProjectLock(projectReal, async (fbDir) => {
+  // the bytes, not only the sizes: the version the final came from decides everything else
+  for (const p of (await planOf(projectReal, dp, input.piece, linked)).pairs) {
+    const [a, b] = await Promise.all([p.final, p.source].map((f) => hashFile(path.join(projectReal, ...f.split("/")))));
+    if (a !== b) throw new FinalError(409, "final_differs", `nothing was moved: ${path.posix.basename(p.final)} is not equal to ${path.posix.basename(p.source)}, the version the project says it came from. Approve the final again first`);
+  }
+  const { staged, files } = await withProjectLock(projectReal, async () => {
+    await assertFree(abs, dp, deps, input.piece); // again: a round may have been sent while waiting for the lock
     const plan = await planOf(projectReal, dp, input.piece, linked);
     if (plan.planHash !== input.planHash) throw new FinalError(409, "plan_stale", "the files changed since you looked: nothing was moved. Look at the list again");
     if (!plan.remove.length) throw new FinalError(409, "nothing_to_free", "there is nothing to free in this piece");
-    // written first: whoever looks meanwhile finds the reason of a missing file (a name counts only while it is missing)
-    const undo = await recordFreed(projectReal, fbDir, plan.remove.map((f) => f.file), "cleanup", at);
-    const staged = await stage(projectReal, trashNameOf(dp, now), plan.remove.map(toItem)).catch(async (e) => {
-      await undo().catch(() => undefined);
-      throw e;
-    });
-    return { staged, files: plan.remove, undo };
+    return { staged: await stage(projectReal, trashNameOf(dp, now), plan.remove.map(toItem)), files: plan.remove };
   });
-  await discard(staged, deps.trash).catch(async (e) => {
-    await withProjectLock(projectReal, undo).catch(() => undefined);
-    throw e;
-  });
+  await discard(staged, deps.trash);
   const removed = files.map((f) => f.file);
   const bytes = files.reduce((n, f) => n + f.size, 0);
-  // the log is a trace: the files are already in the Trash
-  await withProjectLock(projectReal, (fbDir) => appendLog(fbDir, { at, actor: "human", principal: input.principal, action: "cleanup", piece: input.piece, removed, bytes, trash: staged.name })).catch(() => undefined);
+  // the files are already in the Trash: a full disk here does not undo it
+  await withProjectLock(projectReal, async (fbDir) => {
+    await recordFreed(projectReal, fbDir, removed, "cleanup", at);
+    await appendLog(fbDir, { at, actor: "human", principal: input.principal, action: "cleanup", piece: input.piece, removed, bytes, trash: staged.name });
+  }).catch((e: unknown) => void process.stderr.write(`frameback: the files are in the Trash, but it could not be written down: ${(e as Error).message}\n`));
   return { piece: input.piece, removed, bytes, trashName: staged.name };
 }
 

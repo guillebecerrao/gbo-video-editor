@@ -88,6 +88,7 @@ function FreeSpaceDialog({ projectPath, plan, onClose, onStale, onDone }: { proj
         {plan.keep.length > 0 && <ul className="sp-files">{plan.keep.map((k) => <li key={k.file}><span className="mono sp-name">{baseName(k.file)}</span><span className="muted">{k.why}</span></li>)}</ul>}
         {plan.noFinal.length > 0 && <p className="muted">{plan.noFinal.map(labelOf).join(", ")}: no approved final, so every version stays.</p>}
         <p className="warn-box">You will not be able to play these versions again here. The space is free when you empty the Trash; until then you can take them back from it.</p>
+        <p className="muted">If another project uses one of these files, Frameback cannot know: it only looks at the links inside this project.</p>
         {error && <p className="warn-box" role="alert">{error}</p>}
       </div>
       <footer className="modal-foot final-dialog">

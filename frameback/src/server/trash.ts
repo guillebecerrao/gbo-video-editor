@@ -119,46 +119,57 @@ export async function stage(projectReal: string, name: string, items: StageItem[
     if (verify && !(await verify(abs))) throw changed();
     return staged;
   } catch (e) {
-    await putBack(staged);
-    throw e;
+    const stuck = await putBack(staged);
+    if (!stuck.length) throw e;
+    throw new FinalError(500, "files_stuck", `The files were not moved to the Trash. ${whereStuck(staged, stuck)}`, { stuck });
   }
 }
 
-/** Sends the gathered folder to the Trash; when that fails, everything goes back to its place and it throws. */
+/** Sends the gathered folder to the Trash; when that fails, the files go back to their place and it throws, saying which did not. */
 export async function discard(staged: Staged, trash: Trash): Promise<void> {
   try {
     await trash.move(staged.abs);
     if (await lstatOrNull(staged.abs)) throw new Error("the files are still there");
-    active.delete(staged.abs);
   } catch (e) {
-    if (!(await lstatOrNull(staged.abs))) return void active.delete(staged.abs); // it did move (the command failed after)
-    await withProjectLock(staged.projectReal, () => putBack(staged));
+    const left = await lstatOrNull(staged.abs).catch(() => true);
+    if (!left) return; // it did move (the command failed after)
+    // without the lock nothing is moved: they stay together in the staging folder and are put back later
+    const stuck = await withProjectLock(staged.projectReal, () => putBack(staged)).catch(() => staged.moved);
     const why = isPermissionError(e) ? PERMISSION_HELP : "The Trash did not take the files.";
-    throw new FinalError(500, isPermissionError(e) ? "no_permission" : "trash_failed", `${why} Nothing was removed: every file is back in its place.`);
+    throw new FinalError(500, isPermissionError(e) ? "no_permission" : "trash_failed", `${why} ${stuck.length ? whereStuck(staged, stuck) : "Nothing was removed: every file is back in its place."}`, stuck.length ? { stuck } : {});
+  } finally {
+    active.delete(staged.abs);
   }
 }
 
-async function putBack(s: Staged): Promise<boolean> {
-  let complete = true;
-  for (const rel of [...s.moved].reverse()) {
-    const from = inProject(s.abs, rel);
-    if (!(await lstatOrNull(from))) continue;
-    const to = inProject(s.projectReal, rel);
-    try {
-      const dir = path.posix.dirname(rel);
-      if (dir !== ".") await plainDir(s.projectReal, dir, true);
-      if (await lstatOrNull(to)) complete = false; // never over another file: it stays in the staging folder
-      else await fsp.rename(from, to);
-    } catch {
-      complete = false;
+const whereStuck = (s: Staged, stuck: string[]) =>
+  `${stuck.length} of ${s.moved.length} could not go back to their place and are NOT lost: they are in the project, in ${FRAMEBACK_DIR}/${STAGING}/${s.name}/ (a hidden folder). Frameback tries again each time the project is opened. Files: ${stuck.slice(0, 10).join(", ")}${stuck.length > 10 ? ` and ${stuck.length - 10} more` : ""}.`;
+
+/** Returns the files that are still in the staging folder (they could not go back, or another file took their place). */
+async function putBack(s: Staged): Promise<string[]> {
+  const stuck: string[] = [];
+  try {
+    for (const rel of [...s.moved].reverse()) {
+      const from = inProject(s.abs, rel);
+      const to = inProject(s.projectReal, rel);
+      try {
+        if (!(await lstatOrNull(from))) continue;
+        const dir = path.posix.dirname(rel);
+        if (dir !== ".") await plainDir(s.projectReal, dir, true);
+        if (await lstatOrNull(to)) stuck.push(rel); // never over another file
+        else await fsp.rename(from, to);
+      } catch {
+        stuck.push(rel);
+      }
     }
+    if (!stuck.length) {
+      await fsp.rm(path.join(s.abs, RESTORE_FILE), { force: true }).catch(() => undefined);
+      await removeEmptyDirs(s.abs);
+    }
+    return stuck.reverse();
+  } finally {
+    active.delete(s.abs);
   }
-  if (complete) {
-    await fsp.rm(path.join(s.abs, RESTORE_FILE), { force: true });
-    await removeEmptyDirs(s.abs);
-  }
-  active.delete(s.abs);
-  return complete;
 }
 
 /** Removes `dir` and its folders if they hold nothing at all (`rmdir` refuses otherwise). */

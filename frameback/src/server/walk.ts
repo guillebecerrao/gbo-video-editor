@@ -42,6 +42,9 @@ export async function walk(root: string, skip: (rel: string) => boolean = () => 
   return out;
 }
 
+/** Device and inode: what a path IS, whatever its text (case, accents, other links). */
+export const idOf = (st: { dev: number; ino: number }) => `${st.dev}:${st.ino}`;
+
 /** Where a symlink of `root` (a real path) leads: relative to `root`, or null when it leaves it. Broken links are read by their text. */
 export async function linkTarget(root: string, rel: string): Promise<{ text: string; inside: string | null }> {
   const abs = path.join(root, rel);

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FREED_LOCKED } from "../lib/space";
 import type { ReviewBundle } from "@core/api";
 import type { PostBlock } from "@core/post";
 import { CATEGORIES, PRIORITIES, type Category, type Comment, type CommentPatch, type HumanStatus, type Priority, type Review, type ScriptTarget } from "@core/schema";
@@ -38,7 +39,7 @@ export function PostReview({ rid, bundle, review, comments, api: store }: Props)
   const toasts = useToasts();
   const asset = bundle.asset?.kind === "post" ? bundle.asset : null;
   const blocks = asset?.blocks ?? [];
-  const editable = canEdit(review.state);
+  const editable = canEdit(review.state) && !bundle.freed; // EP-009: no new round from a version whose file is gone
   const [draft, setDraft] = useState<Draft | null>(null);
   const [sel, setSel] = useState<Sel | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
@@ -141,12 +142,12 @@ export function PostReview({ rid, bundle, review, comments, api: store }: Props)
         <div className="pr-top-actions">
           {editable
             ? <button className="btn primary" onClick={submit} disabled={comments.length === 0} title={comments.length ? "Send everything to the agent" : "Write a comment first"}><SendIcon /> Submit round</button>
-            : (review.state === "submitted" || review.state === "processing") && <button className="btn" onClick={reopen}>Add more feedback</button>}
+            : !bundle.freed && (review.state === "submitted" || review.state === "processing") && <button className="btn" onClick={reopen}>Add more feedback</button>}
         </div>
       </header>
       <div className="pr-body">
         <main className="pr-main" aria-label="Post text">
-          {!editable && <div className="pr-locked"><LockIcon /> Comments are locked ({review.state}).</div>}
+          {!editable && <div className="pr-locked"><LockIcon /> {bundle.freed ? FREED_LOCKED : `Comments are locked (${review.state}).`}</div>}
           {bundle.freed && <FreedNotice freed={bundle.freed} what="text" />}
           {asset?.error && !bundle.freed && <div className="banner warn" role="alert"><span><strong>Cannot show this post text.</strong> {asset.error.reason}</span></div>}
           {asset && !asset.error && blocks.length === 0 && <p className="muted">This post text is empty.</p>}

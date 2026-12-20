@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { FREED_LOCKED } from "./lib/space";
 import type { ReviewBundle, ReviewSummary, Waveform } from "@core/api";
 import type { Comment, CommentPatch, HumanStatus, Review, ScriptTarget, TimeSpan, TimelineItem } from "@core/schema";
 import { resolveTargetTime } from "@core/script";
@@ -179,7 +180,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   const fps = review.video.fps ?? FALLBACK_FPS;
   const video = useVideo(fps, review.video.duration ?? bundle.timeline?.duration ?? null);
   const duration = video.duration || review.video.duration || bundle.timeline?.duration || 0;
-  const editable = canEdit(review.state);
+  const editable = canEdit(review.state) && !bundle.freed; // EP-009: no new round from a version whose file is gone
   // general comments (BL-080) are about the whole video: no marker on either timeline
   const timelineComments = useMemo(() => comments.filter((c) => !isGeneral(c)), [comments]);
   const { landscape, keyboardOpen, w: vpW, h: vpH } = usePhoneLayout();
@@ -203,7 +204,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   const [showHelp, setShowHelp] = useState(false);
   const [showProcess, setShowProcess] = useState(false);
   const approvedAsFinal = useApprovedAsFinal(bundle);
-  const proc = processState(review.state, approvedAsFinal, !!pendingCover(comments), hasSomethingToProcess(comments)); // BL-100, BL-105
+  const proc = processState(review.state, approvedAsFinal, !!pendingCover(comments), hasSomethingToProcess(comments), !!bundle.freed); // BL-100, BL-105
   const [sheetSnap, setSheetSnap] = useState<SheetSnap>("peek");
   const [sheetTab, setSheetTab] = useState("comments");
   const [tlHeight, setTlHeight] = useState(() => readStoredHeight() ?? autoHeight(bundle.timeline?.tracks.length ?? 0, true));
@@ -456,9 +457,9 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
     }
   };
   // delivered/closed stay read-only only once a newer version exists; otherwise this is still the latest cut
-  const canReopen = review.state !== "reviewing" && !((review.state === "delivered" || review.state === "closed") && bundle.next);
+  const canReopen = !bundle.freed && review.state !== "reviewing" && !((review.state === "delivered" || review.state === "closed") && bundle.next);
   const lockedHint = () =>
-    toasts.info(canReopen ? "Comments are locked for this review. Use “Reopen review” in the comments panel to comment again." : "Comments are locked for this review.");
+    toasts.info(bundle.freed ? FREED_LOCKED : canReopen ? "Comments are locked for this review. Use “Reopen review” in the comments panel to comment again." : "Comments are locked for this review.");
   const reopen = async () => {
     const r = await guard(() => api.reopen(rid));
     if (r) store.applyReview(r);
@@ -534,7 +535,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
     : marks.out != null ? { start: marks.out, end: null } : null;
 
   const composer = !editable
-    ? <LockedComposer state={review.state} canReopen={canReopen} onReopen={reopen} />
+    ? <LockedComposer freed={!!bundle.freed} state={review.state} canReopen={canReopen} onReopen={reopen} />
     : draft && !(mobile && isAdjustingRegion(rphase)) && (
       <Composer
         key={draft.id}

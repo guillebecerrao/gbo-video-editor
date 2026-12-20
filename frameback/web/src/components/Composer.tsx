@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { FREED_LOCKED } from "../lib/space";
 import { createPortal } from "react-dom";
 import { ACTIONS, CATEGORIES, PRIORITIES, type Action, type Category, type Priority, type ReviewState, type Timeline } from "@core/schema";
 import { buildAnchor, suggestCategory, targetChipText, targetKindLabel, type Draft } from "../lib/anchor";
@@ -236,7 +237,7 @@ function Chip({ label, children, onClear }: { label: string; children: React.Rea
   );
 }
 
-export function LockedComposer({ state, canReopen, onReopen }: { state: ReviewState; canReopen: boolean; onReopen: () => void }) {
+export function LockedComposer({ state, freed, canReopen, onReopen }: { state: ReviewState; freed?: boolean; canReopen: boolean; onReopen: () => void }) {
   const text: Record<string, string> = {
     submitted: "This review was sent to the agent. New comments are locked until you add more feedback.",
     processing: "The agent is processing this review. New comments are locked until you add more feedback.",
@@ -248,7 +249,7 @@ export function LockedComposer({ state, canReopen, onReopen }: { state: ReviewSt
   return (
     <div className="locked">
       <LockIcon />
-      <p>{text[state] ?? "Comments are locked."}</p>
+      <p>{freed ? FREED_LOCKED : text[state] ?? "Comments are locked."}</p>
       {canReopen && <button className="btn" onClick={onReopen}>{state === "submitted" || state === "processing" ? "Add more feedback" : "Reopen review"}</button>}
     </div>
   );

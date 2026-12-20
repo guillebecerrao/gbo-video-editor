@@ -29,7 +29,7 @@ beforeEach(async () => {
   await lab.put(`${OLD}/demo_calle_reel_v02.timeline.json`, "{}");
   await lab.put(V(3));
   await lab.put(V(4));
-  await lab.put("final/reel/demo_calle_reel_final.mp4");
+  await lab.put("final/reel/demo_calle_reel_final.mp4", `data of ${V(3)}`); // approving copies the bytes
   await lab.put(COVER(1, "a"), JPG);
   await lab.put(COVER(1, "b"), JPG);
   await lab.put(COVER(2, "a"), JPG);
@@ -232,6 +232,112 @@ describe("when something fails, nothing is removed", () => {
     lab.trash.reason = "only on a Mac";
     expect((await plan()).unavailable).toBe("only on a Mac");
     expect(await run()).toMatchObject({ status: 501, json: { code: "unavailable" } });
+  });
+});
+
+describe("review of 06c0c7d: in doubt it stays, and the truth is said", () => {
+  const FINAL = { file: "final/reel/demo_calle_reel_final.mp4", from: V(3), at: AT };
+  const videos = async () => (await plan()).remove.filter((f: { artifact: string }) => f.artifact === "video").map((f: { file: string }) => f.file);
+
+  it("files that could not go back are named, with where they are; nothing says they are in the Trash, and it is tried again", async () => {
+    const before = await tree(lab.proj);
+    const dir = path.join(lab.proj, OLD);
+    lab.trash.move = async () => {
+      await fs.chmod(dir, 0o555);
+      throw new Error("boom");
+    };
+    const r = await run();
+    await fs.chmod(dir, 0o755);
+    expect(r).toMatchObject({ status: 500, json: { code: "trash_failed" } });
+    expect(r.json.error).not.toMatch(/Nothing was removed|back in its place/);
+    expect(r.json.error).toContain("demo_calle_reel_v01.mp4");
+    expect(r.json.error).toContain(".frameback/to-trash/");
+    expect(await fs.readFile(path.join(lab.proj, ".frameback/freed.json"), "utf8").catch(() => "")).not.toContain("demo_calle_reel_v01.mp4");
+    // same process: opening the project puts them back
+    await api.get(`/api/project?path=${PROJECT}`);
+    expect((await tree(lab.proj)).filter((f) => !f.startsWith(".frameback/"))).toEqual(before);
+  });
+
+  it("the service puts back what a crash left, without anybody opening the project", async () => {
+    const dir = path.join(lab.proj, ".frameback/to-trash/half");
+    await fs.mkdir(path.join(dir, OLD), { recursive: true });
+    await fs.rename(path.join(lab.proj, V(1, OLD)), path.join(dir, V(1, OLD)));
+    await fs.writeFile(path.join(dir, "frameback-restore.json"), JSON.stringify({ at: AT, pid: 999_999, files: [V(1, OLD)] }));
+    await lab.serve();
+    await expect.poll(() => lab.has(V(1, OLD)), { timeout: 10_000 }).toBe(true);
+  });
+
+  it("a symlink to a folder protects everything under it, whatever the case of its text", async () => {
+    await lab.put("edit/notes.txt");
+    const link = path.join(lab.proj, "edit/src");
+    for (const to of [path.join(lab.proj, OLD), path.join(lab.proj, "entregas"), "../entregas/reel/anteriores"]) {
+      await fs.symlink(to, link);
+      expect(await videos(), to).toEqual([]);
+      await fs.rm(link);
+    }
+    const upper = path.join(lab.proj, "ENTREGAS/reel/anteriores/demo_calle_reel_v01.mp4");
+    if (await fs.stat(upper).catch(() => null)) { // a disk that ignores case
+      await fs.symlink(upper, link);
+      expect(await videos()).toEqual([V(2, OLD)]);
+      await fs.rm(link);
+    }
+    await fs.symlink("nowhere", link); // a broken link protects nothing
+    expect(await videos()).toHaveLength(2);
+  });
+
+  it("a manifest that does not add up keeps everything and says why", async () => {
+    await lab.put("entregas/yt/demo_calle_yt_v09.mp4", `data of ${V(3)}`);
+    await lab.put("final/reel/copy.mp4", `data of ${V(3)}`);
+    const bad: [string, object][] = [
+      ["the final is a version", { ...FINAL, file: V(1, OLD) }],
+      ["the final is not a _final file", { ...FINAL, file: "final/reel/copy.mp4" }],
+      ["from does not exist", { ...FINAL, from: V(9) }],
+      ["from is of another piece", { ...FINAL, from: "entregas/yt/demo_calle_yt_v09.mp4" }],
+      ["from is another artifact", { ...FINAL, from: COVER(2, "a") }],
+      ["from is not the version that was copied", { ...FINAL, from: V(2, OLD) }],
+    ];
+    for (const [name, video] of bad) {
+      await lab.manifest({ reel: { video } });
+      const p = await plan();
+      expect(p.remove, name).toEqual([]);
+      expect(p.keep.filter((k: { file: string }) => k.file.endsWith(".mp4")), name).toHaveLength(4);
+      expect(p.finals, name).toEqual([]);
+    }
+  });
+
+  it("same size but other content: found when it is about to move", async () => {
+    await lab.put("final/reel/demo_calle_reel_final.mp4", `DATA of ${V(3)}`);
+    expect(await run()).toMatchObject({ status: 409, json: { code: "final_differs" } });
+    expect(await lab.trash.files()).toEqual([]);
+  });
+
+  it("a round sent after the first look is seen under the lock", async () => {
+    const dir = reviewDir(await open(V(4)));
+    const { planHash } = await plan();
+    await fs.mkdir(path.join(lab.proj, ".frameback/.lock"), { recursive: true });
+    const answer = run({ planHash }); // passes the first look, waits for the lock
+    await new Promise((r) => setTimeout(r, 600));
+    await setState(dir, { state: "submitted" });
+    await fs.rm(path.join(lab.proj, ".frameback/.lock"), { recursive: true });
+    expect(await answer).toMatchObject({ status: 409, json: { code: "busy" } });
+    expect(await lab.trash.files()).toEqual([]);
+  });
+
+  it("a version that was the final once stays after approving another", async () => {
+    await lab.manifest({});
+    for (const n of [2, 3]) expect((await api.post("/api/project/final", { path: PROJECT, file: n === 2 ? V(2, OLD) : V(3) })).status).toBe(200);
+    const p = await plan();
+    expect(p.remove.map((f: { file: string }) => f.file)).toEqual([V(1, OLD)]);
+    expect(p.keep).toContainEqual({ file: V(2, OLD), why: "it was approved as final before" });
+  });
+
+  it("no round can be sent, nor the review reopened, from a removed version", async () => {
+    const rid = await open(V(1, OLD));
+    await S.createComment(reviewDir(rid), { anchor: { scope: "video" }, category: "cut", body: "x" });
+    expect((await run()).status).toBe(200);
+    const events = await fs.readFile(path.join(reviewDir(rid), "events.ndjson"), "utf8");
+    for (const a of ["submit", "reopen"]) expect(await api.post(`/api/reviews/${rid}/${a}`, undefined)).toMatchObject({ status: 409, json: { code: "file_freed" } });
+    expect(await fs.readFile(path.join(reviewDir(rid), "events.ndjson"), "utf8")).toBe(events);
   });
 });
 
