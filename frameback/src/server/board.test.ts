@@ -215,7 +215,10 @@ describe("past its date, and nobody knows yet whether it went out", () => {
   it("four at a time", async () => {
     let now = 0, most = 0;
     const status = provider.status.bind(provider);
-    provider.status = async (...a) => { most = Math.max(most, ++now); await new Promise((r) => setTimeout(r, 30)); now--; return status(...a); };
+    // nobody is answered until four are asking, however slow the machine is; then a fifth would have time to show
+    let four = () => {};
+    const together = new Promise<void>((r) => { four = r; });
+    provider.status = async (...a) => { most = Math.max(most, ++now); if (now === 4) four(); await together; await new Promise((r) => setTimeout(r, 30)); now--; return status(...a); };
     for (let n = 1; n <= 7; n++) await scheduled(n, ago(60));
     const all = await board().then(settled);
     expect(all.map((p) => p.targets[0].state)).toEqual(Array(7).fill("published"));
