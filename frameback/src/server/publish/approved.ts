@@ -24,6 +24,8 @@ export class PublishError extends Error {
 
 /** The provider refused what was asked, not the connection: another question may be answered. */
 export class RequestRefused extends PublishError {}
+/** No clear answer: an outage, or something that the provider cannot digest in what was asked. */
+export class NoClearAnswer extends PublishError {}
 
 const CHUNK = 1024 * 1024;
 const MAX_CACHED = 200;

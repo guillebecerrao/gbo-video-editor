@@ -58,18 +58,23 @@ describe("tallyComments", () => {
 
 describe("BL-158: messages the agent opened", () => {
   const m = (thread: Comment["thread"], o: Parameters<typeof c>[0] = {}) => ({ ...c({ agent: "applied", ...o, thread }), openedBy: "agent" as const });
-  it("is open only while it asks, or while a reply to an informative one waits for the agent", () => {
+  const later = (status: Comment["agent"]["status"], x: ReturnType<typeof m>) => ({ ...x, agent: { ...x.agent, status, updatedAt: "2026-12-01T00:00:02.000Z" } });
+  it("is open while its question has no answer, and while what the owner wrote is not applied", () => {
     const info = ask(false), question = ask(true);
     const table: [string, ReturnType<typeof m>, boolean][] = [
       ["informative", m(info), false],
       ["informative, without `asks`", m(ask(undefined)), false],
       ["asks", m(question), true],
       ["needs_info", m(info, { agent: "needs_info" }), true],
-      ["asked and answered", m([...question, ...human]), false],
-      ["needs_info and answered", m([...info, ...human], { agent: "needs_info" }), false],
-      ["answered twice", m([...question, ...human, ...human]), false],
+      ["asks, and then informs", m([...question, ...info]), true],
+      ["asked and answered: it may be an instruction", m([...question, ...human]), true],
+      ["asked, answered and applied", later("applied", m([...question, ...human])), false],
+      ["needs_info and answered", m([...info, ...human], { agent: "needs_info" }), true],
+      ["an instruction that the agent does not understand", later("needs_info", m([...info, ...human])), true],
+      ["an instruction that the agent declines", later("declined", m([...info, ...human])), true],
+      ["an instruction that was applied, with a word after", later("applied", m([...info, ...human, ...info])), false],
       ["an instruction left on it", m([...info, ...human]), true],
-      ["that the agent answered", m([...info, ...human, ...info]), false],
+      ["that the agent answered with an ok", m([...info, ...human, ...info]), true],
       ["that the agent answered with a question", m([...info, ...human, ...question]), true],
       ["asked to look again", m(info, { human: "reopened", agent: "pending" }), true],
     ];
@@ -86,6 +91,9 @@ describe("BL-158: messages the agent opened", () => {
     expect(tallyComments([m(ask(false)), m(ask(true)), m([...ask(false), ...human]), c()], "reviewing")).toMatchObject({ total: 4, open: 3, toAnswer: 1, toProcess: 1, resolved: 1 });
   });
   it("what the owner answered is for the agent to read, closed or not asked it is not", () => {
+    expect(isReplyToAgent(m([...ask(false), ...human, ...ask(false)]))).toBe(true); // an ok is not applying it
+    expect(isReplyToAgent(later("applied", m([...ask(false), ...human])))).toBe(false);
+    expect(awaitsAnswer(m([...ask(true), ...ask(false)]))).toBe(true);
     expect([m(ask(false)), m([...ask(true), ...human]), m([...ask(false), ...human], { human: "resolved_by_human" }), c({ thread: human })].map(isReplyToAgent)).toEqual([false, true, false, false]);
   });
 });

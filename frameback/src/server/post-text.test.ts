@@ -81,7 +81,7 @@ describe("saving", () => {
     const rid = await open(1);
     const r = await save(rid, "Edited by hand.\n\n#new");
     expect(r.status, JSON.stringify(r.json)).toBe(200);
-    expect(r.json).toEqual({ saved: true, name: `${stem(2)}.md`, version: 2, rid: stem(2), approve: { path: PROJECT, file: `${POSTS}/${stem(2)}.md` } });
+    expect(r.json).toEqual({ saved: true, name: `${stem(2)}.md`, version: 2, rid: stem(2), approve: { path: PROJECT, file: `${POSTS}/${stem(2)}.md`, seen: expect.stringMatching(/^sha256:[0-9a-f]{64}$/) } });
     expect(await read(`${POSTS}/${stem(1)}.md`)).toBe(TEXT);
     expect(await read(`${POSTS}/${stem(2)}.md`)).toBe(TEXT.replace("Three rounds became one.\n\n#editing", "Edited by hand.\n\n#new"));
     expect(await texts()).toEqual([`${stem(1)}.md`, `${stem(2)}.md`]); // no temp files

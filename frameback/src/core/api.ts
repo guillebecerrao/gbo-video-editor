@@ -361,7 +361,8 @@ export interface SavePostTextResponse {
   version: number;
   /** the review of that version (null when it could not be opened; the file is saved) */
   rid: string | null;
-  approve: { path: string; file: string } | null;
+  /** `seen`: the text that was saved */
+  approve: { path: string; file: string; seen: string } | null;
 }
 
 export type AssetView =
@@ -574,6 +575,8 @@ export type ProjectErrorCode =
   | "template_required"
   | "not_versioned"
   | "open_comments"
+  | "file_changed"
+  | "choice_changed"
   | "not_final"
   | "review_missing"
   | "newer_version"
@@ -1026,6 +1029,10 @@ export interface ApproveFinalRequest {
   acknowledgeOpen?: boolean;
   /** check only: answer ApproveFinalPreview, write nothing (the confirmation dialog shows it) */
   dryRun?: boolean;
+  /** `ApproveFinalPreview.seen` of what was on screen: 409 `file_changed` when the file is not that any more */
+  seen?: string;
+  /** `ApproveFinalPreview.choice`: 409 `choice_changed` when another cover was chosen meanwhile */
+  choice?: string | null;
 }
 
 /** `dryRun: true`: what an approval would do. Nothing is written. */
@@ -1045,6 +1052,11 @@ export interface ApproveFinalPreview {
   alreadyFinal?: boolean;
   /** open comments of the source's review (approving needs `acknowledgeOpen` when > 0) */
   openComments: number;
+  /** what the file holds now: `sha256:…`, or `stat:…` (inode, size and dates) for a large one. `GET /media/project/file?…&seen=` serves only that */
+  seen: string;
+  /** covers: the variant of `from`, and the one chosen in its review */
+  variant: string | null;
+  choice: string | null;
 }
 
 export interface ApproveFinalResponse {

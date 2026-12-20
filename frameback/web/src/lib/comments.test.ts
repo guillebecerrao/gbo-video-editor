@@ -99,7 +99,7 @@ describe("BL-158: messages the agent opened", () => {
   it("are not work applied; they count while they ask or while a reply waits", () => {
     expect(filterCounts([m({})])).toMatchObject({ all: 1, needs_action: 0, applied: 0, needs_info: 0 });
     expect(filterCounts([m({ thread: q })])).toMatchObject({ needs_action: 0, needs_info: 1 });
-    expect(filterCounts([m({ thread: [...q, msg("human")] })])).toMatchObject({ needs_action: 0, needs_info: 0 });
+    expect(filterCounts([m({ thread: [...q, msg("human")] })])).toMatchObject({ needs_action: 1, needs_info: 0 }); // it may be an instruction
     expect(filterCounts([m({ thread: [{ ...msg("agent"), asks: false }, msg("human")] })])).toMatchObject({ needs_action: 1 });
   });
   it("a question closed without an answer is not asked any more", () => {

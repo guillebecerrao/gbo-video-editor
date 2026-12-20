@@ -369,15 +369,30 @@ describe("one post that fails does not stop the others", () => {
     expect(fake.asked.length - before).toBeLessThanOrEqual(5);
   }, 60_000);
 
+  it.each([[2, [0]], [15, [0]], [15, [3, 11]]])("with few posts due at once (%i) and an unclear failure that is always of the same (%j), the others get every reading", async (n, bad) => {
+    Object.defineProperty(fake, "samples", { value: undefined });
+    const ids = await many(await published(), n);
+    const real = fake.metrics.bind(fake);
+    fake.metrics = async (ctx, refs) => {
+      const answer = await real(ctx, refs);
+      if (refs.some((r) => bad.includes(Number(/^many-(\d+)$/.exec(r)?.[1])))) throw new Error("500");
+      return answer;
+    };
+    const task = server();
+    for (clock = start + 3 * DAY_MS; clock < start + 14 * DAY_MS; clock += HOUR / 2) await task.run();
+    for (const [i, x] of ids.entries()) expect((await saved(x)).targets[0].readings.length, `post ${i}`)[bad.includes(i) ? "toBe" : "toBeGreaterThanOrEqual"](bad.includes(i) ? 0 : 10);
+    expect(fake.asked.length).toBeLessThan(11 * 24 * 2); // less than one question per round
+  }, 60_000);
+
   it("a limit, a key that is not accepted or no internet is of the connection: nothing else is asked", async () => {
     await many(await published(), 150);
-    for (const error of [new ProviderError("rejected", "too many", "connection"), new Error("offline")]) {
+    for (const [error, most] of [[new ProviderError("rejected", "too many", "connection"), 1], [new Error("offline"), 3]] as const) { // an outage: two lots without a post in common
       fake.fail = fake.samplesFail = error;
       fake.asked = [];
       fake.looked = [];
       clock += 5 * DAY_MS;
       await server().run();
-      expect([fake.asked.length, fake.looked.length]).toEqual([1, 0]); // without a reading of now there is no date to look from
+      expect([fake.asked.length, fake.looked.length]).toEqual([most, 0]); // without a reading of now there is no date to look from
     }
     fake.fail = null;
     clock += DAY_MS;

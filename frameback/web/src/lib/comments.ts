@@ -83,7 +83,7 @@ export function hasUnansweredQuestion(c: Comment): boolean {
 
 /** The agent asked, the human answered, and the agent has not picked it up yet. */
 export function isAnsweredWaiting(c: Comment): boolean {
-  return c.agent.status === "needs_info" && c.thread[c.thread.length - 1]?.author === "human";
+  return (c.agent.status === "needs_info" || c.openedBy === "agent") && c.thread[c.thread.length - 1]?.author === "human";
 }
 
 const ACTION_STATUSES: AgentStatus[] = ["pending", "acknowledged", "in_progress", "needs_info"];

@@ -40,9 +40,15 @@ export function awaitsVerification(c: TallyComment): boolean {
   return c.carriedFrom != null && c.human.status === "open" && (c.agent.status === "applied" || c.agent.appliedIn != null);
 }
 
-/** The agent asked something the human has not answered yet (BL-073; the same rule as `isUnansweredQuestion`). */
-export function awaitsAnswer(c: Pick<Comment, "thread" | "agent">): boolean {
+const lastOfHuman = (c: Pick<Comment, "thread">): number => c.thread.map((m) => m.author).lastIndexOf("human");
+
+/**
+ * The agent asked something the human has not answered yet (BL-073; the same rule as `isUnansweredQuestion`). In a message that
+ * the agent opened, what it adds after its question does not answer it.
+ */
+export function awaitsAnswer(c: Pick<Comment, "thread" | "agent"> & Partial<Pick<Comment, "openedBy">>): boolean {
   const last = c.thread[c.thread.length - 1];
+  if (c.openedBy === "agent" && c.thread.slice(lastOfHuman(c) + 1).some((m) => m.asks === true)) return true;
   if (last?.author === "human") return false;
   if (c.agent.status === "needs_info") return true;
   return last?.author === "agent" && last.asks === true;
@@ -50,23 +56,26 @@ export function awaitsAnswer(c: Pick<Comment, "thread" | "agent">): boolean {
 
 type Conversation = Pick<Comment, "human" | "agent" | "thread"> & Partial<Pick<Comment, "openedBy">>;
 
-/** BL-158: a message the agent opened, not closed, where the owner wrote last (or asked to look again): the agent has it to read. */
-export const isReplyToAgent = (c: Conversation): boolean =>
-  c.openedBy === "agent" && isLiveForHuman(c) && (c.human.status === "reopened" || c.thread[c.thread.length - 1]?.author === "human");
+/**
+ * BL-158: a message the agent opened, not closed, with something for the agent to do: the owner asked to look again, or wrote in
+ * it and the agent has not set it to `applied` since. An instruction and a plain answer look the same, and "ok" applies nothing.
+ */
+export function isReplyToAgent(c: Conversation): boolean {
+  if (c.openedBy !== "agent" || !isLiveForHuman(c)) return false;
+  if (c.human.status === "reopened") return true;
+  const written = c.thread[lastOfHuman(c)];
+  return !!written && !(c.agent.status === "applied" && !!c.agent.updatedAt && Date.parse(c.agent.updatedAt) >= Date.parse(written.at));
+}
 
 /**
  * BL-158: is this comment still open? The one rule behind every count of open comments. One of the owner is open until they
  * settle it. One the agent opened (`openedBy: "agent"`) is a message: it is open only while its question waits for an
- * answer, or while what the owner replied to an informative one waits for the agent, so an instruction left there is not
- * lost when approving. Answering a question settles it. Worked out when read: nothing is stored.
+ * answer, or while what the owner wrote in it is not applied (`isReplyToAgent`), so an instruction left there is not lost when
+ * approving. Worked out when read: nothing is stored.
  */
 export function isOpenComment(c: Conversation): boolean {
   if (!isLiveForHuman(c)) return false;
-  if (c.openedBy !== "agent" || c.human.status === "reopened") return true;
-  const lastOfAgent = c.thread.map((m) => m.author).lastIndexOf("agent");
-  const asked = awaitsAnswer({ agent: c.agent, thread: c.thread.slice(0, lastOfAgent + 1) });
-  const replied = c.thread.length > lastOfAgent + 1;
-  return asked !== replied;
+  return c.openedBy !== "agent" || awaitsAnswer(c) || isReplyToAgent(c);
 }
 
 /** BL-141: the agent read it and answered, with nothing planned: a remark, not a change to make. */

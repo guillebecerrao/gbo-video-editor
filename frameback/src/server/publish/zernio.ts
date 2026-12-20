@@ -152,8 +152,8 @@ class Refused extends Error {
     if (this.code === "post_not_found") return new ProviderError("rejected", "Zernio no longer has this publication: it was deleted there, or the key cannot see it. Retry cannot repeat it: look at the network and, if it is not there, publish the piece again");
     if (this.code === "duplicate_content") return new ProviderError("rejected", "Zernio already has this same content for one of these accounts in the last 24 hours: look there before trying again");
     const account = !!this.code && RECONNECT.has(this.code); // of one account: the posts of the others can be asked about
-    const everything = this.status === 429 || this.status >= 500 || (!account && [401, 402, 403].includes(this.status));
-    return new ProviderError(account ? "reconnect" : "rejected", `Zernio refused it: ${this.message}${wait}`, everything ? "connection" : "request");
+    const about = this.status === 429 || (!account && [401, 402, 403].includes(this.status)) ? "connection" : this.status >= 500 ? "unclear" : "request";
+    return new ProviderError(account ? "reconnect" : "rejected", `Zernio refused it: ${this.message}${wait}`, about);
   }
 }
 

@@ -88,7 +88,7 @@ export function describeAsset(review: Pick<Review, "subject" | "choice">): strin
 /** BL-158: what a message the agent opened is, for agents: not feedback, unless the reviewer answered it. Null for a comment. */
 export function messageLabel(c: Comment): string | null {
   if (c.openedBy !== "agent") return null;
-  return isReplyToAgent(c) ? "message opened by the agent: the reviewer replied" : "message opened by the agent";
+  return isReplyToAgent(c) ? "message opened by the agent: the reviewer replied (set it to applied once done)" : "message opened by the agent";
 }
 
 type Group = "messages" | "needs_action" | "prepared" | "applied" | "declined";

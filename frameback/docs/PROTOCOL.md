@@ -216,11 +216,12 @@ saves them, and answers about one of them.
   UI shows it pinned at the top as "From the agent", without repeating the body; the human answers in its thread and
   cannot edit it (`PATCH` → `409`). It is never carried to the next version (a conversation about that version).
 - **When such a message is open** (BL-158, `isOpenComment` in `src/core/review-tally.ts`). It is not feedback, so it counts as an open comment
-  (review list, home, approving, every `openComments`) only while it has an unanswered question (§3), while a reply of the human to an informative
-  one waits for the agent, or when it is `reopened`. Answering its question settles it. It is worked out when read: messages from before are right without being
-  rewritten. The human closes it, in any review state, with `human.status: "resolved_by_human"` (*Close*; *Open again* sets `open`): the agent
+  (review list, home, approving, every `openComments`) only while it has an unanswered question (§3; what the agent adds after it does not answer it), while what the
+  human wrote in it is not applied, or when it is `reopened`. What the human writes sets `agent.status: "pending"`; the agent sets it to `applied` once it is done
+  (`frameback update <review> <id> --status applied`). Another message ("ok"), `needs_info` or `declined` do not settle it, and an answer is not told from an instruction: it
+  stays open too until it is applied or closed. It is worked out when read: messages from before are right without being rewritten. The human closes it, in any review state, with `human.status: "resolved_by_human"` (*Close*; *Open again* sets `open`): the agent
   receives `comment.human_status` and has nothing to do. For agents it stays in `list`, `show`, MCP and `export`, named as a message: `agent-message` in
-  `list`, `message` in MCP, its own group in `export`, `counts.messages`. `list --needs-work` brings it only when the human replied.
+  `list`, `message` in MCP, its own group in `export`, `counts.messages`. `list --needs-work` brings it while what the human wrote is not applied.
 - Agent messages with attachments are ordinary agent messages: they count for the presence indicator (BL-077) and,
   with `asks: true`, as an unanswered question ("Agent asks").
 - **Compatibility.** All fields are optional and additive. Readers that predate them (frameback ≤ 0.1.2) parse the
@@ -1143,8 +1144,13 @@ too). `DELETE /api/uploads/:id` cancels an unfinished upload (removes only its p
 thumb or post approved from `publicacion/<artifact>/` lands there next to the final video.
 
 Capability `final.approve` (local and owner; a reviewer link gets 403). `POST /api/project/final {path, file,
-acknowledgeOpen?, dryRun?}` → `ApproveFinalResponse {piece, artifact, final, replaced}`; with `dryRun: true` →
-`ApproveFinalPreview {from, to, srt, replaces, openComments}` and nothing is written (the confirmation dialog shows it).
+acknowledgeOpen?, dryRun?, seen?, choice?}` → `ApproveFinalResponse {piece, artifact, final, replaced}`; with `dryRun: true` →
+`ApproveFinalPreview {from, to, srt, replaces, openComments, seen, variant, choice}` and nothing is written (the confirmation dialog shows it).
+
+- **What is seen is what is approved.** `seen` of the preview says what the file holds: `sha256:…`, or `stat:…` (inode, size, date and change time) over 32 MB, so that a
+  large video does not keep the owner waiting. `GET /media/project/file?…&seen=` serves only that content (else 409). Sent back when approving, the bytes that are copied must
+  be those: else 409 `file_changed`, with nothing approved. `choice`: the variant chosen in the review of the covers; another one meanwhile → 409 `choice_changed`. Both are optional:
+  without them nothing is compared.
 
 - Only projects of the template (a valid manifest). A project without one answers 409 `template_required` ("Adopt the
   template first"): approving never creates a manifest; adoption does (§8.3 of the EP-006 spec). An invalid manifest →
@@ -2045,8 +2051,9 @@ once (and again only if a later mark is missed), 10 posts per connection and rou
 **Asking.** The server looks at the clock 20 seconds after starting and every 10 minutes, so a sleep or a restart only delays it. Questions go through the cache and the
 limits of "How a post is doing" (§10.11). `claims.json` in that folder tells all servers what is being asked about: a claim lasts 30 minutes if its server dies, and the
 waits double after each try (up to 2 hours without an answer, up to 24 with one that brings nothing new). It holds no history: if damaged, or not a plain file, it starts again.
-- **A post that fails** waits by itself, up to 24 hours, and the others go on. When the provider refuses a lot because of one post, the lot is divided (10 times per reading at most) until that
-  post is alone; from then on it is asked about apart and less often. A limit, a key that is not accepted or an outage is of the connection: the round stops there.
+- **A post that fails** waits by itself, up to 24 hours, and the others go on. When a lot fails because of one post (refused, or without a clear answer), it is divided (10 times per reading at most;
+  what is left, in smaller lots the next time) until that post is alone; from then on it is asked about apart, and less often if it is refused. A limit or a key that is not accepted is of the
+  connection: the round stops there. So does an outage: two questions in a row without a clear answer and without a post in common.
 - **The clock.** What was noted with a date to come (the clock jumped ahead and was set right) does not count, in memory or on disk: it is asked again.
 - "Update numbers" goes before the questions that wait in the background; only the one already sent is waited for.
 

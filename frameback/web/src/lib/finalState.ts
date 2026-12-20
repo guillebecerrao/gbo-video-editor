@@ -21,7 +21,7 @@ export const canKeep = (s: FinalState | null | undefined): boolean => !!s?.reope
 
 /** Comments still asking for a change (open, not applied, answered as a remark, declined or waiting to be verified): on a closed final they go nowhere. */
 export const unsentCount = (comments: readonly Pick<Comment, "human" | "agent" | "thread" | "carriedFrom" | "openedBy">[]): number =>
-  comments.filter((c) => isOpenComment(c) && !awaitsVerification(c) && !isOnlyAnswered(c) && c.agent.status !== "applied" && c.agent.status !== "declined").length;
+  comments.filter((c) => c.openedBy !== "agent" && isOpenComment(c) && !awaitsVerification(c) && !isOnlyAnswered(c) && c.agent.status !== "applied" && c.agent.status !== "declined").length;
 
 /** Why the disabled Process review does not send them. */
 export const unsentText = (n: number): string =>

@@ -14,7 +14,7 @@ import { deviceZone, networkName, plural, zoneName } from "../lib/publishTo";
 import { compact, viewsOf } from "../lib/performance";
 import { HOME, formatRoute, navigate, onLinkClick } from "../lib/routes";
 import { useFrame } from "./AppShell";
-import { ApproveFromCard } from "./ApproveFromCard";
+import { ApproveFinalDialog } from "./ApproveFinalDialog";
 import { coversHref } from "./CoverReviewList";
 import { Performance } from "./Performance";
 import { TagEditor } from "./TagEditor";
@@ -227,7 +227,7 @@ function Card({ data, x, section, names, now, inUse, onTagged, onSettled }: Tagg
 
 /** BL-156: what the card says is missing, settled from it: approve the chosen cover or the text, or go and choose a cover. */
 function Settle({ piece: p, name, onSettled }: { piece: BoardPiece; name: string; onSettled: () => void }) {
-  const [approving, setApproving] = useState<{ what: "cover" | "text"; file: string } | null>(null);
+  const [approving, setApproving] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { cover, text } = p.settle;
   const choose = async (file: string) => {
@@ -240,12 +240,12 @@ function Settle({ piece: p, name, onSettled }: { piece: BoardPiece; name: string
         <span className="dash-settle">
           {cover && (cover.choose
             ? <button type="button" className="btn small" aria-label={`Choose a cover for ${name}`} onClick={() => void choose(cover.file)} data-settle="choose">Choose a cover</button>
-            : <button type="button" className="btn small" aria-label={`Approve the cover of ${name} as final`} onClick={() => setApproving({ what: "cover", file: cover.file })} data-settle="cover">Approve cover…</button>)}
-          {text && <button type="button" className="btn small" aria-label={`Approve the text of ${name} as final`} onClick={() => setApproving({ what: "text", file: text.file })} data-settle="text">Approve text…</button>}
+            : <button type="button" className="btn small" aria-label={`Approve the cover of ${name} as final`} onClick={() => setApproving(cover.file)} data-settle="cover">Approve cover…</button>)}
+          {text && <button type="button" className="btn small" aria-label={`Approve the text of ${name} as final`} onClick={() => setApproving(text.file)} data-settle="text">Approve text…</button>}
         </span>
       )}
       {error && <span className="t-bad" role="alert">{error}</span>}
-      {approving && <ApproveFromCard project={p.project} piece={p.id} {...approving} onClose={() => setApproving(null)} onApproved={onSettled} />}
+      {approving && <ApproveFinalDialog projectPath={p.project} file={approving} onClose={() => setApproving(null)} onApproved={onSettled} />}
     </>
   );
 }

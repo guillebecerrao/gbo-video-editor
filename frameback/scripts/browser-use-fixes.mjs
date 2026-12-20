@@ -9,6 +9,7 @@
  * Synthetic data only. BL-158: the messages of the agent do not count as open, a question does until it is closed, also in a round already sent.
  * BL-156: choose a cover → every screen says it is not approved → approve cover and text from the dashboard, seeing them first → choose
  * from the dashboard. BL-157: a post whose file is another piece's → the warning → link it there, or here anyway.
+ * What is approved is what was seen: a cover or a video changed in place, or another cover chosen, while the owner looks.
  * SCREENSHOT_DIR saves the screenshots.
  */
 import { execFile, spawn } from "node:child_process";
@@ -134,9 +135,40 @@ async function flow(browser, { tag, phone, project }) {
   await look("158-open-again", ".reply:has(textarea)");
   await page.locator(".reply:has(textarea)").getByRole("button").last().click();
   await barSays("answered, the piece bar follows", (t) => !/to answer/.test(t));
-  await until(async () => (await openNow()) === 0);
-  check("answered, nothing is open and the mark goes", (await dot()) === 0, await dot());
+  check("what was answered stays open, with its mark: it may be an instruction", (await dot()) === 1 && (await openNow()) === 1, `${await dot()} / ${await openNow()}`);
+  await page.getByText("Answered, waiting for the agent.").waitFor();
+  check("and it is closed with one tap", (await page.locator("[data-close-message]", { hasText: /^\s*Close$/ }).count()) >= 1);
   await look("158-answered");
+  const answered = (await api("GET", `/api/reviews/${encodeURIComponent(rid)}/comments`)).find((c) => c.thread.some((m) => m.author === "human"));
+  await say("Ok.");
+  await run(process.execPath, [cli, "reply", path.join(rootDir, project, videoOf("reel")), answered.id, "Ok."], { env });
+  check("an ok of the agent does not settle it", (await openNow()) === 1, await openNow());
+  await run(process.execPath, [cli, "update", path.join(rootDir, project, videoOf("reel")), answered.id, "--status", "applied"], { env });
+  check("applied, nothing is open", (await openNow()) === 0, await openNow());
+
+  // ---- a video replaced in place after the page opened it
+  const video = path.join(rootDir, project, videoOf("reel"));
+  const bytes = await readFile(video);
+  const approveButton = page.locator(".approve-final").first();
+  const openApprove = async () => {
+    if (await approveButton.isVisible().catch(() => false)) return approveButton.click();
+    await page.getByRole("button", { name: "More", exact: false }).first().click();
+    await page.getByRole("menuitem", { name: /Approve as final/ }).or(page.getByRole("button", { name: /Approve as final/ })).first().click();
+  };
+  await page.goto(`${url}/p/${project}/review/reel?r=${encodeURIComponent(rid)}`);
+  await page.waitForLoadState("networkidle").catch(() => {});
+  check("and the mark is gone", (await dot()) === 0, await dot());
+  await openApprove();
+  await page.getByRole("dialog").getByText("Destination").waitFor();
+  check("a video that did not change is not shown again", (await page.locator("[data-approve-preview]").count()) === 0 && (await page.locator("[data-file-changed]").count()) === 0);
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await writeFile(video, Buffer.concat([bytes, Buffer.alloc(64)]));
+  await openApprove();
+  await page.locator("[data-file-changed]").waitFor();
+  check("a video replaced after it was opened says so and shows the new one", (await page.getByRole("dialog").locator("video").count()) === 1);
+  await look("seen-video-changed");
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await writeFile(video, bytes);
 
   // ---- BL-156
   for (const piece of PIECES) await api("POST", "/api/project/final", { path: project, file: videoOf(piece), acknowledgeOpen: true });
@@ -190,6 +222,28 @@ async function flow(browser, { tag, phone, project }) {
   check("nothing can be approved before it is on screen", await page.getByRole("dialog").getByRole("button", { name: "Approve as final" }).isDisabled());
   await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
   await page.unroute("**/media/project/file?*");
+  // the file changes under the same name, and then the choice, while the owner looks at the dialog
+  const b = path.join(rootDir, project, coverOf("reel", "b"));
+  const was = await readFile(b);
+  await page.locator('[data-settle="cover"]').first().click();
+  const asking = page.getByRole("dialog");
+  const go = asking.getByRole("button", { name: /^Approve/ });
+  await until(() => go.isEnabled());
+  const before = await asking.locator("img").getAttribute("src");
+  await writeFile(b, await readFile(path.join(tmp, "a.jpg")));
+  await go.click();
+  await page.locator("[data-file-changed]").waitFor();
+  await until(() => go.isEnabled());
+  check("a cover changed meanwhile is not approved, and the new one is on screen", (await asking.locator("img").getAttribute("src")) !== before && (await asking.getByText("Approved ✓").count()) === 0);
+  await look("seen-cover-changed");
+  await api("POST", `/api/reviews/${encodeURIComponent(covers)}/choice`, { variant: "a" });
+  await go.click();
+  await page.locator("[data-other-chosen]").waitFor();
+  check("another choice meanwhile is said before approving", /You chose cover A, and this is B/.test(await asking.innerText()) && (await asking.getByText("Approved ✓").count()) === 0, await asking.innerText());
+  await look("seen-choice-changed");
+  await asking.getByRole("button", { name: "Cancel" }).click();
+  await api("POST", `/api/reviews/${encodeURIComponent(covers)}/choice`, { variant: "b" });
+  await writeFile(b, was);
   await approve(page.locator('[data-settle="cover"]'), "156-approve-cover", (d) => d.locator("img").evaluate((i) => i.naturalWidth === 540 && i.src.includes("_b_v01")));
   await until(async () => (await page.locator('[data-settle="cover"]').count()) === 0);
   const texts = page.locator('[data-settle="text"]');

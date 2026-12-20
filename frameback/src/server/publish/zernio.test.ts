@@ -637,12 +637,13 @@ describe("how the posts do (BL-145)", () => {
     ]);
   });
 
-  it("tells what is of the connection (a limit, the key, an outage) from what is of these posts", async () => {
+  it("tells what is of the connection (a limit, the key), what is not clear, and what is of these posts", async () => {
     const about = async (status: number, code: string) => {
       z.on["GET /metrics/posts"] = (_h, res) => refuse(res, status, code, "no");
       return (await failure(read()) as ProviderError).about;
     };
-    for (const [status, code] of [[429, "rate_limited"], [401, "invalid_credentials"], [403, "insufficient_permissions"], [503, "temporarily_unavailable"]] as const) expect(await about(status, code), code).toBe("connection");
+    for (const [status, code] of [[429, "rate_limited"], [401, "invalid_credentials"], [403, "insufficient_permissions"]] as const) expect(await about(status, code), code).toBe("connection");
+    for (const [status, code] of [[500, "internal_error"], [503, "temporarily_unavailable"]] as const) expect(await about(status, code), code).toBe("unclear");
     for (const [status, code] of [[404, "post_not_found"], [400, "invalid_request"], [403, "account_scope_missing"]] as const) expect(await about(status, code), code).toBe("request");
   });
 

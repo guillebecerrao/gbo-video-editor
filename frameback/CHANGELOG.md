@@ -146,8 +146,11 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Fixed
 
+- What is approved as final is what was on screen: if the file changes under the same name between looking at it and confirming, or another cover is chosen meanwhile,
+  nothing is approved, and the dialog shows how it is now. The dialog shows the cover or the whole text everywhere. Videos over 32 MB are compared by size, date and file,
+  not by their whole content. `POST /api/project/final` takes it as `seen` and `choice`, both optional. PROTOCOL §9.9.
 - Messages that the agent opens by itself (BL-158) no longer count as open comments for ever: one that only informs is not pending anywhere, nor when you
-  approve. One that asks is, until you answer or close it, and so is an instruction you left on one until the agent answers. Each has a *Close* button,
+  approve. One that asks is, until you answer or close it, and so is what you write in one until the agent sets it as applied or you close it: an "ok" does not settle it. Each has a *Close* button,
   also while the round is sent. Messages from before are right too, and no project file is rewritten. Agents see them named as messages. Closing one updates
   the piece bar and the navigation at once, and never raises "the agent hasn't read your comments". PROTOCOL §3.2.
 - A cover that is chosen is no longer taken for an approved one (BL-156): Review, Publish and the dashboard say "chosen but not approved as final". In "Ready to

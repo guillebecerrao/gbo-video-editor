@@ -80,8 +80,8 @@ export const METRICS_LOT = 100;
 
 /** The provider (or the adapter, before sending) said no, and nothing was published by this call. */
 export class ProviderError extends Error {
-  /** `about`: "connection" when any other question would get the same answer now (a limit, a key that is not accepted, an outage) */
-  constructor(public code: "rejected" | "reconnect" | "choose_date", message: string, public about: "connection" | "request" = "request") {
+  /** `about`: "connection" when any other question would get the same answer now (a limit, a key that is not accepted); "unclear": it failed, and it is not known if because of what was asked */
+  constructor(public code: "rejected" | "reconnect" | "choose_date", message: string, public about: "connection" | "request" | "unclear" = "request") {
     super(message);
   }
 }

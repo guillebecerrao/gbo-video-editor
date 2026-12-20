@@ -14,7 +14,7 @@ import path from "node:path";
 import type { OwnerEdit, VideoStatus } from "./api.js";
 import { POST_LIMITS } from "./post.js";
 import { remapAnchor } from "./remap.js";
-import { isOpenComment } from "./review-tally.js";
+import { awaitsAnswer, isOpenComment } from "./review-tally.js";
 import { resolveProposal } from "./script.js";
 import { assetReviewStem, reviewableAssetName } from "./assets.js";
 import {
@@ -1165,7 +1165,8 @@ function threadEventData(m: ThreadMessage): Record<string, unknown> {
 
 /**
  * Append a thread message (human or agent). Allowed in any review state. An agent message is informative unless
- * `opts.asks` is true (BL-073: only questions wait for the human); human messages never carry `asks`. An agent message
+ * `opts.asks` is true (BL-073: only questions wait for the human); human messages never carry `asks`. What the human writes
+ * in a message that the agent opened puts it back to `pending`, so that `applied` afterwards means that it was done. An agent message
  * may carry `attachments` and a human one may point `about` one of them (BL-089).
  */
 export async function addThreadMessage(
@@ -1177,7 +1178,8 @@ export async function addThreadMessage(
     const c = await readComment(reviewDir, id);
     const at = now();
     const msg = buildThreadMessage(c, author, text, at, opts);
-    const next: Comment = Comment.parse({ ...c, thread: [...c.thread, msg], updatedAt: at });
+    const agent = author === "human" && c.openedBy === "agent" ? { ...c.agent, status: "pending" } : c.agent;
+    const next: Comment = Comment.parse({ ...c, agent, thread: [...c.thread, msg], updatedAt: at });
     await atomicWriteJson(p.comment(reviewDir, id), next);
     await appendEventLocked(reviewDir, {
       type: "thread.message", review: r.id, actor: author, commentId: id, data: threadEventData(msg),
@@ -1233,12 +1235,7 @@ export async function openAgentComment(reviewDir: string, text: string, opts: Om
  * the agent is in `needs_info` or its last message is an explicit question (`asks: true`). Legacy agent messages
  * without `asks` only count through `needs_info`, so an informative reply never blocks a round.
  */
-export function isUnansweredQuestion(c: Pick<Comment, "thread" | "agent">): boolean {
-  const last = c.thread[c.thread.length - 1];
-  if (last?.author === "human") return false;
-  if (c.agent.status === "needs_info") return true;
-  return last?.author === "agent" && last.asks === true;
-}
+export const isUnansweredQuestion = awaitsAnswer;
 
 /** Helper for stale detection (human edited after the agent acted). */
 export function isStale(c: Comment): boolean {

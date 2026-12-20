@@ -40,7 +40,7 @@ import { ArchiveButton } from "./Archive";
 import { UploadQueue } from "./UploadQueue";
 import { ContextPanel } from "./ContextPanel";
 import { ChevronIcon, CloseIcon, FrameNextIcon, FramePrevIcon } from "./icons";
-import { ApproveFinalDialog, TEMPLATE_REQUIRED, TEMPLATE_REQUIRED_HINT } from "./ApproveFinalDialog";
+import { ApproveFinalDialog, useSeen, TEMPLATE_REQUIRED, TEMPLATE_REQUIRED_HINT } from "./ApproveFinalDialog";
 
 export interface FilesViewProps {
   /** project path, relative to the projects root */
@@ -423,6 +423,7 @@ const approvable = (e: FileEntry) =>
 export function Preview({ projectPath, entry, phone, landscape, env, template, onApproved, onClose, onOpenReview, onPrev, onNext, src: srcOverride, downloadUrl, extra, closeLabel }: PreviewProps) {
   const [approving, setApproving] = useState(false);
   const kind = previewKind(entry);
+  const seen = useSeen(projectPath, entry.path, kind === "video" && approvable(entry) && template === "v1");
   const src = srcOverride ?? fileUrl(projectPath, entry);
   const download = downloadUrl ?? fileUrl(projectPath, entry, { download: true });
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -501,7 +502,7 @@ export function Preview({ projectPath, entry, phone, landscape, env, template, o
         {approvable(entry) && template === "none" && <p className="files-hint files-hint--muted">{TEMPLATE_REQUIRED_HINT}</p>}
         {extra}
       </div>
-      {approving && <ApproveFinalDialog projectPath={projectPath} file={entry.path} onClose={() => setApproving(false)} onApproved={onApproved} />}
+      {approving && <ApproveFinalDialog projectPath={projectPath} file={entry.path} seen={seen} onClose={() => setApproving(false)} onApproved={onApproved} />}
     </aside>
   );
 }

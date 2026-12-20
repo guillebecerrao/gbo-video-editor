@@ -10,7 +10,7 @@ import { NO_HOVER_QUERY } from "../lib/layout";
 import { navigate, onLinkClick } from "../lib/routes";
 import { useFrame } from "./AppShell";
 import { AgentPresence } from "./AgentPresence";
-import { ApproveFinalDialog, TEMPLATE_REQUIRED } from "./ApproveFinalDialog";
+import { ApproveFinalDialog, TEMPLATE_REQUIRED, useSeen } from "./ApproveFinalDialog";
 import { ReopenFinalDialog, type ReopenAction } from "./ReopenFinalDialog";
 import { REOPENED, canKeep, stillFinal, unsentCount, unsentText } from "../lib/finalState";
 
@@ -291,8 +291,9 @@ function useApproveFinal(bundle: ReviewBundle) {
   const available = !!project && !!file;
   const enabled = available && project!.template === "v1" && !needsChoice;
   const hint = needsChoice ? CHOOSE_FIRST : TEMPLATE_REQUIRED;
+  const seen = useSeen(project?.path, file, enabled && !bundle.asset);
   const dialog = open && project && file ? (
-    <ApproveFinalDialog projectPath={project.path} file={file} onClose={() => setOpen(false)} onApproved={() => frame?.refresh?.()} />
+    <ApproveFinalDialog projectPath={project.path} file={file} seen={seen} onClose={() => setOpen(false)} onApproved={() => frame?.refresh?.()} />
   ) : null;
   return { available, enabled, hint, open: () => setOpen(true), dialog };
 }
