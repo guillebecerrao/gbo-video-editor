@@ -14,6 +14,7 @@ import path from "node:path";
 import type { OwnerEdit, VideoStatus } from "./api.js";
 import { POST_LIMITS } from "./post.js";
 import { remapAnchor } from "./remap.js";
+import { awaitsAnswer, coveredMessages, isOpenComment, isStale } from "./review-tally.js";
 import { resolveProposal } from "./script.js";
 import { assetReviewStem, reviewableAssetName } from "./assets.js";
 import {
@@ -583,6 +584,8 @@ export async function countComments(reviewDir: string) {
     /** comments the reviewer reopened (the agent status is reset to pending when that happens) */
     reopened: live.filter((c) => c.human.status === "reopened").length,
     must: live.filter((c) => c.priority === "must").length,
+    /** BL-158: of the total, the ones the agent opened itself: messages, not feedback to work on */
+    messages: live.filter((c) => c.openedBy === "agent").length,
   };
 }
 
@@ -794,7 +797,7 @@ export async function clearFinalReopened(reviewDir: string, final: { file: strin
       const stored = Review.parse(await readJson(p.review(reviewDir)));
       const sent = stored.state === "submitted" || stored.state === "processing";
       const r = sent ? await backToReviewingLocked(reviewDir, stored) : stored;
-      const openComments = (await listComments(reviewDir)).filter((c) => c.human.status === "open" || c.human.status === "reopened").length;
+      const openComments = (await listComments(reviewDir)).filter(isOpenComment).length;
       await fs.rm(path.join(reviewDir, FINAL_REOPENED_FILE), { force: true });
       await appendEventLocked(reviewDir, { type: "review.final_kept", review: r.id, actor: "human", data: { ...final, openComments } });
       return { changed: true };
@@ -1038,6 +1041,8 @@ export async function updateCommentAgent(reviewDir: string, id: string, patch: A
   return withLock(reviewDir, async () => {
     const r = Review.parse(await readJson(p.review(reviewDir)));
     const c = await readComment(reviewDir, id);
+    if (parsed.seenMessages !== undefined && parsed.seenMessages > c.thread.length)
+      throw new StoreError("invalid", `the thread of ${id} has ${c.thread.length} message${c.thread.length === 1 ? "" : "s"}, so ${parsed.seenMessages} cannot have been read; nothing was changed`);
     const agent = { ...c.agent };
     const { proposal: proposalInput, ...fields } = parsed;
     for (const [k, v] of Object.entries(fields)) if (v !== undefined) (agent as any)[k] = v;
@@ -1059,10 +1064,14 @@ export async function updateCommentAgent(reviewDir: string, id: string, patch: A
         proposalChanged = true;
       }
     }
-    // acting on a comment implies the agent has seen its current revision unless told otherwise
+    const given = (await readDelivered(reviewDir))[id];
+    // acting on a comment implies the agent has seen its current revision, unless told otherwise or the last one it was given is older
     if (parsed.status && parsed.seenRevision === undefined && parsed.status !== "pending") {
-      agent.seenRevision = c.human.revision;
+      agent.seenRevision = given?.revision ? Math.min(Math.max(given.revision, c.agent.seenRevision ?? 0), c.human.revision) : c.human.revision;
     }
+    // the status covers the messages that the agent has read, not the ones that arrived while it worked; a note alone covers nothing
+    const covered = coveredMessages(c);
+    agent.seenMessages = parsed.seenMessages ?? Math.min(parsed.status ? Math.max(covered, given?.messages ?? 0) : covered, c.thread.length);
     agent.updatedAt = now();
     const next: Comment = Comment.parse({ ...c, agent, updatedAt: agent.updatedAt });
     await atomicWriteJson(p.comment(reviewDir, id), next);
@@ -1150,8 +1159,9 @@ function buildThreadMessage(c: Comment, author: "human" | "agent", text: string,
 }
 
 /** What a `thread.message` event carries besides author and text. */
-function threadEventData(m: ThreadMessage): Record<string, unknown> {
+function threadEventData(m: ThreadMessage, message: number): Record<string, unknown> {
   return {
+    message,
     author: m.author,
     text: m.text,
     ...(m.author === "agent" ? { asks: m.asks === true } : {}),
@@ -1160,9 +1170,66 @@ function threadEventData(m: ThreadMessage): Record<string, unknown> {
   };
 }
 
+// ---- what the agent was given to read of each thread ----
+
+const DELIVERED_FILE = ".delivered.json";
+interface Given { messages: number; /** `human.revision`; 0: not known */ revision: number }
+const readDelivered = async (reviewDir: string): Promise<Record<string, Given>> => {
+  const data = await readJson(path.join(reviewDir, DELIVERED_FILE)).catch(() => null);
+  const n = (v: unknown) => (Number.isInteger(v) ? (v as number) : 0);
+  return Object.fromEntries(Object.entries((data ?? {}) as Record<string, Partial<Given> | null>).map(([id, g]) => [id, { messages: n(g?.messages), revision: n(g?.revision) }]));
+};
+
+/** What showing a comment in full gives to the agent. */
+export const givenOf = (c: Comment) => ({ id: c.id, messages: c.thread.length, revision: c.human.revision });
+
+/**
+ * The agent was given these comments, at that revision and up to that message of the thread (CLI `show`, `list --json`, `export`…; MCP):
+ * a status set later covers that (`agent.seenRevision`, `agent.seenMessages`). Never throws: a message that is not noted is not covered, and stays open.
+ */
+export async function noteDelivered(reviewDir: string, comments: readonly ({ id: string } & Partial<Given>)[]): Promise<void> {
+  const join = (known: Record<string, Given>) => {
+    let news = false;
+    for (const { id, messages = 0, revision = 0 } of comments) {
+      const was = known[id] ?? { messages: 0, revision: 0 };
+      if (messages <= was.messages && revision <= was.revision) continue;
+      known[id] = { messages: Math.max(messages, was.messages), revision: Math.max(revision, was.revision) };
+      news = true;
+    }
+    return news;
+  };
+  try {
+    if (!join(await readDelivered(reviewDir))) return;
+    await withLock(reviewDir, async () => {
+      const known = await readDelivered(reviewDir);
+      if (join(known)) await atomicWriteJson(path.join(reviewDir, DELIVERED_FILE), known);
+    });
+  } catch {
+    // read only, or busy
+  }
+}
+
+/** The same for what arrived as events: each text with its revision, and messages up to the first one of the human that was not among them. */
+export async function noteDeliveredEvents(reviewDir: string, events: readonly Event[]): Promise<void> {
+  await noteDelivered(reviewDir, events.flatMap((e) =>
+    e.commentId && ["comment.created", "comment.updated", "comment.carried"].includes(e.type) && Number.isInteger(e.data?.revision) ? [{ id: e.commentId, revision: e.data!.revision as number }] : []));
+  const ids = new Set(events.filter((e) => e.type === "thread.message" && e.actor === "human" && e.commentId).map((e) => e.commentId!));
+  if (!ids.size) return;
+  const known = await readDelivered(reviewDir);
+  const threads = await Promise.all([...ids].map(async (id) => {
+    const c = await readComment(reviewDir, id).catch(() => null);
+    const given = new Set(events.filter((e) => e.type === "thread.message" && e.commentId === id).map((e) => e.data?.message));
+    let messages = Math.max(known[id]?.messages ?? 0, c?.agent.seenMessages ?? 0);
+    while (c && messages < c.thread.length && (c.thread[messages].author === "agent" || given.has(messages + 1))) messages++;
+    return { id, messages };
+  }));
+  await noteDelivered(reviewDir, threads);
+}
+
 /**
  * Append a thread message (human or agent). Allowed in any review state. An agent message is informative unless
- * `opts.asks` is true (BL-073: only questions wait for the human); human messages never carry `asks`. An agent message
+ * `opts.asks` is true (BL-073: only questions wait for the human); human messages never carry `asks`. What the human writes
+ * in a message that the agent opened puts it back to `pending`, so that `applied` afterwards means that it was done. An agent message
  * may carry `attachments` and a human one may point `about` one of them (BL-089).
  */
 export async function addThreadMessage(
@@ -1174,10 +1241,11 @@ export async function addThreadMessage(
     const c = await readComment(reviewDir, id);
     const at = now();
     const msg = buildThreadMessage(c, author, text, at, opts);
-    const next: Comment = Comment.parse({ ...c, thread: [...c.thread, msg], updatedAt: at });
+    const agent = author === "human" && c.openedBy === "agent" ? { ...c.agent, status: "pending" } : c.agent;
+    const next: Comment = Comment.parse({ ...c, agent, thread: [...c.thread, msg], updatedAt: at });
     await atomicWriteJson(p.comment(reviewDir, id), next);
     await appendEventLocked(reviewDir, {
-      type: "thread.message", review: r.id, actor: author, commentId: id, data: threadEventData(msg),
+      type: "thread.message", review: r.id, actor: author, commentId: id, data: threadEventData(msg, next.thread.length),
     });
     return next;
   });
@@ -1219,7 +1287,7 @@ export async function openAgentComment(reviewDir: string, text: string, opts: Om
     await atomicWriteJson(p.comment(reviewDir, id), c);
     await appendEventLocked(reviewDir, {
       type: "thread.message", review: r.id, actor: "agent", commentId: id,
-      data: { ...threadEventData(msg), opened: true, scope: "video" },
+      data: { ...threadEventData(msg, 1), opened: true, scope: "video" },
     });
     return c;
   });
@@ -1230,17 +1298,9 @@ export async function openAgentComment(reviewDir: string, text: string, opts: Om
  * the agent is in `needs_info` or its last message is an explicit question (`asks: true`). Legacy agent messages
  * without `asks` only count through `needs_info`, so an informative reply never blocks a round.
  */
-export function isUnansweredQuestion(c: Pick<Comment, "thread" | "agent">): boolean {
-  const last = c.thread[c.thread.length - 1];
-  if (last?.author === "human") return false;
-  if (c.agent.status === "needs_info") return true;
-  return last?.author === "agent" && last.asks === true;
-}
+export const isUnansweredQuestion = awaitsAnswer;
 
-/** Helper for stale detection (human edited after the agent acted). */
-export function isStale(c: Comment): boolean {
-  return c.agent.seenRevision != null && c.agent.seenRevision < c.human.revision;
-}
+export { isStale };
 
 // ------------------------------------------------------------------- carry ----
 

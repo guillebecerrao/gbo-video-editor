@@ -49,6 +49,8 @@ export interface BoardPiece {
   /** null: its video takes no cover */
   cover: AssetDecision | null;
   text: AssetDecision;
+  /** BL-156: what of `missingOf` the owner settles from the card: `file` to approve as final, or the covers to `choose` from */
+  settle: { cover: { file: string; choose: boolean } | null; text: { file: string } | null };
   /** BL-149: proposed by the agent or settled by the owner, each tag spelled one way everywhere */
   tags: PieceTags;
   /** newest first */
@@ -171,15 +173,19 @@ export function inSection(placed: readonly Placed[], section: BoardSection): Pla
   return placed.filter((x) => x.sections.includes(section)).sort((a, b) => up * dateIn(a, section).localeCompare(dateIn(b, section)) || `${a.piece.project}/${a.piece.id}`.localeCompare(`${b.piece.project}/${b.piece.id}`));
 }
 
+/** BL-156: choosing and approving are two steps, and only what is approved is published. Every screen says it with these words. */
+export const NOT_FINAL = "not approved as final";
+export const CHOSEN_NOT_FINAL = `chosen but ${NOT_FINAL}`;
+
 /** What a ready piece still lacks to go out with its own cover and text. Publishing without them is possible. */
 export function missingOf(p: Pick<BoardPiece, "cover" | "text">): string[] {
   const out: string[] = [];
   if (p.cover === "none") out.push("no cover");
   else if (p.cover === "options") out.push("cover to choose");
-  else if (p.cover === "chosen") out.push("cover not approved as final");
+  else if (p.cover === "chosen") out.push(`cover ${CHOSEN_NOT_FINAL}`);
   else if (p.cover === "unknown") out.push("cover could not be read");
   if (p.text === "none") out.push("no text");
   else if (p.text === "unknown") out.push("text could not be read");
-  else if (p.text !== "final") out.push("text not approved as final");
+  else if (p.text !== "final") out.push(`text ${NOT_FINAL}`);
   return out;
 }

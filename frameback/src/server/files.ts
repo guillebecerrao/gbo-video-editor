@@ -18,7 +18,7 @@
  * cannot render (`application/octet-stream`), plus `X-Content-Type-Options: nosniff` and a sandboxing CSP.
  */
 import { constants as fsc, createReadStream, promises as fsp } from "node:fs";
-import { pipeline } from "node:stream";
+import { pipeline, Readable } from "node:stream";
 import path from "node:path";
 import type { Express, Request, RequestHandler, Response } from "express";
 import {
@@ -39,6 +39,7 @@ import {
 import { can } from "./capabilities.js";
 import { principalOf, resolveProject, sendError, type ProjectIndex } from "./projects.js";
 import type { Registry } from "./registry.js";
+import { seenToken } from "./seen-file.js";
 
 /**
  * L4: O_NOFOLLOW protects only the last path component, so a parent folder swapped for a symlink between `safeResolve`
@@ -295,6 +296,9 @@ export async function sendConfinedFile(req: Request, res: Response, rootAbs: str
     const st = await fh.stat();
     if (!st.isFile()) return sendError(res, 400, "invalid_path", "not a file");
     if (!(await openedInside(fh.fd, st, rootAbs, abs))) return sendError(res, 403, "outside_root", "the file moved while it was opened");
+    // `seen`: only the content that the token is of (approving shows exactly what it approves)
+    const seen = typeof req.query.seen === "string" ? await seenToken(fh) : null;
+    if (seen && seen.token !== req.query.seen) return sendError(res, 409, "file_changed", "the file changed");
     const download = req.query.download === "1" || req.query.download === "true";
     const policy = contentPolicy(name, st.size, download);
     const etag = `W/"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`;
@@ -332,6 +336,7 @@ export async function sendConfinedFile(req: Request, res: Response, rootAbs: str
     // A client that went away during the awaits above already fired "close": streaming to it would leave the
     // FileHandle open until GC, which kills the process on Node ≥ 24. Then the `finally` closes the handle.
     if (res.destroyed || req.socket.destroyed) return;
+    if (seen?.bytes) return void pipeline(Readable.from([seen.bytes.subarray(start, end + 1)]), res, () => undefined);
     const stream = createReadStream("", { fd: fh, start, end, autoClose: true });
     handedOff = true;
     // pipeline destroys the read stream (closing the handle) whenever the response closes or fails

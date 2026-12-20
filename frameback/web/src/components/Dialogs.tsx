@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { isOpenComment } from "@core/review-tally";
 import type { Comment } from "@core/schema";
 import type { ReviewPresence } from "@core/api";
 import { AgentPresence } from "./AgentPresence";
@@ -21,7 +22,7 @@ export function ProcessDialog({ comments, carries, fps, onConfirm, onClose, onSe
 }) {
   const [busy, setBusy] = useState(false);
   const counts = filterCounts(comments);
-  const open = comments.filter((c) => c.human.status === "open" || c.human.status === "reopened");
+  const open = comments.filter(isOpenComment);
   const questions = comments.filter(hasUnansweredQuestion);
   const answered = comments.filter(isAnsweredWaiting);
   const rows: [string, number][] = [
@@ -74,7 +75,7 @@ export function ProcessDialog({ comments, carries, fps, onConfirm, onClose, onSe
         {answered.length > 0 && (
           <p className="muted small">{answered.length} answered question{answered.length > 1 ? "s" : ""} the agent has not picked up yet. They will be used when it processes the review.</p>
         )}
-        {open.length === 0 && comments.length > 0 && <p className="muted small">All comments are resolved or verified.</p>}
+        {open.length === 0 && comments.length > 0 && <p className="muted small">No comment is open.</p>}
       </div>
       <footer className="modal-foot">
         <button className="btn" onClick={onClose}>{questions.length > 0 ? "Go back and answer" : "Cancel"}</button>

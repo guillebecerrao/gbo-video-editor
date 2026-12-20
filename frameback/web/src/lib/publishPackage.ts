@@ -4,7 +4,11 @@
  * offers. No DOM access at import time.
  */
 import type { FileEntry, PackageElement, PackageElementKey, PackageStatus, PiecePackage } from "@core/api";
+import { CHOSEN_NOT_FINAL, NOT_FINAL } from "@core/board";
 import { stillFinal } from "./finalState";
+
+/** BL-156: the state of a chosen cover, as a label of its own. */
+export const CHOSEN_LABEL = `Chosen but ${NOT_FINAL}`;
 
 // ---------------------------------------------------------------------- URLs ----
 
@@ -52,13 +56,13 @@ export function statusText(e: Pick<PackageElement, "status" | "version" | "chose
   return e.version != null ? vv(e.version) : "in review";
 }
 
-/** Accessible, readable status: "Cover 9:16: variant b chosen (v02), not final yet". */
+/** Accessible, readable status: "Cover 9:16: variant b (v02) chosen but not approved as final". */
 export function statusLong(e: Pick<PackageElement, "key" | "status" | "version" | "chosen" | "chosenAfter" | "finalState">): string {
   const label = ELEMENT_LABELS[e.key];
   if (isReopened(e)) return `${label}: reopened, ${stillFinal(e.finalState!.version)}`;
-  if (e.status === "final") return `${label}: final${e.chosenAfter ? `; ${chosenAfterText(e.chosenAfter)} after it, not final yet` : ""}`;
+  if (e.status === "final") return `${label}: final${e.chosenAfter ? `; ${chosenAfterText(e.chosenAfter)} after it but ${NOT_FINAL}` : ""}`;
   if (e.status === "missing") return `${label}: not produced yet`;
-  if (e.status === "chosen") return `${label}: variant ${e.chosen} chosen (${vv(e.version)}), not final yet`;
+  if (e.status === "chosen") return `${label}: variant ${e.chosen} (${vv(e.version)}) ${CHOSEN_NOT_FINAL}`;
   return `${label}: in review${e.version != null ? ` (${vv(e.version)})` : ""}`;
 }
 

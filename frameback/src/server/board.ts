@@ -64,6 +64,11 @@ function pieceOf(project: string, p: PieceSummary, publications: PublicationView
   if (!state && !publications.length && !linked.length) return null;
   const covers = (p.assets ?? []).filter((a) => a.artifact !== "post");
   const cover = covers.find((a) => a.thumb && !a.thumb.option)?.thumb ?? null;
+  const asset = covers[0], text = p.assets?.find((a) => a.artifact === "post");
+  const currentOf = (artifact: string) => p.artifacts.find((a) => a.artifact === artifact)?.current ?? [];
+  const chosen = asset?.decision === "chosen" ? currentOf(asset.artifact).find((f) => f.path === asset.thumb?.file)?.path : undefined;
+  const options = asset?.decision === "chosen" || asset?.decision === "options" ? asset.open?.file ?? asset.thumb?.file : undefined;
+  const draft = text?.decision === "review" ? currentOf("post").find((f) => legacyVersionOf(f.name) === text.version)?.path : undefined;
   const files = [...(video?.current ?? []), ...(video?.previous ?? [])];
   const file = files.find((f) => f.path === state?.source) ?? files[0];
   return {
@@ -73,8 +78,10 @@ function pieceOf(project: string, p: PieceSummary, publications: PublicationView
     thumb: cover ? { file: cover.file, at: cover.mtimeMs } : file ? { file: file.path, at: file.mtime ? Date.parse(file.mtime) : 0 } : null,
     final: state && !state.reopened ? { version: state.version, at: state.approvedAt } : null,
     reopened: !!state?.reopened,
-    cover: covers[0]?.decision ?? null,
-    text: p.assets?.find((a) => a.artifact === "post")?.decision ?? "none",
+    cover: asset?.decision ?? null,
+    text: text?.decision ?? "none",
+    // a chosen cover that an agent already archived cannot be approved: its newer options are decided in Review
+    settle: { cover: chosen ? { file: chosen, choose: false } : options ? { file: options, choose: true } : null, text: draft ? { file: draft } : null },
     tags,
     publications: [...publications.map((x) => publicationOf(x, video?.final ?? null)), ...linked.map((l) => linkedOf(l, state?.approvedAt ?? null))].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
   };

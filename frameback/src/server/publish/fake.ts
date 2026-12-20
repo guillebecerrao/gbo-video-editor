@@ -4,7 +4,7 @@
  * and a collaborator whose name starts with `dropped` is left out by the network.
  */
 import { networkLink } from "../../core/index.js";
-import type { PostMetrics, ProviderAccounts, ProviderCapabilities, ProviderResult, PublishProblem, RecentPosts } from "../../core/index.js";
+import type { PostFile, PostMetrics, PostSamples, ProviderAccounts, ProviderCapabilities, ProviderResult, PublishProblem, RecentPosts } from "../../core/index.js";
 import type { OutgoingPublication, ProviderContext, PublishProvider } from "./provider.js";
 
 interface FakePost {
@@ -27,6 +27,8 @@ const DIRECT = [
   { ref: "fake-direct-2", profile: "brand-a", days: 9, text: "A tip for your next cut", targets: [{ account: "a-yt", network: "youtube" }] },
   { ref: "fake-direct-3", profile: "brand-b", days: 1, text: "Another brand", targets: [{ account: "b-ig", network: "instagram" }] },
 ] as const;
+/** BL-157: the files of those posts; it says nothing of the others */
+const DIRECT_FILES: Record<string, PostFile> = { "fake-direct-1": { name: "demo_talk_reel-2-hook_final.mp4", size: 2_000_000 } };
 const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
 
 export class FakeProvider implements PublishProvider {
@@ -116,10 +118,31 @@ export class FakeProvider implements PublishProvider {
     };
   }
 
+  /** every six hours since it went out, growing up to the numbers of now */
+  async samples(ctx: ProviderContext, ref: string, { from, to }: { from: Date; to: Date }): Promise<PostSamples> {
+    const { posts } = await this.metrics(ctx, [ref]);
+    return {
+      networks: posts.map((p) => {
+        const [start, end] = [Date.parse(p.publishedAt!), Date.parse(p.at!)];
+        const samples = [];
+        for (let at = start + 3_600_000; at < end; at += 6 * 3_600_000) {
+          const part = (n: number | null) => (n === null ? null : Math.round((n * (at - start)) / (end - start)));
+          const { views, likes, comments, shares, saves, averageWatch } = p.numbers;
+          if (at >= from.getTime() && at <= to.getTime()) samples.push({ at: new Date(at).toISOString(), numbers: { views: part(views), likes: part(likes), comments: part(comments), shares: part(shares), saves: part(saves), averageWatch } });
+        }
+        return { account: p.account, network: p.network, samples };
+      }),
+    };
+  }
+
   async recentPosts(_ctx: ProviderContext, profile: string | null): Promise<RecentPosts> {
     return {
       posts: DIRECT.filter((p) => !profile || p.profile === profile).map((p) => ({ ref: p.ref, publishedAt: daysAgo(p.days), text: p.text, targets: p.targets.map((t) => ({ ...t, url: `${PLACES[t.network]}${p.ref}/` })) })),
     };
+  }
+
+  async postFile(_ctx: ProviderContext, ref: string): Promise<PostFile> {
+    return DIRECT_FILES[ref] ?? null;
   }
 
   private post(ref: string): FakePost {

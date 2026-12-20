@@ -250,7 +250,70 @@ describe("agent commands", () => {
     const opened = JSON.parse(g.stdout);
     expect(opened).toMatchObject({ id: "c-0002", openedBy: "agent", anchor: { scope: "video" }, body: "Three covers", attachmentsRoot: await fs.realpath(tmp) });
     expect(run("show", video, "c-0002").stdout).toContain("vars/a.png");
+    // BL-158: listed as a message; work only when the reviewer replied to it
+    const row = (...args: string[]) => run("list", video, ...args).stdout.split("\n").find((l) => l.startsWith("c-0002"));
+    expect(row()).toContain("agent-message");
+    expect(row("--needs-work")).toBeUndefined();
+    await S.addThreadMessage(dir, "c-0002", "human", "B");
+    expect(row("--needs-work")).toContain("agent-message(replied)");
     expect(run("reply", video, "c-0001").stderr).toMatch(/message is empty/);
+  });
+
+  it.each([["a comment of the owner", false], ["a message of the agent", true]])("%s: applied covers what the agent had read, and the answer says what it had not", async (_, opened) => {
+    const { dir } = await S.openReview(video);
+    const { id } = opened ? await S.openAgentComment(dir, "A draft.") : await S.createComment(dir, nc("title"));
+    const pending = () => run("list", video, "--needs-work").stdout.includes(id);
+    await S.addThreadMessage(dir, id, "human", "change the title");
+    expect(run("show", video, id).stdout).toContain("change the title");
+    await S.addThreadMessage(dir, id, "human", "and remove the music");
+    const first = run("update", video, id, "--status", "applied");
+    expect(first.stdout).toContain("and remove the music");
+    expect(first.stdout).not.toContain("change the title");
+    expect(first.stdout).toContain("--seen-messages");
+    expect(pending()).toBe(true);
+    expect(run("update", video, id, "--status", "applied").stdout.trim()).toBe(`${id} agent=applied`); // it was told
+    expect(pending()).toBe(false);
+    await S.addThreadMessage(dir, id, "human", "and the logo");
+    const n = (await S.readComment(dir, id)).thread.length;
+    expect(JSON.parse(run("update", video, id, "--status", "applied", "--seen-messages", String(n - 1), "--json").stdout).notCovered).toMatchObject([{ message: n, text: "and the logo" }]);
+    expect(pending()).toBe(true);
+    run("update", video, id, "--seen-messages", String(n));
+    expect(pending()).toBe(false);
+  });
+
+  it.each([["show", ["c-0001"]], ["list", ["--json"]], ["export", []]])("edited after %s gave it: applied leaves it STALE and brings the new text; the second one closes it", async (command, more) => {
+    const { dir } = await S.openReview(video);
+    const { id } = await S.createComment(dir, nc("title in blue"));
+    const row = () => run("list", video, "--needs-work").stdout.split("\n").find((l) => l.startsWith(id));
+    const apply = (...o: string[]) => run("update", video, id, "--status", "applied", ...o).stdout;
+    run(command, video, ...more);
+    await S.updateCommentHuman(dir, id, { body: "title in green, no music" });
+    await S.addThreadMessage(dir, id, "human", "and the logo");
+    const told = apply();
+    expect(told).toMatch(/edited/);
+    expect(told).toContain("title in green, no music");
+    expect(told).toContain("[1] and the logo");
+    expect(row()).toContain("STALE");
+    expect(apply().trim()).toBe(`${id} agent=applied`);
+    expect(row()).toBeUndefined();
+    await S.updateCommentHuman(dir, id, { body: "title in red" });
+    expect(JSON.parse(apply("--json"))).toMatchObject({ edited: { revision: 3, body: "title in red" } });
+    expect(row()).toContain("STALE");
+    expect(JSON.parse(apply("--json")).edited).toBeUndefined();
+    expect(row()).toBeUndefined();
+  });
+
+  it("without knowing what was given, an edited comment goes as always; more messages than there are is refused", async () => {
+    const { dir } = await S.openReview(video);
+    const { id } = await S.createComment(dir, nc("title in blue"));
+    await S.updateCommentHuman(dir, id, { body: "title in green" });
+    expect(run("update", video, id, "--status", "applied").stdout.trim()).toBe(`${id} agent=applied`);
+    await S.addThreadMessage(dir, id, "human", "and the logo");
+    const before = await S.readComment(dir, id);
+    const r = run("update", video, id, "--status", "prepared", "--seen-messages", "2");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/has 1 message/);
+    expect(await S.readComment(dir, id)).toEqual(before);
   });
 
   it("carry copies comments into the next version", async () => {

@@ -1,12 +1,12 @@
 /** BL-105: the cover a video carries / should carry (PROTOCOL §10.10). Pure helpers; Frameback never renders. */
-import { isCoverDone } from "@core/review-tally";
+import { isCoverDone, isReplyToAgent } from "@core/review-tally";
 import type { Comment } from "@core/schema";
 
 /**
  * The open cover change on a video review's comments: what makes "Process review" available on an approved version. Not one
  * that the agent applied or that the video (`carries`, from its sidecar) already has (BL-141).
  */
-export function pendingCover(comments: readonly Pick<Comment, "id" | "request" | "human" | "agent">[], carries?: string | null): { id: string; basedOn: string | null } | null {
+export function pendingCover(comments: readonly Pick<Comment, "id" | "request" | "human" | "agent" | "thread">[], carries?: string | null): { id: string; basedOn: string | null } | null {
   const c = comments.find((x) => x.request?.kind === "cover" && !isCoverDone(x, carries) && (x.human.status === "open" || x.human.status === "reopened"));
   return c && c.request?.kind === "cover" ? { id: c.id, basedOn: c.request.basedOn } : null;
 }
@@ -48,7 +48,7 @@ export function hasSomethingToProcess(comments: readonly Pick<Comment, "human">[
 
 /** BL-141: the comments that can be work for the agent: not a cover change already done, nor its own message nobody answered. */
 export const openWork = <C extends Pick<Comment, "id" | "request" | "human" | "agent" | "openedBy" | "thread">>(comments: readonly C[], carries?: string | null): C[] =>
-  comments.filter((c) => !isCoverDone(c, carries) && !(c.openedBy === "agent" && c.thread[c.thread.length - 1]?.author !== "human"));
+  comments.filter((c) => !isCoverDone(c, carries) && (c.openedBy !== "agent" || isReplyToAgent(c)));
 
 /** `ia_charla_reel-1-hook_cover-9x16_b_v02` → `Cover change: use cover-9x16 b`; null → `Cover change: no cover`. */
 export function coverChangeLine(basedOn: string | null): string {

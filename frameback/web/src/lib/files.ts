@@ -22,10 +22,11 @@ export function filesListUrl(projectPath: string, dir: string, opts: { cursor?: 
  * A file given with what identifies its content gets it in the address. A final keeps its name when another version is approved:
  * without this the browser goes on showing the one it had loaded. Pass the whole file wherever a final is shown.
  */
-export function fileUrl(projectPath: string, file: string | { path: string; size?: number | null; mtime?: string | null; sha256?: string }, opts: { download?: boolean } = {}): string {
+export function fileUrl(projectPath: string, file: string | { path: string; size?: number | null; mtime?: string | null; sha256?: string }, opts: { download?: boolean; /** only if it still is the content of this token (approving) */ seen?: string } = {}): string {
   const f = typeof file === "string" ? { path: file } : file;
   const q = new URLSearchParams({ path: projectPath, file: f.path });
   if (opts.download) q.set("download", "1");
+  if (opts.seen) q.set("seen", opts.seen);
   const v = [f.sha256, f.mtime && Date.parse(f.mtime), f.size].filter((x) => x != null && x !== "").join("-");
   if (v) q.set("v", v);
   return `/media/project/file?${q}`;

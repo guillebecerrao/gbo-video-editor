@@ -22,6 +22,11 @@ export class PublishError extends Error {
   }
 }
 
+/** The provider refused what was asked, not the connection: another question may be answered. */
+export class RequestRefused extends PublishError {}
+/** No clear answer: an outage, or something that the provider cannot digest in what was asked. */
+export class NoClearAnswer extends PublishError {}
+
 const CHUNK = 1024 * 1024;
 const MAX_CACHED = 200;
 
@@ -128,6 +133,25 @@ async function sourceHash(projectReal: string, dp: DiscoveredProject, piece: str
   } finally {
     await src.close();
   }
+}
+
+/** BL-157: the approved videos of a project, under the names they may be uploaded with (the final, or the version it is a copy of). Not verified: only to compare. */
+export async function approvedVideos(projectReal: string, dp: DiscoveredProject): Promise<{ piece: string; names: string[]; size: number }[]> {
+  if (!dp.manifestFile) return [];
+  const parsed = parseManifest((await readManifestRaw(path.join(projectReal, dp.manifestFile))).text);
+  const out: { piece: string; names: string[]; size: number }[] = [];
+  for (const [piece, finals] of Object.entries((parsed.ok && parsed.manifest.finals) || {})) {
+    const video = finals.video;
+    const lex = video ? checkRelPath(video.file) : null;
+    const fh = lex?.ok ? await openPlain(projectReal, lex.rel).catch(() => null) : null;
+    if (!fh) continue;
+    try {
+      out.push({ piece, names: [video!.file, video!.from].map((f) => path.posix.basename(f)), size: (await fh.stat()).size });
+    } finally {
+      await fh.close();
+    }
+  }
+  return out;
 }
 
 /**

@@ -79,6 +79,7 @@
 .perf-row.is-few b { color: var(--text-2); font-weight: 500; }
 .perf-meta { color: var(--text-3); font-size: 12px; }
 .perf-few { margin: 14px 0 0; padding-top: 10px; border-top: 1px solid var(--line-2); color: var(--text-2); font-size: 12px; }
+.dash-settle { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0; }
 @media (max-width: 1100px) { .dash-cols.is-all, .perf-nets { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 700px) {
   .dash-counts, .perf-tiles { grid-template-columns: repeat(2, 1fr); gap: 8px; }
@@ -90,6 +91,7 @@
     .dash-filters { flex-wrap: nowrap; overflow-x: auto; margin-inline: -16px; padding-inline: 16px; scrollbar-width: none; }
   .dash-filters select, .dash-filters .btn { flex: none; height: 40px; max-width: 150px; font-size: 16px; }
   .dash-tags-edit, .dash-confirm { min-height: 36px; }
+  .dash-settle .btn { min-height: 40px; }
   .tag-edit .dash-tag { min-height: 38px; }
   .tag-new input, .tag-new .btn { height: 42px; font-size: 16px; }
 }

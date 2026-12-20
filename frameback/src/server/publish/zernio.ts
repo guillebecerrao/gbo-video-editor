@@ -17,8 +17,8 @@ import type { Readable } from "node:stream";
 import { pipeline } from "node:stream";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
-import type { NetworkCapabilities, PostMetrics, ProviderAccounts, ProviderCapabilities, ProviderResult, PublishNetwork, PublishProblem, RecentPosts } from "../../core/index.js";
-import { PUBLISH_NETWORKS, REF_PATTERN, networkLink, userIn } from "../../core/index.js";
+import type { NetworkCapabilities, PostMetrics, PostSamples, ProviderAccounts, ProviderCapabilities, ProviderResult, PublishNetwork, PublishProblem, RecentPosts } from "../../core/index.js";
+import { PUBLISH_NETWORKS, PostFile, REF_PATTERN, networkLink, userIn } from "../../core/index.js";
 import { ProviderError, cleanText, type MediaFile, type OutgoingPublication, type ProviderContext, type PublishProvider } from "./provider.js";
 
 const MAX_ANSWER = 5 * 1024 * 1024;
@@ -68,6 +68,7 @@ const Profiles = z.object({ data: z.array(z.object({ id: Id, name: z.string() })
 const UploadId = z.string().regex(/^(?!(?:.*\/)?\.+(?:\/|$))[A-Za-z0-9._:+/=-]{1,1024}$/);
 const Upload = z.object({ id: UploadId, uploadUrl: z.string().max(8192) });
 const Uploaded = z.object({ url: z.url({ protocol: /^https$/ }).max(2048), status: z.literal("completed") });
+const PostMedia = z.object({ mediaItems: z.array(z.object({ type: z.unknown(), filename: z.unknown(), size: z.unknown() }).nullable().catch(null)) });
 const Post = z.object({
   id: Id,
   status: z.string(),
@@ -103,6 +104,9 @@ const Verified = z.object({
 });
 const Failure = z.object({ error: z.object({ code: z.string(), message: z.string(), details: z.object({ scope: z.unknown() }).nullish().catch(null) }) });
 
+const Sample = z.record(z.string(), z.unknown());
+const SAMPLES_MAX = "2000";
+
 /**
  * One network of a post in `GET /metrics/posts`. Checked row by row: one that is not understood does not hide the others.
  * Ours comes with `postId`; one published outside Zernio only with `externalPostId`, which the same filter accepts.
@@ -123,6 +127,9 @@ const MetricRow = z.object({
   post: z.object({ content: z.string().nullish() }).nullish().catch(null),
 });
 const MetricRows = z.object({ data: z.array(z.unknown()) }).transform(({ data }) => data.slice(0, 2000).flatMap((r) => MetricRow.safeParse(r).data ?? []));
+/** With `include=samples`: one per time Zernio read the numbers, oldest first. */
+const SampleRow = MetricRow.extend({ samples: z.unknown().optional().transform((list) => (Array.isArray(list) ? list.filter((x): x is Record<string, unknown> => Sample.safeParse(x).success) : [])) });
+const SampleRows = z.object({ data: z.array(z.unknown()) }).transform(({ data }) => data.slice(0, 2000).flatMap((r) => SampleRow.safeParse(r).data ?? []));
 
 /** The resource groups of a key, as the documentation lists them. Publishing needs the first two, and the metrics the third. */
 const KEY_GROUPS = ["publishing", "accounts", "analytics", "engagement", "messages", "contacts", "ads", "telephony", "billing", "webhooks", "commerce", "calendar", "files", "creator_campaigns", "money"];
@@ -141,10 +148,12 @@ class Refused extends Error {
 
   toProviderError(): ProviderError {
     const wait = this.status === 429 ? ` Try again ${this.retryAfter ? `in ${this.retryAfter} s` : "later"}` : "";
-    if (this.status === 401 && this.code === "invalid_credentials") return new ProviderError("rejected", "Zernio does not accept the key: it is wrong, revoked or expired. Connect again with a new one");
+    if (this.status === 401 && this.code === "invalid_credentials") return new ProviderError("rejected", "Zernio does not accept the key: it is wrong, revoked or expired. Connect again with a new one", "connection");
     if (this.code === "post_not_found") return new ProviderError("rejected", "Zernio no longer has this publication: it was deleted there, or the key cannot see it. Retry cannot repeat it: look at the network and, if it is not there, publish the piece again");
     if (this.code === "duplicate_content") return new ProviderError("rejected", "Zernio already has this same content for one of these accounts in the last 24 hours: look there before trying again");
-    return new ProviderError(this.code && RECONNECT.has(this.code) ? "reconnect" : "rejected", `Zernio refused it: ${this.message}${wait}`);
+    const account = !!this.code && RECONNECT.has(this.code); // of one account: the posts of the others can be asked about
+    const about = this.status === 429 || (!account && [401, 402, 403].includes(this.status)) ? "connection" : this.status >= 500 ? "unclear" : "request";
+    return new ProviderError(account ? "reconnect" : "rejected", `Zernio refused it: ${this.message}${wait}`, about);
   }
 }
 
@@ -563,6 +572,31 @@ export class ZernioProvider implements PublishProvider {
     };
   }
 
+  /**
+   * From the public specification of the v2 API (`include=samples`); CONFIRM with a real account. One post per question: only
+   * then are 2000 samples answered instead of the newest 500. How long Zernio keeps them is not documented.
+   */
+  async samples(ctx: ProviderContext, ref: string, { from, to }: { from: Date; to: Date }): Promise<PostSamples> {
+    const day = (d: Date) => d.toISOString().slice(0, 10);
+    const rows = await this.read(ctx, SampleRows, "/metrics/posts", { postId: ref, include: "samples", samplesLimit: SAMPLES_MAX, fromDate: day(from), toDate: day(to) });
+    return {
+      networks: rows.filter((r) => r.postId === ref || r.externalPostId === ref).map((r) => {
+        const now = r.metrics ?? {};
+        // in a sample a figure is a number also when the network does not give it: the row itself tells (null)
+        const given = (s: Record<string, unknown>, key: string) => (typeof now[key] === "number" ? s[key] : null);
+        // `watchSeconds` has no documented unit: believed only when the sample of the same moment says the same as the row
+        const same = r.samples.find((s) => typeof s.syncedAt === "string" && !!r.lastSyncedAt && Date.parse(s.syncedAt) === Date.parse(r.lastSyncedAt));
+        const [a, b] = [now.averageWatchTime, same?.watchSeconds];
+        const seconds = typeof a === "number" && typeof b === "number" && a >= 1000 && Math.abs(a / 1000 - b) <= 0.5; // 0.5: it may come rounded
+        return {
+          account: r.accountId,
+          network: r.platform,
+          samples: r.samples.map((s) => ({ at: s.syncedAt as string, numbers: { views: given(s, "views"), likes: given(s, "likes"), comments: given(s, "comments"), shares: given(s, "shares"), saves: given(s, "saves"), averageWatch: seconds ? s.watchSeconds : null } as PostSamples["networks"][number]["samples"][number]["numbers"] })),
+        };
+      }),
+    };
+  }
+
   /** The newest 100 of the last 90 days, which is what Zernio lists without dates. */
   async recentPosts(ctx: ProviderContext, profile: string | null): Promise<RecentPosts> {
     if (!profile) throw new ProviderError("rejected", "choose the profile of this project first");
@@ -576,6 +610,12 @@ export class ZernioProvider implements PublishProvider {
       posts.set(ref, post);
     }
     return { posts: [...posts.values()] };
+  }
+
+  /** Only the post itself brings `filename` and `size`, and both may be null; a post not made through Zernio has no such detail. */
+  async postFile(ctx: ProviderContext, ref: string): Promise<PostFile> {
+    const videos = (await this.read(ctx, PostMedia, `/posts/${segment(ref)}`)).mediaItems.filter((m) => m?.type === "video");
+    return videos.length === 1 ? PostFile.safeParse({ name: videos[0]!.filename, size: videos[0]!.size }).data ?? null : null;
   }
 
   // ---------------------------------------------------------------- answers ----

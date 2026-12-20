@@ -1,4 +1,6 @@
 /** Pure helpers over comments: filtering, labels, counts. */
+import { awaitsAnswer, hasNewMessage, isOpenComment, isStale } from "@core/review-tally";
+export { isStale };
 import type { AgentStatus, Category, Comment, Priority, ReviewState } from "@core/schema";
 
 export const AGENT_LABEL: Record<AgentStatus, string> = {
@@ -28,11 +30,6 @@ export const FILTERS: { id: FilterId; label: string }[] = [
   { id: "needs_info", label: "Needs info" },
   { id: "to_verify", label: "To verify" },
 ];
-
-/** Human edited after the agent acted on an earlier revision. */
-export function isStale(c: Comment): boolean {
-  return c.agent.seenRevision != null && c.agent.seenRevision < c.human.revision;
-}
 
 /** Carried over from a previous version and still waiting for the human to verify or reopen it. */
 export function needsVerification(c: Comment): boolean {
@@ -76,23 +73,23 @@ export function isAlive(c: Comment): boolean {
  * only `needs_info` or an explicit question (`asks: true`) counts; an informative agent reply never does.
  */
 export function hasUnansweredQuestion(c: Comment): boolean {
-  const last = c.thread[c.thread.length - 1];
-  if (last?.author === "human") return false;
-  if (c.agent.status === "needs_info") return true;
-  return last?.author === "agent" && last.asks === true;
+  if (c.openedBy === "agent" && isResolved(c)) return false; // closed without an answer (BL-158)
+  return awaitsAnswer(c);
 }
 
-/** The agent asked, the human answered, and the agent has not picked it up yet. */
+/** The human answered, or wrote while the agent worked, and the agent has not picked it up yet. */
 export function isAnsweredWaiting(c: Comment): boolean {
-  return c.agent.status === "needs_info" && c.thread[c.thread.length - 1]?.author === "human";
+  return hasNewMessage(c) || (c.agent.status === "needs_info" || c.openedBy === "agent") && c.thread[c.thread.length - 1]?.author === "human";
 }
 
 const ACTION_STATUSES: AgentStatus[] = ["pending", "acknowledged", "in_progress", "needs_info"];
 
 export function matchesFilter(c: Comment, f: FilterId): boolean {
+  // BL-158: a message the agent opened is not work that it prepared or applied; only what is open in it counts
+  if (c.openedBy === "agent" && f !== "all") return isOpenComment(c) && f === (hasUnansweredQuestion(c) ? "needs_info" : "needs_action");
   switch (f) {
     case "all": return true;
-    case "needs_action": return ACTION_STATUSES.includes(c.agent.status) || isStale(c);
+    case "needs_action": return ACTION_STATUSES.includes(c.agent.status) || isStale(c) || hasNewMessage(c);
     case "prepared": return c.agent.status === "prepared";
     case "applied": return c.agent.status === "applied";
     case "needs_info": return hasUnansweredQuestion(c) && c.agent.status === "needs_info";

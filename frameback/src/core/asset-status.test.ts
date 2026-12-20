@@ -160,6 +160,11 @@ describe("comments and requests are counted once", () => {
     expect(s(comment({ agent: { status: "applied", seenRevision: 1 } }))).toMatchObject({ waiting: null, working: null });
     expect(s(comment({ agent: { status: "applied", seenRevision: 1 }, human: { revision: 2 } }))).toMatchObject({ waiting: { change: true } });
     expect(s(comment({ openedBy: "agent" }))).toMatchObject({ waiting: null });
+    // BL-158: an instruction left on a message of the agent waits on it, and so does the answer to its question, which may be one; a closed one does not
+    const said = (asks: boolean, o: object = {}) => comment({ openedBy: "agent", agent: { status: "applied" }, thread: [{ author: "agent", at: T(60), text: "x", asks }, { author: "human", at: T(70), text: "y" }], ...o });
+    expect(s(said(false))).toMatchObject({ waiting: { since: T(70), change: true } });
+    expect(s(said(true))).toMatchObject({ waiting: { since: T(70), change: true }, toAnswer: 0 });
+    expect(s(said(false, { human: { status: "resolved_by_human" } }))).toMatchObject({ waiting: null });
   });
   it("a request for a cover or a text is never work on the video", () => {
     const notice = { ...comment({ request: { kind: "generate", artifact: "post", requestId: "2026-12-01T100000_generate" } }) };

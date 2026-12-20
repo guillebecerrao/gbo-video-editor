@@ -3,7 +3,7 @@
  * COPIES it into the piece's final folder, `final/<piece>/` (BL-090). Security-critical (reachable by the owner over the network): every rule
  * below is tested in finals.test.ts.
  *
- *  POST /api/project/final {path, file, acknowledgeOpen?, dryRun?}
+ *  POST /api/project/final {path, file, acknowledgeOpen?, dryRun?, seen?, choice?}
  *       -> ApproveFinalResponse (200) | ApproveFinalPreview (dryRun, nothing written)
  *  POST /api/project/final/reopen {path, file}   (BL-127, PROTOCOL §9.9.1; same capability) -> FinalReopenResponse
  *  POST /api/project/final/keep   {path, file}   the undo; neither writes in `final/` nor in the manifest
@@ -14,6 +14,8 @@
  *   invalid manifest answers 409 `invalid_manifest`.
  * - `file` must be classified `current` or `previous` with a `_vNN` name (not a sidecar): else 400 `not_versioned`.
  * - Its review (`<dir>/review/<stem>/`) with open comments → 409 `open_comments` {open} unless `acknowledgeOpen`.
+ * - `seen` (the token that the dryRun gave of what was shown, seen-file.ts): the bytes that are COPIED must be those, else 409
+ *   `file_changed`. `choice` (the chosen variant it gave): another one chosen meanwhile → 409 `choice_changed`. Both optional.
  * - Name: `finalNameOf` — the version becomes `final` and the variant letter is dropped. The `.srt` with the same stem
  *   is copied alongside as `<final stem>.srt`.
  * - Never overwrites, never deletes: whatever already sits under the final name (and the file the manifest pointer
@@ -46,6 +48,7 @@ import {
   checkRelPath,
   classify,
   finalNameOf,
+  isOpenComment,
   listComments,
   markApprovedFinal,
   markFinalReopened,
@@ -58,6 +61,9 @@ import {
   safeResolve,
   withLock,
   REVIEW_DIR_NAME,
+  assetReviewStem,
+  readReview,
+  variantIdOf,
   type ApproveFinalPreview,
   type ApproveFinalResponse,
   type ArtifactKey,
@@ -70,6 +76,8 @@ import {
 } from "../core/index.js";
 import { newestVersion, readFinalState, reviewDirOf } from "./final-state.js";
 import { baseOf, pieceBaseOf } from "./piece-base.js";
+import { HashCache } from "./publish/approved.js";
+import { SEEN_HASH_MAX, seenToken, statToken } from "./seen-file.js";
 import { can, type Principal } from "./capabilities.js";
 import { resolveProject, type ProjectIndex } from "./projects.js";
 
@@ -183,6 +191,9 @@ interface Plan {
   openComments: number;
   /** BL-107: the review of `file` (absolute), when it has one: approving marks it */
   reviewAbs: string | null;
+  /** of a set of covers: the letter of `file`, and the one the owner chose in its review */
+  variant: string | null;
+  choice: string | null;
 }
 
 /** Validates the request against the disk. Writes nothing. */
@@ -265,14 +276,20 @@ async function makePlan(projectAbs: string, dp: DiscoveredProject, file: string)
       if (lst?.isDirectory() && !lst.isSymbolicLink()) {
         if (await reviewExists(rd.abs)) reviewAbs = rd.abs;
         const comments = await listComments(rd.abs);
-        openComments = comments.filter((c) => c.human.status === "open" || c.human.status === "reopened").length;
+        openComments = comments.filter(isOpenComment).length;
       }
     }
   }
 
+  const setStem = asset.artifact === "video" || asset.artifact === "post" ? null : assetReviewStem(asset);
+  const set = setStem ? await safeResolve(projectReal, POSIX(path.relative(projectReal, path.join(srcDir, REVIEW_DIR_NAME, setStem)))) : null;
+  const setReview = set?.ok && (await reviewExists(set.abs)) ? await readReview(set.abs).catch(() => null) : null;
+
   return {
     projectReal,
     dp,
+    variant: setStem ? variantIdOf(asset) : null,
+    choice: setReview?.subject?.kind === "image-set" ? setReview.choice?.variant ?? null : null,
     manifestAbs: path.join(projectReal, dp.manifestFile),
     asset,
     piece: asset.piece,
@@ -292,15 +309,50 @@ async function makePlan(projectAbs: string, dp: DiscoveredProject, file: string)
   };
 }
 
+const fileChanged = () => new FinalError(409, "file_changed", "the file changed after you looked at it: nothing was approved, look at it again");
+const checkChoice = (plan: Plan, choice: string | null | undefined): void => {
+  if (choice !== undefined && plan.choice !== choice)
+    throw new FinalError(409, "choice_changed", plan.choice ? `another cover was chosen meanwhile (${plan.choice.toUpperCase()}): nothing was approved` : "the cover is no longer chosen: nothing was approved", { choice: plan.choice });
+};
+
+/** The token of what `abs` holds now. */
+async function seenNow(abs: string): Promise<string> {
+  const fh = await fsp.open(abs, FS.O_RDONLY | FS.O_NOFOLLOW | FS.O_NONBLOCK);
+  try {
+    return (await seenToken(fh)).token;
+  } finally {
+    await fh.close();
+  }
+}
+
+const hashes = new HashCache();
+async function hashOf(abs: string): Promise<string | null> {
+  const fh = await fsp.open(abs, FS.O_RDONLY | FS.O_NOFOLLOW | FS.O_NONBLOCK);
+  try {
+    return await hashes.of(fh);
+  } finally {
+    await fh.close();
+  }
+}
+
+/** Does the version still hold what was approved? A large one that nobody touched since is not read. */
+async function sameAsFinal(plan: Plan, final: FinalPointer, finalAbs: string): Promise<boolean> {
+  const src = await fsp.stat(plan.srcAbs);
+  if (src.size > SEEN_HASH_MAX && src.ctimeMs < Date.parse(final.at)) return true;
+  return (await hashOf(plan.srcAbs)) === (final.sha256 ?? (await hashOf(finalAbs)));
+}
+
 // ----------------------------------------------------------------- commit ----
 
-/** Copies `src` into a new hidden temp file in `dir` (O_EXCL|O_NOFOLLOW), fsynced. Returns its path and the SHA-256 of the bytes copied. */
-async function copyToTemp(src: string, dir: string, name: string, expect: { ino: number; size: number } | null, fault?: () => Promise<void> | void): Promise<{ tmp: string; sha256: string }> {
+/** Copies `src` into a new hidden temp file in `dir` (O_EXCL|O_NOFOLLOW), fsynced. Returns its path and the SHA-256 of the bytes copied. `seen`: those bytes must be the ones of that token. */
+async function copyToTemp(src: string, dir: string, name: string, expect: { ino: number; size: number } | null, fault?: () => Promise<void> | void, seen?: string): Promise<{ tmp: string; sha256: string }> {
   const tmp = path.join(dir, `.${name}.${randomBytes(8).toString("hex")}.tmp`);
   const input = await fsp.open(src, FS.O_RDONLY | FS.O_NOFOLLOW | FS.O_NONBLOCK);
   let out: FileHandle | undefined;
   try {
     const st = await input.stat();
+    const before = await statToken(input);
+    if (seen?.startsWith("stat:") && seen !== before) throw fileChanged();
     if (!st.isFile() || (expect && (st.ino !== expect.ino || st.size !== expect.size))) throw new FinalError(409, "conflict", "the file changed while approving; try again");
     out = await fsp.open(tmp, FS.O_WRONLY | FS.O_CREAT | FS.O_EXCL | FS.O_NOFOLLOW, 0o644);
     const buf = Buffer.allocUnsafe(1024 * 1024);
@@ -315,11 +367,13 @@ async function copyToTemp(src: string, dir: string, name: string, expect: { ino:
       pos += bytesRead;
     }
     await fault?.();
+    const sha256 = hash.digest("hex");
+    if (seen && (seen.startsWith("stat:") ? seen !== (await statToken(input)) : seen !== `sha256:${sha256}`)) throw fileChanged();
     if (pos !== st.size) throw new FinalError(409, "conflict", "the file changed while approving; try again");
     await out.sync();
     await out.close();
     out = undefined;
-    return { tmp, sha256: hash.digest("hex") };
+    return { tmp, sha256 };
   } catch (e) {
     await out?.close().catch(() => undefined);
     await fsp.unlink(tmp).catch(() => undefined);
@@ -426,6 +480,9 @@ export interface ApproveInput {
   file: string;
   acknowledgeOpen?: boolean;
   dryRun?: boolean;
+  /** what was on screen, as the dryRun said it; absent (the CLI, other clients): not checked */
+  seen?: string;
+  choice?: string | null;
   principal: Principal;
 }
 
@@ -435,9 +492,17 @@ const noopApprovals = new WeakSet<object>();
 /** Approve `file` of the project `dp` (real dir `projectAbs`). Throws FinalError. */
 export async function approveFinal(projectAbs: string, dp: DiscoveredProject, input: ApproveInput, opts: FinalOptions = {}): Promise<ApproveFinalResponse | ApproveFinalPreview> {
   const plan0 = await makePlan(projectAbs, dp, input.file);
+  const seen = input.dryRun || input.seen ? await seenNow(plan0.srcAbs) : undefined;
+  if (!input.dryRun) {
+    if (input.seen && input.seen !== seen) throw fileChanged();
+    checkChoice(plan0, input.choice);
+  }
   // BL-107: approving the version that already is this piece's final is idempotent: nothing is written
   const current = (dp.manifest?.finals?.[plan0.piece] as Record<string, FinalPointer | undefined> | undefined)?.[plan0.artifact];
-  const alreadyFinal = !!current && current.from === plan0.fromRel && current.file === plan0.toRel && !!(await lstatOrNull(path.join(plan0.projectReal, ...plan0.toRel.split("/"))))?.isFile();
+  const finalAbs = path.join(plan0.projectReal, ...plan0.toRel.split("/"));
+  const isFinal = !!current && current.from === plan0.fromRel && current.file === plan0.toRel && !!(await lstatOrNull(finalAbs))?.isFile();
+  // its file may have changed since under the same name: then the final is the earlier one, and this is another approval
+  const alreadyFinal = isFinal && (await sameAsFinal(plan0, current, finalAbs));
   // BL-127: unless it was reopened: approving it again ends the reopening (final/ and the pointer stay as they are)
   const reopened = alreadyFinal && plan0.artifact === "video" && !!(await readFinalState(plan0.projectReal, dp, plan0.piece))?.reopened;
   if (!input.dryRun && alreadyFinal && reopened && (plan0.openComments === 0 || input.acknowledgeOpen)) await keepFinal(projectAbs, dp, { file: input.file, principal: input.principal }, { evenIfNewer: true });
@@ -458,8 +523,11 @@ export async function approveFinal(projectAbs: string, dp: DiscoveredProject, in
       to: plan0.toRel,
       srt: plan0.srtRel,
       replaces: alreadyFinal ? null : plan0.replaces?.rel ?? null,
-      ...(alreadyFinal ? { alreadyFinal: true } : {}),
+      ...(alreadyFinal ? { alreadyFinal: true } : isFinal ? { changedSinceFinal: true } : {}),
       openComments: plan0.openComments,
+      seen: seen!,
+      variant: plan0.variant,
+      choice: plan0.choice,
     };
   }
 
@@ -479,7 +547,7 @@ export async function approveFinal(projectAbs: string, dp: DiscoveredProject, in
   const temps: string[] = [];
   try {
     // copy outside the lock (temps are private, hidden names): the lock is held only for the commit
-    const { tmp: mainTmp, sha256 } = await copyToTemp(plan0.srcAbs, finalDir, path.basename(plan0.toRel), plan0.srcStat, () => opts.faults?.copy?.("main"));
+    const { tmp: mainTmp, sha256 } = await copyToTemp(plan0.srcAbs, finalDir, path.basename(plan0.toRel), plan0.srcStat, () => opts.faults?.copy?.("main"), input.seen);
     temps.push(mainTmp);
     const srtTmp = plan0.srtSrcAbs ? (await copyToTemp(plan0.srtSrcAbs, finalDir, path.basename(plan0.srtRel!), null, () => opts.faults?.copy?.("srt"))).tmp : null;
     if (srtTmp) temps.push(srtTmp);
@@ -489,6 +557,7 @@ export async function approveFinal(projectAbs: string, dp: DiscoveredProject, in
         // re-plan under the lock: another approval may have committed meanwhile; the source must be the one we copied
         const fresh = await findFresh(projectAbs, dp, input.file);
         const plan = fresh;
+        checkChoice(plan, input.choice);
         if (plan.srcStat.ino !== plan0.srcStat.ino || plan.srcStat.size !== plan0.srcStat.size || plan.srcStat.mtimeMs !== plan0.srcStat.mtimeMs)
           throw new FinalError(409, "conflict", "the file changed while approving; try again");
         if (plan.toRel !== plan0.toRel || plan.srtRel !== plan0.srtRel) throw new FinalError(409, "conflict", "the project changed while approving; try again");
@@ -692,6 +761,8 @@ const Body = z.object({
   file: z.string().min(1).max(4096),
   acknowledgeOpen: z.boolean().optional(),
   dryRun: z.boolean().optional(),
+  seen: z.string().min(1).max(200).optional(),
+  choice: z.string().max(20).nullable().optional(),
 }).strict();
 
 function send(res: Response, e: FinalError): void {
@@ -724,7 +795,7 @@ export function mountFinalRoutes(app: Express, opts: FinalRoutesOptions): void {
       }
       const found = await resolveProject(opts.index, res, body.data.path);
       if (!found) return;
-      const out = await approveFinal(found.abs, found.dp, { file: body.data.file, acknowledgeOpen: body.data.acknowledgeOpen, dryRun: body.data.dryRun, principal }, opts);
+      const out = await approveFinal(found.abs, found.dp, { file: body.data.file, acknowledgeOpen: body.data.acknowledgeOpen, dryRun: body.data.dryRun, seen: body.data.seen, choice: body.data.choice, principal }, opts);
       if (opts.afterApprove && !("dryRun" in out) && !noopApprovals.has(out) && (out.artifact === "cover-9x16" || out.artifact === "thumb-16x9" || out.artifact === "cover-4x5")) {
         await opts.afterApprove({ abs: found.abs, dp: found.dp, piece: out.piece, artifact: out.artifact, from: out.final.from }).catch(() => undefined);
       }

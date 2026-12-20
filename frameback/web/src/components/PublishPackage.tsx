@@ -12,6 +12,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { PackageElement, PackageResponse, PiecePackage } from "@core/api";
+import { NOT_FINAL } from "@core/board";
 import type { PostBlock } from "@core/post";
 import { api, ApiError } from "../api/client";
 import { useToasts } from "../hooks/useToasts";
@@ -28,6 +29,7 @@ import {
   finalCount,
   isReopened,
   packageZipUrl,
+  CHOSEN_LABEL,
   chosenAfterText,
   statusGlyph,
   statusLong,
@@ -332,7 +334,7 @@ function ElementCard({ projectPath, pkg, layout, el, env, template, asks, onAppr
       <header className="pp-card-head">
         <h3>{ELEMENT_LABELS[el.key]}</h3>
         <span className={`pp-badge pp-badge--${reopened ? "reopened" : el.status}`}>
-          <span aria-hidden>{statusGlyph(el.status, reopened)}</span> {reopened ? REOPENED : el.status === "final" ? "Final" : el.status === "chosen" ? "Chosen" : el.status === "in-review" ? "In review" : "Not produced"}
+          <span aria-hidden>{statusGlyph(el.status, reopened)}</span> {reopened ? REOPENED : el.status === "final" ? "Final" : el.status === "chosen" ? CHOSEN_LABEL : el.status === "in-review" ? (el.key === "post" ? `In review, ${NOT_FINAL}` : "In review") : "Not produced"}
         </span>
         {reopened && <span className="pp-state muted">{stillFinal(el.finalState!.version)}</span>}
         {el.status !== "final" && el.status !== "missing" && <span className="pp-state muted">{statusText(el)}</span>}
@@ -350,14 +352,14 @@ function ElementCard({ projectPath, pkg, layout, el, env, template, asks, onAppr
       )}
       {el.chosenAfter && (
         <div className="pp-newer" role="status">
-          <span><strong>{chosenAfterText(el.chosenAfter)}, not final yet.</strong> The one below is the final.</span>
+          <span><strong>{chosenAfterText(el.chosenAfter)} but {NOT_FINAL}.</strong> The one below is the final.</span>
           {template === "v1" && el.chosenAfter.file && <button type="button" className="btn" onClick={() => onApprove(el.chosenAfter!.file!)}>Approve {el.chosenAfter.variant.toUpperCase()} as final</button>}
         </div>
       )}
       {el.edited && !el.newer && <p className="small muted">{el.version != null ? versionLabel(el.version) : "The current version"} was edited by you.</p>}
       {el.newer && (
         <div className="pp-newer" role="status">
-          <span><strong>{versionLabel(el.newer.version)}{el.edited ? ", edited by you," : ""} is not the final yet.</strong> The text below is the final.</span>
+          <span><strong>{versionLabel(el.newer.version)}{el.edited ? ", edited by you," : ""} is {NOT_FINAL}.</strong> The text below is the final.</span>
           {template === "v1" && <button type="button" className="btn" onClick={() => onApprove(el.newer!.file)}>Approve {versionLabel(el.newer.version)} as final</button>}
         </div>
       )}

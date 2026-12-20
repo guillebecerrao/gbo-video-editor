@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FREED_LOCKED } from "../lib/space";
 import type { ReviewBundle, ReviewPresence } from "@core/api";
+import { isOpenComment } from "@core/review-tally";
 import type { Comment, Review } from "@core/schema";
 import { filterCounts } from "../lib/comments";
 import { hasSomethingToProcess, openWork, pendingCover } from "../lib/videoCover";
@@ -9,7 +10,7 @@ import { NO_HOVER_QUERY } from "../lib/layout";
 import { navigate, onLinkClick } from "../lib/routes";
 import { useFrame } from "./AppShell";
 import { AgentPresence } from "./AgentPresence";
-import { ApproveFinalDialog, TEMPLATE_REQUIRED } from "./ApproveFinalDialog";
+import { ApproveFinalDialog, TEMPLATE_REQUIRED, useSeen } from "./ApproveFinalDialog";
 import { ReopenFinalDialog, type ReopenAction } from "./ReopenFinalDialog";
 import { REOPENED, canKeep, stillFinal, unsentCount, unsentText } from "../lib/finalState";
 
@@ -73,7 +74,7 @@ export function useReopenFinal(bundle: ReviewBundle, comments: Comment[]) {
   const file = frame?.reviewFile ?? null;
   const isSource = !!state && !!file && state.source === file;
   const action: ReopenAction | null = !isSource || frame?.project?.template !== "v1" ? null : !state.reopened ? "reopen" : canKeep(state) ? "keep" : null;
-  const openComments = comments.filter((c) => c.human.status === "open" || c.human.status === "reopened").length;
+  const openComments = comments.filter(isOpenComment).length;
   const dialog = open && frame?.project && file ? (
     <ReopenFinalDialog action={open} projectPath={frame.project.path} file={file} version={state?.version ?? null} openComments={openComments} onClose={() => setOpen(null)} onChanged={() => frame.refresh?.()} />
   ) : null;
@@ -290,8 +291,9 @@ function useApproveFinal(bundle: ReviewBundle) {
   const available = !!project && !!file;
   const enabled = available && project!.template === "v1" && !needsChoice;
   const hint = needsChoice ? CHOOSE_FIRST : TEMPLATE_REQUIRED;
+  const seen = useSeen(project?.path, file, enabled && !bundle.asset);
   const dialog = open && project && file ? (
-    <ApproveFinalDialog projectPath={project.path} file={file} onClose={() => setOpen(false)} onApproved={() => frame?.refresh?.()} />
+    <ApproveFinalDialog projectPath={project.path} file={file} seen={seen} onClose={() => setOpen(false)} onApproved={() => frame?.refresh?.()} />
   ) : null;
   return { available, enabled, hint, open: () => setOpen(true), dialog };
 }

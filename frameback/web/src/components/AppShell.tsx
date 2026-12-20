@@ -4,7 +4,8 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import type { AgentRequestView, FinalState, PieceSummary, ProjectDetail, ProjectSummary, ProjectsResponse, ReviewableVideo } from "@core/api";
-import { FINAL_CHANGED, REOPENED, finalSourceOf, stillFinal } from "../lib/finalState";
+import { FRAME_CHANGED, REOPENED, finalSourceOf, stillFinal } from "../lib/finalState";
+import { pieceTitles } from "../lib/reviewQueue";
 import { api } from "../api/client";
 import { usePhoneLayout } from "../hooks/usePhoneLayout";
 import { navMode, type NavMode } from "../lib/layout";
@@ -42,6 +43,8 @@ export interface FrameContext {
   project: ProjectSummary | null;
   piece: string | null;
   pieces: { id: string; label: string; href: string }[];
+  /** every piece of the project by id, named as the Review list does */
+  pieceNames: Map<string, string>;
   items: NavItem[];
   /** BL-051: the project file of the review on screen (for "Approve as final"), and a reload of the project facts */
   reviewFile?: string | null;
@@ -208,6 +211,8 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
     if (projectPath && answersOf && lastAnswer) void api.markProjectSeen({ path: projectPath, piece: answersOf }).catch(() => {});
   }, [projectPath, answersOf, lastAnswer]);
 
+  // the detail is read again when something changes; the list of projects only when the page loads
+  const openComments = detail?.project.openComments ?? summary?.openComments ?? 0;
   const items: NavItem[] = useMemo(() => {
     const out: NavItem[] = [{ id: "home", label: "Projects", href: HOME, icon: HomeIcon, current: route.kind === "home" }, { id: "dashboard", label: "Dashboard", href: DASHBOARD, icon: DashboardIcon, current: route.kind === "dashboard" }];
     if (projectPath) {
@@ -220,17 +225,18 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
           id, label, icon,
           href: inReview ? reviewListHref(projectPath) : formatRoute(projectPath, id, (id === "review" || id === "publish") && navPiece ? [navPiece] : []),
           current: route.kind === "project" && route.section === id,
-          pending: (id === "review" && (summary?.openComments ?? 0) > 0) || (id === "requests" && hasNews),
+          pending: (id === "review" && openComments > 0) || (id === "requests" && hasNews),
         });
       }
     }
     return out;
-  }, [route, projectPath, navPiece, summary?.openComments, rid, mayAsk, hasNews]);
+  }, [route, projectPath, navPiece, openComments, rid, mayAsk, hasNews]);
 
   const pieces = useMemo(
     () => reviewablePieces(detail).map((p) => ({ id: p.id, label: p.label ?? p.id, href: formatRoute(projectPath ?? "", "review", [p.id]) })),
     [detail, projectPath],
   );
+  const names = useMemo(() => pieceTitles(detail?.pieces ?? []), [detail]);
   // template projects: only current/previous versions (what the server approves); legacy ones (BL-086 reviewables) get
   // the button too, disabled with "Adopt the template first"
   const reviewFile = detail && rid
@@ -250,8 +256,8 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
   const finalState = detail?.pieces.find((p) => p.id === piece)?.artifacts.find((a) => a.artifact === "video")?.finalState ?? null;
   useEffect(() => {
     const onChange = () => setTick((t) => t + 1);
-    window.addEventListener(FINAL_CHANGED, onChange);
-    return () => window.removeEventListener(FINAL_CHANGED, onChange);
+    window.addEventListener(FRAME_CHANGED, onChange);
+    return () => window.removeEventListener(FRAME_CHANGED, onChange);
   }, []);
   // BL-114: a request turned Done / Declined: re-read the project once so its delivery (new files, versions) shows
   const lastReqs = useRef<AgentRequestView[] | null>(null);
@@ -262,7 +268,7 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
   }, [polled.data]);
   // BL-140: what goes above a section (the piece bar, the requests) is already there, or will not be
   const settled = !!detailState && me !== null && (!me || !!polled.data || !!polled.error);
-  const ctx: FrameContext = { mode, homeHref: HOME, project: summary, piece, pieces, items, reviewFile, approvedFiles, finalState, refresh, requests: projectPath ? { ...reqs, pieces: detail?.pieces } : null, settled };
+  const ctx: FrameContext = { mode, homeHref: HOME, project: summary, piece, pieces, pieceNames: names, items, reviewFile, approvedFiles, finalState, refresh, requests: projectPath ? { ...reqs, pieces: detail?.pieces } : null, settled };
 
   // g p → Projects, g d → Dashboard, g 1/2/3/4 → Review / Publish / Files / Requests. Capture phase so the `1/2/3` of the layout never also fires.
   const itemsRef = useRef(items);

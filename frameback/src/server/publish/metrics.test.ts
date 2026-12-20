@@ -15,6 +15,7 @@ import { shareCookieName, type ShareNetwork } from "../share.js";
 import { CONNECTIONS_FILE, ConnectionStore } from "./connections.js";
 import { FakeProvider } from "./fake.js";
 import { Publisher, type ProjectRef } from "./publisher.js";
+import { PublishError } from "./approved.js";
 import { METRICS_FILE, MetricsCache } from "./metrics.js";
 import { ProviderError, type ProviderContext } from "./provider.js";
 
@@ -242,6 +243,28 @@ describe("the numbers of what is published", () => {
     }
   });
 
+  it("a date to come, left by a clock that jumped ahead, counts for nothing: neither in memory nor on disk", async () => {
+    const file = path.join(home, METRICS_FILE);
+    const source = (views: number | null) => ({ connectionId: `con-${"0".repeat(24)}`, refs: ["x"], ask: async () => {
+      if (views === null) throw new PublishError(502, "provider_error", "offline");
+      return { posts: [{ ref: "x", account: "a", network: "instagram" as const, status: "ready" as const, at: null, publishedAt: null, numbers: { views, likes: null, comments: null, shares: null, saves: null, averageWatch: null } }] };
+    } });
+    const right = clock;
+    const cache = new MetricsCache(() => clock, file);
+    clock = right + 40 * 24 * 60 * MIN;
+    await cache.read(source(1), false);
+    clock = right;
+    const restarted = new MetricsCache(() => clock, file);
+    await restarted.load();
+    expect(restarted.entry(source(1).connectionId, "x")).toBeUndefined();
+    expect(await cache.read(source(null), false)).toMatchObject({ message: "offline" }); // it was asked
+    expect(cache.entry(source(1).connectionId, "x")).toMatchObject({ askedAt: right, answeredAt: null, rows: [{ numbers: { views: 1 } }] });
+    clock += 31 * MIN;
+    await cache.read(source(2), false);
+    expect(cache.entry(source(1).connectionId, "x")).toMatchObject({ answeredAt: clock, rows: [{ numbers: { views: 2 } }] });
+    expect(JSON.parse(await fs.readFile(file, "utf8")).posts).toMatchObject([{ answeredAt: clock }]);
+  });
+
   it("the saved file has a limit: the oldest answers go first", async () => {
     const file = path.join(home, METRICS_FILE);
     const cache = new MetricsCache(() => clock, file);
@@ -288,6 +311,34 @@ describe("the numbers of what is published", () => {
 });
 
 describe("a post made straight at the provider", () => {
+  it("BL-157: whose file is the approved video of another piece is not linked without the owner's word; unknown claims nothing", async () => {
+    const approve = async (piece: string, data: string) => {
+      const file = `entregas/${piece}/demo_calle_${piece}_v01.mp4`;
+      await fs.mkdir(path.dirname(P(file)), { recursive: true });
+      await fs.writeFile(P(file), data);
+      return (await call("POST", "/api/project/final", { path: PROJECT, file })).json.final.file as string;
+    };
+    const name = path.basename(await approve("reel-2-edit", "another video"));
+    await approve("reel-3-hook", "a third video");
+    const size = "another video".length; // the third one has the same size and another name
+    const asked: string[] = [];
+    let file: unknown;
+    fake.postFile = async (_ctx, ref) => { asked.push(ref); if (file instanceof Error) throw file; return file as never; };
+    const said = async (f: unknown, piece = "reel", extra = {}) => { file = f; return call("POST", "/api/project/publish/link", { path: PROJECT, piece, ref: "fake-direct-1", ...extra }); };
+    const undo = async (r: Reply) => { expect(r.status).toBe(200); await call("POST", "/api/project/publish/unlink", { path: PROJECT, id: r.json.id }); };
+
+    await call("GET", `/api/project/publish/posts?path=${PROJECT}`);
+    expect(asked).toEqual([]); // only the chosen post is looked at
+    expect(await said({ name, size })).toMatchObject({ status: 409, json: { code: "other_piece", pieces: ["reel-2-edit"] } });
+    expect(asked).toEqual(["fake-direct-1"]);
+    expect(await said({ name: "demo_calle_reel-2-edit_v01.mp4", size })).toMatchObject({ status: 409 }); // the version it is a copy of
+    expect(await linksOnDisk()).toEqual([]);
+    await undo(await said({ name, size }, "reel-2-edit")); // the right piece asks nothing
+    await undo(await said({ name, size }, "reel", { acknowledgeOtherPiece: true }));
+    for (const unknown of [null, { name, size: size + 1 }, { name: "video.mp4", size }, { name }, { size }, "x", new Error("offline"), new ProviderError("rejected", "no such post")]) await undo(await said(unknown));
+  });
+
+
   it("is chosen from the list of the project's profile, followed in its piece, and unlinked", async () => {
     const found = await call("GET", `/api/project/publish/posts?path=${PROJECT}`);
     expect(found.status).toBe(200);

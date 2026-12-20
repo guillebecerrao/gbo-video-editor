@@ -119,6 +119,46 @@ describe("frameback MCP server", () => {
     expect(S.isUnansweredQuestion(stored)).toBe(true);
   });
 
+  it("applied covers only what was handed over, and the answer brings what was not", async () => {
+    const c = await S.createComment(dir, nc("title"));
+    const apply = async (o = {}) => (await call("frameback_update_comment", { review: dir, id: c.id, status: "applied", ...o })).json();
+    await S.addThreadMessage(dir, c.id, "human", "change the title");
+    await call("frameback_get_comment", { review: dir, id: c.id });
+    await S.addThreadMessage(dir, c.id, "human", "and remove the music");
+    expect(await apply()).toMatchObject({ notCovered: [{ message: 2, text: "and remove the music" }], note: expect.stringContaining("seenMessages") });
+    expect((await call("frameback_get_review", { review: dir })).json().comments[0].newMessages).toBe(1);
+    expect((await apply()).notCovered).toBeUndefined();
+    // also read when it arrives as an event, only if nothing before it was skipped
+    const seq = await S.lastSeq(dir);
+    await S.addThreadMessage(dir, c.id, "human", "and the logo");
+    const { events } = (await call("frameback_wait_for_events", { review: dir, sinceSeq: seq, timeoutSec: 1 })).json();
+    expect(events[0].data.message).toBe(3);
+    expect((await apply()).notCovered).toBeUndefined();
+    await S.addThreadMessage(dir, c.id, "human", "four");
+    const skipped = await S.lastSeq(dir);
+    await S.addThreadMessage(dir, c.id, "human", "five");
+    await call("frameback_wait_for_events", { review: dir, sinceSeq: skipped, timeoutSec: 1 });
+    expect((await apply()).notCovered.map((m: { text: string }) => m.text)).toEqual(["four", "five"]);
+    expect((await apply({ seenMessages: 4 })).notCovered).toHaveLength(1);
+  });
+
+  it.each(["frameback_get_comment", "frameback_get_review", "frameback_export", "frameback_wait_for_events"])("edited after %s gave it: applied leaves it stale and brings the new text; the second one closes it", async (tool) => {
+    const { id } = await S.createComment(dir, nc("title in blue"));
+    const apply = async (o = {}) => (await call("frameback_update_comment", { review: dir, id, status: "applied", ...o })).json();
+    await call(tool, { review: dir, ...(tool === "frameback_get_comment" ? { id } : tool === "frameback_wait_for_events" ? { timeoutSec: 1 } : {}) });
+    await S.updateCommentHuman(dir, id, { body: "title in green, no music" });
+    await S.addThreadMessage(dir, id, "human", "and the logo");
+    expect(await apply()).toMatchObject({ stale: true, edited: { revision: 2, body: "title in green, no music" }, notCovered: [{ message: 1, text: "and the logo" }], note: expect.stringContaining("edited") });
+    const second = await apply();
+    expect(second).toMatchObject({ stale: false, newMessages: 0 });
+    expect(second.edited ?? second.notCovered ?? second.note).toBeUndefined();
+    const before = await S.readComment(dir, id);
+    const { res, content } = await call("frameback_update_comment", { review: dir, id, status: "prepared", seenMessages: 2 });
+    expect(res.isError).toBe(true);
+    expect(content[0].text).toMatch(/has 1 message/);
+    expect(await S.readComment(dir, id)).toEqual(before);
+  });
+
   it("frameback_reply delivers attachments and opens general messages (BL-089)", async () => {
     const c = await S.createComment(dir, nc("variations"));
     const videoDir = path.dirname(await S.videoPathOf(dir));
@@ -127,6 +167,9 @@ describe("frameback MCP server", () => {
     expect(got.thread.at(-1)).toMatchObject({ author: "agent", attachments: [{ path: "var-a.png", label: "A", kind: "image" }] });
     const general = (await call("frameback_reply", { review: dir, general: true, text: "Here is a draft", attachments: [{ path: path.join(videoDir, "var-a.png") }] })).json();
     expect(general.openedBy).toBe("agent");
+    const all = (await call("frameback_get_review", { review: dir })).json().comments as { id: string; message: string | null }[];
+    expect(all.find((x) => x.id === general.id)!.message).toBe("message opened by the agent"); // BL-158
+    expect(all.find((x) => x.id === c.id)!.message).toBeNull();
     const res = await call("frameback_reply", { review: dir, id: c.id, text: "x", attachments: [{ path: "/etc/hosts" }] });
     expect(res.res.isError).toBe(true);
     expect(res.content[0].text).toMatch(/outside the project folder/);

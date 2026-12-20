@@ -173,7 +173,7 @@ describe("AC1 · approve copies to final/<piece>/ (+ .srt), writes the pointer a
     const before = await read("proyecto.json");
     const r = await approve(port, { file: V07, dryRun: true });
     expect(r.status).toBe(200);
-    expect(r.json).toEqual({ dryRun: true, piece: "reel", artifact: "video", from: V07, to: FINAL, srt: FINAL_SRT, replaces: null, openComments: 0 });
+    expect(r.json).toEqual({ dryRun: true, piece: "reel", artifact: "video", from: V07, to: FINAL, srt: FINAL_SRT, replaces: null, openComments: 0, seen: `sha256:${createHash("sha256").update("video-v07").digest("hex")}`, variant: null, choice: null });
     expect(await exists("final")).toBe(false);
     expect(await exists(".frameback")).toBe(false);
     expect(await read("proyecto.json")).toBe(before);
@@ -305,6 +305,39 @@ describe("AC3 · open comments → 409 unless acknowledged", () => {
     const ok = await approve(port, { file: V07, acknowledgeOpen: true });
     expect(ok.status, ok.body).toBe(200);
     expect(await read(FINAL)).toBe("video-v07");
+  });
+
+  it("BL-158: messages the agent opened before this version do not count, and are not rewritten; a question or a reply does", async () => {
+    const { dir } = await S.openReview(P(V07));
+    const info = await S.openAgentComment(dir, "Here are three covers.");
+    const file = path.join(dir, "comments", `${info.id}.json`);
+    const before = await fs.readFile(file, "utf8");
+    const port = await local();
+    const open = async () => (await approve(port, { file: V07, dryRun: true })).json.openComments;
+    expect(await open()).toBe(0);
+    expect(await fs.readFile(file, "utf8")).toBe(before);
+    await S.addThreadMessage(dir, info.id, "human", "use the second one");
+    expect(await open()).toBe(1);
+    await S.addThreadMessage(dir, info.id, "agent", "ok");
+    expect(await open()).toBe(1); // saying it is not doing it
+    await S.updateCommentAgent(dir, info.id, { status: "applied", seenMessages: 3 });
+    expect(await open()).toBe(0);
+    await S.addThreadMessage(dir, info.id, "human", "and the title in blue");
+    expect(await open()).toBe(1);
+    await S.updateCommentAgent(dir, info.id, { reply: "ok" });
+    await S.updateCommentAgent(dir, info.id, { status: "needs_info" });
+    expect(await open()).toBe(1);
+    await S.updateCommentAgent(dir, info.id, { status: "applied", seenMessages: 4 });
+    expect(await open()).toBe(0);
+    const question = await S.openAgentComment(dir, "Which one?", { asks: true });
+    expect((await approve(port, { file: V07 })).json).toMatchObject({ code: "open_comments", open: 1 });
+    await S.submitReview(dir); // closing works on a locked round too
+    const [review, seq] = [await S.readReview(dir), await S.lastSeq(dir)];
+    const closed = await S.setHumanStatus(dir, question.id, "resolved_by_human");
+    expect(closed.agent).toEqual(question.agent); // no work for the agent
+    expect(await S.readReview(dir)).toEqual(review); // no round, no approval
+    expect(await S.readEvents(dir, seq)).toMatchObject([{ type: "comment.human_status", actor: "human", data: { status: "resolved_by_human" } }]);
+    expect((await approve(port, { file: V07 })).status).toBe(200);
   });
 });
 
@@ -479,5 +512,108 @@ describe("principals: owner and local approve; reviewer 403", () => {
     expect(r.status, r.body).toBe(200);
     expect(r.body).not.toContain(tmp);
     expect((await logLines())[0].principal).toBe("owner");
+  });
+});
+
+describe("what was seen is what is approved", () => {
+  const COVER_A = "entregas/reel/demo_calle_reel_cover-9x16_a_v02.jpg";
+  const look = async (port: number, file: string) => (await approve(port, { path: PROJECT, file, dryRun: true })).json;
+
+  it.each([[COVER_A, "cover-9x16"], [V07, "video"], ["entregas/reel/demo_calle_reel_post_v01.md", "post"]])("%s: changed in place between looking and confirming → 409, nothing approved; looked at again, it is", async (file, artifact) => {
+    await put(file, "seen-1234");
+    const port = await local();
+    const { seen } = await look(port, file);
+    const before = await fs.stat(P(file));
+    await fs.writeFile(P(file), "other-123"); // same size, same date
+    await fs.utimes(P(file), before.atime, before.mtime);
+    const body = { path: PROJECT, file, seen, choice: null, acknowledgeOpen: true };
+    const r = await approve(port, body);
+    expect([r.status, r.json.code]).toEqual([409, "file_changed"]);
+    expect(JSON.parse(await fs.readFile(P("proyecto.json"), "utf8")).finals).toBeUndefined();
+    expect(await fs.readdir(P("final/reel")).catch(() => [])).toEqual([]);
+    const again = await look(port, file);
+    const ok = await approve(port, { ...body, seen: again.seen });
+    expect(ok.status, ok.body).toBe(200);
+    expect(ok.json.artifact).toBe(artifact);
+    expect(await fs.readFile(P(ok.json.final.file), "utf8")).toBe("other-123");
+  });
+
+  it("changed after it was checked and before it is copied: the copy is what is checked", async () => {
+    const { approveFinal } = await import("./finals.js");
+    const { projectRefs, ProjectIndex } = await import("./projects.js");
+    const [{ abs, dp }] = (await projectRefs(new ProjectIndex(root))).filter((x) => x.dp.path === PROJECT);
+    const { seen } = (await approveFinal(abs, dp, { file: COVER_A, dryRun: true, principal: "local" })) as { seen: string };
+    const freeBytes = async () => { await fs.writeFile(P(COVER_A), "cover-X"); return 1e12; }; // runs between both
+    await expect(approveFinal(abs, dp, { file: COVER_A, seen, principal: "local" }, { freeBytes })).rejects.toMatchObject({ code: "file_changed" });
+    expect(await fs.readdir(P("final/reel"))).toEqual([]);
+  });
+
+  it("a large video goes by its size, date and file, without reading it whole", async () => {
+    await fs.truncate(P(V07), 200 * 1024 ** 2);
+    const port = await local();
+    const t = Date.now();
+    const { seen } = await look(port, V07);
+    expect(Date.now() - t).toBeLessThan(1000);
+    expect(seen).toMatch(/^stat:/);
+    const fh = await fs.open(P(V07), "r+");
+    const st = await fh.stat();
+    await fh.write("changed", 100 * 1024 ** 2);
+    await fh.close();
+    await fs.utimes(P(V07), st.atime, st.mtime);
+    expect((await approve(port, { path: PROJECT, file: V07, seen })).json.code).toBe("file_changed");
+    const ok = await approve(port, { path: PROJECT, file: V07, seen: (await look(port, V07)).seen });
+    expect(ok.status, ok.body).toBe(200);
+  });
+
+  it.each([[COVER_A, 0], [V07, 0], [V07, 40]])("%s (%i MB): a version that is the final and whose file changed is offered again, and the earlier one is kept", async (file, mb) => {
+    const big = async (text: string) => { await put(file, text); if (mb) await fs.truncate(P(file), mb * 1024 ** 2); };
+    await big("the first");
+    const port = await local();
+    const body = { path: PROJECT, file, acknowledgeOpen: true };
+    const { final } = (await approve(port, body)).json;
+    expect(await look(port, file)).toMatchObject({ alreadyFinal: true, replaces: null });
+    await big("other one");
+    const now = await look(port, file);
+    expect(now).toMatchObject({ changedSinceFinal: true, replaces: final.file });
+    expect(now.alreadyFinal).toBeUndefined();
+    expect((await read(final.file)).slice(0, 9)).toBe("the first");
+    const ok = await approve(port, { ...body, seen: now.seen });
+    expect(ok.status, ok.body).toBe(200);
+    expect((await read(final.file)).slice(0, 9)).toBe("other one");
+    expect((await read(ok.json.replaced)).slice(0, 9)).toBe("the first");
+    expect(await look(port, file)).toMatchObject({ alreadyFinal: true });
+  });
+
+  it("the file is only shown if it is the one that was checked", async () => {
+    const port = await local();
+    const { seen } = await look(port, COVER_A);
+    const show = (range?: string) => request(port, "GET", `/media/project/file?path=${PROJECT}&file=${encodeURIComponent(COVER_A)}&seen=${encodeURIComponent(seen)}`, range ? { Range: range } : {});
+    expect(await show()).toMatchObject({ status: 200, body: "cover-a" });
+    expect(await show("bytes=0-4")).toMatchObject({ status: 206, body: "cover" });
+    await put(COVER_A, "cover-z");
+    expect(await show()).toMatchObject({ status: 409, json: { code: "file_changed" } });
+  });
+
+  it("the choice changed from A to B while looking at A → 409; confirmed knowing it, it goes", async () => {
+    const { setChoice } = S;
+    const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64)]);
+    for (const v of ["a", "b"]) await fs.writeFile(P(`entregas/reel/demo_calle_reel_cover-9x16_${v}_v02.jpg`), jpg);
+    const port = await local();
+    const dir = P("entregas/reel/review/demo_calle_reel_cover-9x16_v02");
+    const opened = await request(port, "POST", "/api/project/open-review", { "Content-Type": "application/json" }, JSON.stringify({ path: PROJECT, file: COVER_A }));
+    expect(opened.status, opened.body).toBeLessThan(300);
+    await setChoice(dir, "a");
+    const first = await look(port, COVER_A);
+    expect(first).toMatchObject({ variant: "a", choice: "a" });
+    await setChoice(dir, "b");
+    const body = { path: PROJECT, file: COVER_A, seen: first.seen, choice: first.choice };
+    expect((await approve(port, body)).json).toMatchObject({ code: "choice_changed", choice: "b" });
+    expect((await look(port, COVER_A)).choice).toBe("b");
+    expect((await approve(port, { ...body, choice: "b" })).status).toBe(200);
+  });
+
+  it("who does not say what was seen approves as always", async () => {
+    const port = await local();
+    expect((await approve(port, { path: PROJECT, file: COVER_A })).status).toBe(200);
   });
 });

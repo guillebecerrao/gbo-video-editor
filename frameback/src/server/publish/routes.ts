@@ -8,7 +8,7 @@ import { z } from "zod";
 import { AllowDuplicates, CONNECTION_NAME, LINKED_POST_ID, PIECE_RE, PUBLICATION_ID, PublishDraft, PublishRequest, PublishSettingsRequest, REF_PATTERN, type Publication } from "../../core/index.js";
 import { can } from "../capabilities.js";
 import { FinalError } from "../finals.js";
-import { principalOf, resolveProject, sendError, type ProjectIndex } from "../projects.js";
+import { principalOf, projectRefs, resolveProject, sendError, type ProjectIndex } from "../projects.js";
 import { PublishError } from "./approved.js";
 import type { ProjectRef, Publisher } from "./publisher.js";
 
@@ -19,7 +19,7 @@ const CancelBody = Path.extend({ id: Id }).strict();
 const RetryBody = CancelBody.extend({ account: z.string().min(1).max(200), when: PublishDraft.shape.when.removeDefault().optional(), allowDuplicates: AllowDuplicates.optional() }).strict();
 const CloseBody = CancelBody.extend({ account: z.string().min(1).max(200), confirm: z.literal(true) }).strict();
 const MetricsBody = Path.extend({ refresh: z.boolean().optional() }).strict();
-const LinkBody = Path.extend({ piece: z.string().regex(PIECE_RE), ref: z.string().regex(REF_PATTERN) }).strict();
+const LinkBody = Path.extend({ piece: z.string().regex(PIECE_RE), ref: z.string().regex(REF_PATTERN), acknowledgeOtherPiece: z.boolean().optional() }).strict();
 const UnlinkBody = Path.extend({ id: z.string().regex(LINKED_POST_ID) }).strict();
 
 function parse<S extends z.ZodType>(schema: S, body: unknown): z.infer<S> {
@@ -102,12 +102,24 @@ export function mountPublishRoutes(app: Express, { publisher, index }: { publish
     const body = parse(MetricsBody, req.body);
     await inProject(res, body.path, (p) => publisher.metrics(p, body.refresh));
   }));
+  // the history of results (BL-152): what is kept, without asking any provider
+  app.get("/api/project/publish/history", route(async (req, res) => {
+    const piece = req.query.piece;
+    if (typeof piece !== "string" || !PIECE_RE.test(piece)) throw new PublishError(400, "invalid_request", "piece is required");
+    await inProject(res, req.query.path, (p) => publisher.pieceHistory(p, piece));
+  }));
+  app.get("/api/publish/history.csv", route(async (_req, res) => {
+    const csv = await publisher.exportHistory(index ? await projectRefs(index) : []);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Disposition", 'attachment; filename="frameback-results-history.csv"');
+    res.type("text/csv").send(csv);
+  }));
   app.get("/api/project/publish/posts", route(async (req, res) => {
     await inProject(res, req.query.path, (p) => publisher.linkable(p));
   }));
   app.post("/api/project/publish/link", json, route(async (req, res) => {
     const body = parse(LinkBody, req.body);
-    await inProject(res, body.path, (p) => publisher.link(p, body.piece, body.ref, by(req, res)));
+    await inProject(res, body.path, (p) => publisher.link(p, body.piece, body.ref, by(req, res), body.acknowledgeOtherPiece));
   }));
   app.post("/api/project/publish/unlink", json, route(async (req, res) => {
     const body = parse(UnlinkBody, req.body);

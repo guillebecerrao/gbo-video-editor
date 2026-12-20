@@ -4,7 +4,7 @@
  */
 import type { ArtifactState, FinalState } from "@core/api";
 import type { Comment } from "@core/schema";
-import { awaitsVerification, isOnlyAnswered } from "@core/review-tally";
+import { awaitsVerification, hasNewMessage, isOnlyAnswered, isOpenComment, isStale } from "@core/review-tally";
 
 export const REOPENED = "Reopened";
 
@@ -20,15 +20,15 @@ export const finalSourceOf = (a: Pick<ArtifactState, "final" | "finalState">): s
 export const canKeep = (s: FinalState | null | undefined): boolean => !!s?.reopened && !s.reopened.newer;
 
 /** Comments still asking for a change (open, not applied, answered as a remark, declined or waiting to be verified): on a closed final they go nowhere. */
-export const unsentCount = (comments: readonly Pick<Comment, "human" | "agent" | "thread" | "carriedFrom">[]): number =>
-  comments.filter((c) => (c.human.status === "open" || c.human.status === "reopened") && !awaitsVerification(c) && !isOnlyAnswered(c) && c.agent.status !== "applied" && c.agent.status !== "declined").length;
+export const unsentCount = (comments: readonly Pick<Comment, "human" | "agent" | "thread" | "carriedFrom" | "openedBy">[]): number =>
+  comments.filter((c) => c.openedBy !== "agent" && isOpenComment(c) && (isStale(c) || hasNewMessage(c) || (!awaitsVerification(c) && !isOnlyAnswered(c) && c.agent.status !== "applied" && c.agent.status !== "declined"))).length;
 
 /** Why the disabled Process review does not send them. */
 export const unsentText = (n: number): string =>
   `${n} comment${n === 1 ? " is" : "s are"} not sent: this version is the approved final. Reopen it to send ${n === 1 ? "it" : "them"} to the agent.`;
 
-/** Sent on the window when the event stream brings a change of the final (another device, another tab). */
-export const FINAL_CHANGED = "frameback:final-changed";
+/** Sent on the window when the project frame has to read its facts again: the final changed (another device, another tab), or a message of the agent was settled. */
+export const FRAME_CHANGED = "frameback:frame-changed";
 export const isFinalEvent = (type: string): boolean => type.startsWith("review.final_");
 
 /** BL-141: the one notice of a review that was sent. "Working" only once an agent took it; on a final, first that it is the final. */

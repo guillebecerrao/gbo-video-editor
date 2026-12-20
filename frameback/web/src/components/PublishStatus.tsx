@@ -6,6 +6,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import type { PiecePackage } from "@core/api";
+import type { HistoryTargetView } from "@core/history";
 import { networkLink, type LinkedPostView, type PublicationView, type PublishDuplicate, type PublishedMetrics, type ScheduledOfPiece } from "@core/publish";
 import { api, ApiError } from "../api/client";
 import { publishErrorText, usePublish } from "../hooks/usePublish";
@@ -20,6 +21,7 @@ import {
 import { PeopleOf } from "./PeopleFields";
 import { useFrame } from "./AppShell";
 import { LinkPost, LinkedCard, NumbersFoot, PostNumbers, linkedText, metricsOf } from "./PostNumbers";
+import { HistoryFoot, PostHistory, historyIn, useHistory } from "./PostHistory";
 import { PublishButton } from "./PublishButton";
 import { PublishTo } from "./PublishTo";
 import "./PublishTo.css";
@@ -38,6 +40,8 @@ export function PublishPanel({ projectPath, pkg, onPackage }: { projectPath: str
     ...(data?.linked ?? []).filter((l) => !l.foreign && tells(l.provider, "metrics")).map((l) => l.id),
   ];
   const metrics = useMetrics(projectPath, followed.length ? followed.join("\n") : null);
+  const out = [...(data?.publications ?? []).filter((p) => !p.foreign && p.targets.some((t) => t.state === "published")), ...(data?.linked ?? []).filter((l) => !l.foreign)].map((p) => p.id);
+  const history = useHistory(projectPath, pkg.piece, out.length ? `${out.join(" ")} ${metrics.data?.checkedAt}` : null);
   const video = pkg.elements.find((e) => e.key === "video");
   const doubt = inDoubt(projectPath, pkg.piece);
   const view = publishView(overview, data, video) ?? (doubt ? { canPublish: false } : null);
@@ -53,7 +57,7 @@ export function PublishPanel({ projectPath, pkg, onPackage }: { projectPath: str
   const stale = (p: PublicationView) => !p.foreign && p.targets.some((t) => t.state === "scheduled") && (reopened || (!!video?.finalState?.source && video.finalState.source !== p.video.from));
   const others = linkedText(data.linked);
   const provider = overview.connections.find((c) => c.name === data.settings?.connection)?.provider;
-  const card = (p: PublicationView) => <PublicationCard key={p.id} projectPath={projectPath} p={p} numbers={(t) => metricsOf(metrics.data, p.id, t)} all={all} now={now} stale={stale(p) ? (reopened ? "reopened" : "replaced") : null} onChanged={reload} />;
+  const card = (p: PublicationView) => <PublicationCard key={p.id} projectPath={projectPath} p={p} numbers={(t) => metricsOf(metrics.data, p.id, t)} history={(t) => historyIn(history, p.id, t)} all={all} now={now} stale={stale(p) ? (reopened ? "reopened" : "replaced") : null} onChanged={reload} />;
   return (
     <section className="ps" aria-label="Social networks" ref={section} data-publish-panel>
       <header className="ps-head">
@@ -70,8 +74,9 @@ export function PublishPanel({ projectPath, pkg, onPackage }: { projectPath: str
       {error && <p className="pp-error" role="alert">{sentence(error)}</p>}
       {main.length > 0 && <ul className="ps-list">{main.map(card)}</ul>}
       {rest.length > 0 && (older ? <ul className="ps-list">{rest.map(card)}</ul> : <button type="button" className="btn ps-older" onClick={() => setOlder(true)}>Show {rest.length} earlier</button>)}
-      {data.linked.length > 0 && <ul className="ps-list">{data.linked.map((l) => <LinkedCard key={l.id} projectPath={projectPath} l={l} metrics={metrics.data} now={now} onChanged={reload} />)}</ul>}
+      {data.linked.length > 0 && <ul className="ps-list">{data.linked.map((l) => <LinkedCard key={l.id} projectPath={projectPath} l={l} metrics={metrics.data} history={history} now={now} onChanged={reload} />)}</ul>}
       {followed.length > 0 && metrics.data && <NumbersFoot data={metrics.data} busy={metrics.busy} now={now} onUpdate={metrics.update} />}
+      {out.length > 0 && history && <HistoryFoot data={history} />}
       {tells(provider, "recentPosts") && <LinkPost projectPath={projectPath} piece={pkg.piece} ready={!!data.settings?.available} now={now} onLinked={reload} />}
       {open && (
         <PublishTo projectPath={projectPath} pkg={pkg} overview={overview} settings={data.settings} reload={reload} onPackage={onPackage} onClose={() => { setOpen(false); raiseShield(); onPackage(); }}
@@ -106,7 +111,7 @@ function useNow(ticking: boolean): number {
 
 // -------------------------------------------------------------- publication ----
 
-export function PublicationCard({ projectPath, p, all, now, stale, numbers, onChanged }: { projectPath: string; p: PublicationView; numbers?: (t: ViewTarget) => PublishedMetrics | undefined; all: PublicationView[]; now: number; stale: "reopened" | "replaced" | null; onChanged: () => Promise<void> }) {
+export function PublicationCard({ projectPath, p, all, now, stale, numbers, history, onChanged }: { projectPath: string; p: PublicationView; numbers?: (t: ViewTarget) => PublishedMetrics | undefined; history?: (t: ViewTarget) => HistoryTargetView | undefined; all: PublicationView[]; now: number; stale: "reopened" | "replaced" | null; onChanged: () => Promise<void> }) {
   const version = versionOf(p.video.from);
   return (
     <li className="ps-pub" data-publication={p.id}>
@@ -117,7 +122,7 @@ export function PublicationCard({ projectPath, p, all, now, stale, numbers, onCh
       {p.foreign && <p className="warn-box" data-foreign><strong>Not made by this Frameback.</strong> The record of this publication comes from another computer, the project was moved, or somebody changed it. It can only be read here: look at the network or at the provider.</p>}
       {stale && <p className="warn-box">{stale === "reopened" ? "You reopened this final" : "Another version is the final now"}, {p.when && isPast(p.when, now) ? `and the date of ${version || "this one"} has passed: it may already be out.` : `and ${version || "this one"} will still go out on its date. Cancel it if you do not want that.`}</p>}
       <ul className="ps-targets">
-        {p.targets.map((t) => <TargetRow key={`${t.network}:${t.account}`} projectPath={projectPath} p={p} t={t} retried={retriedIn(all, p, t.account)} numbers={numbers?.(t)} now={now} onChanged={onChanged} />)}
+        {p.targets.map((t) => <TargetRow key={`${t.network}:${t.account}`} projectPath={projectPath} p={p} t={t} retried={retriedIn(all, p, t.account)} numbers={numbers?.(t)} history={history?.(t)} now={now} onChanged={onChanged} />)}
       </ul>
       {p.refreshError && <p className="muted small">The provider could not be asked just now: {sentence(p.refreshError.message)}</p>}
       {p.canCancel && !p.foreign && <CancelButton projectPath={projectPath} p={p} onChanged={onChanged} />}
@@ -162,7 +167,7 @@ export function CancelButton({ projectPath, p, onChanged }: { projectPath: strin
   );
 }
 
-export function TargetRow({ projectPath, p, t, retried, numbers, now, onChanged }: { numbers?: PublishedMetrics; projectPath: string; p: PublicationView; t: ViewTarget; retried: PublicationView | undefined; now: number; onChanged: () => Promise<void> }) {
+export function TargetRow({ projectPath, p, t, retried, numbers, history, now, onChanged }: { numbers?: PublishedMetrics; history?: HistoryTargetView; projectPath: string; p: PublicationView; t: ViewTarget; retried: PublicationView | undefined; now: number; onChanged: () => Promise<void> }) {
   const st = targetStatus(p, t, now);
   const url = t.state === "published" && !p.foreign ? networkLink(t.network, t.url) : null;
   const { busy, error, run } = useAction();
@@ -204,6 +209,7 @@ export function TargetRow({ projectPath, p, t, retried, numbers, now, onChanged 
       {left.map((d) => <p key={d.username} className="pt-note" data-code="dropped_collaborator">{networkName(t.network)} left out @{d.username} as a collaborator; the post is up without them.{d.reason && ` The reason: ${sentence(d.reason)}`}</p>)}
       {retried && t.state === "failed" && <p className="ps-text">You sent it again: its state is in that publication.</p>}
       {numbers && t.state === "published" && !p.foreign && <PostNumbers m={numbers} now={now} />}
+      {history && t.state === "published" && !p.foreign && <PostHistory h={history} now={now} />}
       {ask === null && (
         <div className="ps-buttons">
           {url && <a className="btn" href={url} target="_blank" rel="noopener noreferrer">Open on {networkName(t.network)}</a>}

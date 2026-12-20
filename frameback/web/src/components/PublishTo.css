@@ -29,10 +29,24 @@
 .ps-numbers dd { margin: 0; color: var(--text); font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .ps-numbers-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; overflow-wrap: anywhere; }
 .ps-numbers-foot p { flex: 1 1 240px; }
+.ph { display: grid; gap: 8px; justify-items: start; min-width: 0; }
+.ph-scroll { width: 100%; max-height: 360px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.ph table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+.ph th, .ph td { padding: 7px 10px; border-top: 1px solid var(--line); text-align: right; white-space: nowrap; color: var(--text-2); font-weight: 400; }
+.ph thead th { position: sticky; top: 0; z-index: 1; border-top: 0; background: var(--bg-3); color: var(--text-3); font-size: 12px; }
+.ph th:first-child { position: sticky; left: 0; background: var(--bg-3); text-align: left; }
+.ph thead th:first-child { z-index: 2; }
+.ph tbody th > span { display: block; }
+.ph .ph-mark th, .ph .ph-mark td { color: var(--text); font-weight: 600; }
+.ph .ph-when, .ph .ph-late { font-size: 12px; font-weight: 400; color: var(--text-3); }
+.ph .ph-late, .ph .ph-gap[data-gap="missed"] th { color: var(--warn); }
+.ph .ph-gap th { white-space: normal; font-size: 12px; }
+.ph .ph-gap th > span { position: sticky; left: 10px; display: inline-block; max-width: 270px; }
 .ps-link { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; min-width: 0; }
 .ps-link-list { display: grid; gap: 10px; max-height: 360px; overflow-y: auto; }
 .ps-link-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding-top: 10px; border-top: 1px solid var(--line); }
 .ps-link-list li > div { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.ps-link-list li > .ps-other { flex-basis: 100%; display: grid; gap: 8px; }
 .ps-link-text { color: var(--text); }
 .ps-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .ps-buttons:empty { display: none; }

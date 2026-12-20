@@ -55,6 +55,7 @@ import { openedInside } from "./files.js";
 import type { ProjectIndex } from "./projects.js";
 import type { Registry, RegistryEntry } from "./registry.js";
 import { projectOfReview } from "./requests.js";
+import { contentToken } from "./seen-file.js";
 
 /** A number above this is not a version anybody delivered: it must not decide the next one. */
 const MAX_VERSION = 99_999;
@@ -216,9 +217,12 @@ async function save(opts: PostTextRoutesOptions, entry: RegistryEntry, body: z.i
     const { s, raw } = await checkedBase(opts, entry, body.base);
     const edit = editPost(raw, body.blocks);
     if (!edit.ok) throw new AssetHttpError(edit.code === "too_large" ? 413 : 400, edit.reason, edit.code);
-    return edit.changed ? { s, ...(await writeVersion(s, edit.text, () => checkedBase(opts, entry, body.base))) } : { s, edited: null, abs: newest.abs, version: newest.version };
+    return edit.changed ? { s, text: edit.text, ...(await writeVersion(s, edit.text, () => checkedBase(opts, entry, body.base))) } : { s, text: raw, edited: null, abs: newest.abs, version: newest.version };
   });
-  const approve = async () => (await projectFacts(index, done.s, done.abs)).approve;
+  const approve = async () => {
+    const where = (await projectFacts(index, done.s, done.abs)).approve;
+    return where && { ...where, seen: contentToken(Buffer.from(done.text)) };
+  };
   if (!done.edited) return { saved: false, name: newest.name, version: newest.version, rid: registry.byVideo(newest.abs)?.rid ?? null, approve: await approve() };
 
   // The text is saved. Its review carries the open comments, and the review it replaces ends pointing at it, which is how

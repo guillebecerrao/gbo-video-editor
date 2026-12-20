@@ -16,7 +16,7 @@
  */
 import type { Readable } from "node:stream";
 import type { z } from "zod";
-import type { PostMetrics, ProviderAccounts, ProviderCapabilities, ProviderResult, ProviderView, PublishNetwork, PublishOptions, PublishProblem, RecentPosts } from "../../core/index.js";
+import type { PostFile, PostMetrics, PostSamples, ProviderAccounts, ProviderCapabilities, ProviderResult, ProviderView, PublishNetwork, PublishOptions, PublishProblem, RecentPosts } from "../../core/index.js";
 import { redactPaths } from "../redact.js";
 import { FakeProvider } from "./fake.js";
 import { ZernioProvider } from "./zernio.js";
@@ -68,15 +68,20 @@ export interface PublishProvider {
   retry?(ctx: ProviderContext, ref: string, account: string, key: string): Promise<ProviderResult>;
   /** how those posts are doing, at most `METRICS_LOT` at a time; a post it does not know is left out. Read only, optional */
   metrics?(ctx: ProviderContext, refs: string[]): Promise<PostMetrics>;
+  /** the numbers the provider kept of one post between two dates, of every time it read them; read only, optional */
+  samples?(ctx: ProviderContext, ref: string, between: { from: Date; to: Date }): Promise<PostSamples>;
   /** the latest posts of a profile, whoever made them; read only, optional */
   recentPosts?(ctx: ProviderContext, profile: string | null): Promise<RecentPosts>;
+  /** the video of one of those posts; null = it is not told, or there is more than one. Read only, optional */
+  postFile?(ctx: ProviderContext, ref: string): Promise<PostFile>;
 }
 
 export const METRICS_LOT = 100;
 
 /** The provider (or the adapter, before sending) said no, and nothing was published by this call. */
 export class ProviderError extends Error {
-  constructor(public code: "rejected" | "reconnect" | "choose_date", message: string) {
+  /** `about`: "connection" when any other question would get the same answer now (a limit, a key that is not accepted); "unclear": it failed, and it is not known if because of what was asked */
+  constructor(public code: "rejected" | "reconnect" | "choose_date", message: string, public about: "connection" | "request" | "unclear" = "request") {
     super(message);
   }
 }
@@ -164,7 +169,7 @@ export async function askProvider<S extends z.ZodType>(key: string, schema: S, t
     ]);
     return schema.parse(cleanDeep(answer, key)) as z.infer<S>;
   } catch (e) {
-    if (e instanceof ProviderError) throw new ProviderError(e.code, redactPaths(cleanText(e.message, key, 500)));
+    if (e instanceof ProviderError) throw new ProviderError(e.code, redactPaths(cleanText(e.message, key, 500)), e.about);
     throw new ProviderUnknownError();
   } finally {
     clearInterval(timer);

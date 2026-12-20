@@ -95,7 +95,7 @@ Other events:
 | `comment.updated` | If `data.revision` > the comment's `agent.seenRevision` it is **stale**: re-read, re-plan, redo the staging edit, then set a status again (`in_progress`/`prepared`): that marks the new revision as seen. A plan-only `update` does not clear STALE; only a status change (or `--seen-revision <n>`) does. |
 | `comment.deleted` | Undo the staged edit for that id and remove it from `agent-plan.md`, then `frameback update <video> <id> --status declined --reply "undone"`. |
 | `thread.message` (author `human`) | The reviewer answered or added context. Re-read the comment; if it was `needs_info`, resume triage. |
-| `comment.human_status` | `reopened` means the earlier fix was not accepted: treat like a new comment. `verified`/`resolved_by_human`: nothing to do. |
+| `comment.human_status` | `reopened` means the earlier fix was not accepted: treat like a new comment. `verified`/`resolved_by_human`: nothing to do (also when they close a message or a question you opened with `--general`). |
 | `comment.proposal_accepted` | The reviewer accepted your script change proposal (`data.revision`, `before` → `after`). Record it in the **next** script version as an `active` decision with `origin: {review, comment}` (and apply the text change there). Never edit the frozen script. |
 | `review.state` `delivered` by `human` with `edited` | The owner edited the post text by hand and saved the next version (`nextVideo`). Stop work on the old one, watch the new review, and build any later text on that version. |
 | `review.state` with `reopened: true` | The reviewer added more feedback after submitting: go back to triage, render later. |
@@ -143,6 +143,7 @@ frameback reply <video> --general "Three cover options for the next version" --a
    and `frameback open` refuses (without `--force`) when the file changed; a new cut is always a new `_v(N+1)` file.
    Prefer cheap previews to check risky edits before the full render.
 4. Mark each handled comment: `frameback update <video> <id> --status applied --applied-in <next stem>`.
+   If it answers NOT COVERED or STALE, the reviewer wrote more or edited it while you worked: do that too, then update again.
 5. `frameback review <video> --state delivered --next-video <next video path>`.
 6. `frameback open <next video>`: previous comments are carried over automatically as "verify" items. Announce the
    new URL and a two-line summary of what changed. Carried comments do not trigger new work.

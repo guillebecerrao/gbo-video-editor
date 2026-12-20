@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Comment } from "@core/schema";
-import { canVerify, firstLine, hasUnansweredQuestion, isGeneral, isResolved, partitionResolved, isAnsweredWaiting, isCarriedOpen, needsVerification, sortByTime } from "./comments";
+import { canVerify, filterCounts, firstLine, hasUnansweredQuestion, isGeneral, isResolved, partitionResolved, isAnsweredWaiting, isCarriedOpen, matchesFilter, needsVerification, sortByTime } from "./comments";
+import { unsentCount } from "./finalState";
 
 const base = (over: Record<string, unknown>) => ({
   id: "c-0001",
@@ -35,6 +36,15 @@ describe("questions", () => {
     expect(hasUnansweredQuestion(base({ agent: { status: "needs_info" }, thread: [agentMsg()] }))).toBe(true);
     expect(hasUnansweredQuestion(base({ agent: { status: "needs_info" }, thread: [] }))).toBe(true);
     expect(hasUnansweredQuestion(base({ agent: { status: "prepared" }, thread: [agentMsg(true), msg("human")] }))).toBe(false);
+  });
+});
+
+describe("the owner wrote and the agent had not read it", () => {
+  const c = (seenMessages: number) => base({ agent: { status: "applied", seenMessages }, thread: [msg("human"), msg("human")] });
+  it("waits for the agent, also when it is applied", () => {
+    expect([c(1), c(2)].map(isAnsweredWaiting)).toEqual([true, false]);
+    expect([c(1), c(2)].map((x) => matchesFilter(x, "needs_action"))).toEqual([true, false]);
+    expect([c(1), c(2)].map((x) => unsentCount([x]))).toEqual([1, 0]);
   });
 });
 
@@ -90,5 +100,20 @@ describe("BL-141: verify what was asked and applied in the same version", () => 
     expect(canVerify(base({ agent: { status: "prepared" } }), "reviewing")).toBe(false);
     expect(canVerify({ ...applied, openedBy: "agent" } as typeof applied, "reviewing")).toBe(false);
     expect(canVerify({ ...applied, human: { ...applied.human, status: "verified" } } as typeof applied, "reviewing")).toBe(false);
+  });
+});
+
+describe("BL-158: messages the agent opened", () => {
+  const m = (over: Record<string, unknown>) => base({ openedBy: "agent", agent: { status: "applied" }, thread: [{ ...msg("agent"), asks: false }], ...over });
+  const q = [{ ...msg("agent"), asks: true }];
+  it("are not work applied; they count while they ask or while a reply waits", () => {
+    expect(filterCounts([m({})])).toMatchObject({ all: 1, needs_action: 0, applied: 0, needs_info: 0 });
+    expect(filterCounts([m({ thread: q })])).toMatchObject({ needs_action: 0, needs_info: 1 });
+    expect(filterCounts([m({ thread: [...q, msg("human")] })])).toMatchObject({ needs_action: 1, needs_info: 0 }); // it may be an instruction
+    expect(filterCounts([m({ thread: [{ ...msg("agent"), asks: false }, msg("human")] })])).toMatchObject({ needs_action: 1 });
+  });
+  it("a question closed without an answer is not asked any more", () => {
+    expect(hasUnansweredQuestion(m({ thread: q }))).toBe(true);
+    expect(hasUnansweredQuestion(m({ thread: q, human: { status: "resolved_by_human" } }))).toBe(false);
   });
 });

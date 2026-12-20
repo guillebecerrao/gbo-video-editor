@@ -94,6 +94,7 @@ lock with `seq = last seq + 1` (starting at 1).
     "reply": "Done in staging; will be in v3.",
     "appliedIn": null,     // stem of the version where it was applied, e.g. "final_v3"
     "seenRevision": 1,     // human.revision the agent acted on; < human.revision => STALE (human edited after)
+    "seenMessages": 2,     // messages of the thread the agent had read when it set the status; later human ones are not covered (§3.2)
     "updatedAt": "…",
     "proposal": null       // optional; a script change proposal — see §8.7
   },
@@ -215,6 +216,21 @@ saves them, and answers about one of them.
   human answers) and `thread[0]` = the agent message with its attachments and `asks`. Allowed in any review state. The
   UI shows it pinned at the top as "From the agent", without repeating the body; the human answers in its thread and
   cannot edit it (`PATCH` → `409`). It is never carried to the next version (a conversation about that version).
+- **When such a message is open** (BL-158, `isOpenComment` in `src/core/review-tally.ts`). It is not feedback, so it counts as an open comment
+  (review list, home, approving, every `openComments`) only while it has an unanswered question (§3; what the agent adds after it does not answer it), while what the
+  human wrote in it is not applied, or when it is `reopened`. What the human writes sets `agent.status: "pending"`; the agent sets it to `applied` once it is done, which covers only what it had read (next point)
+  (`frameback update <review> <id> --status applied`). Another message ("ok"), `needs_info` or `declined` do not settle it, and an answer is not told from an instruction: it
+  stays open too until it is applied or closed. It is worked out when read: messages from before are right without being rewritten. The human closes it, in any review state, with `human.status: "resolved_by_human"` (*Close*; *Open again* sets `open`): the agent
+  receives `comment.human_status` and has nothing to do. For agents it stays in `list`, `show`, MCP and `export`, named as a message: `agent-message` in
+  `list`, `message` in MCP, its own group in `export`, `counts.messages`. `list --needs-work` brings it while what the human wrote is not applied.
+- **A status covers only what the agent had read**, in any comment. `agent.seenMessages` says how many messages of the thread that was: what the agent says
+  (`--seen-messages <n>`, MCP `seenMessages`; `thread.message` events carry their number, `data.message`) or, without it, the last one Frameback handed over in full
+  (`show`, `list --json`, `export`, `reply --json`, `update`; MCP `get_comment`, `wait_for_events`, `export`, `reply`, `update_comment`), noted in `.delivered.json` of the review.
+  What `watch` prints does not count by itself: it may go to a log that nobody read. If it is not known, it is not covered. A later human message on an `applied`, `prepared` or `declined` comment makes it work again
+  (`hasNewMessage`: `list --needs-work`, "Needs action" in `export`, `newMessages` in MCP). The answer to the update brings what was not covered (`notCovered` in JSON), and from then on it counts as read.
+  An edit of the comment goes the same way: the revision handed over is noted too (also by MCP `get_review` and the events that carry the text), and a status set without `--seen-revision` is about that one. If the current one is newer, the comment
+  is STALE and work, and the answer brings the new text (`edited: {revision, body}` in JSON). If it is not known which one was handed over, the status is about the current one. A `seenMessages` greater than the thread is refused and changes nothing.
+  Comments from before this have no number: the dates of the messages and of `agent.updatedAt` decide.
 - Agent messages with attachments are ordinary agent messages: they count for the presence indicator (BL-077) and,
   with `asks: true`, as an unanswered question ("Agent asks").
 - **Compatibility.** All fields are optional and additive. Readers that predate them (frameback ≤ 0.1.2) parse the
@@ -236,7 +252,7 @@ Every line: `{ "seq": 12, "at": "ISO", "type": "<type>", "review": "<stem>", "co
 | `comment.human_status` | human | verified / reopened / resolved_by_human | `{ status, body, time, agentStatus }` |
 | `comment.agent_status` | agent | status / plan / reply / proposal change | `{ status, plan, reply, appliedIn, proposal, proposalChanged? }` |
 | `comment.proposal_accepted` | human | the reviewer accepted the agent's script change proposal (§8.7) | `{ revision, target, before, after, body, time }` |
-| `thread.message` | human\|agent | message appended | `{ author, text, asks?, attachments?, about?, opened?, scope? }` (`asks` on agent messages: true = question; `attachments` / `about` §3.2; `opened: true, scope: "video"` when the agent opened its own message with `reply --general`) |
+| `thread.message` | human\|agent | message appended | `{ message, author, text, asks?, attachments?, about?, opened?, scope? }` (`asks` on agent messages: true = question; `attachments` / `about` §3.2; `opened: true, scope: "video"` when the agent opened its own message with `reply --general`) |
 | `review.submitted` | human | **Process review** pressed | `{ counts: { total, open, … } }` |
 | `review.video_adopted` | human | `frameback open --force` accepted a video that changed after it was opened | `{ previous, current }` (fingerprints) |
 | `review.link_repaired` | system | the stored `nextVideo` no longer existed (the producer archived the version) and Frameback re-resolved it by name inside the project (§9.2) | `{ field: "nextVideo", from, to }` (paths relative to the review dir) |
@@ -255,7 +271,7 @@ Every line: `{ "seq": 12, "at": "ISO", "type": "<type>", "review": "<stem>", "co
 frameback watch <video|reviewDir> [--since <seq>] [--tail] [--cursor <name>] [--exit-on review.submitted] [--actor human,agent,system] [--json|--text]
 frameback list  <video|reviewDir> [--agent-status pending,needs_info] [--json]
 frameback show  <reviewDir> <commentId> [--json]
-frameback update <reviewDir> <commentId> --status <agentStatus> [--plan …] [--reply …] [--applied-in <stem>] [--seen-revision <n>] [--json]
+frameback update <reviewDir> <commentId> --status <agentStatus> [--plan …] [--reply …] [--applied-in <stem>] [--seen-revision <n>] [--seen-messages <n>] [--json]
                  [--propose-target <kind:id[:field]> --propose-before <text> --propose-after <text> | --proposal-file <json|-> | --clear-proposal]   # §8.7
 frameback reply <reviewDir> <commentId> [--ask] [--attach <path> [--label <text>]]… "<message>"   # informative by default; --ask = a question (asks: true); files §3.2
 frameback reply <reviewDir> --general [--ask] [--attach <path>]… "<message>"                       # a message of the agent's own (no comment to answer)
@@ -492,7 +508,8 @@ version (`_v(N+1)`) instead. A review without a fingerprint adopts the current f
   `submitted`, the submit was read, nobody listens and no agent event followed it for 2 min. Read-only; the reviewer
   link may call it. The UI shows it as "Agent listening · read up to your last comment", "No agent listening" or a
   warning ("Agent hasn't read your submit"). A `review.state` written by the agent proves that it read the submit before it,
-  also without a consumer (BL-141): `unread` and `attention` count from there; `readSeq` does not change. On a version
+  also without a consumer (BL-141): `unread` and `attention` count from there; `readSeq` does not change. Closing a message the agent opened, or
+  opening it again (§3.2), is in the events but never in `unread` nor `attention` (BL-158). On a version
   approved as final with a round in flight the UI says both things in one notice and does not show this one.
 
 **Carry-over** never re-triggers work: carried comments keep their agent fields and emit `comment.carried`.
@@ -1043,7 +1060,7 @@ Served only when a root is configured (`frameback serve --root <dir>` or `FRAMEB
     the state (`review.final_approved`, §4), so a final keeps `state: "reviewing"`. `review.isFinal` says the same.
   - `review.counts` adds `resolved`, `toVerify`, `toAnswer` and `toProcess`, computed only from the existing comment
     states (`tallyComments`, `src/core/review-tally.ts`): resolved = human `verified` / `resolved_by_human`, or agent
-    `applied` with nothing left to verify; toVerify = carried over, applied, still `open` (§7 "verify"); toAnswer = an
+    `applied` with nothing left to verify (a message of the agent, while open, is not: §3.2); toVerify = carried over, applied, still `open` (§7 "verify"); toAnswer = an
     unanswered question (§3, BL-073); toProcess = on a `reviewing` review, live comments no agent touched yet (agent
     `pending`, no agent message). "Needs you" in the UI = toVerify + toAnswer + 1 when toProcess > 0; a final or a
     superseded version (in `anteriores/`, or `delivered` / `closed`) asks for nothing.
@@ -1136,14 +1153,21 @@ too). `DELETE /api/uploads/:id` cancels an unfinished upload (removes only its p
 thumb or post approved from `publicacion/<artifact>/` lands there next to the final video.
 
 Capability `final.approve` (local and owner; a reviewer link gets 403). `POST /api/project/final {path, file,
-acknowledgeOpen?, dryRun?}` → `ApproveFinalResponse {piece, artifact, final, replaced}`; with `dryRun: true` →
-`ApproveFinalPreview {from, to, srt, replaces, openComments}` and nothing is written (the confirmation dialog shows it).
+acknowledgeOpen?, dryRun?, seen?, choice?}` → `ApproveFinalResponse {piece, artifact, final, replaced}`; with `dryRun: true` →
+`ApproveFinalPreview {from, to, srt, replaces, openComments, seen, variant, choice}` and nothing is written (the confirmation dialog shows it).
+
+- **What is seen is what is approved.** `seen` of the preview says what the file holds: `sha256:…`, or `stat:…` (inode, size, date and change time) over 32 MB, so that a
+  large video does not keep the owner waiting. `GET /media/project/file?…&seen=` serves only that content (else 409). Sent back when approving, the bytes that are copied must
+  be those: else 409 `file_changed`, with nothing approved. `choice`: the variant chosen in the review of the covers; another one meanwhile → 409 `choice_changed`. Both are optional:
+  without them nothing is compared.
+- **A final whose version changed.** If the file of the approved version changes under the same name, `final/` keeps what was approved. The preview says `changedSinceFinal: true` instead of `alreadyFinal`,
+  with the current final in `replaces`; approving is then an approval like any other, and the earlier copy goes to `.previous/`.
 
 - Only projects of the template (a valid manifest). A project without one answers 409 `template_required` ("Adopt the
   template first"): approving never creates a manifest; adoption does (§8.3 of the EP-006 spec). An invalid manifest →
   409 `invalid_manifest`.
 - `file` must be classified `current` or `previous` with a `_vNN` name and not be a sidecar (400 `not_versioned`). When
-  the review next to it (`<dir>/review/<stem>/`) has open or reopened comments → 409 `open_comments` with `open`, unless
+  the review next to it (`<dir>/review/<stem>/`) has open comments (§3.2 says which messages of the agent count) → 409 `open_comments` with `open`, unless
   `acknowledgeOpen: true`.
 - Frameback **copies** the file to `final/<piece>/<topic>_<situation>_<piece>[_<artifact>]_final.<ext>` (BL-090) — the variant letter is
   dropped (`finalNameOf`) — and the `.srt` with the same stem to `<final stem>.srt`. The source is never touched.
@@ -1954,6 +1978,10 @@ in place of `"frameback.publication"`), so it is never valid as a publication: i
 on what may be the same account it counts as a duplicate (`linked: true`, `certain: false`), accepted by its id in `allowDuplicates`. Without a valid signature
 it is `foreign: true`: no link, not asked about, still a possible duplicate. One that cannot be read stops new publications. `unlink` removes it in any case.
 
+*Is it of another piece?* (BL-157). For the post the owner picks, and only that one, `postFile` (optional) gives the name and size of its video. When both are exactly those of the approved
+video of other pieces (its final, or the version it is a copy of) and not of the chosen one, `link` answers 409 `other_piece` with `pieces: [id]`, and the owner links it to the right
+one or repeats with `acknowledgeOtherPiece: true`. Without name or size, or when the provider does not answer, nothing is said and the link goes on.
+
 **Agents.** An agent may prepare the post text (§10.4). It must not publish: there is no MCP tool and no CLI command for it,
 and an agent must not call these routes. See the limits in [SECURITY.md](../SECURITY.md).
 
@@ -1978,7 +2006,8 @@ receive the idempotency key of the publication: the adapter must check that the 
 - If the date passes during the upload, the post is not created (Zernio would publish it at once): `failed` / `choose_date`.
 - Metrics: `GET /metrics/posts` by `postId`. Zernio updates them about every 90 minutes. `averageWatchTime` is read as milliseconds: documented
   for v1 (`igReelsAvgWatchTime`); the v2 page gives no unit. The key needs analytics. YouTube gives views, likes and comments.
-- Posts made elsewhere: the newest 100 of the last 90 days of the project's profile, on its three networks.
+- Posts made elsewhere: the newest 100 of the last 90 days of the project's profile, on its three networks. That list brings no file name nor size; `GET /posts/{id}` does (`mediaItems[].filename`, `size`),
+  either may be null, and a post not made through Zernio is not there. Frameback uploads with neutral names, so a post it made is not recognised by them.
 - A frame as cover: Instagram and TikTok. An image: the three. YouTube takes videos of up to 3 minutes here (Shorts).
 
 #### 10.11.1 Dashboard — `GET /api/board` (EP-010, BL-148)
@@ -1995,6 +2024,9 @@ has an approved video or a publication, with its cover and text decisions (§10.
   minutes at most. The answer is saved in the record as `refresh` does. Meanwhile the publication has `confirming: {since, asking}` and reads "Checking…"; it goes to
   `attention` 15 minutes after its date, or after `since` when that is later (kept in memory: a restart begins again). Without its connection nobody can be asked.
 - `problem`: `publications` = some record cannot be read, so a piece may be out already; `project` = its files cannot be read.
+- **Cover and text of a ready piece** (BL-156). Choosing (§10.5) and approving as final (§9.9) are two steps, and only what is approved is published; every screen
+  says "chosen but not approved as final" (`missingOf`, `CHOSEN_NOT_FINAL`). `settle: {cover: {file, choose} | null, text: {file} | null}` is what the owner can do from the card:
+  approve `file` with `POST /api/project/final` after seeing the cover or the whole text, or (`choose: true`) go to Review and choose one.
 - `foreign` records (made elsewhere) tell their history and are marked as not verified; a failure they tell is not believed.
 - `tags` of each piece and `tagValues` (§9.16).
 - `metrics` (BL-150): one entry per published post and network, `{project, piece, publication, network, at, publishedAt, numbers}`, out of what the server already
@@ -2005,6 +2037,52 @@ has an approved video or a publication, with its cover and text decisions (§10.
 - Posts made elsewhere and linked to a piece are publications with `linked: true`: published, whoever posted them.
 - What the Performance view may say (`web/src/lib/performance.ts`): the median per video beside each total, how many videos are behind it and the median of the
   days they have been out; networks are added up only in the total views; with fewer than 3 videos with data there is no bar nor rank; it tells what happened, not why.
+
+#### 10.11.2 History of results (EP-011, BL-152)
+
+`frameback serve` (and the Mac service) takes by itself, with no page open, readings of how each post did: of the publications and the linked posts of every
+project that this Frameback signed. It only reads from the provider. No other command starts it. Rules in `src/core/history.ts`.
+
+**Where.** `$FRAMEBACK_HOME/publish-history/<id>.json` (0600 in a 0700 folder), one per publication or linked post, outside the projects and apart from
+`publish-metrics.json`: nothing is ever dropped from it, also when the post is unlinked or the project or connection is gone. Each write is atomic and under a lock of that file. A
+file that cannot be read (damaged, or of a later version) is left as it is, with a warning in the log, on the page and in the export; the others go on.
+
+**Readings.** `{at, askedAt, source, numbers}`: when the provider read the numbers, when Frameback got them, `live` or `recovered`, and the six numbers (null =
+unknown, never 0). Only added. Ages, marks and delays are not stored: they come from `at` and the `publishedAt` of that network.
+- Marks: 1, 3, 7 and 28 days after it went out on each network. In between, one per day of age at most. Nothing before the first day.
+- Only numbers with status `ready`, with a date and with some figure known are a reading. Those dated before a mark do not reach it.
+- A reading stands for the latest mark it has passed, and for no other: the earlier ones without one are `missed`. More than 6 hours after its mark it is `late`.
+- Without `publishedAt` no mark is claimed; the scheduled date is never taken for it.
+- It ends with a reading of 28 days or more. A post already older gets one, late. If the provider never brings newer numbers, it is left alone after 8 answers; those of before the 28th day do not count.
+- A publication still `scheduled` or in progress in its record (nobody looked since) is followed past its date, and counts once the provider gives its date. The record is not changed.
+
+**Recovered readings.** Optional capability `samples` of a provider: the numbers it kept each time it read them. When a mark went by without a reading on time, the post is asked about
+once (and again only if a later mark is missed), 10 posts per connection and round at most. The first of each day is added, with its real date, where there is none; nothing is replaced. Without one, the mark stays missed.
+
+**Asking.** The server looks at the clock 20 seconds after starting and every 10 minutes, so a sleep or a restart only delays it. Questions go through the cache and the
+limits of "How a post is doing" (§10.11). `claims.json` in that folder tells all servers what is being asked about: a claim lasts 30 minutes if its server dies, and the
+waits double after each try (up to 2 hours without an answer, up to 24 with one that brings nothing new). It holds no history: if damaged, or not a plain file, it starts again.
+- **A post that fails** waits by itself, up to 24 hours, and the others go on. When a lot fails because of one post (refused, or without a clear answer), it is divided (10 times per reading at most;
+  what is left, in smaller lots the next time) until that post is alone; from then on it is asked about apart, and less often if it is refused. A refusal is
+  of the post only while the connection answers about others: if it refuses them all, no wait passes 2 hours. A limit or a key that is not accepted is of the
+  connection: the round stops there. So does an outage: two questions in a row without a clear answer and without a post in common.
+- **The clock.** What was noted with a date to come (the clock jumped ahead and was set right) does not count, in memory or on disk: it is asked again.
+- "Update numbers" goes before the questions that wait in the background; only the one already sent is waited for.
+
+**What each post was like** (`features`, and per network). Noted just after a publication is saved and handed over to be sent, without waiting for it: if it fails, the publication goes on and the log says so. Written once. `noted: "publishing"`,
+or `"later"` for what was already out or was linked: then the tags and the time zone are the ones of `notedAt`, and what the signed record does not say is null.
+- Tags with who said them (§9.16), exact duration, SHA-256, cover (`image`, `frame` and its second, `none`), `scheduledFor`, time zone; per network: account, visibility, and how
+  many collaborators were sent and dropped, never who. `publishedAt` and the dropped ones are completed once, when the provider tells.
+- **Linked again.** A linked post that is unlinked and linked again in the same project, with the same connection, keeps its id and its history (`ref`), also in another piece:
+  the readings go along, none stays in the piece it was in, and its features are noted again, because the tags were those of the other piece.
+- The text is not kept here: its length and hashtags are taken from the signed record when exporting, so they are empty once that record is gone.
+
+**Routes** (capability `publish.social`; neither asks the provider).
+- `GET /api/project/publish/history?path=&piece=` → `{path, piece, posts: [{publication, targets: [{account, network, publishedAt, readings, marks}]}], unreadable}`.
+- `GET /api/publish/history.csv`: everything kept, of every project. One row per reading and per missed mark; empty = unknown. Text that a spreadsheet would run as a formula gets an apostrophe in front, also after a semicolon, a tab or a line break inside it.
+
+**Zernio.** `GET /metrics/posts?include=samples`, one post per question, from its publication to 35 days later. From its public specification, not yet tried with a real account; how long it keeps them
+is not documented. A figure that the post's own row gives as null is null in its samples too. The average watch time is kept only if the sample of the same moment agrees with the row, so it is usually missing in posts older than 35 days.
 
 ### 10.12 The owner edits the post text (BL-137)
 

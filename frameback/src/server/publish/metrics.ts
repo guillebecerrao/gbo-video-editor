@@ -1,18 +1,25 @@
 /**
  * The numbers of published posts (BL-145; PROTOCOL §10.11), kept in memory and in `$FRAMEBACK_HOME/publish-metrics.json` (0600:
  * numbers, dates and ids only), to have them after a restart: never in a project nor in a signed record. A post is asked about every half hour at most, whoever looks; with `force`, every minute. After a failure the
- * last answer stays. Posts are asked in lots, one question at a time per connection, so several pages share the answer.
+ * last answer stays. Posts are asked in lots, one question at a time per connection, so several pages share the answer; what a
+ * person asks for goes first. A lot that fails because of one post is divided until that post is alone; when lots without a post in
+ * common fail one after another it is an outage, and nothing else is asked. A refusal is of the post only
+ * while the connection answers about others: if it refuses them all, none waits longer each time.
  */
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { CONNECTION_ID, PostMetrics } from "../../core/index.js";
 import { assertPrivateHome, tightenPrivate, withFileLock, writePrivateJson } from "../home-file.js";
-import type { PublishError } from "./approved.js";
+import { NoClearAnswer, RequestRefused, type PublishError } from "./approved.js";
 import { METRICS_LOT } from "./provider.js";
 
 const KEEP_MS = 30 * 60_000;
 const FORCE_MS = 60_000;
+/** Of a post that the provider refuses, unless a person asks: the wait doubles up to this. */
+const LONGEST_MS = 24 * 3_600_000;
+/** Times that the lots of one reading are divided: two more questions each. What is left is asked the next time, in smaller lots. */
+const DIVISIONS = 10;
 const MAX_POSTS = 5000;
 export const METRICS_FILE = "publish-metrics.json";
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -24,7 +31,15 @@ interface Entry {
   /** last time the provider answered */
   answeredAt: number | null;
   rows: Row[];
+  /** how many posts had the smallest question with this one that failed, since the last answer about it; 1: it is asked about alone */
+  lot?: number;
+  /** why it failed, asked about alone */
+  error?: PublishError;
+  /** times in a row that the provider refused it alone, while it answered about others */
+  refusals?: number;
 }
+
+interface Turns { busy: boolean; waiting: { first: boolean; run: () => Promise<void> }[] }
 
 const SavedPost = z.object({ connectionId: z.string().regex(CONNECTION_ID), ref: z.string().max(200), /** a date in milliseconds */ answeredAt: z.number().int().nonnegative().max(8.64e15), rows: PostMetrics.shape.posts });
 /** Post by post: one that is not valid does not take the others along. */
@@ -39,8 +54,11 @@ export interface MetricsSource {
 
 export class MetricsCache {
   private readonly entries = new Map<string, Entry>();
-  private readonly turns = new Map<string, Promise<unknown>>();
+  private readonly turns = new Map<string, Turns>();
   private readonly errors = new Map<string, PublishError>();
+
+  /** by connection, the posts refused since it last answered anything */
+  private readonly refused = new Map<string, Set<string>>();
 
   private loaded: Promise<void> | null = null;
 
@@ -77,7 +95,7 @@ export class MetricsCache {
         const posts: z.infer<typeof SavedPost>[] = [];
         let size = 100;
         for (const [key, { answeredAt, rows }] of [...this.entries].sort((a, b) => (b[1].answeredAt ?? 0) - (a[1].answeredAt ?? 0))) {
-          if (answeredAt === null) continue;
+          if (answeredAt === null || answeredAt > this.now()) continue;
           const [connectionId, ref] = key.split(" ");
           const post = { connectionId, ref, answeredAt, rows };
           size += Buffer.byteLength(JSON.stringify([[post]], null, 2)) + 2; // as indented as in the file
@@ -91,46 +109,119 @@ export class MetricsCache {
     }
   }
 
+  /** A date to come was noted with a wrong clock: the numbers stay, and when they were asked for is not known. */
   entry(connectionId: string, ref: string): Entry | undefined {
-    return this.entries.get(`${connectionId} ${ref}`);
+    const e = this.entries.get(`${connectionId} ${ref}`);
+    return e && Math.max(e.askedAt, e.answeredAt ?? 0) > this.now() ? { ...e, askedAt: 0, answeredAt: null } : e;
   }
 
-  /** Asks what is due. Answers why the last question of that connection failed, or null. */
+  answered(connectionId: string): void {
+    this.refused.delete(connectionId);
+  }
+
+  /** Is it because of the post? Only if the connection answers about others; if not, it may be refusing everything. */
+  refuses(connectionId: string, ref: string): boolean {
+    const posts = this.refused.get(connectionId) ?? new Set();
+    this.refused.set(connectionId, posts.add(ref));
+    return this.ofThePost(connectionId, ref);
+  }
+
+  private ofThePost(connectionId: string, ref: string): boolean {
+    const own = `${connectionId} ${ref}`;
+    return [...(this.refused.get(connectionId) ?? [])].every((r) => r === ref) && [...this.entries].some(([key, e]) => key !== own && key.startsWith(`${connectionId} `) && e.answeredAt !== null);
+  }
+
+  /** One question about numbers at a time per connection; the ones of the history (BL-152) too. `first`: before those that wait without it. */
+  inTurn<T>(connectionId: string, fn: () => Promise<T>, first = false): Promise<T> {
+    const turns = this.turns.get(connectionId) ?? { busy: false, waiting: [] };
+    this.turns.set(connectionId, turns);
+    return new Promise<T>((resolve, reject) => {
+      const at = first ? turns.waiting.findIndex((w) => !w.first) : -1;
+      turns.waiting.splice(at < 0 ? turns.waiting.length : at, 0, { first, run: () => fn().then(resolve, reject) });
+      void this.go(turns);
+    });
+  }
+
+  private async go(turns: Turns): Promise<void> {
+    if (turns.busy) return;
+    turns.busy = true;
+    for (let next = turns.waiting.shift(); next; next = turns.waiting.shift()) await next.run();
+    turns.busy = false;
+  }
+
+  /** Asks what is due. Answers why the last question of that connection failed, or why the one about one of these posts did, or null. */
   async read(source: MetricsSource, force: boolean): Promise<PublishError | null> {
-    const before = this.turns.get(source.connectionId) ?? Promise.resolve();
-    const turn = before.then(async () => {
-      await this.load();
-      if (await this.askDue(source, force)) await this.store();
-    });
-    this.turns.set(source.connectionId, turn.catch(() => undefined));
-    await turn;
-    return this.errors.get(source.connectionId) ?? null;
+    await this.load();
+    if (await this.askDue(source, force)) await this.store();
+    const own = () => source.refs.map((ref) => this.entry(source.connectionId, ref)?.error).find((e) => e);
+    return this.errors.get(source.connectionId) ?? own() ?? null;
   }
 
-  /** Did the provider answer something new? */
+  /** Did the provider answer something new? Each lot waits for its turn, so a long reading does not hold what a person asks for. */
   private async askDue({ connectionId, refs, ask }: MetricsSource, force: boolean): Promise<boolean> {
+    const of = (ref: string) => this.entry(connectionId, ref);
+    const isDue = (ref: string) => {
+      const e = of(ref);
+      const longer = e?.refusals && this.ofThePost(connectionId, ref) ? Math.min(e.refusals - 1, 10) : 0;
+      const wait = force ? FORCE_MS : Math.min(KEEP_MS * 2 ** longer, LONGEST_MS);
+      return !e || this.now() - e.askedAt >= wait;
+    };
+    const note = (ref: string, askedAt: number, news: Partial<Entry>) => this.save(`${connectionId} ${ref}`, { answeredAt: null, rows: [], ...of(ref), askedAt, ...news });
+    const alone = (ref: string) => of(ref)?.lot === 1;
+    /** after a failure, half of what failed */
+    const size = (ref: string) => Math.ceil((of(ref)?.lot ?? 2 * METRICS_LOT) / 2);
+
     let answered = false;
-    const due = [...new Set(refs)].filter((ref) => {
-      const e = this.entry(connectionId, ref);
-      return !e || this.now() - e.askedAt >= (force ? FORCE_MS : KEEP_MS);
-    });
-    for (let i = 0; i < due.length; i += METRICS_LOT) {
-      const lot = due.slice(i, i + METRICS_LOT);
-      const askedAt = this.now();
-      let rows: Row[] | null = null;
-      try {
-        rows = (await ask(lot)).posts;
-        answered = true;
-        this.errors.delete(connectionId);
-      } catch (e) {
-        this.errors.set(connectionId, e as PublishError);
-      }
-      for (const ref of rows ? lot : due.slice(i)) {
-        const old = this.entry(connectionId, ref);
-        const news = rows?.filter((r) => r.ref === ref) ?? [];
-        this.save(`${connectionId} ${ref}`, { askedAt, answeredAt: rows ? askedAt : old?.answeredAt ?? null, rows: news.length ? news : old?.rows ?? [] });
-      }
-      if (!rows) break; // the rest would fail too
+    let divisions = DIVISIONS;
+    /** the lots grow again while there are answers */
+    let grow = 1;
+    /** what failed last without a clear answer, with no answer since */
+    let failing: string[] = [];
+    const halves: string[][] = [];
+    const left = await this.inTurn(connectionId, async () => [...new Set(refs)].filter(isDue).sort((a, b) => Number(alone(a)) - Number(alone(b)) || size(b) - size(a)), force);
+    const next = () => {
+      if (halves.length) return halves.shift()!;
+      const together = left.findIndex(alone);
+      return left.splice(0, alone(left[0]) ? 1 : Math.min(METRICS_LOT, size(left[0]) * grow, together < 0 ? METRICS_LOT : together));
+    };
+    while (halves.length || left.length) {
+      await this.inTurn(connectionId, async () => {
+        const lot = next().filter(isDue); // somebody may have asked meanwhile
+        if (!lot.length) return;
+        const askedAt = this.now();
+        try {
+          const { posts } = await ask(lot);
+          answered = true;
+          this.answered(connectionId);
+          grow *= 2;
+          failing = [];
+          this.errors.delete(connectionId);
+          for (const ref of lot) {
+            const rows = posts.filter((r) => r.ref === ref);
+            note(ref, askedAt, { answeredAt: askedAt, lot: undefined, error: undefined, refusals: 0, ...(rows.length ? { rows } : {}) });
+          }
+        } catch (e) {
+          const refused = e instanceof RequestRefused;
+          const unclear = e instanceof NoClearAnswer;
+          const outage = unclear && failing.length > 0 && !lot.some((ref) => failing.includes(ref));
+          failing = unclear ? lot : [];
+          grow = 1;
+          const ofThese = (refused || unclear) && !outage;
+          if (ofThese && lot.length > 1 && divisions > 0) {
+            divisions--;
+            const half = Math.ceil(lot.length / 2);
+            halves.push(lot.slice(0, half), lot.slice(half)); // both halves before the quarters: an outage shows in three questions
+            return;
+          }
+          const single = lot.length === 1 ? { error: e as PublishError, refusals: refused && this.refuses(connectionId, lot[0]) ? (of(lot[0])?.refusals ?? 0) + 1 : 0 } : {};
+          for (const ref of lot) note(ref, askedAt, { lot: lot.length, ...single });
+          if (ofThese && (divisions > 0 || answered)) return void this.errors.delete(connectionId);
+          // of the connection, or everything fails: the rest would too
+          this.errors.set(connectionId, e as PublishError);
+          for (const h of halves.splice(0)) for (const ref of h) note(ref, askedAt, { lot: 2 * h.length });
+          for (const ref of left.splice(0)) note(ref, askedAt, {});
+        }
+      }, force);
     }
     return answered;
   }

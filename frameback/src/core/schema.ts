@@ -330,6 +330,8 @@ export const AgentFields = z.object({
   appliedIn: z.string().nullable().optional(),
   /** human.revision the agent last acted on; mismatch => the human edited after the agent's work (stale) */
   seenRevision: z.number().int().nonnegative().nullable().optional(),
+  /** how many messages of the thread the agent had read when it set the status: what the human wrote after them is not covered */
+  seenMessages: z.number().int().nonnegative().optional(),
   updatedAt: Iso.nullable().optional(),
 });
 
@@ -501,6 +503,8 @@ export const AgentPatch = z.object({
   /** write (or rewrite: revision + 1) the script change proposal; null removes it */
   proposal: ProposalInput.nullable().optional(),
   seenRevision: z.number().int().nonnegative().nullable().optional(),
+  /** messages of the thread read; without it, the ones that Frameback handed over */
+  seenMessages: z.number().int().nonnegative().optional(),
   plan: z.string().nullable().optional(),
   reply: z.string().nullable().optional(),
   appliedIn: z.string().nullable().optional(),

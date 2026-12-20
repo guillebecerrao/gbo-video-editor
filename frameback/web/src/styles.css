@@ -1496,6 +1496,12 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .final-dialog .final-names div { display: grid; gap: 2px; padding: 8px 10px; background: var(--bg-3); border-radius: 8px; min-width: 0; }
 .final-dialog .final-names dt { color: var(--text-3); font-size: 11px; }
 .final-dialog .final-names dd { margin: 0; color: var(--text); font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 12px; overflow-wrap: anywhere; }
+.final-dialog .final-cover { display: block; max-width: 100%; max-height: 46vh; margin: 0 auto; border-radius: 8px; object-fit: contain; }
+.final-dialog .final-text { max-height: 46vh; overflow: auto; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--bg-3); color: var(--text); }
+.final-dialog .final-text h4 { margin: 0 0 4px; color: var(--text-3); font-size: 11px; }
+.final-dialog .final-text p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.final-dialog .final-text section + section { margin-top: 12px; }
+@media (max-width: 700px) { .final-dialog .final-cover, .final-dialog .final-text { max-height: 32vh; } }
 .final-dialog .final-arrow { justify-self: center; color: var(--text-3); line-height: 1; }
 .final-dialog .ok-box { padding: 10px 12px; border-radius: 8px; background: rgba(76, 195, 138, 0.1); border: 1px solid rgba(76, 195, 138, 0.45); color: var(--ok); }
 .topbar .btn.big { white-space: nowrap; }

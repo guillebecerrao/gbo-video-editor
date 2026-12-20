@@ -20,6 +20,11 @@ import {
   countComments,
   edlToTimeline,
   fromReview,
+  givenOf,
+  hasNewMessage,
+  isReplyToAgent,
+  noteDelivered,
+  uncoveredMessages,
   isStale,
   exportReview,
   lastSeq,
@@ -371,7 +376,7 @@ program
   .description("list a review's comments (deleted ones are left out unless --all)")
   .option("--agent-status <list>", "only these agent statuses (comma separated), e.g. pending,needs_info")
   .option("--human-status <list>", "only these human statuses (comma separated): open,verified,reopened,resolved_by_human,deleted")
-  .option("--needs-work", "only comments the agent still has to act on: pending/acknowledged/in_progress/needs_info, stale or reopened")
+  .option("--needs-work", "only comments the agent still has to act on: pending/acknowledged/in_progress/needs_info, stale, reopened or with a new message of the reviewer; a message the agent opened only when the reviewer replied")
   .option("--stale", "only comments the reviewer edited after the agent acted")
   .option("--all", "include deleted comments")
   .option("--json", "print { lastSeq, review, comments, deleted }; resume with `watch --since <lastSeq>`")
@@ -387,12 +392,13 @@ program
         (!wanted || wanted.includes(c.agent.status)) &&
         (!wantedHuman || wantedHuman.includes(c.human.status)) &&
         (!o.stale || isStale(c)) &&
-        (!o.needsWork || (c.human.status !== "deleted" && (open.includes(c.agent.status) || isStale(c) || c.human.status === "reopened")));
+        (!o.needsWork || (c.openedBy === "agent" ? isReplyToAgent(c) : c.human.status !== "deleted" && (open.includes(c.agent.status) || isStale(c) || hasNewMessage(c) || c.human.status === "reopened")));
       const showDeleted = o.all || wantedHuman?.includes("deleted");
       const live = everything.filter((c) => c.human.status !== "deleted");
       const deleted = everything.filter((c) => c.human.status === "deleted");
       const comments = (showDeleted ? everything : live).filter(keep);
       if (o.json) {
+        await noteDelivered(dir, comments.map(givenOf));
         // `deleted` is listed (compact) so a resumed agent can undo work it staged for a comment deleted since
         return printJson({
           lastSeq: seq,
@@ -416,6 +422,7 @@ program
     action(async (target: string, id: string, o: { json?: boolean }) => {
       const dir = await existingReviewDir(target);
       const comment = await readComment(dir, commentIdArg(id));
+      await noteDelivered(dir, [givenOf(comment)]);
       if (o.json) return printJson(withSnapshotPath(comment, dir, await rootOrNull(dir)));
       out((await renderComment(dir, comment)).join("\n"));
     }),
@@ -467,7 +474,8 @@ program
   .option("--plan <text>", "what the agent will do / did")
   .option("--reply <text>", "short informative note for the reviewer on the card (never counts as a question)")
   .option("--applied-in <stem>", "version stem where the change landed, e.g. final_v3")
-  .option("--seen-revision <n>", "human revision the agent acted on", intArg("seen-revision"))
+  .option("--seen-revision <n>", "human revision the agent acted on (default: the last one show, list --json, export or update gave you, else the current one)", intArg("seen-revision"))
+  .option("--seen-messages <n>", "messages of the thread you have read (default: the ones show, list --json, export or update gave you; more than there are is refused); later ones stay open", intArg("seen-messages"))
   .option("--propose-target <kind:id[:field]>", "script change proposal: what it changes, e.g. text:s-hook:text, section:s-hook, animation:a-lt-1, guideline:g-1", proposalTargetArg)
   .option("--propose-before <text>", "the current text being replaced, copied exactly from the frozen script (a part of it is fine; \"\" = an addition)")
   .option("--propose-after <text>", "the proposed replacement text")
@@ -480,18 +488,34 @@ program
         target: string,
         id: string,
         o: {
-          status?: AgentStatus; plan?: string; reply?: string; appliedIn?: string; seenRevision?: number; json?: boolean;
+          status?: AgentStatus; plan?: string; reply?: string; appliedIn?: string; seenRevision?: number; seenMessages?: number; json?: boolean;
           proposeTarget?: ProposalInput["target"]; proposeBefore?: string; proposeAfter?: string; proposalFile?: string; clearProposal?: boolean;
         },
       ) => {
         const proposal = await proposalFromOptions(o);
-        const patch = { status: o.status, plan: o.plan, reply: o.reply, appliedIn: o.appliedIn, seenRevision: o.seenRevision, proposal };
+        const patch = { status: o.status, plan: o.plan, reply: o.reply, appliedIn: o.appliedIn, seenRevision: o.seenRevision, seenMessages: o.seenMessages, proposal };
         if (Object.values(patch).every((v) => v === undefined)) {
-          throw new Error("nothing to update (pass --status, --plan, --reply, --applied-in, --seen-revision or a proposal)");
+          throw new Error("nothing to update (pass --status, --plan, --reply, --applied-in, --seen-revision, --seen-messages or a proposal)");
         }
-        const comment = await updateCommentAgent(await existingReviewDir(target), commentIdArg(id), patch);
+        const dir = await existingReviewDir(target);
+        const comment = await updateCommentAgent(dir, commentIdArg(id), patch);
         const prop = comment.agent.proposal;
-        out(o.json ? JSON.stringify(comment, null, 2) : `${comment.id} agent=${comment.agent.status}${prop ? ` proposal=rev${prop.revision}` : ""}`);
+        const notCovered = uncoveredMessages(comment);
+        const edited = isStale(comment) ? { revision: comment.human.revision, body: comment.body } : undefined;
+        if (o.json) out(JSON.stringify({ ...comment, ...(edited ? { edited } : {}), ...(notCovered.length ? { notCovered } : {}) }, null, 2));
+        else {
+          out(`${comment.id} agent=${comment.agent.status}${prop ? ` proposal=rev${prop.revision}` : ""}`);
+          if (edited) {
+            out(`STALE: the reviewer edited ${comment.id} after you read it, so it stays open. This is how it is now:`);
+            out((await renderComment(dir, comment)).join("\n"));
+          }
+          if (notCovered.length) {
+            out(`NOT COVERED: the reviewer wrote this and you had not read it, so ${comment.id} stays open:`);
+            for (const m of notCovered) out(terminalSafe(`  [${m.message}] ${m.text.trim().replace(/\n/g, " ")}${m.about ? ` (about ${m.about.path})` : ""}`));
+          }
+          if (edited || notCovered.length) out(`Once it is done too: frameback update ${comment.id} again with --status${edited ? ` --seen-revision ${edited.revision}` : ""}${notCovered.length ? ` --seen-messages ${comment.thread.length}` : ""}`);
+        }
+        if (o.json || edited || notCovered.length) await noteDelivered(dir, [givenOf(comment)]);
       },
     ),
   );
@@ -525,7 +549,10 @@ program
       if ((o.label?.length ?? 0) > (o.attach?.length ?? 0)) throw new Error("more --label than --attach");
       const attachments = (o.attach ?? []).map((p, i) => ({ path: p, label: o.label?.[i] ?? null }));
       const c = await agentReply(dir, { commentId, general: o.general === true, text: message, asks: o.ask === true, attachments, cwd: process.cwd() });
-      if (o.json) return printJson(withSnapshotPath(c, dir, await attachmentRoot(dir)));
+      if (o.json) {
+        await noteDelivered(dir, [givenOf(c)]);
+        return printJson(withSnapshotPath(c, dir, await attachmentRoot(dir)));
+      }
       const n = c.thread[c.thread.length - 1]?.attachments?.length ?? 0;
       out(`${c.id} ${o.general ? "opened" : o.ask ? "asked" : "replied"}${n ? ` with ${n} attachment${n === 1 ? "" : "s"}` : ""}`);
     }),
@@ -578,7 +605,10 @@ program
   .action(
     action(async (target: string, o: { format: string }) => {
       if (o.format !== "md" && o.format !== "json") throw new Error("--format must be md or json");
-      process.stdout.write(terminalSafe(await exportReview(await existingReviewDir(target), o.format)));
+      const dir = await existingReviewDir(target);
+      const given = (await listComments(dir, { includeDeleted: true })).map(givenOf); // before: what arrives meanwhile is not taken as read
+      process.stdout.write(terminalSafe(await exportReview(dir, o.format)));
+      await noteDelivered(dir, given);
     }),
   );
 

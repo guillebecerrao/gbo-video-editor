@@ -55,6 +55,8 @@ export interface StartServerOptions {
   devicesHome?: string;
   /** tests: providers, connections and times of publishing (BL-132) */
   publish?: Partial<PublisherOptions>;
+  /** take the readings of the history of results in the background (BL-152). Only `frameback serve`: whoever merely starts a server asks nobody anything */
+  history?: boolean;
 }
 
 export interface RunningServer {
@@ -130,8 +132,10 @@ export async function startServer(opts: StartServerOptions = {}): Promise<Runnin
   const liftCeiling = projectsRoot ? addChainCeiling(await fs.realpath(projectsRoot).catch(() => path.resolve(projectsRoot))) : () => {};
   const providers = builtinProviders();
   if (providers.has("fake")) console.error(`frameback: ${FAKE_PROVIDER_ENV}=1: the fake publishing provider is available (it publishes nothing; for tests and demos only).`);
+  const background = new AbortController();
   const app = createApp({
     registry,
+    history: opts.history ? background.signal : undefined,
     publish: { providers, connections: new ConnectionStore(opts.devicesHome ?? framebackHome(), process.env, projectsRoot), ...opts.publish },
     webDir: opts.serveWeb === false ? undefined : findWebDir(),
     dev: opts.dev,
@@ -168,7 +172,10 @@ export async function startServer(opts: StartServerOptions = {}): Promise<Runnin
         `on 127.0.0.1, or behind a network you trust.`,
     );
   }
-  port = await listen(main, opts.port ?? 0, BIND);
+  port = await listen(main, opts.port ?? 0, BIND).catch((e) => {
+    background.abort();
+    throw e;
+  });
 
   let expiryTimer: NodeJS.Timeout | undefined;
   if (cfg && net) {
@@ -205,6 +212,7 @@ export async function startServer(opts: StartServerOptions = {}): Promise<Runnin
     url: `http://${HOST}:${port}`,
     registry,
     close: () => {
+      background.abort();
       if (expiryTimer) clearTimeout(expiryTimer);
       liftCeiling();
       return close();

@@ -14,6 +14,8 @@ import { deviceZone, networkName, plural, zoneName } from "../lib/publishTo";
 import { compact, viewsOf } from "../lib/performance";
 import { HOME, formatRoute, navigate, onLinkClick } from "../lib/routes";
 import { useFrame } from "./AppShell";
+import { ApproveFinalDialog } from "./ApproveFinalDialog";
+import { coversHref } from "./CoverReviewList";
 import { Performance } from "./Performance";
 import { TagEditor } from "./TagEditor";
 import "./Dashboard.css";
@@ -101,7 +103,7 @@ export function Dashboard({ search }: { search: URLSearchParams }) {
             ))}
             {isFiltered(filters) && <button type="button" className="btn" onClick={() => set({ project: null, network: null, topic: null, format: null, style: null })}>Clear</button>}
           </div>
-          {performance ? <Performance data={data} filters={filters} search={search} now={now} onChange={set} /> : <Videos data={data} placed={placed} names={names} now={now} inUse={data.tagValues} onTagged={tagged} show={filters.show} onShow={(show) => set({ show })} />}
+          {performance ? <Performance data={data} filters={filters} search={search} now={now} onChange={set} /> : <Videos data={data} placed={placed} names={names} now={now} inUse={data.tagValues} onTagged={tagged} onSettled={reload} show={filters.show} onShow={(show) => set({ show })} />}
         </>
       )}
     </div>
@@ -145,7 +147,7 @@ type Names = ReturnType<typeof pieceNames>;
 
 interface Tagging { inUse: TagValues; onTagged: (project: string, id: string, tags: PieceTags) => void }
 
-function Videos({ data, placed, names, now, show, onShow, ...tagging }: Tagging & { data: BoardResponse; placed: Placed[]; names: Names; now: number; show: BoardSection | null; onShow: (s: BoardSection | null) => void }) {
+function Videos({ data, placed, names, now, show, onShow, ...tagging }: Tagging & { onSettled: () => void; data: BoardResponse; placed: Placed[]; names: Names; now: number; show: BoardSection | null; onShow: (s: BoardSection | null) => void }) {
   return (
     <>
       <div className="dash-counts" role="group" aria-label="Show one state">
@@ -177,7 +179,7 @@ function Videos({ data, placed, names, now, show, onShow, ...tagging }: Tagging 
   );
 }
 
-function Card({ data, x, section, names, now, inUse, onTagged }: Tagging & { data: BoardResponse; x: Placed; section: BoardSection; names: Names; now: number }) {
+function Card({ data, x, section, names, now, inUse, onTagged, onSettled }: Tagging & { onSettled: () => void; data: BoardResponse; x: Placed; section: BoardSection; names: Names; now: number }) {
   const p = x.piece;
   const name = names.get(pieceKey(p));
   const to = formatRoute(p.project, "publish", [p.id]);
@@ -194,6 +196,7 @@ function Card({ data, x, section, names, now, inUse, onTagged }: Tagging & { dat
         <a className="dash-name" href={to} onClick={(e) => onLinkClick(e, to)} title={name?.name}>{name?.name ?? p.id}</a>
         <span className="dash-sub" title={p.project}>{name?.project ?? p.project}</span>
         {linesOf(x, section, now).map((l) => <span key={l.text} className={`dash-main${l.tone ? ` t-${l.tone}` : ""}`}>{l.text}</span>)}
+        {section === "ready" && <Settle piece={p} name={name?.name ?? p.id} onSettled={onSettled} />}
         {views && (
           <span className="dash-note">
             {views.total === null ? "No views known yet" : `${compact(views.total)} ${views.total === 1 ? "view" : "views"}${counted < views.by.size ? `, from ${counted} of ${views.by.size} networks` : ""}`}
@@ -219,6 +222,31 @@ function Card({ data, x, section, names, now, inUse, onTagged }: Tagging & { dat
         {section !== "attention" && <Tags piece={p} name={name?.name ?? p.id} inUse={inUse} onTagged={onTagged} />}
       </div>
     </li>
+  );
+}
+
+/** BL-156: what the card says is missing, settled from it: approve the chosen cover or the text, or go and choose a cover. */
+function Settle({ piece: p, name, onSettled }: { piece: BoardPiece; name: string; onSettled: () => void }) {
+  const [approving, setApproving] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const { cover, text } = p.settle;
+  const choose = async (file: string) => {
+    setError(null);
+    try { navigate(coversHref(p.project, p.id, (await api.openReview({ path: p.project, file })).rid)); } catch (e) { setError((e as Error).message); }
+  };
+  return (
+    <>
+      {(cover || text) && (
+        <span className="dash-settle">
+          {cover && (cover.choose
+            ? <button type="button" className="btn small" aria-label={`Choose a cover for ${name}`} onClick={() => void choose(cover.file)} data-settle="choose">Choose a cover</button>
+            : <button type="button" className="btn small" aria-label={`Approve the cover of ${name} as final`} onClick={() => setApproving(cover.file)} data-settle="cover">Approve cover…</button>)}
+          {text && <button type="button" className="btn small" aria-label={`Approve the text of ${name} as final`} onClick={() => setApproving(text.file)} data-settle="text">Approve text…</button>}
+        </span>
+      )}
+      {error && <span className="t-bad" role="alert">{error}</span>}
+      {approving && <ApproveFinalDialog projectPath={p.project} file={approving} onClose={() => setApproving(null)} onApproved={onSettled} />}
+    </>
   );
 }
 
