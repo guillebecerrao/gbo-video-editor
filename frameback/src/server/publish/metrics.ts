@@ -26,10 +26,9 @@ interface Entry {
   rows: Row[];
 }
 
-const Saved = z.object({
-  version: z.literal(1),
-  posts: z.array(z.object({ connectionId: z.string().regex(CONNECTION_ID), ref: z.string().max(200), answeredAt: z.number(), rows: PostMetrics.shape.posts })).max(MAX_POSTS),
-});
+const SavedPost = z.object({ connectionId: z.string().regex(CONNECTION_ID), ref: z.string().max(200), /** a date in milliseconds */ answeredAt: z.number().int().nonnegative().max(8.64e15), rows: PostMetrics.shape.posts });
+/** Post by post: one that is not valid does not take the others along. */
+const Saved = z.object({ version: z.literal(1), posts: z.array(z.unknown()).max(MAX_POSTS).transform((list) => list.flatMap((p) => SavedPost.safeParse(p).data ?? [])) });
 
 export interface MetricsSource {
   connectionId: string;
@@ -75,7 +74,7 @@ export class MetricsCache {
       await assertPrivateHome(path.dirname(this.file), this.root);
       await withFileLock(this.file, async () => {
         await this.merge();
-        const posts: z.infer<typeof Saved>["posts"] = [];
+        const posts: z.infer<typeof SavedPost>[] = [];
         let size = 100;
         for (const [key, { answeredAt, rows }] of [...this.entries].sort((a, b) => (b[1].answeredAt ?? 0) - (a[1].answeredAt ?? 0))) {
           if (answeredAt === null) continue;

@@ -196,14 +196,14 @@ export const PostMetrics = z.object({
 });
 export type PostMetrics = z.infer<typeof PostMetrics>;
 
-/** Answer of `recentPosts`, newest first. `text`: how it starts, to recognise it. */
+/** Answer of `recentPosts`, newest first; past a hundred the rest is left out. `text`: how it starts, to recognise it. */
 export const RecentPosts = z.object({
-  posts: z.array(z.object({
+  posts: z.array(z.unknown()).transform((list) => list.slice(0, 100)).pipe(z.array(z.object({
     ref: Ref,
     publishedAt: AnyDate,
     text: z.string().max(200),
     targets: z.array(z.object({ account: Ref, network: z.enum(PUBLISH_NETWORKS), url: z.string().max(2048).nullable() }).transform((t) => ({ ...t, url: networkLink(t.network, t.url) }))).min(1).max(50),
-  })).max(100),
+  }))),
 });
 export type RecentPosts = z.infer<typeof RecentPosts>;
 

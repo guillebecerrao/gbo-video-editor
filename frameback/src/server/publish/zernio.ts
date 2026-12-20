@@ -116,7 +116,7 @@ const MetricRow = z.object({
   content: z.string().nullish().catch(null),
   post: z.object({ content: z.string().nullish() }).nullish().catch(null),
 });
-const MetricRows = z.object({ data: z.array(z.unknown()).max(2000) }).transform(({ data }) => data.flatMap((r) => MetricRow.safeParse(r).data ?? []));
+const MetricRows = z.object({ data: z.array(z.unknown()) }).transform(({ data }) => data.slice(0, 2000).flatMap((r) => MetricRow.safeParse(r).data ?? []));
 
 /** The resource groups of a key, as the documentation lists them. Publishing needs the first two, and the metrics the third. */
 const KEY_GROUPS = ["publishing", "accounts", "analytics", "engagement", "messages", "contacts", "ads", "telephony", "billing", "webhooks", "commerce", "calendar", "files", "creator_campaigns", "money"];

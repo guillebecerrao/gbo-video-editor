@@ -225,6 +225,23 @@ describe("the numbers of what is published", () => {
     }
   });
 
+  it("a saved answer without a possible date is dropped, only that one, and the page still answers", async () => {
+    await published();
+    expect((await link("fake-direct-1")).status).toBe(200);
+    await metrics();
+    const file = path.join(home, METRICS_FILE);
+    const good = JSON.parse(await fs.readFile(file, "utf8"));
+    fake.reply = () => { throw new Error("offline"); };
+    for (const bad of [-1e300, -1, 0.5, 1e300, null, "x"]) {
+      await fs.writeFile(file, JSON.stringify({ ...good, posts: good.posts.map((p: { ref: string }) => (p.ref === "fake-1" ? { ...p, answeredAt: bad } : p)) }));
+      await s.close();
+      await start();
+      const r = await call("POST", "/api/project/publish/metrics", { path: PROJECT });
+      expect(r.status, String(bad)).toBe(200);
+      expect(r.json.posts.map((x: { publication: string }) => x.publication.slice(0, 3)), String(bad)).toEqual(["lnk", "lnk"]);
+    }
+  });
+
   it("the saved file has a limit: the oldest answers go first", async () => {
     const file = path.join(home, METRICS_FILE);
     const cache = new MetricsCache(() => clock, file);
@@ -303,6 +320,12 @@ describe("a post made straight at the provider", () => {
     await published([IG]);
     expect((await link("fake-1")).json.code).toBe("already_linked");
     expect(await linksOnDisk()).toEqual([]);
+  });
+
+  it("a provider that lists more than a hundred does not break the list: the first hundred are shown", async () => {
+    fake.recentPosts = async () => ({ posts: Array.from({ length: 130 }, (_, i) => ({ ref: `many-${i}`, publishedAt: null, text: "", targets: [{ account: "a-ig", network: "instagram" as const, url: null }] })) });
+    const r = await call("GET", `/api/project/publish/posts?path=${PROJECT}`);
+    expect([r.status, r.json.posts.length, r.json.posts[99].ref]).toEqual([200, 100, "many-99"]);
   });
 
   it("serves to look only: nothing can be retried, cancelled or closed with it", async () => {
