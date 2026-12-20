@@ -5,9 +5,9 @@ tipo: fix
 via: evidencia
 acepta: "Guillermo"
 padre: EP-007
-estado: aprobado
+estado: en-validacion
 creado: 2026-12-18
-actualizado: 2026-12-18
+actualizado: 2026-12-20
 valor: {estrategico: null, urgencia: null, habilita: null}
 tamano: M             # XS | S | M | L
 riesgo: medio         # bajo | medio | alto
@@ -30,6 +30,7 @@ historial:
   - {estado: en-validacion, fecha: 2026-12-18T01:47, por: "orquestador: retrabajo 3 (barra según lo confirmado, watchdog escalado) verificado aparte, integrado en main d868f19; servicio en rc21. La lentitud de 84 KiB/s está en la red iPhone→Mac: falta comparar con el MacBook"}
   - {estado: en-curso, fecha: 2026-12-18T13:07}
   - {estado: aprobado, fecha: 2026-12-18T13:08, por: "Guillermo"}
+  - {estado: en-validacion, fecha: 2026-12-20T14:23, forzado: "Guillermo cree que ya está resuelto; falta confirmarlo desde el iPhone"}
 ---
 
 ## Problema / intención
