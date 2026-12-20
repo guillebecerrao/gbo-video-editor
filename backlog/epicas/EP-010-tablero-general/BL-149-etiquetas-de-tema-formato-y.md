@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "El agente las propone, el dueño las corrige con un toque, y sirven para filtrar"
 padre: EP-010
-estado: en-curso
+estado: en-revision
 creado: 2026-12-20
 actualizado: 2026-12-20
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -24,6 +24,7 @@ resultado: {senal: null, revisar: null, observado: null, experimento: null}   # 
 historial:
   - {estado: aprobado, fecha: 2026-12-20T00:21}
   - {estado: en-curso, fecha: 2026-12-20T00:22}
+  - {estado: en-revision, fecha: 2026-12-20T01:05, por: "orquestador: construido (2224 tests, 0 fallos); falta conectar métricas reales e integrar"}
 ---
 
 ## Problema / intención
