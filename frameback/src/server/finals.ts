@@ -416,6 +416,12 @@ async function serialize<T>(key: string, fn: () => Promise<T>): Promise<T> {
   }
 }
 
+/** Runs `fn` holding the project lock (the one approving a final takes). Keep it short: a lock older than 10 s is stolen. */
+export async function withProjectLock<T>(projectReal: string, fn: (fbDir: string) => Promise<T>): Promise<T> {
+  const fbDir = (await plainDir(projectReal, FRAMEBACK_DIR, true))!;
+  return serialize(projectReal, () => withLock(fbDir, () => fn(fbDir)));
+}
+
 export interface ApproveInput {
   file: string;
   acknowledgeOpen?: boolean;
@@ -581,7 +587,7 @@ async function findFresh(projectAbs: string, dp: DiscoveredProject, file: string
   return makePlan(projectAbs, await withFreshManifest(await fsp.realpath(projectAbs), dp), file);
 }
 
-async function withFreshManifest(projectReal: string, dp: DiscoveredProject): Promise<DiscoveredProject> {
+export async function withFreshManifest(projectReal: string, dp: DiscoveredProject): Promise<DiscoveredProject> {
   try {
     const st = await fsp.lstat(path.join(projectReal, dp.manifestFile!));
     if (st.isFile()) {
@@ -632,7 +638,7 @@ const storeConflict = (e: unknown): never => {
   throw e;
 };
 
-async function appendLog(fbDir: string, line: Record<string, unknown>): Promise<void> {
+export async function appendLog(fbDir: string, line: Record<string, unknown>): Promise<void> {
   const log = await fsp.open(path.join(fbDir, PROJECT_LOG), FS.O_WRONLY | FS.O_APPEND | FS.O_CREAT | FS.O_NOFOLLOW, 0o644);
   try {
     await log.write(JSON.stringify(line) + "\n");

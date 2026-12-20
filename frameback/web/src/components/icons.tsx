@@ -29,6 +29,7 @@ export const FullscreenIcon = () => <svg {...base}><path d="M2.5 6V2.5H6M10 2.5h
 export const ExitFullscreenIcon = () => <svg {...base}><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5" /></svg>;
 export const CloseIcon = () => <svg {...base}><path d="m3.5 3.5 9 9M12.5 3.5l-9 9" /></svg>;
 export const HomeIcon = () => <svg {...base}><path d="M2.5 7.5 8 3l5.5 4.5M4 6.8v6a.7.7 0 0 0 .7.7h6.6a.7.7 0 0 0 .7-.7v-6" /></svg>;
+export const DashboardIcon = () => <svg {...base}><path d="M2.5 2.5h4.6v6H2.5zM8.9 2.5h4.6v3.4H8.9zM2.5 10.3h4.6v3.2H2.5zM8.9 7.7h4.6v5.8H8.9z" /></svg>;
 export const ReviewNavIcon = () => <svg {...base}><rect x="2" y="3" width="12" height="8.5" rx="1.5" /><path d="M6.8 5.6v3.3L9.6 7.2zM5 14h6" /></svg>;
 export const PublishNavIcon = () => <svg {...base}><rect x="2.5" y="2.5" width="11" height="11" rx="1.6" /><path d="m3 11 3.2-3.2 2.6 2.6 1.8-1.8L13 11.6M10.5 5.6v.1" /></svg>;
 export const RequestsNavIcon = () => <svg {...base}><path d="M3 3.5h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H7.5L4.5 14v-2.5H3a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z" /><path d="m5.6 7.6 1.6 1.5 3.2-3.2" /></svg>;

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { FREED_LOCKED } from "./lib/space";
 import type { ReviewBundle, ReviewSummary, Waveform } from "@core/api";
 import type { Comment, CommentPatch, HumanStatus, Review, ScriptTarget, TimeSpan, TimelineItem } from "@core/schema";
 import { resolveTargetTime } from "@core/script";
@@ -15,6 +16,7 @@ import { Sheet, type SheetTab } from "./components/Sheet";
 import { Timeline } from "./components/Timeline";
 import { ReopenedBanner, TopBar, UnsentOnFinal, processState, useApprovedAsFinal } from "./components/TopBar";
 import { CoverBanner } from "./components/CoverBanner";
+import { FreedNotice } from "./components/FreeSpace";
 import { hasSomethingToProcess, openWork, pendingCover } from "./lib/videoCover";
 import { sentNotice } from "./lib/finalState";
 import { useMediaQuery } from "./hooks/useMediaQuery";
@@ -179,7 +181,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   const fps = review.video.fps ?? FALLBACK_FPS;
   const video = useVideo(fps, review.video.duration ?? bundle.timeline?.duration ?? null);
   const duration = video.duration || review.video.duration || bundle.timeline?.duration || 0;
-  const editable = canEdit(review.state);
+  const editable = canEdit(review.state) && !bundle.freed; // EP-009: no new round from a version whose file is gone
   // general comments (BL-080) are about the whole video: no marker on either timeline
   const timelineComments = useMemo(() => comments.filter((c) => !isGeneral(c)), [comments]);
   const { landscape, keyboardOpen, w: vpW, h: vpH } = usePhoneLayout();
@@ -204,7 +206,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   const [showProcess, setShowProcess] = useState(false);
   const approvedAsFinal = useApprovedAsFinal(bundle);
   const carries = bundle.timeline?.cover ?? null;
-  const proc = processState(review.state, approvedAsFinal, !!pendingCover(comments, carries), hasSomethingToProcess(openWork(comments, carries))); // BL-100, BL-105, BL-141
+  const proc = processState(review.state, approvedAsFinal, !!pendingCover(comments, carries), hasSomethingToProcess(openWork(comments, carries)), !!bundle.freed); // BL-100, BL-105, BL-141
   const [sheetSnap, setSheetSnap] = useState<SheetSnap>("peek");
   const [sheetTab, setSheetTab] = useState("comments");
   const [tlHeight, setTlHeight] = useState(() => readStoredHeight() ?? autoHeight(bundle.timeline?.tracks.length ?? 0, true));
@@ -457,9 +459,9 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
     }
   };
   // delivered/closed stay read-only only once a newer version exists; otherwise this is still the latest cut
-  const canReopen = review.state !== "reviewing" && !((review.state === "delivered" || review.state === "closed") && bundle.next);
+  const canReopen = !bundle.freed && review.state !== "reviewing" && !((review.state === "delivered" || review.state === "closed") && bundle.next);
   const lockedHint = () =>
-    toasts.info(canReopen ? "Comments are locked for this review. Use “Reopen review” in the comments panel to comment again." : "Comments are locked for this review.");
+    toasts.info(bundle.freed ? FREED_LOCKED : canReopen ? "Comments are locked for this review. Use “Reopen review” in the comments panel to comment again." : "Comments are locked for this review.");
   const reopen = async () => {
     const r = await guard(() => api.reopen(rid));
     if (r) store.applyReview(r);
@@ -535,7 +537,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
     : marks.out != null ? { start: marks.out, end: null } : null;
 
   const composer = !editable
-    ? <LockedComposer state={review.state} final={approvedAsFinal} canReopen={canReopen} onReopen={reopen} />
+    ? <LockedComposer freed={!!bundle.freed} state={review.state} final={approvedAsFinal} canReopen={canReopen} onReopen={reopen} />
     : draft && !(mobile && isAdjustingRegion(rphase)) && (
       <Composer
         key={draft.id}
@@ -576,7 +578,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
       embedded={mobile}
       script={bundle.script}
       onAcceptProposal={acceptProposal}
-      onGeneralComment={startGeneral}
+      onGeneralComment={bundle.freed ? undefined : startGeneral}
     />
   );
 
@@ -592,14 +594,15 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
       <button className={`icon-btn ls-comments${sheetSnap !== "peek" ? " on" : ""}`} onClick={() => setSheetSnap((s) => (s === "peek" ? "half" : "peek"))} aria-expanded={sheetSnap !== "peek"} aria-label="Comments">
         <CommentIcon />{comments.length > 0 && <span className="count">{comments.length}</span>}
       </button>
-      <button className="icon-btn ls-add" onClick={() => (editable ? startComposing() : lockedHint())} aria-label="Comment here" title="Comment at the playhead">+</button>
+      <button className="icon-btn ls-add" onClick={() => (editable ? startComposing() : lockedHint())} disabled={!!bundle.freed} aria-label="Comment here" title={bundle.freed ? FREED_LOCKED : "Comment at the playhead"}>+</button>
       <button className="icon-btn ls-send" onClick={() => setShowProcess(true)} disabled={!proc.enabled} title={proc.enabled ? undefined : proc.title} aria-label="Submit round"><SendIcon /></button>
     </>
   );
+  const videoUrl = bundle.freed ? "" : bundle.videoUrl; // EP-009: nothing to load
   const player = (
     <Player
       video={video}
-      videoUrl={bundle.videoUrl}
+      videoUrl={videoUrl}
       fps={fps}
       comments={comments}
       focusId={focusId}
@@ -623,6 +626,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
       {/* Every notice goes in here: on the phone they share one area that scrolls when there is no room (BL-120, styles.css). */}
       <div className="notices">
       <ReturnToLong rid={rid} />
+      {bundle.freed && <FreedNotice freed={bundle.freed} what="video" />}
       <CoverBanner carries={carries} reviewState={review.state} comments={comments} canProcess={proc.enabled} onProcess={() => setShowProcess(true)} />
       {bundle.videoStatus?.changed && (
         <div className="banner warn" role="alert">
@@ -650,7 +654,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
             {player}
             <div className="m-timeline-slot">
               <MobileTimeline
-                rid={rid} video={video} videoUrl={bundle.videoUrl} fps={fps} duration={duration} timeline={bundle.timeline}
+                rid={rid} video={video} videoUrl={videoUrl} fps={fps} duration={duration} timeline={bundle.timeline}
                 comments={timelineComments} focusId={focusId} selection={selection} editable={editable}
                 landscape={landscape}
                 onSeek={seek} onFocusComment={focusById}
@@ -667,6 +671,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
           {editable && composer}
           {!landscape && !keyboardOpen && <UnsentOnFinal bundle={bundle} review={review} comments={comments} />}
           {!landscape && <ActionBar
+            commentOff={bundle.freed ? FREED_LOCKED : undefined}
             onComment={() => (editable ? startComposing() : lockedHint())}
             onSubmit={() => setShowProcess(true)}
             canSubmit={proc.enabled}
@@ -726,6 +731,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
 
 function Banner({ rid, review, bundle, final, onReopen }: { rid: string; review: Review; bundle: ReviewBundle; final: boolean; onReopen: () => void }) {
   if (review.state === "submitted" || review.state === "processing") {
+    if (bundle.freed) return null; // an old round nobody answers any more: its notice is the one of the removed file
     const n = sentNotice(review.state, final);
     return (
       <div className="banner info" role="status" data-sent={review.state}>

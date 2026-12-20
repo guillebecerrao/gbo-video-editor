@@ -107,6 +107,8 @@
  *  POST   /api/projects  CreateProjectRequest      -> 201 CreateProjectResponse  (EP-005 R3; project.create; 409 conflict + `suggestion`)
  *  POST   /api/project/requests CreateAgentRequest -> 201 AgentRequestView    (EP-005 R5; request.create; writes contexto/pedidos/<iso>_<kind>.md, never runs anything; 429 rate_limited)
  *  GET    /api/project/requests?path=             -> AgentRequestsResponse      (EP-005 R5; projects.read; state read from <request>.status.json)
+ *  POST   /api/project/tags {path, piece, tags} -> {tags}  (BL-149; review.open; .frameback/tags.json)
+ *  GET    /api/board                   -> BoardResponse (EP-010; publish.social; src/core/board.ts; from the disk only)
  *  POST   /api/project/seen {path, requests? | piece? | keep?} -> {requestsSeenAt}  (BL-136; review.open; .frameback/owner-seen.json)
  *  GET    /media/project/thumb?path=&file=        -> a small JPEG of a cover / thumbnail (BL-136; files.read; 404 without ffmpeg)
  * Errors use { error, code } with `code` from ProjectErrorCode. Who may call what: CAPABILITY_MATRIX below
@@ -123,6 +125,7 @@ import type { AspectCheck, AssetClass, AssetName, FinalPointer, MediaKind, Proje
 import type { Comment, CommentRequest, Review, Script, ScriptStatus, Timeline, VideoInfo, VideoFingerprint, HumanStatus, CommentPatch, NewComment, Event, ImageArtifact, ReviewChoice } from "./schema.js";
 import type { PostBlock, PostProblem } from "./post.js";
 import type { AssetStatus } from "./asset-status.js";
+import type { FreedInfo } from "./space.js";
 
 export type { AssetStatus };
 export type { Comment, Review, Script, ScriptStatus, Timeline, VideoInfo, HumanStatus, CommentPatch, NewComment, Event };
@@ -291,6 +294,8 @@ export interface ReviewBundle {
    * when the declared ratio changed since the previous version. Null/absent for an asset review.
    */
   aspect?: AspectCheck | null;
+  /** EP-009: the file under review was moved to the Trash to free space; its comments and history stay */
+  freed?: FreedInfo | null;
 }
 
 // ------------------------------------------------------- publishing assets (EP-004) --
@@ -310,6 +315,8 @@ export interface AssetVariantView {
   url: string;
   /** the file is gone or not a supported image: the UI shows a "missing file" placeholder in its slot */
   missing: boolean;
+  /** EP-009: missing because the owner freed its space */
+  freed?: boolean;
   width: number | null;
   height: number | null;
 }
@@ -500,6 +507,8 @@ export const CAPABILITY_ACTIONS = [
   "devices.manage",
   /** BL-137: edit the post text by hand: creates its next version, never changes an existing one */
   "post.edit",
+  /** EP-009: free space (versions of a finished piece) and archive a project on another disk; only to the Trash */
+  "space.manage",
   /** BL-119: see and load sidecars that appeared or changed after the review was created (re-freezes them) */
   "review.sidecars",
   // local-only server functions
@@ -534,6 +543,7 @@ export const CAPABILITY_MATRIX: Readonly<Record<CapabilityAction, Readonly<Recor
   "request.create": { local: true, owner: true, reviewer: false },
   "devices.manage": { local: true, owner: false, reviewer: false },
   "post.edit": { local: true, owner: true, reviewer: false },
+  "space.manage": { local: true, owner: true, reviewer: false },
   "review.sidecars": { local: true, owner: true, reviewer: false },
   "review.register": { local: true, owner: false, reviewer: false },
   "review.video-info": { local: true, owner: false, reviewer: false },
@@ -800,6 +810,8 @@ export interface ReviewableVideo {
   finalReopened?: boolean;
   /** the review exists but its video is gone */
   missing: boolean;
+  /** EP-009: it is gone because the owner freed space; the review still opens */
+  freed?: FreedInfo;
   /** it can be opened from the UI (rid set, or open-review accepts the file) */
   openable: boolean;
   /** ISO; max of the video's mtime and the review's last event */

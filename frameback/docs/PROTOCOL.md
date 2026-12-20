@@ -1292,6 +1292,63 @@ client. The answer names other pieces, so **a reviewer link gets 403** (the rout
 In the UI, `?t=<seconds>` on a review URL opens the video at that moment; `from`, `fp` and `ft` on a reel's URL carry the
 long video's rid, piece and moment for "Back to …".
 
+### 9.15 Free up the space of a finished piece (BL-146)
+
+`GET /api/project/cleanup?path=&piece=` → `CleanupPlan`; `POST` the same route `{path, piece, planHash, confirm: true}` →
+`CleanupResult`. Capability `space.manage`: the owner and the local client, from the page (a POST without `Origin` → 403).
+**There is no CLI command and no MCP tool: an agent must never call it.** Types in `src/core/space.ts`.
+
+- **The rule.** What cannot be determined with certainty stays, and `keep[].why` says it.
+- **What goes.** Per artifact (video, each cover or thumbnail, the text) with an approved final: the versioned files of the
+  piece **before** the version the final came from. Nothing else is ever a candidate. The manifest alone decides nothing:
+  `finals.<piece>.<artifact>.file` must be a `_final` file of that piece and artifact in `final/`, `from` an existing version of
+  them, and both must be equal (size in the plan, SHA-256 before moving: 409 `final_differs`); if not, every version stays.
+- **What stays.** Every final and its `.previous/`; the version each final came from and any newer one; a version that was
+  ever approved (`review.approvedFinal`, or a `final*` line of `.frameback/project.log.ndjson` that names it); an image round with a
+  `choice` made after the approval; a file a symlink of the project leads to, directly or through a folder above it, even above the project (compared by
+  device and inode), or that has another hard link; one whose review cannot be read; every sidecar, subtitle, review,
+  comment, event, publishing record and file outside the naming convention; every version of an artifact without a final.
+  Links from **other** projects, or a folder outside that leads back here, are not looked for: the page says so.
+- **Not now** (`blockers`, and 409 `busy`; looked at again under the lock): the newest version of something in the piece is
+  `submitted` / `processing`; an agent listens to one of its reviews; an agent request of the piece, or of no piece, is not `done` /
+  `declined`; a final is reopened; a publication is being sent, in doubt, or scheduled for a date that has passed without an answer; the project is being archived. What cannot be
+  read counts as a reason.
+- **To the Trash, all or none.** Under the project lock the plan is made again and must match `planHash` (409 `plan_stale`).
+  The files are gathered by rename in `.frameback/to-trash/<name>/`, with their paths and a `frameback-restore.json`, and that
+  folder goes to the system's Trash. If anything fails, every file returns to its place; the answer names any that could
+  not (`stuck`) and where it is. What a failure, a crash or the Finder's "Put Back" leaves in `to-trash/` is put back when the server
+  starts and when the project is opened, never over another file. 501 `unavailable` without a Trash to use (macOS 15 or
+  later only).
+- **The trace.** `.frameback/freed.json` `{ schemaVersion: 1, files: { "<file name>": { path, at, by: "cleanup" | "archive" } } }`
+  and a line `action: "cleanup"` in the project log, both written only once the files are in the Trash. What is about
+  to happen is written before anything moves, in `.frameback/to-trash/<name>.json`; once the folder is in the Trash that note
+  counts as the record until it is completed and removed (at once, or the next time the server starts or the project is
+  opened). `recorded: false` in the answer: it could not be written yet. A name counts only while its
+  file is missing. The review of a freed file still opens: `reviewables[].freed`, `ReviewBundle.freed` and `asset.variants[].freed` say
+  why the file is not there. Its `submit` and `reopen` answer 409 `file_freed`: no round starts from it. **No event is
+  written**: agents have nothing to do, and a `nextVideo` that named a freed version is not "repaired" (the next existing
+  version is shown instead). An agent that needs an old cut asks the owner for it.
+
+### 9.16 Tags of a piece — topic, format and editing style (EP-010, BL-149)
+
+What a piece is about, to filter the dashboard and compare results. The agent that edits proposes them; the owner settles them. Two files, so that
+neither ever writes over the other:
+
+| File | Written by | Content |
+|---|---|---|
+| `<context>/etiquetas/<piece>.json` | the agent | `{"topic": ["ai agents"], "format": ["talking head"], "style": ["fast cuts", "captions only"]}` |
+| `.frameback/tags.json` | Frameback only, when the owner saves | `{"version": 1, "pieces": {"<piece>": {"topic": ["editing"]}}}` |
+
+- Every field is optional and a list: up to 8 values of 1 to 40 characters, on one line. `topic` = what it talks about; `format` = how it is told (talking
+  head, interview, screen demo); `style` = how it is edited (fast cuts, b-roll heavy). Values that break this are left out; a file that is not JSON counts as no proposal.
+- **The owner wins, field by field, for good.** A field that is in `.frameback/tags.json` is the owner's whatever the agent writes later, also when it is
+  an empty list ("none applies"). The other fields stay proposed. The agent may rewrite its own file at any time, and must never write `.frameback/tags.json`.
+- **One tag, one spelling.** Case, accents and repeated spaces do not make another tag. Everywhere it is shown as the owner writes it, or else in its most used form;
+  the files are not changed. Before proposing, look at the values in use (`tagValues` of `GET /api/board`, or the same files of the other projects) and reuse them.
+- A piece without tags is "Untagged": nothing is wrong with it.
+- `POST /api/project/tags {path, piece, tags: {topic?, format?, style?}}` → `{tags: {<field>: {values, by: "agent" | "owner" | null}}}`: settles the fields it names
+  (confirming a proposal is sending the same values). Capability `review.open`: never a reviewer. 409 `unreadable_tags` when `.frameback/tags.json` is damaged: it is not written over.
+
 ## 10. Publishing assets — covers, thumbnails and post text (EP-004)
 
 Covers, thumbnails and the post text are reviewed **with the same pattern as the video**: a viewer, anchored comments,
@@ -1870,6 +1927,31 @@ receive the idempotency key of the publication: the adapter must check that the 
   for v1 (`igReelsAvgWatchTime`); the v2 page gives no unit. The key needs analytics. YouTube gives views, likes and comments.
 - Posts made elsewhere: the newest 100 of the last 90 days of the project's profile, on its three networks.
 - A frame as cover: Instagram and TikTok. An image: the three. YouTube takes videos of up to 3 minutes here (Shorts).
+
+#### 10.11.1 Dashboard — `GET /api/board` (EP-010, BL-148)
+
+`{root, truncated, projects: [{path, name, pieces: [{id, label?}], inReview, problem}], pieces}` (`src/core/board.ts`): every piece of every project that
+has an approved video or a publication, with its cover and text decisions (§10.2) and, per publication, date, version and network states. Capability
+`publish.social`. Answered from the disk, without waiting for a provider; it leaves out keys, account ids and post texts.
+
+- Sections, worked out by the client with `place()`; a piece may be in several: `attention` (a network failed and nobody sent it again; in doubt; or 15
+  minutes past its date and still not confirmed), `ready` (a final not reopened, of which nothing was sent),
+  `scheduled`, `published`.
+- **Past its date** (`Publisher.confirmDue`): this route and `GET /api/project/publish` without `piece` (the lists) ask the provider in the background about the
+  publications whose date passed and that are still `scheduled` or `publishing`, and about no other: 4 at a time in the whole server (with `refresh`), each one every 5
+  minutes at most. The answer is saved in the record as `refresh` does. Meanwhile the publication has `confirming: {since, asking}` and reads "Checking…"; it goes to
+  `attention` 15 minutes after its date, or after `since` when that is later (kept in memory: a restart begins again). Without its connection nobody can be asked.
+- `problem`: `publications` = some record cannot be read, so a piece may be out already; `project` = its files cannot be read.
+- `foreign` records (made elsewhere) tell their history and are marked as not verified; a failure they tell is not believed.
+- `tags` of each piece and `tagValues` (§9.16).
+- `metrics` (BL-150): one entry per published post and network, `{project, piece, publication, network, at, publishedAt, numbers}`, out of what the server already
+  knows (`cachedMetrics`, §10.11). `null` = no connection tells; `numbers: null` = not asked about yet; a null inside `numbers` = not available. Neither is ever a 0.
+  A post followed twice (same address) is told once, with its newest numbers.
+- `POST /api/board/metrics` → 202 `{asking, error}`: Performance calls it when it opens and every 10 minutes while open. The server asks in the background for what is
+  missing or older than 30 minutes in every project, with the rules and the cache of "How a post is doing" (§10.11). `gathering` of the `GET` tells how it goes.
+- Posts made elsewhere and linked to a piece are publications with `linked: true`: published, whoever posted them.
+- What the Performance view may say (`web/src/lib/performance.ts`): the median per video beside each total, how many videos are behind it and the median of the
+  days they have been out; networks are added up only in the total views; with fewer than 3 videos with data there is no bar nor rank; it tells what happened, not why.
 
 ### 10.12 The owner edits the post text (BL-137)
 

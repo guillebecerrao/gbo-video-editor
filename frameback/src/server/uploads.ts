@@ -360,6 +360,12 @@ export class UploadManager {
     this.timer = null;
   }
 
+  /** EP-009: is a file still arriving to this project? (an abandoned upload stops counting when its session expires) */
+  async uploadingTo(projectPath: string): Promise<boolean> {
+    await this.init();
+    return [...this.sessions.values()].some((s) => s.doc.project === projectPath);
+  }
+
   /** Open (unfinished) sessions, for tests and diagnostics. */
   get openCount(): number {
     return this.sessions.size;

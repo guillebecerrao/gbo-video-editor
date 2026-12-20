@@ -82,7 +82,7 @@ export function CoverList({ project, piece, detail, loadError }: Props) {
                 </span>
                 <span className="review-row-tags">
                   {r.row.missing ? (
-                    <span className="review-chip review-chip--off">File missing</span>
+                    <span className="review-chip review-chip--off">{r.row.freed ? "Removed to free space" : "File missing"}</span>
                   ) : r.row.review ? (
                     <>
                       <span className={`review-chip review-chip--${r.row.review.state}`}>{STATE_TEXT[r.row.review.state] ?? r.row.review.state}</span>

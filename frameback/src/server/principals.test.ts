@@ -80,6 +80,7 @@ const PROJECT_ROUTES: [string, string][] = [
   ["POST", "/api/project/final"],
   ["POST", "/api/project/final/reopen"],
   ["POST", "/api/project/final/keep"],
+  ["GET", "/api/project/cleanup?path=a&piece=reel"],
   ["POST", "/api/project/adopt/plan"],
 ];
 

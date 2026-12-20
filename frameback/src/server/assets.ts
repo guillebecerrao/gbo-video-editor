@@ -396,6 +396,7 @@ export async function assetVersions(entry: RegistryEntry, registry: Registry): P
       if (!byVersion.has(a.version)) byVersion.set(a.version, path.join(d, name));
     }
   }
+  if (cur.version != null && !byVersion.has(cur.version)) byVersion.set(cur.version, entry.videoPath); // EP-009: its files were freed
   const currentDir = entry.reviewDir;
   return Promise.all(
     [...byVersion.entries()]

@@ -44,6 +44,7 @@ import { PostEditor, usePostText } from "./PostEditor";
 import { versionLabel } from "../lib/postEdit";
 import { AskAgent, useAsks, type Asks } from "./AskAgent";
 import { useFrame } from "./AppShell";
+import { FreeSpaceCard } from "./FreeSpace";
 import { isAskArtifact } from "../lib/askAgent";
 import { coverInvitation, coverLabel, noCoverForRatio, queuedInvitation } from "../lib/videoCover";
 import "./PublishPackage.css";
@@ -182,6 +183,7 @@ function PackageView({ projectPath, piece }: { projectPath: string; piece: strin
           <PublishPanel key={pkg.piece} projectPath={projectPath} pkg={pkg} onPackage={reload} />
           <ZipBar projectPath={projectPath} pkg={pkg} env={env} />
           <Cards projectPath={projectPath} pkg={pkg} data={data} env={env} onApprove={(file) => setApproving(file)} onChanged={reload} />
+          <FreeSpaceCard projectPath={projectPath} piece={pkg.piece} onChanged={reload} />
           {approving && (
             <ApproveFinalDialog
               projectPath={projectPath}

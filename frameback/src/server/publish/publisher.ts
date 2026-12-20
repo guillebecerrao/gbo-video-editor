@@ -21,7 +21,8 @@
  * - A post made elsewhere and linked by the owner (`LinkedPost`) only serves to look at it, and counts as a possible duplicate of
  *   its piece. It is another kind of record, kept apart: nothing here can retry, cancel or close it.
  *
- * Nothing here runs on a timer: the provider is asked only while somebody looks at the page (`refresh`).
+ * Nothing here runs on a timer: the provider is asked only while somebody looks at the page (`refresh`),
+ * or at a list that has something past its date (`confirmDue`).
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { promises as fsp } from "node:fs";
@@ -78,6 +79,8 @@ export interface PublishTiming {
   /** the same, while everything left is scheduled for later */
   scheduledEveryMs: number;
 }
+/** `confirmDue` asks about each publication this often at most. */
+const CONFIRM_EVERY_MS = 5 * 60_000;
 const TIMING: PublishTiming = { askMs: 30_000, sendMs: 60 * 60_000, settleMs: 60_000, everyMs: 5_000, scheduledEveryMs: 10 * 60_000 };
 
 export interface PublisherOptions {
@@ -229,10 +232,13 @@ export class Publisher {
   /** confirmations received whose record is not on disk yet (the same one may be there twice) */
   private readonly preparing = new Set<{ project: string; piece: string; requestId: string }>();
   private readonly asked = new Map<string, number>();
-  /** questions of `refresh`, of all the pages that are open */
+  /** publications past their date: since when this server has been finding out, and whether it is asking right now */
+  private readonly confirming = new Map<string, { since: string; asking: boolean }>();
+  /** questions of `refresh` and `confirmDue`, of all the pages that are open */
   private readonly inTurn = limiter(4);
   private readonly signer: RecordSigner;
   private readonly numbers: MetricsCache;
+  gathering: { asking: boolean; error: string | null } = { asking: false, error: null };
 
   constructor(private readonly opts: PublisherOptions) {
     this.timing = { ...TIMING, ...opts.timing };
@@ -683,6 +689,33 @@ export class Publisher {
     return this.project(project, undefined, errors);
   }
 
+  /**
+   * For the lists (dashboard, Review), which never wait for a provider: what had a date that passed and is still not known to be
+   * out is asked about in the background, each publication every 5 minutes at most. Nothing else is. `confirming` says so in `seen`.
+   */
+  confirmDue({ abs }: ProjectRef, seen: ProjectPublishResponse): ProjectPublishResponse {
+    const publications = seen.publications.map((p) => {
+      const due = !p.foreign && !p.connectionMissing && !!p.ref && !!p.when && Date.parse(p.when) <= this.now() && p.targets.some((t) => t.state === "scheduled" || t.state === "publishing");
+      if (!due) {
+        if (!p.foreign) this.confirming.delete(p.id);
+        return p;
+      }
+      const state = this.confirming.get(p.id) ?? { since: new Date(this.now()).toISOString(), asking: false };
+      this.confirming.set(p.id, state);
+      if (!state.asking && this.now() - (this.asked.get(p.id) ?? -Infinity) >= CONFIRM_EVERY_MS) {
+        state.asking = true;
+        this.asked.set(p.id, this.now());
+        void this.inTurn(async () => {
+          const projectReal = await fsp.realpath(abs);
+          const rec = await readRecord(projectReal, this.signer, p.id);
+          if (this.canAsk(rec) && !this.isSending(rec)) await this.consult(projectReal, rec);
+        }).catch(() => undefined).finally(() => { state.asking = false; }); // no answer: still unconfirmed, and asked again later
+      }
+      return { ...p, confirming: { ...state } };
+    });
+    return { ...seen, publications };
+  }
+
   // ------------------------------------- how it is doing, and posts made elsewhere ----
 
   /** What is out of a project and can be asked about: its publications and its linked posts, if this Frameback signed them. */
@@ -705,7 +738,7 @@ export class Publisher {
       const shown = await fsp.realpath(abs).then((real) => this.followed(real)).catch(() => []);
       return shown.flatMap(({ id, piece, connectionId, ref, publishedAt, targets }) => targets.map((t) => {
         const row = this.numbers.entry(connectionId, ref)?.rows.find((r) => r.account === t.account && r.network === t.network);
-        return { project: dp.path, publication: id, piece, account: t.account, accountName: t.accountName, network: t.network, status: row?.status ?? "pending", at: row?.at ?? null, publishedAt: row?.publishedAt ?? publishedAt, numbers: row?.numbers ?? null };
+        return { project: dp.path, publication: id, piece, account: t.account, accountName: t.accountName, network: t.network, url: t.url, status: row?.status ?? "pending", at: row?.at ?? null, publishedAt: row?.publishedAt ?? publishedAt, numbers: row?.numbers ?? null };
       }));
     })));
     return all.flat();
@@ -717,18 +750,12 @@ export class Publisher {
    */
   async metrics(project: ProjectRef, force = false): Promise<ProjectMetrics> {
     const projectReal = await fsp.realpath(project.abs);
-    const [shown, connections] = await Promise.all([this.followed(projectReal), this.connections()]);
-    await this.numbers.load();
-    const errors = await Promise.all(connections.map(async (connection) => {
-      const provider = this.opts.providers.get(connection.provider);
-      const refs = shown.filter((p) => p.connectionId === connection.id).map((p) => p.ref);
-      if (!provider?.metrics || !refs.length) return null;
-      return this.numbers.read({ connectionId: connection.id, refs, ask: (lot) => this.ask(connection, PostMetrics, (ctx) => provider.metrics!(ctx, lot)) }, force);
-    }));
+    const shown = await this.followed(projectReal);
+    const errors = await this.askNumbers(shown, force);
     const entries = shown.map((p) => ({ ...p, entry: this.numbers.entry(p.connectionId, p.ref) })).filter((p) => p.entry);
     const answered = entries.map((p) => p.entry!.answeredAt);
     const oldest = answered.includes(null) || !answered.length ? null : Math.min(...(answered as number[]));
-    const error = errors.find((e) => e);
+    const error = errors[0];
     return {
       path: project.dp.path,
       posts: entries.flatMap(({ id, piece, targets, entry }) => targets.flatMap((t) => {
@@ -738,6 +765,38 @@ export class Publisher {
       checkedAt: oldest === null ? null : new Date(oldest).toISOString(),
       error: error ? { code: error.code, message: error.message } : null,
     };
+  }
+
+  /** Asks what is due of these posts, of any project: one question per connection and lot. Answers why some could not be asked. */
+  private async askNumbers(shown: { connectionId: string; ref: string }[], force: boolean): Promise<PublishError[]> {
+    const connections = await this.connections();
+    await this.numbers.load();
+    const errors = await Promise.all(connections.map(async (connection) => {
+      const provider = this.opts.providers.get(connection.provider);
+      const refs = shown.filter((p) => p.connectionId === connection.id).map((p) => p.ref);
+      if (!provider?.metrics || !refs.length) return null;
+      return this.numbers.read({ connectionId: connection.id, refs, ask: (lot) => this.ask(connection, PostMetrics, (ctx) => provider.metrics!(ctx, lot)) }, force);
+    }));
+    return errors.filter((e) => e !== null);
+  }
+
+  /**
+   * For the Performance view: asks in the background for the numbers of these projects that are missing or older than half an
+   * hour, with the rules of `metrics`. Whoever asks meanwhile shares it. `gathering` tells how it goes.
+   */
+  gatherMetrics(projects: ProjectRef[]): void {
+    if (this.gathering.asking) return;
+    this.gathering = { asking: true, error: this.gathering.error };
+    const turn = limiter(8);
+    void Promise.all(projects.map(({ abs }) => turn(() => fsp.realpath(abs).then((real) => this.followed(real)).catch(() => []))))
+      .then((all) => this.askNumbers(all.flat(), false))
+      .then((errors) => { this.gathering = { asking: false, error: errors[0]?.message ?? null }; },
+        (e) => { this.gathering = { asking: false, error: e instanceof PublishError ? e.message : "the numbers could not be read" }; });
+  }
+
+  /** Is there a connection whose provider tells how a post is doing? */
+  async tellsMetrics(): Promise<boolean> {
+    return (await this.connections().catch(() => [])).some((c) => !!this.opts.providers.get(c.provider)?.metrics);
   }
 
   /** The latest posts of the project's profile, as the provider tells them now. */
