@@ -1,5 +1,5 @@
-/** EP-010: `GET /api/board` over a synthetic root, with signed records. No provider is asked. Made-up names only. */
-import { afterEach, beforeEach, expect, it } from "vitest";
+/** EP-010: `GET /api/board` over a synthetic root, with signed records and a provider that publishes nothing. Made-up names only. */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import http from "node:http";
@@ -8,6 +8,7 @@ import path from "node:path";
 import type { BoardResponse } from "../core/index.js";
 import type { BoardMetricsSource } from "./board.js";
 import { startServer, type RunningServer } from "./index.js";
+import { ConnectionStore } from "./publish/connections.js";
 import { FakeProvider } from "./publish/fake.js";
 import { RecordSigner } from "./publish/signature.js";
 import { ownerCookieName, shareCookieName, type ShareNetwork } from "./share.js";
@@ -21,6 +22,8 @@ let tmp: string, root: string, home: string;
 let s: RunningServer;
 let metrics: BoardMetricsSource;
 let asked: string[];
+let clock: number;
+let provider: Watched;
 
 class Watched extends FakeProvider {
   override async status(...a: Parameters<FakeProvider["status"]>) { asked.push("status"); return super.status(...a); }
@@ -40,12 +43,12 @@ async function makeProject(name: string) {
   await write(name, "final/reel/demo_charla_reel_final.mp4", "a video");
   await write(name, "proyecto.json", JSON.stringify({ schemaVersion: 1, kind: "frameback.project", name, pieces: [{ id: "reel", platforms: ["instagram"] }, { id: "reel-2-edit" }], finals: { reel: { video: { file: "final/reel/demo_charla_reel_final.mp4", from: VIDEO, at, sha256: sha } } } }));
 }
-async function publishRecord(project: string, states: Record<string, string>) {
+async function publishRecord(project: string, states: Record<string, string>, o: { n?: number; when?: string; connectionId?: string } = {}) {
   const at = "2026-12-02T10:00:00.000Z";
-  const id = `pub-${"1".repeat(24)}`;
+  const id = `pub-${String(o.n ?? 1).repeat(24)}`;
   const rec = {
-    schemaVersion: 1, id, requestId: "r".repeat(20), createdAt: at, updatedAt: at, by: "owner", piece: "reel", connection: "demo", connectionId: `con-${"a".repeat(24)}`, provider: "fake",
-    video: { file: "final/reel/demo_charla_reel_final.mp4", sha256: sha, size: 7, from: VIDEO, approvedAt: at }, cover: null, when: null, idempotencyKey: "SECRET-KEY", ref: "fake-1", rev: 1, sender: null, missingSince: null, retryOf: null, allowDuplicates: [],
+    schemaVersion: 1, id, requestId: "r".repeat(20), createdAt: at, updatedAt: at, by: "owner", piece: "reel", connection: "demo", connectionId: o.connectionId ?? `con-${"a".repeat(24)}`, provider: "fake",
+    video: { file: "final/reel/demo_charla_reel_final.mp4", sha256: sha, size: 7, from: VIDEO, approvedAt: at }, cover: null, when: o.when ?? null, idempotencyKey: "SECRET-KEY", ref: `fake-${o.n ?? 1}`, rev: 1, sender: null, missingSince: null, retryOf: null, allowDuplicates: [],
     targets: Object.entries(states).map(([network, state]) => ({ account: `x-${network}`, text: "the text", options: {}, network, accountName: "@brand", state, sends: 1, url: null, error: null, unconfirmedSince: null, closedByOwner: null })),
   };
   const real = await fs.realpath(path.join(root, project));
@@ -64,13 +67,15 @@ const board = async () => JSON.parse((await get("/api/board")).text) as BoardRes
 
 beforeEach(async () => {
   asked = [];
+  clock = Date.now();
+  provider = new Watched();
   tmp = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "fb-board-")));
   root = path.join(tmp, "root");
   home = path.join(tmp, "home");
   await fs.mkdir(home, { recursive: true, mode: 0o700 });
   for (const p of ["2026-12-01_demo_charla", "2026-12-02_demo_charla"]) await makeProject(p);
   metrics = async () => [];
-  s = await startServer({ port: 0, serveWeb: false, root, devicesHome: home, share: "tailscale", shareNetwork: NET, publish: { providers: new Map([["fake", new Watched()]]) }, boardMetrics: (projects) => metrics(projects) });
+  s = await startServer({ port: 0, serveWeb: false, root, devicesHome: home, share: "tailscale", shareNetwork: NET, publish: { providers: new Map([["fake", provider]]), now: () => clock }, boardMetrics: (projects) => metrics(projects) });
 });
 afterEach(async () => {
   await s.close();
@@ -162,4 +167,68 @@ it("metrics: what is already known goes with the videos, without the account; if
   const b = await board();
   expect(b.metrics).toBeNull();
   expect(b.pieces.length).toBeGreaterThan(0);
+});
+
+describe("past its date, and nobody knows yet whether it went out", () => {
+  const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+  /** `fake-<n>` scheduled in the record and at the provider */
+  async function scheduled(n: number, when: string, project = ONE) {
+    const store = new ConnectionStore(home, root);
+    if (!(await store.all()).length) await store.add({ name: "demo", provider: "fake", key: "demo-key-0123456789" });
+    await publishRecord(project, { instagram: "scheduled" }, { n, when, connectionId: (await store.all())[0].id });
+    provider.posts.push({ ref: `fake-${n}`, key: `k${n}`, when, targets: [{ account: "x-instagram", network: "instagram", state: "scheduled" }] });
+  }
+  const publications = async () => (await board()).pieces.flatMap((p) => p.publications);
+  const settled = () => vi.waitFor(async () => { const all = await publications(); expect(all.some((p) => p.confirming?.asking)).toBe(false); return all; }, { timeout: 10_000, interval: 20 });
+
+  it("the dashboard asks in the background about that one only, and shows that it went out", async () => {
+    await scheduled(1, ago(180));
+    await scheduled(2, ago(-600), "2026-12-02_demo_charla");
+    const first = await publications();
+    expect(first.map((p) => [p.targets[0].state, p.confirming?.asking])).toEqual([["scheduled", true], ["scheduled", undefined]]);
+    const after = await settled();
+    expect(after.map((p) => [p.targets[0].state, p.confirming])).toEqual([["published", undefined], ["scheduled", undefined]]);
+    expect(asked).toEqual(["status"]);
+  });
+
+  it("without an answer it is asked again 5 minutes later, not before, whoever looks", async () => {
+    await scheduled(1, ago(180));
+    provider.status = async () => { asked.push("status"); throw new Error("no network"); };
+    await Promise.all([board(), board(), get(`/api/project/publish?path=${ONE}`)]);
+    const [p] = await settled();
+    expect(p).toMatchObject({ targets: [{ state: "scheduled" }], confirming: { asking: false } });
+    clock += 4 * 60_000;
+    await settled();
+    expect(asked).toEqual(["status"]);
+    clock += 61_000;
+    await board();
+    const [again] = await settled();
+    expect(asked).toEqual(["status", "status"]);
+    expect(again.confirming!.since).toBe(p.confirming!.since);
+  });
+
+  it("the list of a project asks too; the page of a piece does it by itself", async () => {
+    await scheduled(1, ago(180));
+    await get(`/api/project/publish?path=${ONE}&piece=reel`);
+    expect(asked).toEqual([]);
+    await get(`/api/project/publish?path=${ONE}`);
+    await settled();
+    expect(asked).toEqual(["status"]);
+  });
+
+  it("four at a time", async () => {
+    let now = 0, most = 0;
+    const status = provider.status.bind(provider);
+    provider.status = async (...a) => { most = Math.max(most, ++now); await new Promise((r) => setTimeout(r, 30)); now--; return status(...a); };
+    for (let n = 1; n <= 7; n++) await scheduled(n, ago(60));
+    const all = await board().then(settled);
+    expect(all.map((p) => p.targets[0].state)).toEqual(Array(7).fill("published"));
+    expect([most, asked.length]).toEqual([4, 7]);
+  });
+
+  it("its connection is gone: nobody can be asked, and nothing says that it is being checked", async () => {
+    await publishRecord(ONE, { instagram: "scheduled" }, { when: ago(180) });
+    expect((await publications())[0].confirming).toBeUndefined();
+    expect(asked).toEqual([]);
+  });
 });

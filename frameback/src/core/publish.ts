@@ -295,6 +295,8 @@ export interface PublicationView extends Omit<Publication, "targets" | "sender" 
   unverifiable: boolean;
   /** why the last refresh could not ask the provider */
   refreshError?: { code: string; message: string };
+  /** its date passed and this server is finding out whether it went out (`Publisher.confirmDue`). `asking`: a question is on its way now */
+  confirming?: { since: string; asking: boolean };
 }
 
 /** GET /api/project/publish and POST …/refresh */

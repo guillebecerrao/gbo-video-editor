@@ -19,7 +19,8 @@
  * - Only a record signed by this Frameback for this project acts (`signature.ts`). Any other is shown, and counts as a possible
  *   duplicate.
  *
- * Nothing here runs on a timer: the provider is asked only while somebody looks at the page (`refresh`).
+ * Nothing here runs on a timer: the provider is asked only while somebody looks at the page (`refresh`),
+ * or at a list that has something past its date (`confirmDue`).
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { promises as fsp } from "node:fs";
@@ -67,6 +68,8 @@ export interface PublishTiming {
   /** the same, while everything left is scheduled for later */
   scheduledEveryMs: number;
 }
+/** `confirmDue` asks about each publication this often at most. */
+const CONFIRM_EVERY_MS = 5 * 60_000;
 const TIMING: PublishTiming = { askMs: 30_000, sendMs: 60 * 60_000, settleMs: 60_000, everyMs: 5_000, scheduledEveryMs: 10 * 60_000 };
 
 export interface PublisherOptions {
@@ -211,7 +214,9 @@ export class Publisher {
   /** confirmations received whose record is not on disk yet (the same one may be there twice) */
   private readonly preparing = new Set<{ project: string; piece: string; requestId: string }>();
   private readonly asked = new Map<string, number>();
-  /** questions of `refresh`, of all the pages that are open */
+  /** publications past their date: since when this server has been finding out, and whether it is asking right now */
+  private readonly confirming = new Map<string, { since: string; asking: boolean }>();
+  /** questions of `refresh` and `confirmDue`, of all the pages that are open */
   private readonly inTurn = limiter(4);
   private readonly signer: RecordSigner;
 
@@ -652,6 +657,33 @@ export class Publisher {
       }),
     );
     return this.project(project, undefined, errors);
+  }
+
+  /**
+   * For the lists (dashboard, Review), which never wait for a provider: what had a date that passed and is still not known to be
+   * out is asked about in the background, each publication every 5 minutes at most. Nothing else is. `confirming` says so in `seen`.
+   */
+  confirmDue({ abs }: ProjectRef, seen: ProjectPublishResponse): ProjectPublishResponse {
+    const publications = seen.publications.map((p) => {
+      const due = !p.foreign && !p.connectionMissing && !!p.ref && !!p.when && Date.parse(p.when) <= this.now() && p.targets.some((t) => t.state === "scheduled" || t.state === "publishing");
+      if (!due) {
+        if (!p.foreign) this.confirming.delete(p.id);
+        return p;
+      }
+      const state = this.confirming.get(p.id) ?? { since: new Date(this.now()).toISOString(), asking: false };
+      this.confirming.set(p.id, state);
+      if (!state.asking && this.now() - (this.asked.get(p.id) ?? -Infinity) >= CONFIRM_EVERY_MS) {
+        state.asking = true;
+        this.asked.set(p.id, this.now());
+        void this.inTurn(async () => {
+          const projectReal = await fsp.realpath(abs);
+          const rec = await readRecord(projectReal, this.signer, p.id);
+          if (this.canAsk(rec) && !this.isSending(rec)) await this.consult(projectReal, rec);
+        }).catch(() => undefined).finally(() => { state.asking = false; }); // no answer: still unconfirmed, and asked again later
+      }
+      return { ...p, confirming: { ...state } };
+    });
+    return { ...seen, publications };
   }
 
   async cancel(project: ProjectRef, id: string): Promise<PublicationView> {

@@ -73,7 +73,7 @@ export function linesOf(x: Placed, section: BoardSection, now: number): Line[] {
       return [
         ...failed,
         ...(doubt.length ? [{ tone: "warn" as const, text: `Not sure it went out on ${networks(doubt)}.` }] : []),
-        ...due.map(([at, sends]): Line => ({ tone: "warn", text: `${networks(sends)}: was due ${inText(shortWhen(at, now))}. Open it to check that it went out.` })),
+        ...due.map(([at, sends]): Line => ({ tone: "warn", text: `${networks(sends)}: was due ${inText(shortWhen(at, now))} and is not confirmed. Open it to check.` })),
       ];
     }
     case "ready": {
@@ -85,8 +85,9 @@ export function linesOf(x: Placed, section: BoardSection, now: number): Line[] {
       ];
     }
     case "scheduled": {
-      const dates = [...new Set(of("scheduled").map((s) => s.at))].sort();
-      return [...(of("going").length ? [{ tone: null, text: `Going out now on ${networks(of("going"))}` }] : []), ...dates.map((at): Line => ({ tone: null, text: shortWhen(at, now) }))];
+      const datesOf = (kind: Send["kind"]) => [...new Set(of(kind).map((s) => s.at))].sort();
+      const dates = datesOf("scheduled"), checking = datesOf("checking");
+      return [...(of("going").length ? [{ tone: null, text: `Going out now on ${networks(of("going"))}` }] : []), ...checking.map((at): Line => ({ tone: null, text: `Checking… It was due ${inText(shortWhen(at, now))}` })), ...dates.map((at): Line => ({ tone: null, text: shortWhen(at, now) }))];
     }
     case "published": {
       const last = of("published").map((s) => s.at).sort().at(-1);
@@ -98,6 +99,7 @@ export function linesOf(x: Placed, section: BoardSection, now: number): Line[] {
 export const SEND_MARK: Record<Send["kind"], { mark: string; label: string; tone: LineTone }> = {
   published: { mark: "✓", label: "published", tone: "good" },
   scheduled: { mark: "◷", label: "scheduled", tone: null },
+  checking: { mark: "◷", label: "checking whether it went out", tone: null },
   going: { mark: "◷", label: "going out", tone: null },
   failed: { mark: "✕", label: "failed", tone: "bad" },
   doubt: { mark: "?", label: "not sure it went out", tone: "warn" },

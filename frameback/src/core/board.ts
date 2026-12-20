@@ -28,6 +28,8 @@ export interface BoardPublication {
   current: boolean;
   /** not made by this Frameback: what it says cannot be checked (PROTOCOL §10.11) */
   foreign: boolean;
+  /** past its date, and the server is finding out whether it went out; `asking`: right now */
+  confirming?: { since: string; asking: boolean };
   targets: BoardTarget[];
 }
 
@@ -79,7 +81,7 @@ export interface BoardMetric {
   numbers: { views: number | null; likes: number | null; comments: number | null; shares: number | null; saves: number | null; /** seconds */ averageWatch: number | null } | null;
 }
 
-/** GET /api/board: from the disk only. `pieces`: those with a final or a publication. */
+/** GET /api/board: from the disk. `pieces`: those with a final or a publication. */
 export interface BoardResponse {
   root: { configured: boolean; error?: string | null };
   truncated: boolean;
@@ -96,15 +98,15 @@ export interface BoardResponse {
 export const BOARD_SECTIONS = ["attention", "ready", "scheduled", "published"] as const;
 export type BoardSection = (typeof BOARD_SECTIONS)[number];
 
-/** Opening the dashboard asks no provider: past its date by this much, "scheduled" is no longer known to be true. */
+/** Not confirmed this long after its date, or after the server began to ask if that was later, it needs a look. */
 export const UNCONFIRMED_AFTER_MS = 15 * 60_000;
 
 /**
  * - `going` being sent or processed now · `scheduled` · `published`
  * - `failed` certain, and nobody sent it again · `doubt` it may be out or not
- * - `due` its date passed and nobody asked yet whether it went out: opening the piece does
+ * - `checking` its date passed and the server is asking whether it went out · `due` it passed and that is still not known
  */
-export type SendKind = "going" | "scheduled" | "published" | "failed" | "doubt" | "due";
+export type SendKind = "going" | "scheduled" | "checking" | "published" | "failed" | "doubt" | "due";
 export interface Send extends BoardTarget {
   kind: SendKind;
   /** its date; when it was sent at once, when it was sent */
@@ -115,6 +117,8 @@ export interface Send extends BoardTarget {
 const account = (t: BoardTarget) => `${t.network} ${t.accountName}`;
 
 function kindOf(p: BoardPublication, t: BoardTarget, now: number): SendKind | null {
+  const open = t.state === "scheduled" || t.state === "publishing";
+  if (open && p.confirming) return now - Math.max(Date.parse(p.when ?? p.createdAt), Date.parse(p.confirming.since)) > UNCONFIRMED_AFTER_MS ? "due" : t.state === "publishing" ? "going" : "checking";
   switch (t.state) {
     case "published": return "published";
     case "cancelled": return null;
@@ -143,7 +147,7 @@ export interface Placed {
   sections: BoardSection[];
 }
 
-const SECTION_OF: Record<SendKind, BoardSection> = { going: "scheduled", scheduled: "scheduled", published: "published", failed: "attention", doubt: "attention", due: "attention" };
+const SECTION_OF: Record<SendKind, BoardSection> = { going: "scheduled", scheduled: "scheduled", checking: "scheduled", published: "published", failed: "attention", doubt: "attention", due: "attention" };
 
 /** The sections a piece belongs to; with a network, only by what happens there. A ready piece has no network yet: its declared ones count. */
 export function place(piece: BoardPiece, now: number, network: PublishNetwork | null = null): Placed {

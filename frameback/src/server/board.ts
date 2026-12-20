@@ -1,6 +1,7 @@
 /**
  * EP-010 (BL-148): `GET /api/board`, the videos of every project for the dashboard (contract and rules in core/board.ts).
- * Read only and from the disk: it asks no provider and writes nothing. Owner and local client only; a reviewer gets 403.
+ * Answered from the disk, without waiting for a provider; only what is past its date is asked about, in the background
+ * (`Publisher.confirmDue`). Owner and local client only; a reviewer gets 403.
  */
 import { promises as fsp } from "node:fs";
 import path from "node:path";
@@ -33,6 +34,7 @@ function publicationOf(p: PublicationView, final: { sha256?: string; from: strin
     version: legacyVersionOf(nameOf(p.video.from)),
     current: !!final && (final.sha256 ? final.sha256 === p.video.sha256 : nameOf(final.from) === nameOf(p.video.from)),
     foreign: p.foreign,
+    ...(p.confirming ? { confirming: p.confirming } : {}),
     targets: p.targets.map((t) => ({ network: t.network, accountName: t.accountName, state: t.state, url: t.url, error: t.error?.message ?? null })),
   };
 }
@@ -69,7 +71,7 @@ export function mountBoardRoute(app: Express, { index, detailOf, publisher, metr
     } catch {
       return { project: { ...project, problem: "project" }, pieces: [] }; // one project never takes the others down
     }
-    const [published, tags] = await Promise.all([publisher.project({ abs, dp }).catch(() => null), readTags(abs, dp)]);
+    const [published, tags] = await Promise.all([publisher.project({ abs, dp }).then((p) => publisher.confirmDue({ abs, dp }, p)).catch(() => null), readTags(abs, dp)]);
     if (tags.unreadable) project.tagsUnreadable = true;
     if (!published || published.unreadable.length) project.problem = "publications";
     project.pieces = detail.pieces.map((p) => ({ id: p.id, ...(p.label ? { label: p.label } : {}) }));

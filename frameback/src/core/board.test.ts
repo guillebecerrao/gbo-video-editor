@@ -44,6 +44,18 @@ describe("sections of a piece", () => {
     expect(due(-2)).toEqual(["attention"]);
   });
 
+  it("past its date while the server asks: checking, not yet attention; 15 minutes without an answer, it is", () => {
+    const due = (hours: number, since: number, state: "scheduled" | "publishing" = "scheduled") => {
+      const x = place(piece([pub([target("tiktok", state)], { when: at(hours), confirming: { since: at(since), asking: true } })]), NOW);
+      return [x.sends[0].kind, ...x.sections];
+    };
+    expect(due(-30, 0)).toEqual(["checking", "scheduled"]);
+    expect(due(-30, -0.2)).toEqual(["checking", "scheduled"]);
+    expect(due(-30, -0.3)).toEqual(["due", "attention"]);
+    expect(due(-0.2, -0.2)).toEqual(["checking", "scheduled"]);
+    expect(due(-30, 0, "publishing")).toEqual(["going", "scheduled"]);
+  });
+
   it("a state this version does not know is a doubt, never hidden", () => {
     expect(sections(piece([pub([target("tiktok", "paused" as never)])]))).toEqual(["attention"]);
   });

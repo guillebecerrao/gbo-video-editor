@@ -1854,11 +1854,15 @@ receive the idempotency key of the publication: the adapter must check that the 
 
 `{root, truncated, projects: [{path, name, pieces: [{id, label?}], inReview, problem}], pieces}` (`src/core/board.ts`): every piece of every project that
 has an approved video or a publication, with its cover and text decisions (§10.2) and, per publication, date, version and network states. Capability
-`publish.social`. Read from the disk: it asks no provider, writes nothing, and leaves out keys, account ids and post texts.
+`publish.social`. Answered from the disk, without waiting for a provider; it leaves out keys, account ids and post texts.
 
 - Sections, worked out by the client with `place()`; a piece may be in several: `attention` (a network failed and nobody sent it again; in doubt; or 15
-  minutes past its date and still `scheduled` on disk, because nobody asked the provider since), `ready` (a final not reopened, of which nothing was sent),
+  minutes past its date and still not confirmed), `ready` (a final not reopened, of which nothing was sent),
   `scheduled`, `published`.
+- **Past its date** (`Publisher.confirmDue`): this route and `GET /api/project/publish` without `piece` (the lists) ask the provider in the background about the
+  publications whose date passed and that are still `scheduled` or `publishing`, and about no other: 4 at a time in the whole server (with `refresh`), each one every 5
+  minutes at most. The answer is saved in the record as `refresh` does. Meanwhile the publication has `confirming: {since, asking}` and reads "Checking…"; it goes to
+  `attention` 15 minutes after its date, or after `since` when that is later (kept in memory: a restart begins again). Without its connection nobody can be asked.
 - `problem`: `publications` = some record cannot be read, so a piece may be out already; `project` = its files cannot be read.
 - `foreign` records (made elsewhere) tell their history and are marked as not verified; a failure they tell is not believed.
 - `tags` of each piece and `tagValues` (§9.15).

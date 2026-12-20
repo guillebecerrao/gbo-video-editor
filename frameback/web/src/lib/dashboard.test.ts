@@ -42,6 +42,12 @@ describe("tags", () => {
   });
 });
 
+it("past its date: \"Checking…\" while the server asks; then it says that it is not confirmed", () => {
+  const due = (since: string) => { const x = placedPieces(data([piece({ publications: [pub([["tiktok", "scheduled"]], { when: "2026-12-20T09:00:00.000Z", confirming: { since, asking: false } })] })]), readFilters(new URLSearchParams()), NOW)[0]; return [x.sections, linesOf(x, x.sections[0], NOW)[0].text] as const; };
+  expect(due("2026-12-20T11:59:00.000Z")).toEqual([["scheduled"], expect.stringMatching(/^Checking… It was due today/)]);
+  expect(due("2026-12-20T11:40:00.000Z")).toEqual([["attention"], expect.stringMatching(/^TikTok: was due .* is not confirmed/)]);
+});
+
 it("pieces are named as in their project's Review list", () => {
   expect(pieceNames(data([])).get("demo\nreel-1-talk-hook")).toEqual({ name: "1 · Hook", project: "Demo" });
 });
@@ -52,7 +58,7 @@ describe("what a card says", () => {
     expect(say(piece({ publications: [pub([["tiktok", "failed"], ["youtube", "checking"]])] }), "attention")).toEqual(["TikTok failed: The network refused it.", "Not sure it went out on YouTube."]);
     const due = say(piece({ publications: [pub([["tiktok", "scheduled"], ["instagram", "scheduled"]], { when: "2026-12-20T09:00:00.000Z" })] }), "attention");
     expect(due).toHaveLength(1);
-    expect(due[0]).toMatch(/^TikTok and Instagram: was due .* Open it to check that it went out\.$/);
+    expect(due[0]).toMatch(/^TikTok and Instagram: was due .* and is not confirmed\. Open it to check\.$/);
   });
   it("ready: complete, or what it lacks", () => {
     expect(say(piece(), "ready")).toEqual(["✓ Cover and text ready"]);

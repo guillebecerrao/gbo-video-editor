@@ -1,6 +1,6 @@
 /**
  * EP-010: the dashboard. The videos of every project by what happens to them outside: what asks for a look, what is ready,
- * what has a date and what is out. Read only: it publishes nothing and opening it asks no provider. Owner / local only
+ * what has a date and what is out. It publishes nothing; the server asks the provider only about what is past its date. Owner / local only
  * (the project frame is never drawn for a reviewer link, and the server answers 403).
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -19,6 +19,8 @@ import { TagEditor } from "./TagEditor";
 import "./Dashboard.css";
 
 const REFRESH_MS = 60_000;
+/** while the server asks whether something went out */
+const ASKING_MS = 3_000;
 /** cards of each section before "Show all": what needs attention takes one line of the desktop, so the rest stays in sight */
 const FIRST: Record<BoardSection, number> = { attention: 3, ready: 6, scheduled: 6, published: 6 };
 
@@ -36,6 +38,11 @@ function useBoard() {
     document.addEventListener("visibilitychange", whenSeen);
     return () => { window.clearInterval(id); document.removeEventListener("visibilitychange", whenSeen); };
   }, [reload]);
+  useEffect(() => {
+    if (!data?.pieces.some((p) => p.publications.some((x) => x.confirming?.asking))) return;
+    const id = window.setTimeout(() => { if (document.visibilityState === "visible") reload(); }, ASKING_MS);
+    return () => window.clearTimeout(id);
+  }, [data, reload]);
   /** what was just settled shows at once; the next read brings every project's tags in one spelling */
   const tagged = useCallback((project: string, id: string, tags: PieceTags) => {
     setData((d) => d && { ...d, pieces: d.pieces.map((p) => (p.project === project && p.id === id ? { ...p, tags } : p)) });
@@ -199,13 +206,13 @@ function Card({ data, x, section, names, now, inUse, onTagged }: Tagging & { dat
           </span>
         ) : !!p.platforms?.length && <span className="dash-nets">For {p.platforms.map(networkName).join(", ")}</span>}
         {unverified && <span className="dash-note">From a record made elsewhere: not verified.</span>}
-        <Tags piece={p} name={name?.name ?? p.id} inUse={inUse} onTagged={onTagged} />
+        {section !== "attention" && <Tags piece={p} name={name?.name ?? p.id} inUse={inUse} onTagged={onTagged} />}
       </div>
     </li>
   );
 }
 
-/** The tags of a card: dashed and with "?" while they are only proposed. Pressing them edits; "Confirm" settles the proposal. */
+/** The tags of a card: dashed and with "?" while they are only proposed. Pressing them edits; "Confirm tags" settles the proposal. */
 function Tags({ piece: p, name, inUse, onTagged }: Tagging & { piece: BoardPiece; name: string }) {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -224,7 +231,7 @@ function Tags({ piece: p, name, inUse, onTagged }: Tagging & { piece: BoardPiece
           {all.length === 0 && <span className="dash-untagged">Untagged</span>}
           {all.map((t) => <span key={`${t.f} ${t.v}`} className={`dash-tag${t.proposed ? " is-proposed" : ""}`} title={`${TAG_LABEL[t.f]}${t.proposed ? ", proposed by the agent" : ""}`}>{t.v}{t.proposed && "?"}</span>)}
         </button>
-        {Object.keys(proposed).length > 0 && <button type="button" className="dash-confirm" disabled={busy} aria-label={`Confirm the proposed tags of ${name}`} onClick={() => void confirm()}>✓ Confirm</button>}
+        {Object.keys(proposed).length > 0 && <button type="button" className="dash-confirm" disabled={busy} aria-label={`Confirm the proposed tags of ${name}`} onClick={() => void confirm()}>✓ Confirm tags</button>}
       </span>
       {error && <span className="t-bad" role="alert">{error}</span>}
       {editing && <TagEditor project={p.project} piece={p.id} name={name} tags={p.tags} inUse={inUse} onSaved={(t) => onTagged(p.project, p.id, t)} onClose={() => setEditing(false)} />}

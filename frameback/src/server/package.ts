@@ -67,7 +67,9 @@ import { can } from "./capabilities.js";
 import { baseOf, pieceBaseOf } from "./piece-base.js";
 import { readFinalState } from "./final-state.js";
 import { carriedCoverOf, coverArtifactForVideo, openCoverComment, readPendingState, type CoverArtifactName, type PendingRead } from "./cover-state.js";
+import { framebackHome } from "./devices.js";
 import { contentDisposition, openedInside } from "./files.js";
+import { writePrivateJson } from "./home-file.js";
 import { principalOf, resolveProject, sendError, type ProjectIndex } from "./projects.js";
 import type { Registry } from "./registry.js";
 
@@ -448,18 +450,44 @@ export async function piecesOf(projectReal: string, dp: DiscoveredProject): Prom
   return [...out.values()];
 }
 
-const sizes = new Map<string, { sig: string; size: { width: number; height: number } | null }>();
+interface KnownSize { sig: string; size: { width: number; height: number } }
+/** By path, and in `$FRAMEBACK_HOME/cache/video-sizes.json`, so a restart does not probe every video again. Only a cache: what is wrong there is probed. */
+let sizes: Promise<Map<string, KnownSize>> | null = null;
+let saving = false;
+const MAX_SIZES = 5000;
+const sizesFile = () => path.join(framebackHome(), "cache", "video-sizes.json");
+const isKnownSize = (v: unknown): v is KnownSize => {
+  const k = v as KnownSize | null;
+  return typeof k?.sig === "string" && [k.size?.width, k.size?.height].every((n) => Number.isInteger(n) && n > 0);
+};
+const loadSizes = async () => new Map(Object.entries(JSON.parse(await fsp.readFile(sizesFile(), "utf8").catch(() => "{}")) as Record<string, unknown>).filter((e): e is [string, KnownSize] => isKnownSize(e[1])));
+
+/** Together, a moment after the last probes; it never creates the home folder, and failing is fine. */
+function saveSizes(known: Map<string, KnownSize>): void {
+  if (saving) return;
+  saving = true;
+  setTimeout(() => {
+    saving = false;
+    const file = sizesFile();
+    void fsp.mkdir(path.dirname(file), { mode: 0o700 }).catch(() => undefined).then(() => writePrivateJson(file, Object.fromEntries(known))).catch(() => undefined);
+  }, 1000).unref();
+}
+
 /** The size of a video without a review, by ffprobe; kept while the file keeps its mtime and size (BL-136: asked per piece). */
 async function probedSize(videoAbs: string): Promise<{ width: number; height: number } | null> {
   const st = await fsp.lstat(videoAbs).catch(() => null);
   if (!st) return null;
   const sig = `${st.mtimeMs}:${st.size}`;
-  const hit = sizes.get(videoAbs);
+  const known = await (sizes ??= loadSizes().catch(() => new Map<string, KnownSize>()));
+  const hit = known.get(videoAbs);
   if (hit?.sig === sig) return hit.size;
   const i = await probeVideo(videoAbs);
   const size = i?.width && i.height ? { width: i.width, height: i.height } : null;
-  if (sizes.size >= 1000) sizes.clear();
-  if (size) sizes.set(videoAbs, { sig, size }); // a failed probe is tried again
+  if (size) { // a failed probe is tried again
+    if (known.size >= MAX_SIZES) known.clear();
+    known.set(videoAbs, { sig, size });
+    saveSizes(known);
+  }
   return size;
 }
 

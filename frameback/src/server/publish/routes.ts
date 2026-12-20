@@ -57,7 +57,10 @@ export function mountPublishRoutes(app: Express, { publisher, index }: { publish
   app.get("/api/project/publish", route(async (req, res) => {
     const piece = req.query.piece;
     if (piece !== undefined && (typeof piece !== "string" || !PIECE_RE.test(piece))) throw new PublishError(400, "invalid_request", "invalid piece");
-    await inProject(res, req.query.path, (p) => publisher.project(p, piece));
+    await inProject(res, req.query.path, async (p) => {
+      const seen = await publisher.project(p, piece);
+      return piece ? seen : publisher.confirmDue(p, seen); // the page of a piece asks by itself (`refresh`)
+    });
   }));
   app.put("/api/project/publish/settings", json, route(async (req, res) => {
     const { path, confirmChange, ...settings } = parse(PublishSettingsRequest, req.body);

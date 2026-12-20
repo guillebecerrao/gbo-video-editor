@@ -19,7 +19,10 @@ versioning follows [SemVer](https://semver.org/).
 - Dashboard (EP-010, BL-148): the videos of every project in one place, from its own entry in the navigation (desktop and phone; `g` `d`). What needs
   attention (failed, in doubt, or past its date and not confirmed), what is ready to schedule and what it lacks, what is scheduled and when, and what
   is published, with its links. Filters by project and network are kept in the address. Published on one network and failed on another: it is in both
-  places. It is read only and asks no provider; only the owner sees it.
+  places. Only the owner sees it.
+- What was scheduled and is past its date is confirmed by itself when the dashboard or the Review list is open: the server asks the provider in the background, only about
+  that, 4 at a time and every 5 minutes at most for each. It says "Checking…", and "Needs attention" only if it is still not known after 15 minutes.
+- The size of each video is kept between restarts, so the first Review list or dashboard after starting does not measure every video again.
 - Tags (EP-010, BL-149): topic, format and editing style of each piece. The agent proposes them in `contexto/etiquetas/<piece>.json` (PROTOCOL §9.15); in the
   dashboard the owner confirms them with one tap or corrects them, and what the owner settles is never overwritten. Values in use are offered first, and
   one tag written with other capitals or accents counts as the same. The dashboard filters by them.
