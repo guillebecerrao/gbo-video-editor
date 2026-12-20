@@ -18,7 +18,7 @@
 import { execFile } from "node:child_process";
 import { promises as fsp, constants as FS } from "node:fs";
 import path from "node:path";
-import { FRAMEBACK_DIR, FREED_FILE, TO_TRASH_DIR as STAGING, childEnv, readFreed, type ArchivePart, type FreedFile } from "../core/index.js";
+import { FRAMEBACK_DIR, FREED_FILE, TO_TRASH_DIR as STAGING, childEnv, readFreedFile, readOwn, type ArchivePart, type FreedFile } from "../core/index.js";
 import { updateState } from "./archive-store.js";
 import { FinalError, appendLog, fsyncDir, lstatOrNull, plainDir, withProjectLock, writeFileSynced } from "./finals.js";
 
@@ -212,7 +212,7 @@ async function complete(projectReal: string, fbDir: string, abs: string): Promis
     const target = path.join(fbDir, FREED_FILE);
     const st = await lstatOrNull(target);
     if (st && !st.isFile()) throw new FinalError(403, "outside_root", `${FREED_FILE} must be a regular file`);
-    const all = Object.fromEntries(await readFreed(projectReal));
+    const all = Object.fromEntries(await readFreedFile(projectReal));
     for (const f of note.named) if (gone.includes(f)) all[path.posix.basename(f)] = { path: f, at: note.at, by: note.by };
     await writeFileSynced(target, JSON.stringify({ schemaVersion: 1, files: all }, null, 2) + "\n");
     if (note.released) await updateState(projectReal, (s) => {
@@ -225,8 +225,7 @@ async function complete(projectReal: string, fbDir: string, abs: string): Promis
 
 const isRel = (f: unknown) => typeof f === "string" && !f.startsWith("/") && !f.split("/").some((s) => s === ".." || s === "." || s === "");
 async function readNote(file: string): Promise<FreedNote | null> {
-  if (!(await lstatOrNull(file))?.isFile()) return null;
-  const n = await fsp.readFile(file, "utf8").then((t) => JSON.parse(t) as FreedNote, () => null);
+  const n = (await readOwn(file).catch(() => null)) as FreedNote | null;
   return n && [n.files, n.named].every((l) => Array.isArray(l) && l.every(isRel)) && typeof n.at === "string" && (n.by === "cleanup" || n.by === "archive") ? n : null;
 }
 
@@ -258,7 +257,7 @@ export async function putBackStaged(projectReal: string): Promise<void> {
   for (const e of await fsp.readdir(root, { withFileTypes: true }).catch(() => [])) {
     const abs = path.join(root, e.name);
     if (!e.isDirectory() || active.has(abs)) continue;
-    const note = await fsp.readFile(path.join(abs, RESTORE_FILE), "utf8").then((t) => JSON.parse(t) as RestoreNote, () => null);
+    const note = (await readOwn(path.join(abs, RESTORE_FILE)).catch(() => null)) as RestoreNote | null;
     if (!note) {
       await removeEmptyDirs(abs); // a crash before anything was moved, or after everything was put back
       continue;
