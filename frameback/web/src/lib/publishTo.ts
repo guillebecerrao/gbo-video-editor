@@ -11,6 +11,7 @@ import {
 } from "@core/publish";
 import { isReopened } from "./publishPackage";
 import { versionLabel } from "./finalState";
+import { peopleToSend, type People } from "./publishPeople";
 
 export type ViewTarget = PublicationView["targets"][number];
 
@@ -45,7 +46,7 @@ export const sentence = (text: string): string => {
 export function publishView(overview: PublishOverview | null, data: ProjectPublishResponse | null, video: Pick<PackageElement, "status" | "finalState"> | undefined): { canPublish: boolean } | null {
   if (!overview || !data) return null;
   const canPublish = overview.connections.some((c) => c.available) && video?.status === "final" && !isReopened(video);
-  return canPublish || data.publications.length || (data.unreadable.length && overview.connections.length) ? { canPublish } : null;
+  return canPublish || data.publications.length || data.linked.length || (data.unreadable.length && overview.connections.length) ? { canPublish } : null;
 }
 
 // --------------------------------------------------------------------- dates ----
@@ -130,6 +131,8 @@ export interface Compose {
   texts: Partial<Record<PublishNetwork, string>>;
   titles: Partial<Record<PublishNetwork, string>>;
   options: Partial<Record<PublishNetwork, PublishOptions>>;
+  /** collaborators and tagged people, where the provider takes them */
+  people?: Partial<Record<PublishNetwork, People>>;
   /** an approved image, a second of the video, or null = each network chooses */
   cover: PublishDraft["cover"];
   /** null = now */
@@ -183,7 +186,7 @@ export function draftOf(where: { path: string; piece: string; connection: string
     when: compose.when,
     targets: chosen.map((a) => {
       const caps = provider.networks.find((n) => n.network === a.network);
-      return { account: a.id, text: compose.texts[a.network] ?? "", ...(caps && caps.titleMax !== null ? { title: compose.titles[a.network] ?? "" } : {}), options: { ...compose.options[a.network] } };
+      return { account: a.id, text: compose.texts[a.network] ?? "", ...(caps && caps.titleMax !== null ? { title: compose.titles[a.network] ?? "" } : {}), options: { ...compose.options[a.network] }, ...peopleToSend(compose.people?.[a.network], caps?.people) };
     }),
   };
 }
@@ -299,6 +302,7 @@ export const acceptedOf = (duplicates: PublishDuplicate[], accepted: ReadonlySet
 
 /** "Published on @brand, yesterday 9:00" */
 export function duplicateText(d: PublishDuplicate, now: number): string {
+  if (d.linked) return `A post of this piece made outside Frameback is already on ${d.accountName}${d.when ? ` (${inText(shortWhen(d.when, now))})` : ""}; it may be this same video.`;
   const what = d.state === "published" ? "published" : d.state === "scheduled" ? `scheduled${d.when ? ` for ${inText(whenText(d.when, now))}` : ""}` : d.state === "checking" ? "in doubt: it may have gone out" : "on its way";
   return `${d.certain ? "Already" : "Maybe already"} ${what}, on ${d.accountName}${d.foreign ? " (a record not made by this Frameback)" : d.certain ? "" : ` (connection ${d.connection}; it may be another account)`}.`;
 }

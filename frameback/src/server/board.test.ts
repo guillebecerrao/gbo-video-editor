@@ -6,7 +6,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import type { BoardResponse } from "../core/index.js";
-import type { BoardMetricsSource } from "./board.js";
+import { onePerPost } from "./board.js";
 import { startServer, type RunningServer } from "./index.js";
 import { ConnectionStore } from "./publish/connections.js";
 import { FakeProvider } from "./publish/fake.js";
@@ -20,7 +20,6 @@ const sha = createHash("sha256").update("a video").digest("hex");
 
 let tmp: string, root: string, home: string;
 let s: RunningServer;
-let metrics: BoardMetricsSource;
 let asked: string[];
 let clock: number;
 let provider: Watched;
@@ -74,8 +73,7 @@ beforeEach(async () => {
   home = path.join(tmp, "home");
   await fs.mkdir(home, { recursive: true, mode: 0o700 });
   for (const p of ["2026-12-01_demo_charla", "2026-12-02_demo_charla"]) await makeProject(p);
-  metrics = async () => [];
-  s = await startServer({ port: 0, serveWeb: false, root, devicesHome: home, share: "tailscale", shareNetwork: NET, publish: { providers: new Map([["fake", provider]]), now: () => clock }, boardMetrics: (projects) => metrics(projects) });
+  s = await startServer({ port: 0, serveWeb: false, root, devicesHome: home, share: "tailscale", shareNetwork: NET, publish: { providers: new Map([["fake", provider]]), now: () => clock } });
 });
 afterEach(async () => {
   await s.close();
@@ -159,14 +157,12 @@ it("tags: a link in place of the agent's folder is not followed", async () => {
   expect((await tagsOf()).topic.values).toEqual([]);
 });
 
-it("metrics: what is already known goes with the videos, without the account; if it fails, the videos still show", async () => {
-  const post = { project: ONE, piece: "reel", publication: "pub-1", network: "instagram" as const, at: null, publishedAt: null, numbers: null };
-  metrics = async (projects) => projects.filter((p) => p.dp.path === ONE).map(() => ({ ...post, account: "acc-1", accountName: "@brand" }));
-  expect((await board()).metrics).toEqual([post]);
-  metrics = async () => { throw new Error("broken"); };
-  const b = await board();
-  expect(b.metrics).toBeNull();
-  expect(b.pieces.length).toBeGreaterThan(0);
+it("metrics: the same post followed twice counts once, with its newest numbers; two posts of a piece are two", () => {
+  const n = (views: number) => ({ views, likes: null, comments: null, shares: null, saves: null, averageWatch: null });
+  const post = (publication: string, o: object) => ({ project: ONE, piece: "reel", publication, network: "instagram" as const, account: "a", accountName: "@brand", status: "ready" as const, url: "https://www.instagram.com/reel/a/", at: null, publishedAt: null, numbers: null, ...o });
+  const all = onePerPost([post("pub-1", { at: "2026-12-01T00:00:00.000Z", numbers: n(5) }), post("lnk-1", { account: "new-id", at: "2026-12-02T00:00:00.000Z", numbers: n(9) }), post("lnk-2", {}), post("lnk-3", { url: "https://www.instagram.com/reel/b/", numbers: n(1) }), post("pub-4", { url: null }), post("pub-5", { url: null })]);
+  expect(all.map((m) => [m.publication, m.numbers?.views])).toEqual([["lnk-1", 9], ["lnk-3", 1], ["pub-4", undefined], ["pub-5", undefined]]);
+  expect(JSON.stringify(all)).not.toMatch(/@brand|new-id/);
 });
 
 describe("past its date, and nobody knows yet whether it went out", () => {
@@ -176,7 +172,7 @@ describe("past its date, and nobody knows yet whether it went out", () => {
     const store = new ConnectionStore(home, root);
     if (!(await store.all()).length) await store.add({ name: "demo", provider: "fake", key: "demo-key-0123456789" });
     await publishRecord(project, { instagram: "scheduled" }, { n, when, connectionId: (await store.all())[0].id });
-    provider.posts.push({ ref: `fake-${n}`, key: `k${n}`, when, targets: [{ account: "x-instagram", network: "instagram", state: "scheduled" }] });
+    provider.posts.push({ ref: `fake-${n}`, key: `k${n}`, when, invited: {}, targets: [{ account: "x-instagram", network: "instagram", state: "scheduled" }] });
   }
   const publications = async () => (await board()).pieces.flatMap((p) => p.publications);
   const settled = () => vi.waitFor(async () => { const all = await publications(); expect(all.some((p) => p.confirming?.asking)).toBe(false); return all; }, { timeout: 10_000, interval: 20 });

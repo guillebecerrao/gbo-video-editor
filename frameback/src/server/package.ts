@@ -29,6 +29,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import type { Express, Request, RequestHandler, Response } from "express";
 import {
+  isCoverDone,
   PACKAGE_ELEMENTS,
   PIECE_RE,
   POST_LIMITS,
@@ -507,7 +508,8 @@ export async function videoCoverOf(v: {
   // the cover that fits is decided by the video's aspect ratio (its review's probe, else ffprobe; the name's ratio only when neither has a size, BL-109)
   const size = v.reviewed?.width && v.reviewed.height ? { width: v.reviewed.width, height: v.reviewed.height } : await probedSize(v.videoAbs);
   const artifact = coverArtifactForVideo(path.basename(v.videoAbs), size?.width, size?.height); // BL-109: measured first, the name's when unknown
-  const open = v.reviewed && artifact ? openCoverComment(await v.comments(), artifact) : null;
+  const asked = v.reviewed && artifact ? openCoverComment(await v.comments(), artifact) : null;
+  const open = asked && !isCoverDone(asked, carried?.cover ?? null) ? asked : null; // BL-141
   const entry = v.queue.pending[v.piece] ?? null;
   const queued = entry && !entry.dropped && entry.artifact === artifact ? entry : null;
   return {

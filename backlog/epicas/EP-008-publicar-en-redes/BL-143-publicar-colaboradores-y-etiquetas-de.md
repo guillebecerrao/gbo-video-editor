@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Al publicar se pueden indicar colaboradores y personas etiquetadas en las redes que lo admiten; el resumen los muestra y se envían tal cual"
 padre: EP-008
-estado: en-curso
+estado: en-validacion
 creado: 2026-12-20
 actualizado: 2026-12-20
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,8 @@ historial:
   - {estado: propuesto, fecha: 2026-12-20T00:12}
   - {estado: aprobado, fecha: 2026-12-20T00:15, por: "Guillermo, 2026-12-20"}
   - {estado: en-curso, fecha: 2026-12-20T00:15}
+  - {estado: en-revision, fecha: 2026-12-20T00:43, por: "orquestador: construido en 6f5206d (2184 tests, 0 fallos), verificación aparte en curso"}
+  - {estado: en-validacion, fecha: 2026-12-20T00:53, por: "orquestador: verificado aparte e integrado (2184 tests, 0 fallos); falta probarlo con una cuenta real"}
 ---
 
 ## Problema / intención

@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { spawn } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -1339,7 +1339,8 @@ describe("who may publish", () => {
     ["GET", `/api/project/publish?${q}`],
     ["PUT", "/api/project/publish/settings", {}],
     ["POST", "/api/project/publish", {}],
-    ...["validate", "refresh", "cancel", "retry", "close"].map((a): [string, string, unknown] => ["POST", `/api/project/publish/${a}`, {}]),
+    ["GET", `/api/project/publish/posts?${q}`],
+    ...["validate", "refresh", "cancel", "retry", "close", "metrics", "link", "unlink"].map((a): [string, string, unknown] => ["POST", `/api/project/publish/${a}`, {}]),
   ];
 
   it("a reviewer gets 403 everywhere and learns nothing", async () => {
@@ -1586,5 +1587,86 @@ describe("BL-135: a record acts only if this Frameback signed it for this projec
     const [a] = await Promise.all([refresh(), refresh()]);
     expect(most).toBe(4);
     expect(a.publications.map((p: PublicationView) => p.targets[0].state)).toEqual(Array(9).fill("published"));
+  });
+});
+
+describe("BL-143: collaborators and tagged people", () => {
+  const people = { collaborators: ["creator.one", "brand_two"], userTags: ["friend"] };
+  const file = (id: string) => P(`.frameback/publications/${id}.json`);
+  const validate = (t: object) => call("POST", "/api/project/publish/validate", draft({ targets: [t] }));
+  const codes = async (t: object) => (await validate(t)).json.problems.filter((p: { blocking: boolean }) => p.blocking).map((p: { code: string }) => p.code);
+
+  it("the provider says where and how many; anything else is refused before sending", async () => {
+    const caps = (await call("GET", "/api/publish")).json.providers[0].networks as { network: string; people?: { id: string; max: number }[] }[];
+    expect(caps.map((n) => [n.network, n.people?.map((x) => [x.id, x.max])])).toEqual([["instagram", [["collaborators", 3], ["userTags", 20]]], ["tiktok", undefined], ["youtube", undefined]]);
+    expect(await codes({ ...IG, ...people })).toEqual([]);
+    expect(await codes({ ...TT, ...people })).toEqual(["people_not_supported", "people_not_supported"]);
+    expect(await codes({ ...IG, collaborators: ["a1", "a2", "a3", "a4"] })).toEqual(["too_many_people"]);
+    expect(await codes({ ...IG, userTags: ["a1", "a1"] })).toEqual(["repeated_person"]);
+    for (const bad of ["@creator", "Creator", "a b", "a..b", ".a", "a.", "", "x".repeat(31), "https://www.instagram.com/a/", "<b>"]) expect((await validate({ ...IG, collaborators: [bad] })).status, bad).toBe(400);
+  });
+
+  it("they are sent as they were confirmed, kept in the signed record and in a retry; the same confirmation with others is another one", async () => {
+    const sent: OutgoingPublication["targets"][] = [];
+    const real = fake.publish.bind(fake);
+    fake.publish = async (c, p, k) => (sent.push(p.targets), real(c, p, k));
+    without(fake, "retry"); // a retry is a new publication
+    const requestId = randomUUID();
+    const body = { requestId, targets: [{ ...IG, ...people, text: "x #fail" }] };
+    const id = (await publish(body)).json.id;
+    expect((await settledPublication(id)).targets[0]).toMatchObject({ state: "failed", ...people });
+    expect((await publish({ ...body, targets: [{ ...body.targets[0], collaborators: ["other"] }] })).json.code).toBe("request_reused");
+    const again = await call("POST", "/api/project/publish/retry", { path: PROJECT, id, account: "a-ig" });
+    expect(again.json).toMatchObject({ retryOf: id, targets: [people] });
+    await settledPublication(again.json.id);
+    expect(sent).toMatchObject([[people], [people]]);
+    const rec = JSON.parse(await fs.readFile(file(again.json.id), "utf8"));
+    rec.targets[0].collaborators = ["somebody.else"];
+    await fs.writeFile(file(again.json.id), JSON.stringify(rec));
+    expect((await list()).publications.find((p) => p.id === again.json.id)!.foreign).toBe(true);
+  });
+
+  it("who the network left out is told by name, and a forger cannot tell it", async () => {
+    const id = (await publish({ targets: [{ ...IG, collaborators: ["creator.one", "dropped.person"] }] })).json.id;
+    expect((await settledPublication(id)).targets[0]!.droppedCollaborators).toBeUndefined();
+    const dropped = [{ username: "dropped.person", reason: "the fake network does not let this account collaborate" }];
+    expect((await refresh()).publications[0].targets[0]).toMatchObject({ state: "published", droppedCollaborators: dropped });
+    await restart();
+    expect((await list()).publications[0]!.targets[0]).toMatchObject({ droppedCollaborators: dropped });
+    const { signature: _s, ...rec } = JSON.parse(await fs.readFile(file(id), "utf8"));
+    await fs.writeFile(file(id), JSON.stringify(rec));
+    expect((await list()).publications[0]!.targets[0]!.droppedCollaborators).toBeUndefined();
+  });
+
+  it("a name left out twice in the answer is kept once", async () => {
+    const real = fake.status.bind(fake);
+    fake.status = async (c, ref) => { const r = await real(c, ref); r.targets[0]!.droppedCollaborators = [{ username: "left.out", reason: "one" }, { username: "other", reason: "" }, { username: "left.out", reason: "two" }]; return r; };
+    const id = (await publish({ targets: [{ ...IG, collaborators: ["left.out", "other"] }] })).json.id;
+    await settledPublication(id);
+    expect((await refresh()).publications[0].targets[0].droppedCollaborators).toEqual([{ username: "left.out", reason: "one" }, { username: "other", reason: "" }]);
+  });
+
+  it("a record signed before this existed still acts: it is followed, signed again and cancelled", async () => {
+    // the file as that version wrote it, signed here with its formula
+    const when = new Date(clock + 3_600_000).toISOString();
+    const first = (await publish({ when })).json.id;
+    await settledPublication(first);
+    const now = JSON.parse(await fs.readFile(file(first), "utf8"));
+    const at = new Date(clock).toISOString();
+    const old = {
+      schemaVersion: 1, id: `pub-${"e".repeat(24)}`, requestId: "an-older-confirmation", createdAt: at, updatedAt: at, by: "owner", piece: "reel", connection: "brand", connectionId: now.connectionId, provider: "fake",
+      video: { file: FINAL, sha256: sha("video-v01"), size: 9, from: V01, approvedAt: now.video.approvedAt }, cover: null, when, idempotencyKey: now.idempotencyKey, ref: now.ref, rev: 2, sender: null, missingSince: null, retryOf: null, allowDuplicates: [],
+      targets: [{ account: "a-ig", text: "hola", options: { comments: true }, network: "instagram", accountName: "@brand.a", state: "scheduled", sends: 1, url: null, error: null, unconfirmedSince: null, closedByOwner: null }],
+    };
+    const { secret } = JSON.parse(await fs.readFile(path.join(home, "publish-signature.json"), "utf8"));
+    const signature = createHmac("sha256", Buffer.from(secret, "hex")).update(JSON.stringify(["frameback.publication", await fs.realpath(proj), old])).digest("hex");
+    await fs.rm(file(first));
+    await fs.writeFile(file(old.id), `${JSON.stringify({ ...old, signature }, null, 2)}\n`);
+    expect(await list()).toMatchObject({ unreadable: [], publications: [{ id: old.id, foreign: false, canCancel: true }] });
+    expect((await refresh()).publications[0]).toMatchObject({ foreign: false, targets: [{ state: "scheduled" }] });
+    expect(JSON.parse(await fs.readFile(file(old.id), "utf8"))).toEqual({ ...old, signature }); // nothing to change, nothing written
+    const c = await call("POST", "/api/project/publish/cancel", { path: PROJECT, id: old.id });
+    expect(c.json).toMatchObject({ foreign: false, targets: [{ state: "cancelled" }] });
+    expect((await list()).publications[0]!.foreign).toBe(false);
   });
 });

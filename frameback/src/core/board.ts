@@ -5,7 +5,7 @@
  * A piece may be in several sections at once: published on one network and failed on another, it is in both.
  */
 import type { AssetDecision } from "./asset-status.js";
-import type { PublicationView, PublishNetwork } from "./publish.js";
+import type { CachedMetrics, PublicationView, PublishNetwork } from "./publish.js";
 import type { PieceTags, TagValues } from "./tags.js";
 
 export interface BoardTarget {
@@ -30,6 +30,8 @@ export interface BoardPublication {
   foreign: boolean;
   /** past its date, and the server is finding out whether it went out; `asking`: right now */
   confirming?: { since: string; asking: boolean };
+  /** posted outside Frameback, and the owner said it is this piece (BL-145) */
+  linked?: true;
   targets: BoardTarget[];
 }
 
@@ -67,19 +69,10 @@ export interface BoardProject {
 }
 
 /**
- * BL-150: how one publication (or a linked post) does on one network, as `Publisher.cachedMetrics` tells it (BL-145): what the
- * server already knows. `numbers: null` = published, and nobody asked yet; a null inside = that network does not give it.
+ * BL-150: how one post does on one network, out of what the server already knows (BL-145). `numbers: null` = published, and
+ * nobody asked yet; a null inside = that network does not give it.
  */
-export interface BoardMetric {
-  project: string;
-  piece: string;
-  publication: string;
-  network: PublishNetwork;
-  /** date of the numbers */
-  at: string | null;
-  publishedAt: string | null;
-  numbers: { views: number | null; likes: number | null; comments: number | null; shares: number | null; saves: number | null; /** seconds */ averageWatch: number | null } | null;
-}
+export type BoardMetric = Pick<CachedMetrics, "project" | "piece" | "publication" | "network" | "at" | "publishedAt" | "numbers">;
 
 /** GET /api/board: from the disk. `pieces`: those with a final or a publication. */
 export interface BoardResponse {
@@ -91,6 +84,8 @@ export interface BoardResponse {
   tagValues: TagValues;
   /** null: this server has no metrics */
   metrics: BoardMetric[] | null;
+  /** the numbers missing or old are being asked for (`POST /api/board/metrics`); `error`: why the last time some could not */
+  gathering: { asking: boolean; error: string | null };
 }
 
 // --------------------------------------------------------------- the rules ----
@@ -116,9 +111,13 @@ export interface Send extends BoardTarget {
 
 const account = (t: BoardTarget) => `${t.network} ${t.accountName}`;
 
+/** Past its date, and not yet long enough without an answer to ask for a look. */
+export const stillChecking = (p: Pick<PublicationView, "when" | "createdAt" | "confirming">, now: number): boolean =>
+  !!p.confirming && now - Math.max(Date.parse(p.when ?? p.createdAt), Date.parse(p.confirming.since)) <= UNCONFIRMED_AFTER_MS;
+
 function kindOf(p: BoardPublication, t: BoardTarget, now: number): SendKind | null {
   const open = t.state === "scheduled" || t.state === "publishing";
-  if (open && p.confirming) return now - Math.max(Date.parse(p.when ?? p.createdAt), Date.parse(p.confirming.since)) > UNCONFIRMED_AFTER_MS ? "due" : t.state === "publishing" ? "going" : "checking";
+  if (open && p.confirming) return !stillChecking(p, now) ? "due" : t.state === "publishing" ? "going" : "checking";
   switch (t.state) {
     case "published": return "published";
     case "cancelled": return null;
@@ -136,7 +135,9 @@ export function sendsOf(piece: Pick<BoardPiece, "publications">, now: number): S
     const kind = kindOf(p, t, now);
     return kind ? [{ ...t, kind, at: p.when ?? p.createdAt, publication: p }] : [];
   }));
-  const again = (s: Send) => all.some((x) => x.kind !== "failed" && account(x) === account(s) && x.publication.createdAt > s.publication.createdAt);
+  // a record nobody can check settles nothing, and neither does a linked post without a date
+  const settles = (p: BoardPublication) => !p.foreign && !(p.linked && !p.when);
+  const again = (s: Send) => all.some((x) => x.kind !== "failed" && settles(x.publication) && account(x) === account(s) && x.publication.createdAt > s.publication.createdAt);
   return all.filter((s) => s.kind !== "failed" || !again(s));
 }
 

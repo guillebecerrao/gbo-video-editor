@@ -17,8 +17,8 @@ import type { Readable } from "node:stream";
 import { pipeline } from "node:stream";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
-import type { ProviderAccounts, ProviderCapabilities, ProviderResult, PublishNetwork, PublishProblem } from "../../core/index.js";
-import { PUBLISH_NETWORKS, REF_PATTERN, networkLink } from "../../core/index.js";
+import type { NetworkCapabilities, PostMetrics, ProviderAccounts, ProviderCapabilities, ProviderResult, PublishNetwork, PublishProblem, RecentPosts } from "../../core/index.js";
+import { PUBLISH_NETWORKS, REF_PATTERN, networkLink, userIn } from "../../core/index.js";
 import { ProviderError, cleanText, type MediaFile, type OutgoingPublication, type ProviderContext, type PublishProvider } from "./provider.js";
 
 const MAX_ANSWER = 5 * 1024 * 1024;
@@ -80,9 +80,15 @@ const Post = z.object({
     scheduledFor: z.string().nullish(),
     platformPostUrl: z.string().nullish(),
     error: z.object({ message: z.string().nullish(), category: z.string().nullish() }).nullish(),
+    /** only with WITH_OPTIONS. It is extra news: an unexpected shape must not hide the state of the post */
+    platformOptions: z.object({ droppedCollaborators: z.array(z.object({ username: z.string(), reason: z.string().nullish().catch(null) }).nullable().catch(null)).optional() }).nullish().catch(null),
   })),
 });
 type Post = z.infer<typeof Post>;
+/** Zernio tells who Instagram left out of the collaborators only in `platformOptions`, and only when asked for them. */
+const WITH_OPTIONS = { include: "platformOptions" };
+/** Zernio documents 3 collaborators and no maximum of tags: 20 is Frameback's own limit. */
+const PEOPLE: NetworkCapabilities["people"] = [{ id: "collaborators", max: 3 }, { id: "userTags", max: 20 }];
 const Posts = z.object({ data: z.array(Post), pagination: Page });
 const Validation = z.object({ valid: z.boolean(), issues: z.array(z.object({ severity: z.string(), platform: z.string(), message: z.string() })) });
 const Limits = z.object({
@@ -97,8 +103,29 @@ const Verified = z.object({
 });
 const Failure = z.object({ error: z.object({ code: z.string(), message: z.string(), details: z.object({ scope: z.unknown() }).nullish().catch(null) }) });
 
-/** The resource groups of a key, as the documentation lists them. Publishing needs the first two. */
-const KEY_GROUPS = ["publishing", "accounts", "engagement", "messages", "contacts", "analytics", "ads", "telephony", "billing", "webhooks", "commerce", "calendar", "files", "creator_campaigns", "money"];
+/**
+ * One network of a post in `GET /metrics/posts`. Checked row by row: one that is not understood does not hide the others.
+ * Ours comes with `postId`; one published outside Zernio only with `externalPostId`, which the same filter accepts.
+ */
+const MetricRow = z.object({
+  postId: Id.nullish(),
+  externalPostId: Id.nullish(),
+  accountId: Id,
+  profileId: z.string().nullish(),
+  platform: z.enum(PUBLISH_NETWORKS),
+  platformPostUrl: z.string().nullish().catch(null),
+  publishedAt: z.string().nullish().catch(null),
+  lastSyncedAt: z.string().nullish().catch(null),
+  syncStatus: z.string().catch(""),
+  metrics: z.record(z.string(), z.unknown()).nullish().catch(null),
+  // `include=post`: its text was seen with a real account as `content`; taken from the row itself too, in case it comes there
+  content: z.string().nullish().catch(null),
+  post: z.object({ content: z.string().nullish() }).nullish().catch(null),
+});
+const MetricRows = z.object({ data: z.array(z.unknown()) }).transform(({ data }) => data.slice(0, 2000).flatMap((r) => MetricRow.safeParse(r).data ?? []));
+
+/** The resource groups of a key, as the documentation lists them. Publishing needs the first two, and the metrics the third. */
+const KEY_GROUPS = ["publishing", "accounts", "analytics", "engagement", "messages", "contacts", "ads", "telephony", "billing", "webhooks", "commerce", "calendar", "files", "creator_campaigns", "money"];
 
 /** An answer that is not a success. `code` is null when it is not one of Zernio's own errors. */
 class Refused extends Error {
@@ -216,7 +243,7 @@ export class ZernioProvider implements PublishProvider {
       profiles: true,
       publicUpload: true,
       networks: [
-        { network: "instagram", schedule: true, cover: ["image", "frame"], titleMax: null, textMax: 2200, maxDuration: 900, maxBytes: 5 * 1024 ** 3, options: [may("comments"), may("aiContent")] },
+        { network: "instagram", schedule: true, cover: ["image", "frame"], titleMax: null, textMax: 2200, maxDuration: 900, maxBytes: 5 * 1024 ** 3, options: [may("comments"), may("aiContent")], people: PEOPLE },
         {
           network: "tiktok", schedule: true, cover: ["image", "frame"], titleMax: null, textMax: 2200, maxDuration: 600, maxBytes: 4 * 1024 ** 3,
           options: [{ ...ask("visibility"), values: Object.keys(TIKTOK_PRIVACY) }, ask("comments"), ask("duet"), ask("stitch"), may("aiContent"), may("commercial"), confirm("previewConfirmed"), confirm("consentGiven")],
@@ -270,7 +297,7 @@ export class ZernioProvider implements PublishProvider {
   }
 
   private post(ctx: ProviderContext, ref: string): Promise<Post> {
-    return this.read(ctx, Post, `/posts/${segment(ref)}`);
+    return this.read(ctx, Post, `/posts/${segment(ref)}`, WITH_OPTIONS);
   }
 
   /** The post, only if Zernio says that it was created with `key`: before deleting it or sending it again. */
@@ -317,8 +344,9 @@ export class ZernioProvider implements PublishProvider {
     const closed = (group: string) => access.disabledResourceGroups.includes(group);
     if (access.readOnly || key?.permission === "read" || closed("publishing") || access.readOnlyResourceGroups.includes("publishing")) out.push("This key cannot publish: it needs read-write permission on publishing.");
     if (key?.scope === "full") out.push("This key reaches every profile. A key limited to the profiles you use is safer.");
-    const extra = KEY_GROUPS.slice(2).filter((g) => !closed(g));
-    if (extra.length) out.push(`This key can do more than needed (${extra.join(", ")}). Frameback only needs publishing and accounts.`);
+    if (closed("analytics")) out.push("This key cannot read analytics, so how your posts do will not be shown. That is optional.");
+    const extra = KEY_GROUPS.slice(3).filter((g) => !closed(g));
+    if (extra.length) out.push(`This key can do more than needed (${extra.join(", ")}). Frameback only needs publishing, accounts and, to show how your posts do, analytics.`);
     if (apiKeyId) {
       // only a full key may read itself
       const info = await this.call(ctx, z.object({ expiresAt: z.string().nullable() }), "GET", `/api-keys/${segment(apiKeyId)}`).catch(() => null);
@@ -398,7 +426,7 @@ export class ZernioProvider implements PublishProvider {
     const frame = cover?.kind === "frame" ? Math.round(cover.at * 1000) : undefined;
     const thumbnailUrl = coverUrl ?? undefined;
     const platformOptions = {
-      instagram: () => ({ thumbnailUrl, thumbOffset: frame, commentsEnabled: o.comments, isAiGenerated: o.aiContent }),
+      instagram: () => ({ thumbnailUrl, thumbOffset: frame, commentsEnabled: o.comments, isAiGenerated: o.aiContent, collaborators: t.collaborators?.length ? t.collaborators : undefined, userTags: t.userTags?.length ? t.userTags.map((username) => ({ username })) : undefined }),
       tiktok: () => ({
         privacyLevel: TIKTOK_PRIVACY[String(o.visibility)],
         allowComment: o.comments,
@@ -446,7 +474,10 @@ export class ZernioProvider implements PublishProvider {
     const before = () => {
       if (p.when && Date.parse(p.when) <= Date.now()) throw new ProviderError("choose_date", "the date passed before the upload ended; nothing was published. Choose now or another date");
     };
-    return this.creating(async () => this.result(ctx, await this.call(ctx, Post, "POST", "/posts", { body, idempotencyKey: key, totalMs: CREATE_MS, patient: true, before })));
+    const created = await this.creating(async () => this.result(ctx, await this.call(ctx, Post, "POST", "/posts", { body, idempotencyKey: key, totalMs: CREATE_MS, patient: true, before })));
+    // this answer does not say who was left out: with guests it is "published" when the next question, which does, says so
+    for (const t of created.targets) if (t.state === "published" && p.targets.some((x) => x.account === t.account && x.collaborators?.length)) t.state = "publishing";
+    return created;
   }
 
   /** A call that may put something out: only a clear refusal is certain. */
@@ -463,7 +494,7 @@ export class ZernioProvider implements PublishProvider {
   async find(ctx: ProviderContext, key: string): Promise<ProviderResult | null> {
     let cursor: string | undefined;
     for (let i = 0; i < FIND_PAGES; i++) {
-      const page = await this.read(ctx, Posts, "/posts", { externalId: key, includeHidden: "true", limit: "100", cursor });
+      const page = await this.read(ctx, Posts, "/posts", { externalId: key, includeHidden: "true", limit: "100", cursor, ...WITH_OPTIONS });
       const found = page.data.find((x) => x.externalId === key);
       if (found) return this.result(ctx, found);
       if (!page.pagination.hasMore) return null;
@@ -514,6 +545,39 @@ export class ZernioProvider implements PublishProvider {
     return { ref: post.id, targets: [{ account, network: leg.platform, state: "publishing" }] };
   }
 
+  // ---------------------------------------------------------------- metrics ----
+
+  async metrics(ctx: ProviderContext, refs: string[]): Promise<PostMetrics> {
+    const rows = await this.read(ctx, MetricRows, "/metrics/posts", { postId: refs.join(",") });
+    return {
+      posts: rows.flatMap((r) => {
+        const ref = [r.postId, r.externalPostId].find((id) => id && refs.includes(id));
+        if (!ref) return [];
+        const n = r.metrics ?? {};
+        const status = r.syncStatus === "synced" ? "ready" as const : r.syncStatus === "pending" ? "pending" as const : "unavailable" as const;
+        // milliseconds: documented for v1 (`igReelsAvgWatchTime`) and seen in v2, whose page gives no unit
+        const averageWatch = typeof n.averageWatchTime === "number" ? n.averageWatchTime / 1000 : null;
+        // whatever is not a number is turned into null by `PostNumbers`
+        return [{ ref, account: r.accountId, network: r.platform, status, at: r.lastSyncedAt ?? null, publishedAt: r.publishedAt ?? null, numbers: { views: n.views, likes: n.likes, comments: n.comments, shares: n.shares, saves: n.saves, averageWatch } as PostMetrics["posts"][number]["numbers"] }];
+      }),
+    };
+  }
+
+  /** The newest 100 of the last 90 days, which is what Zernio lists without dates. */
+  async recentPosts(ctx: ProviderContext, profile: string | null): Promise<RecentPosts> {
+    if (!profile) throw new ProviderError("rejected", "choose the profile of this project first");
+    const rows = await this.read(ctx, MetricRows, "/metrics/posts", { profileId: profile, platform: PUBLISH_NETWORKS.join(","), include: "post", limit: "100" });
+    const posts = new Map<string, RecentPosts["posts"][number]>();
+    for (const r of rows) {
+      const ref = r.postId ?? r.externalPostId;
+      if (!ref || (r.profileId && r.profileId !== profile)) continue;
+      const post = posts.get(ref) ?? { ref, publishedAt: r.publishedAt ?? null, text: textOf(ctx, r.post?.content ?? r.content ?? "", 140), targets: [] };
+      post.targets.push({ account: r.accountId, network: r.platform, url: networkLink(r.platform, r.platformPostUrl) });
+      posts.set(ref, post);
+    }
+    return { posts: [...posts.values()] };
+  }
+
   // ---------------------------------------------------------------- answers ----
 
   private result(ctx: ProviderContext, post: Post): ProviderResult {
@@ -523,6 +587,13 @@ export class ZernioProvider implements PublishProvider {
         if (!isNetwork(leg.platform)) return [];
         const where = { account: leg.accountId, network: leg.platform, url: networkLink(leg.platform, leg.platformPostUrl) };
         const state = stateOf(post, leg);
+        if (state === "published") {
+          const dropped = (leg.platformOptions?.droppedCollaborators ?? []).flatMap((d) => {
+            const username = d && userIn(leg.platform as PublishNetwork, d.username);
+            return username ? [{ username, reason: textOf(ctx, d.reason ?? "", 300) }] : [];
+          });
+          return [{ ...where, state, error: null, ...(dropped.length ? { droppedCollaborators: dropped.slice(0, 20) } : {}) }];
+        }
         if (state !== "failed") return state ? [{ ...where, state, error: null }] : [];
         const { category, message } = leg.error ?? {};
         const proven = PROOF.has(category ?? "") && !NO_PROOF.some((r) => r.test(message ?? ""));

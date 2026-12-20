@@ -51,6 +51,8 @@ export interface FrameContext {
   refresh?: () => void;
   /** BL-114: the project's requests (the one shared poll), for the places a request is made; null outside a project */
   requests?: ProjectRequests | null;
+  /** BL-140: nothing that goes above the section is still loading */
+  settled: boolean;
 }
 const Ctx = createContext<FrameContext | null>(null);
 /** null outside the frame (reviewer, bare `frameback open`): the TopBar then renders exactly as before. */
@@ -186,10 +188,11 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
   }, [rid]);
 
   // BL-112: the agent requests of the project, polled once here for the bar, the nav dot and the Requests section
-  const [mayAsk, setMayAsk] = useState(false);
+  const [me, setMe] = useState<boolean | null>(null);
+  const mayAsk = me === true;
   useEffect(() => {
     let live = true;
-    api.me().then((me) => live && setMayAsk(me.capabilities.includes("request.create")), () => live && setMayAsk(false));
+    api.me().then((who) => live && setMe(who.capabilities.includes("request.create")), () => live && setMe(false));
     return () => { live = false; };
   }, []);
   const polled = useRequests(projectPath ?? "", mayAsk && !!projectPath);
@@ -256,7 +259,9 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
     if (finishedSince(lastReqs.current, next)) setTick((t) => t + 1);
     lastReqs.current = next;
   }, [polled.data]);
-  const ctx: FrameContext = { mode, homeHref: HOME, project: summary, piece, pieces, items, reviewFile, approvedFiles, finalState, refresh, requests: projectPath ? { ...reqs, pieces: detail?.pieces } : null };
+  // BL-140: what goes above a section (the piece bar, the requests) is already there, or will not be
+  const settled = !!detailState && me !== null && (!me || !!polled.data || !!polled.error);
+  const ctx: FrameContext = { mode, homeHref: HOME, project: summary, piece, pieces, items, reviewFile, approvedFiles, finalState, refresh, requests: projectPath ? { ...reqs, pieces: detail?.pieces } : null, settled };
 
   // g p → Projects, g d → Dashboard, g 1/2/3/4 → Review / Publish / Files / Requests. Capture phase so the `1/2/3` of the layout never also fires.
   const itemsRef = useRef(items);
@@ -345,6 +350,7 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
   const openPiece = route.kind !== "project" || mode === "none" || (inPublish ? !route.rest[0] : route.section !== "review" || !rid)
     ? null
     : piece ?? detail?.reviewables?.find((r) => r.rid === rid)?.file ?? null;
+  const openPieceLoading = route.kind === "project" && !detail && !detailState?.error && mode !== "none" && (inPublish ? !!route.rest[0] : route.section === "review" && !!rid);
   const openPart = !inPublish ? "video" : route.rest[1] === "covers" ? "cover" : rid ? "text" : null;
 
   // EP-010: the bar has the sections of the project, or, out of one, the general views
@@ -361,6 +367,8 @@ function ProjectFrame({ route, search, data, renderReview }: { route: Route; sea
           {/* BL-112: on every section but Requests itself and an open review (its nav item carries the dot there) */}
           {route.kind === "project" && route.section !== "requests" && !rid && <AgentRequestsBar projectPath={route.project} reqs={reqs} pieces={detail?.pieces} />}
           {openPiece && projectPath && detail && <PieceBar key={projectPath} project={projectPath} rows={detail.reviewables ?? []} pieces={detail.pieces} current={openPiece} part={openPart} backHref={inPublish ? reviewListHref(projectPath) : null} />}
+          {/* BL-140: its place is held while the pieces are read, so that nothing below moves when it comes */}
+          {openPieceLoading && <div className="piece-bar" aria-hidden />}
           {body}
         </div>
         {showBar && <SectionBar items={items.filter((i) => general(i) !== (route.kind === "project"))} />}

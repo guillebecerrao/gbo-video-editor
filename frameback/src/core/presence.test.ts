@@ -57,6 +57,17 @@ describe("readPresence (BL-077)", () => {
     expect(p.listeners[0]).toMatchObject({ alive: false, stoppedAt: expect.any(String) });
   });
 
+  it("BL-141: an agent that moved the review has read the submit, also without a watcher", async () => {
+    await S.createComment(dir, nc("a"));
+    await S.submitReview(dir);
+    const now = LATER();
+    expect((await readPresence(dir, { now })).attention).toBe("unread_submit");
+    await S.setReviewState(dir, "processing");
+    expect(await readPresence(dir, { now })).toMatchObject({ attention: null, unread: { count: 0, includesSubmit: false } });
+    await S.addThreadMessage(dir, "c-0001", "human", "One more thing");
+    expect((await readPresence(dir, { now })).attention).toBe("unread_comments");
+  });
+
   it("a heartbeat older than its ttl means the watcher is gone (killed)", async () => {
     const now = LATER();
     await cursor("watch", beat(1), now - 25_000);

@@ -67,6 +67,14 @@ describe("sections of a piece", () => {
     expect(sections(piece([pub([target("tiktok", "published")], { createdAt: at(-90) }), failed]))).toEqual(["attention", "published"]);
   });
 
+  it("a post made elsewhere settles an earlier failure there only if it is known to be later", () => {
+    const failed = pub([target("tiktok", "failed")]);
+    const link = (o: object) => pub([target("tiktok", "published")], { linked: true, createdAt: at(-1), when: at(-1), ...o });
+    expect(sections(piece([link({}), failed]))).toEqual(["published"]);
+    expect(sections(piece([link({ when: null }), failed]))).toEqual(["attention", "published"]);
+    expect(sections(piece([link({ foreign: true }), failed]))).toEqual(["attention", "published"]);
+  });
+
   it("cancelled: it is ready again", () => expect(sections(piece([pub([target("tiktok", "cancelled")], { when: at(5) })]))).toEqual(["ready"]));
 
   it("a new final after an earlier version was published is ready, and the history stays", () => {

@@ -204,13 +204,16 @@ frameback publish disconnect my-brand
 
 `connect` checks the key with a read-only question, shows the accounts it reaches and which ones you must connect again at
 Zernio, and recommends a limited key. Make one that reaches only the profiles you use, with the *publishing* and *accounts*
-permissions and an expiry date. Instagram needs a Business or Creator account. **When you publish, the video and the cover
+permissions, *analytics* if you want to see how your posts do, and an expiry date. Instagram needs a Business or Creator account. **When you publish, the video and the cover
 are uploaded to a public address of Zernio**, and posts on Instagram and TikTok can only be deleted in their own apps.
 
 Then, in **Publish**, a piece whose video is final has **Publish to…**, on the computer and on the phone:
 
 1. Choose the accounts (the project remembers them), now or on a date, and adjust the text of each network. What a network
    obliges you to choose, such as who can watch it on TikTok, is asked and never filled in.
+   On Instagram you can also invite up to 3 collaborators and tag people, by user or profile link. A collaborator needs a
+   public Business or Creator account and has to accept; if Instagram leaves one out, the piece says who. This browser
+   suggests the last ones you used and never chooses them.
 2. Check the summary: the video, its cover, where, when, the texts as they go out, and any problem. One OK sends it. The
    same video on the same account again needs its own yes. If the final changes while you do this, Frameback says so, shows
    the new one and asks you to review again.
@@ -218,9 +221,16 @@ Then, in **Publish**, a piece whose video is final has **Publish to…**, on the
    that network alone, which first shows what it sends. If the answer was lost it says "Not sure" and never sends it again by itself. If it is the confirmation itself that got no answer, Frameback looks for it by its own
    number and lets you send nothing else of that piece until it can say whether it arrived.
 
-The piece keeps saying which version is published and where, also after you reopen the final; reopening offers to cancel what
+The Review list says it in each row, without opening it: "Scheduled · today 9:00", "Published", "Failed" or "Not sure", and can show
+only what is scheduled. What failed or is not sure counts in "Needs you", with its reason, until you settle it. The piece keeps saying which version is published and where, also after you reopen the final; reopening offers to cancel what
 is still scheduled. What was published from another computer, or before the project was moved or renamed, is only shown ("Not made by this
 Frameback"): cancel it at the provider.
+
+Each published network also shows how it is doing: views, likes, comments, shares, saves and average watch time, the ones that
+network gives, with the date of the numbers. The Review list adds up the views of each piece. Frameback asks at most every half hour, and
+when you press **Update numbers**; nothing of it is saved in the project. If you posted a piece straight at the provider, **Link a post made
+elsewhere** lists the latest posts of your accounts: choose the one of that piece to see its numbers there, and to be warned before
+publishing it again. Only you see any of this.
 
 You can have several connections, also of the same provider; each project remembers which one it uses, and asks you to
 choose again if you replace its key. Keys stay in
@@ -435,6 +445,7 @@ Run `frameback <command> --help` for every option. Targets (`<target>`) are a vi
 | `reply <target> <id> "<message>" [--ask] [--attach <path> [--label <text>]]…` | Add an agent message to a comment thread, optionally with files the reviewer previews in Frameback (PROTOCOL §3.2) |
 | `reply <target> --general "<message>" [--attach <path>]…` | Open a message of the agent's own (no comment to answer), e.g. to deliver variations |
 | `review <target> --state processing\|delivered\|closed [--next-video p]` | Move the review state |
+| `review <target> --state reviewing --note "…"` | The agent gives a sent review back: nothing to change |
 | `carry <fromVideo> <toVideo>` | Copy comments to the next version for verification; times are remapped through source time using both versions' cuts (`carriedFrom.remap`: `exact`, `clamped` or `lost`) |
 | `export <target> [--format md\|json]` | Feedback summary for the agent |
 | `timeline <video\|edl> [--json]` | Print the resolved timeline |

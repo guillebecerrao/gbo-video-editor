@@ -77,9 +77,11 @@ const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
   [["GET"], /^\/api\/publish(\/accounts)?\/?$/, "publish.social"],
   [["GET", "POST"], /^\/api\/project\/publish\/?$/, "publish.social"],
   [["PUT"], /^\/api\/project\/publish\/settings\/?$/, "publish.social"],
-  [["POST"], /^\/api\/project\/publish\/(validate|refresh|cancel|retry|close)\/?$/, "publish.social"],
+  [["POST"], /^\/api\/project\/publish\/(validate|refresh|cancel|retry|close|metrics|link|unlink)\/?$/, "publish.social"],
+  [["GET"], /^\/api\/project\/publish\/posts\/?$/, "publish.social"],
   // the dashboard (EP-010): every project's videos with what they have published; never a reviewer
   [["GET"], /^\/api\/board\/?$/, "publish.social"],
+  [["POST"], /^\/api\/board\/metrics\/?$/, "publish.social"],
   // adopt the template (N10/N11): plan for owner and local, apply/undo local only
   [["POST"], /^\/api\/project\/adopt\/plan\/?$/, "adopt.plan"],
   [["POST"], /^\/api\/project\/adopt\/apply\/?$/, "adopt.apply"],

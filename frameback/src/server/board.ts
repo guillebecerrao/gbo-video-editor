@@ -6,21 +6,16 @@
 import { promises as fsp } from "node:fs";
 import path from "node:path";
 import type { Express } from "express";
-import { legacyVersionOf, unifyTags, type BoardMetric, type BoardPiece, type BoardProject, type BoardPublication, type BoardResponse, type DiscoveredProject, type PieceSummary, type PieceTags, type ProjectDetail, type PublicationView } from "../core/index.js";
+import { legacyVersionOf, unifyTags, type BoardMetric, type CachedMetrics, type LinkedPostView, type BoardPiece, type BoardProject, type BoardPublication, type BoardResponse, type DiscoveredProject, type PieceSummary, type PieceTags, type ProjectDetail, type PublicationView } from "../core/index.js";
 import { can } from "./capabilities.js";
 import { pool, principalOf, sendError, type ProjectIndex } from "./projects.js";
 import { readTags } from "./tags.js";
 import type { ProjectRef, Publisher } from "./publish/publisher.js";
 
-/** What is already known about every published post of these projects; it must not ask a provider. */
-export type BoardMetricsSource = (projects: ProjectRef[]) => Promise<BoardMetric[]>;
-
 interface BoardOptions {
   index: ProjectIndex | null;
   detailOf: (abs: string, dp: DiscoveredProject) => Promise<ProjectDetail>;
   publisher: Publisher;
-  /** BL-150: undefined = no metrics */
-  metrics?: BoardMetricsSource;
 }
 
 const nameOf = (rel: string) => path.posix.basename(rel);
@@ -39,10 +34,34 @@ function publicationOf(p: PublicationView, final: { sha256?: string; from: strin
   };
 }
 
-function pieceOf(project: string, p: PieceSummary, publications: PublicationView[], tags: PieceTags): BoardPiece | null {
+/** A post made elsewhere is one more publication of its piece. Which version it carries is not known: the final there was when it was linked. */
+const linkedOf = (l: LinkedPostView, approvedAt: string | null): BoardPublication => ({
+  id: l.id,
+  createdAt: l.publishedAt ?? l.createdAt,
+  updatedAt: l.createdAt,
+  when: l.publishedAt,
+  version: null,
+  current: !l.foreign && (!approvedAt || Date.parse(approvedAt) <= Date.parse(l.createdAt)),
+  foreign: l.foreign,
+  linked: true,
+  targets: l.targets.map((t) => ({ network: t.network, accountName: t.accountName, state: "published", url: t.url, error: null })),
+});
+
+/** The same post followed twice (published from here, and linked after its connection was made again) is one: the newest numbers stay. */
+export function onePerPost(all: CachedMetrics[]): BoardMetric[] {
+  const found = new Map<string, CachedMetrics>();
+  for (const m of all) {
+    const key = m.url ? `${m.project}\n${m.piece}\n${m.network}\n${m.url}` : `${m.publication}\n${m.account}\n${m.network}`;
+    const other = found.get(key);
+    if (!other || (!!m.numbers && (!other.numbers || (m.at ?? "") > (other.at ?? "")))) found.set(key, m);
+  }
+  return [...found.values()].map(({ project, piece, publication, network, at, publishedAt, numbers }) => ({ project, piece, publication, network, at, publishedAt, numbers }));
+}
+
+function pieceOf(project: string, p: PieceSummary, publications: PublicationView[], linked: LinkedPostView[], tags: PieceTags): BoardPiece | null {
   const video = p.artifacts.find((a) => a.artifact === "video");
   const state = video?.finalState ?? null;
-  if (!state && !publications.length) return null;
+  if (!state && !publications.length && !linked.length) return null;
   const covers = (p.assets ?? []).filter((a) => a.artifact !== "post");
   const cover = covers.find((a) => a.thumb && !a.thumb.option)?.thumb ?? null;
   const files = [...(video?.current ?? []), ...(video?.previous ?? [])];
@@ -57,11 +76,13 @@ function pieceOf(project: string, p: PieceSummary, publications: PublicationView
     cover: covers[0]?.decision ?? null,
     text: p.assets?.find((a) => a.artifact === "post")?.decision ?? "none",
     tags,
-    publications: publications.map((x) => publicationOf(x, video?.final ?? null)),
+    publications: [...publications.map((x) => publicationOf(x, video?.final ?? null)), ...linked.map((l) => linkedOf(l, state?.approvedAt ?? null))].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
   };
 }
 
-export function mountBoardRoute(app: Express, { index, detailOf, publisher, metrics }: BoardOptions): void {
+const refsOf = (rootReal: string, projects: DiscoveredProject[]): ProjectRef[] => projects.map((dp) => ({ abs: path.join(rootReal, ...dp.path.split("/")), dp }));
+
+export function mountBoardRoute(app: Express, { index, detailOf, publisher }: BoardOptions): void {
   const read = async (rootReal: string, dp: DiscoveredProject): Promise<{ project: BoardProject; pieces: BoardPiece[] }> => {
     const abs = path.join(rootReal, ...dp.path.split("/"));
     const project: BoardProject = { path: dp.path, name: dp.name, pieces: [], inReview: 0, problem: null };
@@ -79,26 +100,27 @@ export function mountBoardRoute(app: Express, { index, detailOf, publisher, metr
       const video = p.artifacts.find((a) => a.artifact === "video");
       return !!video?.current.length && (!video.finalState || !!video.finalState.reopened);
     }).length;
-    const byPiece = new Map<string, PublicationView[]>();
-    for (const x of published?.publications ?? []) byPiece.set(x.piece, [...(byPiece.get(x.piece) ?? []), x]);
+    const out = published?.publications ?? [], linked = published?.linked ?? [];
     const known = new Set(detail.pieces.map((p) => p.id));
     // published once, and its files are gone: it is still history
-    const gone = [...byPiece.keys()].filter((id) => !known.has(id)).map((id): PieceSummary => ({ id, format: "reel", declared: false, artifacts: [], assets: [] }));
+    const gone = [...new Set([...out, ...linked].map((x) => x.piece))].filter((id) => !known.has(id)).map((id): PieceSummary => ({ id, format: "reel", declared: false, artifacts: [], assets: [] }));
     project.pieces.push(...gone.map(({ id }) => ({ id })));
-    return { project, pieces: [...detail.pieces, ...gone].map((p) => pieceOf(dp.path, p, byPiece.get(p.id) ?? [], tags.of(p.id))).filter((p) => p !== null) };
+    return { project, pieces: [...detail.pieces, ...gone].map((p) => pieceOf(dp.path, p, out.filter((x) => x.piece === p.id), linked.filter((x) => x.piece === p.id), tags.of(p.id))).filter((p) => p !== null) };
   };
 
   app.get("/api/board", (req, res, next) => {
     void (async () => {
       res.setHeader("Cache-Control", "no-store");
       if (!can(principalOf(req, res), "publish.social")) return sendError(res, 403, "forbidden", "not available for this access");
-      if (!index) return void res.json({ root: { configured: false }, truncated: false, projects: [], pieces: [], tagValues: { topic: [], format: [], style: [] }, metrics: null } satisfies BoardResponse);
+      if (!index) return void res.json({ root: { configured: false }, truncated: false, projects: [], pieces: [], tagValues: { topic: [], format: [], style: [] }, metrics: null, gathering: { asking: false, error: null } } satisfies BoardResponse);
       const found = await index.get();
       const rootReal = await fsp.realpath(index.root).catch(() => index.root);
-      const [all, known] = await Promise.all([
+      const gathering = publisher.gathering; // before the numbers: the ones it brings meanwhile are seen in the next read
+      const [all, known, told] = await Promise.all([
         pool(found.projects, 8, (dp) => read(rootReal, dp)),
         // without them the videos still show
-        metrics?.(found.projects.map((dp) => ({ abs: path.join(rootReal, ...dp.path.split("/")), dp }))).catch(() => null) ?? null,
+        publisher.cachedMetrics(refsOf(rootReal, found.projects)).catch(() => null),
+        publisher.tellsMetrics(),
       ]);
       const pieces = all.flatMap((x) => x.pieces);
       const { tags, values } = unifyTags(pieces.map((p) => p.tags));
@@ -108,8 +130,19 @@ export function mountBoardRoute(app: Express, { index, detailOf, publisher, metr
         projects: all.map((x) => x.project).sort((a, b) => a.name.localeCompare(b.name)),
         pieces: pieces.map((p, i) => ({ ...p, tags: tags[i] })),
         tagValues: values,
-        metrics: known && known.map(({ project, piece, publication, network, at, publishedAt, numbers }) => ({ project, piece, publication, network, at, publishedAt, numbers })),
+        metrics: known && (told || known.some((m) => m.numbers)) ? onePerPost(known) : null,
+        gathering,
       } satisfies BoardResponse);
+    })().catch(next);
+  });
+
+  // BL-150: opening Performance. It answers at once; the numbers come in the next reads of the board
+  app.post("/api/board/metrics", (req, res, next) => {
+    void (async () => {
+      res.setHeader("Cache-Control", "no-store");
+      if (!can(principalOf(req, res), "publish.social")) return sendError(res, 403, "forbidden", "not available for this access");
+      if (index) publisher.gatherMetrics(refsOf(await fsp.realpath(index.root).catch(() => index.root), (await index.get()).projects));
+      res.status(202).json(publisher.gathering);
     })().catch(next);
   });
 }

@@ -294,6 +294,79 @@ try {
     await page.context().close();
   }
 
+  // ---- BL-142: what a filter hides, said and shown with one press. BL-144: social networks in the row, at three sizes
+  const at = (h) => new Date(Date.now() + h * 3_600_000).toISOString();
+  const pub = (n, state, when = null) => ({ id: `pub-${n}`, piece: id(n), createdAt: at(-30), when, foreign: false, retryOf: null, connection: "demo", cover: null, video: { file: "x.mp4", from: videoOf(id(n)) }, targets: [{ network: "instagram", account: "a", accountName: "@demo", state, error: null, url: null, text: "", options: {} }] });
+  const publications = [pub(12, "failed"), pub(2, "scheduled", at(24 * 8)), pub(4, "failed"), pub(5, "checking"), pub(10, "scheduled", at(24)), pub(17, "published"), pub(3, "scheduled", at(-24 * 8))];
+  // BL-145: a piece posted elsewhere and linked, and the views of three
+  const linked = [{ id: "link-1", piece: id(20), createdAt: at(-1), publishedAt: at(-30), foreign: false, connection: "demo", connectionId: "c", provider: "fake", ref: "r", by: "owner", targets: [{ network: "instagram", account: "a", accountName: "@demo", url: null }] }];
+  const metrics = [[20, 1234], [17, 1_250_000], [2, 56]].map(([n, views]) => ({ publication: `pub-${n}`, piece: id(n), account: "a", network: "instagram", status: "ready", at: null, publishedAt: null, numbers: { views, likes: null, comments: null, shares: null, saves: null, averageWatch: null } }));
+  for (const [tag, mine] of [["1440", 19], ["390", 21]]) {
+    const video = await open(videoOf(id(mine)));
+    await comment(video, "Cut the pause"); // a comment to send: it needs the owner
+    const page = await (await browser.newContext(SCREENS[tag])).newPage();
+    const shot = async (name) => { if (shots) await page.screenshot({ path: path.join(shots, `${tag}-${name}.png`) }); };
+    const row = (n) => page.locator(`.q-row[data-key="${id(n)}"]`);
+    await page.goto(url);
+    await row(2).waitFor();
+    await page.waitForLoadState("networkidle");
+    check(`${tag}: with nothing on social networks there is nothing about them`, (await page.locator('.q-net, [data-filter="scheduled"]').count()) === 0);
+    check(`${tag}: without a filter nothing is said to be hidden`, (await page.locator(".q-hidden").count()) === 0);
+
+    await page.locator('[data-filter="needs"]').click();
+    await row(mine).locator(".q-name").click();
+    await page.waitForURL(/\?r=/);
+    await review(video, "submit"); // now it is with the agent
+    await page.locator('a.back-to-list[href*="list=1"]').first().click();
+    await page.locator(".q-hidden strong").waitFor();
+    const said = await page.locator(".q-hidden").innerText();
+    check(`${tag}: coming back, it says which piece left the filter and how many are hidden`, new RegExp(`${mine} Plain is no longer in “Needs you”[\\s\\S]*\\d+ pieces hidden by “Needs you”`).test(said), said);
+    await shot("left-the-filter");
+    await page.locator(".q-hidden button").click();
+    check(`${tag}: one press shows them all, that piece in sight`, (await page.locator(".q-row").count()) === CASES.length && (await page.locator(".q-hidden").count()) === 0 && await row(mine).evaluate((e) => { const a = e.getBoundingClientRect(), b = document.querySelector(".q-list").getBoundingClientRect(); return a.top >= b.top && a.bottom <= b.bottom; }));
+
+    await page.route("**/api/project/publish?*", (r) => r.fulfill({ json: { path: PROJECT, settings: null, publications, linked, preparing: [], unreadable: [], refreshAfter: null } }));
+    await page.route("**/api/project/publish/metrics", (r) => r.fulfill({ json: { path: PROJECT, posts: metrics, checkedAt: null, error: null } }));
+    await page.evaluate(() => sessionStorage.clear());
+    await page.goto(url);
+    await page.locator(".q-net").first().waitFor();
+    for (const [n, re] of [[2, /^Scheduled · \w{3} \d+ \w{3,4}( \d{4})? \d+:\d\d$/], [10, /^Scheduled · tomorrow \d+:\d\d$/], [4, /^Failed · Instagram$/], [5, /^Not sure · Instagram$/], [12, /^Failed · Instagram$/], [17, /^Published$/], [20, /^Published$/], [3, /^Unconfirmed · \w{3} \d+ /]]) {
+      if (tag === "390" && !(await row(n).count())) await page.locator('[data-turn="quiet"] > .q-group').click();
+      const text = (await row(n).locator(".q-net").innerText()).trim();
+      check(`${tag}: ${n} says ${re}`, re.test(text), text);
+    }
+    const waits = page.locator('[data-turn="you"]').locator(`.q-row[data-key="${id(12)}"]`);
+    check(`${tag}: a failure alone puts the piece in “Your turn”`, (await waits.count()) === 1);
+    await waits.locator(".q-toggle").click();
+    check(`${tag}: and its details say why`, /Failed\. Instagram: The network refused it\./.test(await waits.locator(".q-why").innerText()), await waits.locator(".q-detail").innerText());
+    await waits.scrollIntoViewIfNeeded();
+    await shot("needs-publication");
+    await waits.locator(".q-toggle").click();
+    for (const size of ["small", "medium", "large"]) {
+      const bad = await page.locator(".q-row.has-net").evaluateAll((l) => l.flatMap((r) => {
+        const g = r.querySelector(".q-grid").getBoundingClientRect(), net = r.querySelector(".q-net"), s = net.querySelector("span"), b = net.getBoundingClientRect();
+        const others = [...r.querySelectorAll(".q-line2, .q-cell, .q-wait, .q-id")].filter((e) => e.offsetParent).map((e) => e.getBoundingClientRect());
+        return [s.scrollWidth > s.clientWidth + 1 && "cut", (b.top < g.top - 1 || b.bottom > g.bottom + 1) && "out of the row", others.some((o) => o.left < b.right - 1 && b.left < o.right - 1 && o.top < b.bottom - 1 && b.top < o.bottom - 1) && "over something"].filter(Boolean).map((w) => `${r.dataset.key} ${w}`);
+      }));
+      check(`${tag}: it fits in ${size} rows`, bad.length === 0, bad.join(" | "));
+      const beside = await Promise.all([[17, "1.3M views"], [20, "1.2K views"]].map(([n, text]) => row(n).locator(".q-social").evaluate((m, text) => {
+        const [net, views] = [".q-net", ".q-views"].map((s) => m.querySelector(s)), [a, b, box] = [net, views, m].map((e) => e.getBoundingClientRect());
+        return views.textContent === text && Math.abs(a.top - b.top) < 2 && b.left >= a.right && b.right <= box.right + 1 && b.bottom <= box.bottom + 1;
+      }, text)));
+      check(`${tag}: “Published” and the views share one line in ${size} rows`, beside.every(Boolean), beside.join());
+      const cut = await row(2).locator(".q-social").evaluate((m) => { const box = m.getBoundingClientRect(), v = m.querySelector(".q-views").getBoundingClientRect(); return v.top < box.bottom - 1 && (v.bottom > box.bottom + 1 || v.right > box.right + 1); });
+      check(`${tag}: views that do not fit beside a long state are not left half shown in ${size} rows`, !cut);
+      await page.locator(".q-list").evaluate((e) => { e.scrollTop = 0; });
+      await shot(`networks-${size}`);
+      await page.locator(".q-size input").focus();
+      for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowRight");
+    }
+    await waits.locator(".q-name").click();
+    await page.waitForURL(new RegExp(`/publish/${id(12)}$`));
+    check(`${tag}: pressing it opens Publish, where it is settled`, true);
+    await page.context().close();
+  }
+
   // ---- a project with one piece, and one whose files follow no pattern
   for (const [name, files] of [["2026-12-02_solo_uno", ["entregas/reel/solo_uno_reel_9x16_v01.mp4"]], ["sueltos", ["edit/final cut v2.mp4", "edit/teaser.mp4"]]]) {
     const dir = path.join(tmp, "root", name);

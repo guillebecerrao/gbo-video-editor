@@ -25,6 +25,7 @@ import {
   readTimeline,
   resolveReviewDir,
   reviewExists,
+  returnReview,
   setReviewState,
   updateCommentAgent,
   REVIEW_DIR_NAME,
@@ -47,7 +48,7 @@ const INSTRUCTIONS = [
   "2. Call frameback_wait_for_events with the returned lastSeq; each comment.created / comment.updated event carries the comment summary.",
   "3. Call frameback_get_comment to see the snapshot image, then mark it acknowledged / in_progress / prepared / needs_info via frameback_update_comment (ask questions with frameback_reply asks: true; informative notes are frameback_reply without asks or the reply field).",
   "4. When review.submitted arrives, set the state to processing, finish the remaining comments, render once, mark them applied.",
-  "5. Finish with frameback_set_review_state delivered (nextVideo = the new, existing file). Never edit human fields; keep replies short.",
+  "5. Finish with frameback_set_review_state delivered (nextVideo = the new, existing file); with nothing to change, state reviewing + note instead, never a new version. Never edit human fields; keep replies short.",
   "Comments may point at the video's script (target: section, text, decision, animation...) with or without a time: call frameback_get_script to see exactly what the reviewer saw (sections, decisions, directions, animations). Record decisions in the NEXT version of your script, never in the frozen copy.",
   "General comments: scope \"video\" (compact comments, event data) means the comment is about the WHOLE video: it has no time and no target; listed first. Apply it across the whole cut, not at one moment.",
   "Script change proposals: for a POINT change (a sentence, a section title, a card label, a guideline) pass proposal {target:{kind,id,field?}, before, after} to frameback_update_comment; before must be copied exactly from the frozen script (or a part of it). The reviewer may accept it (event comment.proposal_accepted): then record it in the NEXT script version as a decision with origin {review, comment}. Big rewrites go in plan, not in a proposal.",
@@ -325,16 +326,17 @@ export function createMcpServer(opts: McpServerOptions = {}): McpServer {
 
   tool(
     "frameback_set_review_state",
-    "Move the review to processing (you started working), delivered (a new version is ready) or closed.",
+    "Move the review to processing (you started working), delivered (a new version is ready) or closed. With nothing to change, give it back: reviewing + note (the reason, shown to the reviewer).",
     {
       review: reviewArg,
-      state: z.enum(["processing", "delivered", "closed"]),
+      state: z.enum(["processing", "delivered", "closed", "reviewing"]),
+      note: z.string().optional().describe("Why there is nothing to change; required with reviewing, ignored otherwise"),
       nextVideo: z.string().optional().describe("Path of the new video version; required with delivered and it must exist"),
       force: z.boolean().optional().describe("Skip the state-machine checks (processing only after submit, delivered only after processing, closed is final)"),
     },
-    async ({ review, state, nextVideo, force }) => {
+    async ({ review, state, note, nextVideo, force }) => {
       const dir = await reviewDirOf(review);
-      const r = await setReviewState(dir, state, { nextVideo: nextVideo ? path.resolve(root, nextVideo) : undefined, force });
+      const r = state === "reviewing" ? await returnReview(dir, note ?? "") : await setReviewState(dir, state, { nextVideo: nextVideo ? path.resolve(root, nextVideo) : undefined, force });
       return text({ id: r.id, state: r.state, round: r.round, nextVideo: r.nextVideo ?? null });
     },
   );

@@ -245,7 +245,7 @@ Every line: `{ "seq": 12, "at": "ISO", "type": "<type>", "review": "<stem>", "co
 | `review.final_kept` | human | the reopening ended without a new version (§9.9.1): stop working on this version; its open comments are kept but not to be applied | `{ file, from, approvedAt, openComments }` |
 | `choice.set` | human | the reviewer chose (or cleared) the variant of an image-set review (§10.5) | `{ variant, previous }` (`variant` null = cleared) |
 | `review.sidecars_reloaded` | human | the owner loaded timeline/script sidecars that appeared or changed after the review was created (§8.10) | `{ timeline: {origin, sourceHash} \| null, script: {scriptId, version, status} \| null, kept, moved: [ids], detached: [ids] }` |
-| `review.state` | agent\|human | processing / delivered / closed (agent); reviewing after reopen (human, `reopened: true`, `round`) | `{ state, nextVideo?, reopened?, round?, edited? }` (`delivered` by `human` with `edited`: the owner saved the next version of a post text, §10.12) |
+| `review.state` | agent\|human | processing / delivered / closed (agent); reviewing after reopen (human, `reopened: true`, `round`); reviewing by the agent = given back with nothing to change (`returned: true`, §7) | `{ state, nextVideo?, reopened?, returned?, round?, edited? }` (`delivered` by `human` with `edited`: the owner saved the next version of a post text, §10.12) |
 
 ## 5. Agent interface
 
@@ -260,6 +260,7 @@ frameback update <reviewDir> <commentId> --status <agentStatus> [--plan …] [--
 frameback reply <reviewDir> <commentId> [--ask] [--attach <path> [--label <text>]]… "<message>"   # informative by default; --ask = a question (asks: true); files §3.2
 frameback reply <reviewDir> --general [--ask] [--attach <path>]… "<message>"                       # a message of the agent's own (no comment to answer)
 frameback review <reviewDir> --state <processing|delivered|closed> [--next-video <path>]
+frameback review <reviewDir> --state reviewing --note "<why>"      # nothing to change: gives a sent review back (§7)
 frameback carry <fromVideo> <toVideo>
 frameback export <reviewDir> [--format md|json]       # FEEDBACK.md-style summary for the agent
 ```
@@ -276,7 +277,7 @@ view and prints a stderr notice; agents must pass `--json`.
 
 Tools: `frameback_list_reviews`, `frameback_get_review`, `frameback_get_comment` (includes the snapshot image),
 `frameback_update_comment` (accepts `proposal`, §8.7), `frameback_reply` (`asks: true` for a question; informative by
-default; `attachments: [{path, label?, kind?}]` and `general: true` instead of `id`, §3.2), `frameback_set_review_state`, `frameback_wait_for_events` (long-poll: blocks up to
+default; `attachments: [{path, label?, kind?}]` and `general: true` instead of `id`, §3.2), `frameback_set_review_state` (`state: "reviewing"` + `note` gives it back, §7), `frameback_wait_for_events` (long-poll: blocks up to
 `timeoutSec` until events after `sinceSeq` exist), `frameback_export`.
 
 ## 6. Timeline sidecar — `<video stem>.timeline.json` (optional)
@@ -423,9 +424,15 @@ where `who` is `video` (the deliverable) or `<speaker>.<source>`; made with ffmp
 reviewing --(human: Process review)--> submitted --(agent)--> processing --(agent)--> delivered --(agent/human)--> closed
     ^                                      |                       |
     +------(human: reopen, round++)--------+-----------------------+
+    +------(agent: give back + note)-------+-----------------------+
 ```
 - While not `reviewing`, the UI locks the composer and human edits (store rejects them); threads and human
   verification statuses stay open; agents may write in any state.
+- **Nothing to change** (BL-141, additive). The agent answers each comment and gives the review back with `--state reviewing`
+  and a note, from `submitted` or `processing` only (otherwise `conflict`; without a note, `invalid`). The note is left as a
+  message of the agent (`openedBy: "agent"`), the round stays the same and the event is `review.state`
+  `{state: "reviewing", returned: true, round}` by `agent`. It renders nothing and never approves, removes or reopens a
+  final: a version approved as final stays so.
 - The human can also reopen a `delivered` or `closed` review while no newer version exists (no `nextVideo`, or its
   file is missing): it is still the latest cut. Once the next version exists, feedback belongs there.
 - Agents set `delivered` / `closed` only on the review of the version they **replaced**; the review of the version
@@ -484,10 +491,13 @@ version (`_v(N+1)`) instead. A review without a fingerprint adopts the current f
   `unread_comments` when human events after `readSeq` are older than 60 s, or `submit_not_acted` when the review is
   `submitted`, the submit was read, nobody listens and no agent event followed it for 2 min. Read-only; the reviewer
   link may call it. The UI shows it as "Agent listening · read up to your last comment", "No agent listening" or a
-  warning ("Agent hasn't read your submit").
+  warning ("Agent hasn't read your submit"). A `review.state` written by the agent proves that it read the submit before it,
+  also without a consumer (BL-141): `unread` and `attention` count from there; `readSeq` does not change. On a version
+  approved as final with a round in flight the UI says both things in one notice and does not show this one.
 
 **Carry-over** never re-triggers work: carried comments keep their agent fields and emit `comment.carried`.
 The UI shows them as "verify" (`carriedFrom != null`, human.status `open`) until the human marks `verified` or `reopened`.
+While `reviewing`, a comment of the human that the agent `applied` in this same version can be verified too (BL-141).
 
 **Agent etiquette**
 - Act only on comments with `human.status` in {open, reopened}; on `comment.deleted` undo prepared staging work.
@@ -1058,7 +1068,7 @@ Served only when a root is configured (`frameback serve --root <dir>` or `FRAMEB
     `final` or `unknown` (with `why`: something could not be read; never shown as finished). `version` and `variant` are
     those of the decided one. The latest choice counts, also from a round already in `anteriores/`.
   - Work: `news` (`{version, count, seen}`, a delivery the owner has not opened, or not settled when there was already a
-    decision), `waiting` (`{since, change}`, asked and not taken), `working` (`{change}`), `declined` (`{note, file}`),
+    decision), `waiting` (`{since, change}`, asked and not taken), `working` (`{change}`; not for a remark read and answered: `acknowledged` without a plan and with the last word yours), `declined` (`{note, file}`),
     `answered` (`done` without a new version), `unreadable` (the state of a request cannot be read), `toVerify`,
     `toAnswer`. A request counts once, also when its notice comment is in the video review (§10.9).
   - `inVideo` (covers): `carried`, `next` (it goes in the next version), `not-yet`, `without` or `unknown`.
@@ -1704,6 +1714,9 @@ final* on a `cover-9x16` / `cover-4x5` / `thumb-16x9`) or choosing "No cover" re
   *delivered* review with nothing newer is reopened, like "add more feedback" (a sent / processing one is queued, above). A `--share` reviewer link
   gets `403` there, `403` when creating a comment with `request.kind: "cover"`, and `403` when editing, resolving or deleting one; a
   reviewer's own choice of a variant (§10.5) is a signal only and never records the cover.
+- **Already done** (BL-141). An open cover comment is not pending once the video carries what it asks (`basedOn` equals the sidecar's
+  `cover`) or the agent marked it `applied` and it was not changed since: no notice, `PackageElement.cover.pending` is `null` and it
+  does not count as a comment to process. Frameback does not close it: the human verifies it, or leaves it.
 - **Agent.** On a `request.kind: "cover"` comment: re-render the video with that cover (or without it), write `cover` / `coverFrames` in the new
   sidecar, deliver vNN+1 as usual and answer the comment. The new version follows the normal review and approval flow.
 
@@ -1737,21 +1750,27 @@ gives new ids. So that folder must be writable and kept.
 
 | Route | Does |
 |---|---|
-| `GET /api/publish` | `{connections: [{name, provider, source, available}], providers}`: each provider's networks, limits, options, and whether it can `validate`, `cancel`, `retry`, `find`. No network |
+| `GET /api/publish` | `{connections: [{name, provider, source, available}], providers}`: each provider's networks, limits, options, `people`, and whether it can `validate`, `cancel`, `retry`, `find`, `metrics`, `recentPosts`. No network |
 | `GET /api/publish/accounts?connection=` | `{profiles, accounts: [{id, network, name, profile, status: connected\|reconnect}]}`; asks the provider |
-| `GET /api/project/publish?path=[&piece=]` | `{settings, publications, preparing, unreadable, refreshAfter}` from the disk. No network. Each publication has its `requestId`; `preparing` has those of the confirmations received and not saved yet. A client that lost the answer looks for its own in both before saying that it did not arrive |
+| `GET /api/project/publish?path=[&piece=]` | `{settings, publications, linked, preparing, unreadable, refreshAfter}` from the disk. No network. Each publication has its `requestId`; `preparing` has those of the confirmations received and not saved yet. A client that lost the answer looks for its own in both before saying that it did not arrive |
 | `PUT /api/project/publish/settings {path, connection, profile, accounts, confirmChange?}` | what the project remembers; another connection or profile than the saved one → 409 `confirm_change` unless confirmed |
-| `POST /api/project/publish/validate {path, piece, connection, cover, when, targets: [{account, text, title?, options}]}` | `{ok, problems: [{account, code, message, blocking}], duplicates, video: {file, from, sha256, …}, cover, accounts, publicUpload, when}`; sends nothing |
+| `POST /api/project/publish/validate {path, piece, connection, cover, when, targets: [{account, text, title?, options, collaborators?, userTags?}]}` | `{ok, problems: [{account, code, message, blocking}], duplicates, video: {file, from, sha256, …}, cover, accounts, publicUpload, when}`; sends nothing |
 | `POST /api/project/publish` the same plus `{sha256, requestId, confirm: true, allowDuplicates?}` | 202 and the publication; the upload goes on in the background. The same `requestId` again → 200 and the same publication; with anything else changed, cover included, 409 `request_reused` |
 | `POST /api/project/publish/refresh {path}` | asks the provider about what is in progress, at most four at a time; the same answer as the `GET` |
 | `POST /api/project/publish/cancel {path, id}` | cancels what is still scheduled (409 `not_supported` when the provider cannot; `not_scheduled`; `still_sending` with `retryAfter` seconds while a server is, or may be, sending part of it) |
 | `POST /api/project/publish/retry {path, id, account, when?, allowDuplicates?}` | sends again that failed network only: in place, or as a new publication (`retryOf`) when the provider cannot or the date is another. Without `when` it keeps the original date; if that has passed, 409 `choose_date`: send null (now) or a new date |
+| `POST /api/project/publish/metrics {path, refresh?}` | how everything published in the project is doing (below); asks the provider only for what is due |
+| `GET /api/project/publish/posts?path=` | `{connection, posts: [{ref, publishedAt, text, targets: [{account, accountName, network, url}]}]}`: the latest posts of the project's profile that the project does not follow yet; asks the provider |
+| `POST /api/project/publish/link {path, piece, ref}` · `POST …/unlink {path, id}` | follows one of those posts in a piece, or stops. Nothing changes at the provider |
 
 - `when`: ISO date with offset, or null = now. The provider does the scheduling, so this computer may be off by then.
 - `cover`: `{kind: "image", artifact, sha256}` (the approved final of that artifact), `{kind: "frame", at}` (seconds) or null.
 - `options`: the ones of each network in `GET /api/publish`, of `visibility`, `comments`, `duet`, `stitch`, `aiContent`, `commercial`,
   `madeForKids`, `previewConfirmed`, `consentGiven`. `required: true` = there is no default (`option_required`). `confirm: true` = only
   `true` will do, and it must come from the person (`confirmation_required`): never fill it in for them.
+- `collaborators` (invited to share the post) and `userTags` (tagged in it): users in lower case and without `@` (`[a-z0-9._]`, 1 to 30, no
+  dot at an end nor two together; anything else, 400). Only where the network declares `people: [{id, max}]` in `GET /api/publish`. Blocking
+  problems: `people_not_supported`, `too_many_people`, `repeated_person`. Both are optional: leave them out when there is nobody.
 - Without `settings` nothing is assumed (409 `no_connection`); a page that names another connection than the project's gets the
   same. A successful request remembers its accounts.
 
@@ -1765,11 +1784,12 @@ hashed again while they are uploaded, and a changed file never arrives complete.
 
 **Records.** `.frameback/publish.json` = `{connection, connectionId, profile, accounts}`. `.frameback/publications/<id>.json` = one
 `Publication`: piece, video (file, `from`, `sha256`), cover, date, connection, provider, the provider's `ref`, the idempotency key
-and, per network, account, text, options, state, link and error. Never a key. Written by Frameback only, under the project
+and, per network, account, text, options, `collaborators` and `userTags` if any, state, link and error. Once published, `droppedCollaborators:
+[{username, reason}]` = the invited ones that the network left out, when the provider says so. Never a key. Written by Frameback only, under the project
 lock, with a `signature`: HMAC-SHA256 of `JSON.stringify(["frameback.publication", <real path of the project>, <the record without signature>])` with the secret of
 `$FRAMEBACK_HOME/publish-signature.json` (0600, made with the first record; 409 `signature_unavailable`, and nothing is sent, if it cannot be read or saved).
 
-A record without a valid signature (made on another computer, changed, copied, or the project was moved or renamed) is answered with `foreign: true`, without links, errors,
+A record without a valid signature (made on another computer, changed, copied, or the project was moved or renamed) is answered with `foreign: true`, without links, errors, `droppedCollaborators`,
 `requestId` nor `retryOf`, and with every `can…` false. `cancel`, `retry` and `close` answer 409 `foreign_record`, and `refresh` does not ask about it. Whatever state it says, it
 counts as a duplicate (`foreign: true`, `certain: false`) to be accepted like any other. So a project synchronised between two computers is followed only on the one
 that published; the other reads it.
@@ -1826,6 +1846,24 @@ could not be read: there may be more. It comes from the records alone; when the 
 **Status by polling.** No webhooks and no timers: ask `refresh` every `refreshAfter` seconds while a page is open (null = nothing
 in progress). A date far away is asked about every 10 minutes at most; so is, for a day, a published network with no link yet.
 
+**How a post is doing** (BL-145). Optional capability `metrics` of a provider; read only. `…/publish/metrics` answers `{path, posts, checkedAt, error}`, with
+one entry per network of each published or linked post: `{publication, piece, account, network, status, at, publishedAt, numbers}`.
+- `numbers`: `views`, `likes`, `comments`, `shares`, `saves` and `averageWatch` (seconds). **null = not available, never 0**; so is whatever is
+  not a whole number of zero or more. `at`: when the provider read them from the network. `status`: `ready`, `pending`, `unavailable`.
+- The server keeps the answers in memory and in `$FRAMEBACK_HOME/publish-metrics.json` (0600, up to 2 MB, the oldest go first; numbers, dates and ids only), never in
+  the project nor in the records. A damaged file is dropped. A post is asked about every 30 minutes at
+  most, whoever looks, and every minute with `refresh: true`; in lots of 100, one question at a time per connection. Listing projects asks nothing.
+- After a failure `posts` keeps the last numbers, `checkedAt` their question, and `error: {code, message}` says why.
+- `Publisher.cachedMetrics(projects)` (server only, no route) gives the same of many projects out of what is already known, without asking any provider.
+  `numbers: null` = published and not asked about yet.
+
+**Posts made elsewhere** (BL-145). `recentPosts` (optional) lists the latest posts of a profile, whoever made them. The owner chooses which one is of a
+piece: `.frameback/publication-links/<id>.json` (`lnk-` + 24 hex) = `{piece, connection, provider, ref, publishedAt, targets}`, taken from what the
+provider answers at that moment (404 `post_not_found` otherwise; 409 `already_linked`). Its signature is of another kind (`"frameback.linked-post"`
+in place of `"frameback.publication"`), so it is never valid as a publication: it cannot be retried, cancelled nor closed. When that piece is published
+on what may be the same account it counts as a duplicate (`linked: true`, `certain: false`), accepted by its id in `allowDuplicates`. Without a valid signature
+it is `foreign: true`: no link, not asked about, still a possible duplicate. One that cannot be read stops new publications. `unlink` removes it in any case.
+
 **Agents.** An agent may prepare the post text (§10.4). It must not publish: there is no MCP tool and no CLI command for it,
 and an agent must not call these routes. See the limits in [SECURITY.md](../SECURITY.md).
 
@@ -1848,6 +1886,9 @@ receive the idempotency key of the publication: the adapter must check that the 
 - A failed network is `failed` only for `auth_expired`, `user_content`, `account_issue`, `platform_rejected` or `quota_exhausted`, and
   never when the message speaks of a delay or of duplicate content (the video may be there). Any other reason, also one not known yet, is `checking` / `unconfirmed`.
 - If the date passes during the upload, the post is not created (Zernio would publish it at once): `failed` / `choose_date`.
+- Metrics: `GET /metrics/posts` by `postId`. Zernio updates them about every 90 minutes. `averageWatchTime` is read as milliseconds: documented
+  for v1 (`igReelsAvgWatchTime`); the v2 page gives no unit. The key needs analytics. YouTube gives views, likes and comments.
+- Posts made elsewhere: the newest 100 of the last 90 days of the project's profile, on its three networks.
 - A frame as cover: Instagram and TikTok. An image: the three. YouTube takes videos of up to 3 minutes here (Shorts).
 
 #### 10.11.1 Dashboard — `GET /api/board` (EP-010, BL-148)
@@ -1867,8 +1908,11 @@ has an approved video or a publication, with its cover and text decisions (§10.
 - `foreign` records (made elsewhere) tell their history and are marked as not verified; a failure they tell is not believed.
 - `tags` of each piece and `tagValues` (§9.15).
 - `metrics` (BL-150): one entry per published post and network, `{project, piece, publication, network, at, publishedAt, numbers}`, out of what the server already
-  knows. `null` = this server has no metrics; `numbers: null` = not asked about yet; a null inside `numbers` = not available. Neither is ever a 0. The source is
-  `metrics` of `mountBoardRoute`, given in one place (`src/server/app.ts`); it must not ask a provider.
+  knows (`cachedMetrics`, §10.11). `null` = no connection tells; `numbers: null` = not asked about yet; a null inside `numbers` = not available. Neither is ever a 0.
+  A post followed twice (same address) is told once, with its newest numbers.
+- `POST /api/board/metrics` → 202 `{asking, error}`: Performance calls it when it opens and every 10 minutes while open. The server asks in the background for what is
+  missing or older than 30 minutes in every project, with the rules and the cache of "How a post is doing" (§10.11). `gathering` of the `GET` tells how it goes.
+- Posts made elsewhere and linked to a piece are publications with `linked: true`: published, whoever posted them.
 - What the Performance view may say (`web/src/lib/performance.ts`): the median per video beside each total, how many videos are behind it and the median of the
   days they have been out; networks are added up only in the total views; with fewer than 3 videos with data there is no bar nor rank; it tells what happened, not why.
 

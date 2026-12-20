@@ -28,8 +28,6 @@ import {
   type ShareNetwork,
 } from "./share.js";
 
-import type { BoardMetricsSource } from "./board.js";
-
 export { Registry } from "./registry.js";
 export { ProjectIndex } from "./projects.js";
 export type { RegistryEntry } from "./registry.js";
@@ -55,8 +53,6 @@ export interface StartServerOptions {
   devicesHome?: string;
   /** tests: providers, connections and times of publishing (BL-132) */
   publish?: Partial<PublisherOptions>;
-  /** tests: the metrics of the dashboard (BL-150) */
-  boardMetrics?: BoardMetricsSource;
 }
 
 export interface RunningServer {
@@ -135,7 +131,6 @@ export async function startServer(opts: StartServerOptions = {}): Promise<Runnin
   const app = createApp({
     registry,
     publish: { providers, connections: new ConnectionStore(opts.devicesHome ?? framebackHome(), process.env, projectsRoot), ...opts.publish },
-    boardMetrics: opts.boardMetrics,
     webDir: opts.serveWeb === false ? undefined : findWebDir(),
     dev: opts.dev,
     share: cfg,

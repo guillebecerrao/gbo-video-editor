@@ -136,7 +136,14 @@ export async function readPresence(reviewDir: string, opts: PresenceOptions = {}
   const counted = live.length ? live : maybe.length ? maybe : listeners;
   const readSeq = counted.length ? Math.max(...counted.map((l) => l.seq)) : null;
 
-  const unreadEvents = human.filter((e) => e.seq > (readSeq ?? 0));
+  // BL-141: an agent that moved the review has read the submit before it, also without a watcher (`list`, MCP)
+  let moved = 0;
+  let submitted = 0;
+  for (const e of events) {
+    if (e.type === "review.submitted") submitted = e.seq;
+    else if (e.type === "review.state" && e.actor === "agent") moved = submitted;
+  }
+  const unreadEvents = human.filter((e) => e.seq > Math.max(readSeq ?? 0, moved));
   const unread = {
     count: unreadEvents.length,
     includesSubmit: unreadEvents.some((e) => e.type === "review.submitted"),

@@ -7,7 +7,7 @@ import type { BoardResponse } from "@core/board";
 import { PUBLISH_NETWORKS } from "@core/publish";
 import type { DashFilters } from "../lib/dashboard";
 import { ENOUGH, GROUPINGS, GROUPING_LABEL, MEASURES, MEASURE_LABEL, behind, compact, compare, oldestRead, performanceFilters, resultsOf, statOf, statText, totalViews, valueText, type Group, type Measure, type Panel } from "../lib/performance";
-import { inText, networkName, shortWhen } from "../lib/publishTo";
+import { inText, networkName, sentence, shortWhen } from "../lib/publishTo";
 
 const TOO_FEW = `fewer than ${ENOUGH}: too few to compare`;
 
@@ -19,9 +19,12 @@ export function Performance({ data, filters, search, now, onChange }: { data: Bo
   const read = oldestRead(data);
 
   if (!data.metrics) return <p className="dash-empty">There are no metrics here yet: this Frameback cannot read them from a publishing connection.</p>;
-  if (!results.length) return <p className="dash-empty">No published video with these filters. Only what was published from here, with this Frameback, has metrics.</p>;
+  if (!results.length) return <p className="dash-empty">No published video with these filters. It counts what was published from here, and the posts made elsewhere that you linked to a piece.</p>;
+  const { asking, error } = data.gathering;
   return (
     <>
+      {asking ? <p className="perf-how" role="status">Getting the latest numbers…</p>
+        : error && <p className="perf-how" role="status">The provider could not be asked just now: {sentence(error)} These are the last numbers.</p>}
       <div className="perf-tiles">
         <div className="perf-tile"><span className="perf-label">Total views, all networks</span><b>{total.total === null ? "No data" : compact(total.total)}</b><span>{behind(total)}</span></div>
         {PUBLISH_NETWORKS.map((n) => {

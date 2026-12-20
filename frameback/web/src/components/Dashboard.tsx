@@ -19,12 +19,14 @@ import { TagEditor } from "./TagEditor";
 import "./Dashboard.css";
 
 const REFRESH_MS = 60_000;
-/** while the server asks whether something went out */
+/** how often an open Performance asks again for what got old */
+const GATHER_MS = 10 * 60_000;
+/** while the server asks whether something went out, or for numbers */
 const ASKING_MS = 3_000;
 /** cards of each section before "Show all": what needs attention takes one line of the desktop, so the rest stays in sight */
 const FIRST: Record<BoardSection, number> = { attention: 3, ready: 6, scheduled: 6, published: 6 };
 
-function useBoard() {
+function useBoard(performance: boolean) {
   const [data, setData] = useState<BoardResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -38,8 +40,16 @@ function useBoard() {
     document.addEventListener("visibilitychange", whenSeen);
     return () => { window.clearInterval(id); document.removeEventListener("visibilitychange", whenSeen); };
   }, [reload]);
+  // Performance asks for the numbers that are missing or old, when it opens and while it stays open; the server decides which
   useEffect(() => {
-    if (!data?.pieces.some((p) => p.publications.some((x) => x.confirming?.asking))) return;
+    if (!performance) return;
+    const ask = () => { if (document.visibilityState === "visible") api.gatherMetrics().then(reload, () => undefined); };
+    ask();
+    const id = window.setInterval(ask, GATHER_MS);
+    return () => window.clearInterval(id);
+  }, [performance, reload]);
+  useEffect(() => {
+    if (!data || !(data.gathering.asking || data.pieces.some((p) => p.publications.some((x) => x.confirming?.asking)))) return;
     const id = window.setTimeout(() => { if (document.visibilityState === "visible") reload(); }, ASKING_MS);
     return () => window.clearTimeout(id);
   }, [data, reload]);
@@ -52,7 +62,8 @@ function useBoard() {
 }
 
 export function Dashboard({ search }: { search: URLSearchParams }) {
-  const { data, error, now, reload, tagged } = useBoard();
+  const performance = search.get("view") === "performance";
+  const { data, error, now, reload, tagged } = useBoard(performance);
   const mode = useFrame()?.mode;
   const query = search.toString();
   const filters = useMemo(() => readFilters(new URLSearchParams(query)), [query]);
@@ -60,8 +71,6 @@ export function Dashboard({ search }: { search: URLSearchParams }) {
   const placed = useMemo(() => (data ? placedPieces(data, filters, now) : []), [data, filters, now]);
   // a filter replaces the address: "back" leaves the dashboard
   const set = (change: Record<string, string | null>) => navigate(dashHref(search, change), { replace: true });
-
-  const performance = search.get("view") === "performance";
 
   return (
     <div className="page dash">
@@ -205,6 +214,7 @@ function Card({ data, x, section, names, now, inUse, onTagged }: Tagging & { dat
             })}
           </span>
         ) : !!p.platforms?.length && <span className="dash-nets">For {p.platforms.map(networkName).join(", ")}</span>}
+        {section === "published" && p.publications.some((x) => x.linked && !x.foreign) && <span className="dash-note">Includes a post made outside Frameback.</span>}
         {unverified && <span className="dash-note">From a record made elsewhere: not verified.</span>}
         {section !== "attention" && <Tags piece={p} name={name?.name ?? p.id} inUse={inUse} onTagged={onTagged} />}
       </div>

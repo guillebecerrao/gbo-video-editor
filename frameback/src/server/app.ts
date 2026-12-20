@@ -96,7 +96,7 @@ import { attachmentFile, attachmentKindOf } from "../core/attachments.js";
 import { mountFinalRoutes, type FinalOptions } from "./finals.js";
 import { mountPackageRoutes } from "./package.js";
 import { mountPostTextRoutes } from "./post-text.js";
-import { mountBoardRoute, type BoardMetricsSource } from "./board.js";
+import { mountBoardRoute } from "./board.js";
 import { mountTagsRoute } from "./tags.js";
 import { mountPublishRoutes } from "./publish/routes.js";
 import { ConnectionStore } from "./publish/connections.js";
@@ -172,8 +172,6 @@ export interface AppOptions {
   finals?: FinalOptions;
   /** publishing to social networks (BL-132): tests inject the providers, the connections and the times */
   publish?: Partial<PublisherOptions>;
-  /** tests: the metrics of the dashboard (BL-150) */
-  boardMetrics?: BoardMetricsSource;
 }
 
 const COMMENT_ID = /^c-\d{4,}$/;
@@ -441,6 +439,8 @@ export function createApp(opts: AppOptions): express.Express {
   app.get("/api/reviews/:rid", route(async (req, res) => {
     const entry = entryOf(req);
     const scope = scopeOf(res);
+    // BL-141: the agent may have given the review back from its own process: a cover change queued meanwhile goes in now
+    if (res.locals.principal !== "reviewer") await applyQueuedFor(entry);
     const seq = await lastSeq(entry.reviewDir); // before the data: the bundle holds at least every change up to `lastSeq`
     const [review, timeline, script, comments] = await Promise.all([
       readReview(entry.reviewDir),
@@ -748,8 +748,7 @@ export function createApp(opts: AppOptions): express.Express {
   mountPackageRoutes(app, { index, registry });
   mountPublishRoutes(app, { publisher, index });
   mountTagsRoute(app, { index });
-  // BL-150: the one place where the dashboard gets its metrics. With BL-145: `opts.boardMetrics ?? ((projects) => publisher.cachedMetrics(projects))`
-  mountBoardRoute(app, { index, detailOf, publisher, metrics: opts.boardMetrics });
+  mountBoardRoute(app, { index, detailOf, publisher });
   mountAdoptRoutes(app, { index, registry });
   mountFolderRoutes(app, { index });
   mountRequestRoutes(app, { index, registry });

@@ -22,3 +22,9 @@ export async function openCell(project: string, item: QueueItem, cell: QueueCell
     navigate(assetHref(project, item.view.piece!, a, rid));
   } else if (item.view.current?.openable) await openVideo(project, item, item.view.current);
 }
+
+/** BL-144: a publication that failed or is in doubt is settled in the piece's Publish page. */
+export function openPublish(project: string, item: QueueItem): void {
+  writeList(project, { last: item.key });
+  navigate(`/p/${encodeURIComponent(project)}/publish/${encodeURIComponent(item.view.piece!)}`);
+}

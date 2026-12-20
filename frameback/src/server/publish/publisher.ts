@@ -18,12 +18,15 @@
  *   run outside it. What was read before something slow only serves to refuse early.
  * - Only a record signed by this Frameback for this project acts (`signature.ts`). Any other is shown, and counts as a possible
  *   duplicate.
+ * - A post made elsewhere and linked by the owner (`LinkedPost`) only serves to look at it, and counts as a possible duplicate of
+ *   its piece. It is another kind of record, kept apart: nothing here can retry, cancel or close it.
  *
  * Nothing here runs on a timer: the provider is asked only while somebody looks at the page (`refresh`),
  * or at a list that has something past its date (`confirmDue`).
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { promises as fsp } from "node:fs";
+import path from "node:path";
 import { z } from "zod";
 import {
   FRAMEBACK_DIR,
@@ -33,7 +36,14 @@ import {
   PublishProblem,
   probeVideo,
   withLock,
+  PostMetrics,
+  RecentPosts,
+  type CachedMetrics,
   type DiscoveredProject,
+  type LinkablePosts,
+  type LinkedPost,
+  type LinkedPostView,
+  type ProjectMetrics,
   type ProjectPublishResponse,
   type Publication,
   type PublicationTarget,
@@ -51,8 +61,9 @@ import { plainDir } from "../finals.js";
 import { limiter } from "../multicam.js";
 import { HashCache, PublishError, openApproved, type ApprovedFile } from "./approved.js";
 import type { Connection, ConnectionStore } from "./connections.js";
+import { METRICS_FILE, MetricsCache } from "./metrics.js";
 import { ProviderError, askProvider, providerView, type OutgoingPublication, type ProviderContext, type Providers, type PublishProvider } from "./provider.js";
-import { readRecord, readRecords, readSettings, writeRecord, writeSettings } from "./records.js";
+import { readLinks, readRecord, readRecords, readSettings, removeLink, writeLink, writeRecord, writeSettings } from "./records.js";
 import { localProblems } from "./rules.js";
 import { RecordSigner } from "./signature.js";
 
@@ -118,13 +129,13 @@ const sameName = (a: string, b: string) => a.trim().replace(/^@/, "").toLowerCas
  * Could `t` of `r` be the account `a`? Ids belong to a connection and visible names change and repeat, so under another
  * connection any account of that network could be. Only for warnings and for what the person may accept: never a dead end.
  */
-const mayBeSame = (r: Publication, t: PublicationTarget, a: Account) => t.network === a.network && (r.connectionId !== a.connectionId || t.account === a.id || sameName(t.accountName, a.name));
+const mayBeSame = (r: Pick<Publication, "connectionId">, t: Pick<PublicationTarget, "network" | "account" | "accountName">, a: Account) => t.network === a.network && (r.connectionId !== a.connectionId || t.account === a.id || sameName(t.accountName, a.name));
 
 /** The records of a project, as `readRecords` sorts them out. */
-type Records = { records: Publication[]; foreign: Publication[] };
+type Records = { records: Publication[]; foreign: Publication[]; links: LinkedPostView[] };
 
-/** Where these bytes already are, or may be, for each account. */
-function duplicatesOf({ records, foreign }: Records, sha256: string, accounts: Account[]): PublishDuplicate[] {
+/** Where these bytes already are, or may be, for each account; and the posts made elsewhere of the same piece, whose bytes are not known. */
+function duplicatesOf({ records, foreign, links }: Records, piece: string, sha256: string, accounts: Account[]): PublishDuplicate[] {
   const over = (t: PublicationTarget) => t.state === "failed" || t.state === "cancelled";
   // a foreign record is not believed when it says that nothing went out
   const of = (a: Account, list: Publication[], isForeign: boolean) =>
@@ -133,7 +144,11 @@ function duplicatesOf({ records, foreign }: Records, sha256: string, accounts: A
         .filter((t) => (isForeign || !over(t)) && mayBeSame(r, t, a))
         .map((t) => ({ account: a.id, publication: r.id, accountName: t.accountName, connection: r.connection, state: over(t) ? "checking" as const : t.state, when: r.when, url: isForeign ? null : t.url, certain: !isForeign && r.connectionId === a.connectionId && t.account === a.id, foreign: isForeign })),
     );
-  return accounts.flatMap((a) => [...of(a, records, false), ...of(a, foreign, true)]);
+  const linked = (a: Account) =>
+    links.filter((l) => l.piece === piece).flatMap((l) =>
+      l.targets.filter((t) => mayBeSame(l, t, a)).map((t) => ({ account: a.id, publication: l.id, accountName: t.accountName, connection: l.connection, state: "published" as const, when: l.publishedAt, url: t.url, certain: false, foreign: l.foreign, linked: true as const })),
+    );
+  return accounts.flatMap((a) => [...of(a, records, false), ...of(a, foreign, true), ...linked(a)]);
 }
 
 /** Only to look at. What it says is not certain, so nothing to press and no words or links that a forger could have chosen. */
@@ -141,9 +156,11 @@ function foreignView(rec: Publication): PublicationView {
   const { sender: _s, idempotencyKey: _k, rev: _v, missingSince: _m, targets, ...rest } = rec;
   return {
     ...rest, requestId: "", retryOf: null, foreign: true, canCancel: false, connectionMissing: false, unverifiable: false,
-    targets: targets.map(({ sends: _n, ...t }) => ({ ...t, url: null, error: null, canRetry: false, canClose: false })),
+    targets: targets.map(({ sends: _n, droppedCollaborators: _d, ...t }) => ({ ...t, url: null, error: null, canRetry: false, canClose: false })),
   };
 }
+
+const foreignLink = (l: LinkedPost): LinkedPostView => ({ ...l, targets: l.targets.map((t) => ({ ...t, url: null })), foreign: true });
 
 /** The network of `rec` to retry; refused when it is not in `failed` (any more), or was sent again since `sends`. */
 function stillFailed(rec: Publication | undefined, account: string, sends?: number): PublicationTarget {
@@ -192,6 +209,7 @@ function applyAnswer(rec: Publication, asked: Publication, answer: ProviderResul
     if (a.state === "failed") t.error = a.error ?? (inDoubt(t) ? null : t.error) ?? { code: "rejected", message: "the network refused it" };
     else t.error = a.state === "checking" ? { code: "unconfirmed", message: a.error?.message ?? "the provider says it failed, without a reason" } : null;
     t.state = a.state;
+    if (a.state === "published" && a.droppedCollaborators) t.droppedCollaborators = a.droppedCollaborators.filter((d, i, all) => all.findIndex((x) => x.username === d.username) === i);
     t.url = ("url" in a && networkLink(t.network, a.url)) || t.url;
   }
   return sure;
@@ -219,11 +237,14 @@ export class Publisher {
   /** questions of `refresh` and `confirmDue`, of all the pages that are open */
   private readonly inTurn = limiter(4);
   private readonly signer: RecordSigner;
+  private readonly numbers: MetricsCache;
+  gathering: { asking: boolean; error: string | null } = { asking: false, error: null };
 
   constructor(private readonly opts: PublisherOptions) {
     this.timing = { ...TIMING, ...opts.timing };
     this.now = opts.now ?? Date.now;
     this.signer = new RecordSigner(opts.connections.home, opts.connections.root);
+    this.numbers = new MetricsCache(this.now, path.join(opts.connections.home, METRICS_FILE), opts.connections.root);
   }
 
   // ------------------------------------------------------------ connections ----
@@ -279,9 +300,9 @@ export class Publisher {
     // before the records: one that stops being prepared meanwhile is already among them
     const preparing = [...this.preparing].filter((p) => p.project === abs && (!piece || p.piece === piece)).map((p) => p.requestId);
     const projectReal = await fsp.realpath(abs);
-    const [settings, { records, foreign, unreadable }, connections] = await Promise.all([readSettings(projectReal), readRecords(projectReal, this.signer), this.connections()]);
+    const [settings, { records, foreign, links, unreadable }, connections] = await Promise.all([readSettings(projectReal), this.readAll(projectReal), this.connections()]);
     const usable = (id: string) => this.usable(connections, id);
-    const here = (r: Publication) => !piece || r.piece === piece;
+    const here = (r: { piece: string }) => !piece || r.piece === piece;
     const shown = records.filter(here);
     const waits = shown.filter((r) => usable(r.connectionId) && this.canAsk(r)).map((r) => this.every(r));
     return {
@@ -294,6 +315,7 @@ export class Publisher {
         }),
         ...foreign.filter(here).map(foreignView),
       ].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+      linked: links.filter(here),
       preparing: [...new Set(preparing)],
       unreadable,
       refreshAfter: waits.length ? Math.max(1, Math.ceil(Math.min(...waits) / 1000)) : null,
@@ -366,11 +388,18 @@ export class Publisher {
     return withLock((await plainDir(projectReal, FRAMEBACK_DIR, true))!, fn);
   }
 
+  /** The publications and the linked posts of a project. */
+  private async readAll(projectReal: string): Promise<Records & { unreadable: string[] }> {
+    const [own, linked] = await Promise.all([readRecords(projectReal, this.signer), readLinks(projectReal, this.signer)]);
+    const links = [...linked.records.map((l) => ({ ...l, foreign: false })), ...linked.foreign.map(foreignLink)].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return { records: own.records, foreign: own.foreign, links, unreadable: [...own.unreadable, ...linked.unreadable] };
+  }
+
   /** Every record, or a refusal: one that cannot be read could be this same video. */
   private async allRecords(projectReal: string): Promise<Records> {
-    const { records, foreign, unreadable } = await readRecords(projectReal, this.signer);
+    const { unreadable, ...all } = await this.readAll(projectReal);
     if (unreadable.length) throw new PublishError(409, "unreadable_record", `a publication record cannot be read (${unreadable[0]}): it could be this same video, so nothing is sent`);
-    return { records, foreign };
+    return all;
   }
 
   /** Changes a record under the lock; answers what is on disk. */
@@ -430,12 +459,12 @@ export class Publisher {
         }),
       };
       const problems = localProblems({ draft, settings, accounts, capabilities: provider.capabilities(), video: { size: video.size, duration: info?.duration ?? null }, now: this.now() });
-      const known = await readRecords(projectReal, this.signer);
+      const known = await this.readAll(projectReal);
       const chosen: Account[] = accounts.accounts.filter((a) => draft.targets.some((t) => t.account === a.id)).map((a) => ({ id: a.id, name: a.name, network: a.network, connectionId: connection.id }));
-      const duplicates = duplicatesOf(known, video.sha256, chosen);
+      const duplicates = duplicatesOf(known, draft.piece, video.sha256, chosen);
       for (const a of chosen) {
         const d = duplicates.filter((x) => x.account === a.id);
-        if (d.length) problems.push({ account: a.id, code: "duplicate", message: `this same video ${d.some((x) => x.certain) ? "is" : "may be"} already published, on its way or in doubt on this account: publishing it again needs a separate confirmation`, blocking: false });
+        if (d.length) problems.push({ account: a.id, code: "duplicate", message: d.every((x) => x.linked) ? "this piece may be already published on this account, with a post made elsewhere: publishing it needs a separate confirmation" : `this same video ${d.some((x) => x.certain) ? "is" : "may be"} already published, on its way or in doubt on this account: publishing it again needs a separate confirmation`, blocking: false });
         const others = [...known.records, ...known.foreign].filter((r) => r.piece === draft.piece && r.video.sha256 !== video.sha256).flatMap((r) => r.targets.filter((x) => mayBeSame(r, x, a)));
         if (others.some(open)) problems.push({ account: a.id, code: "other_version_in_progress", message: "another version of this piece is scheduled, on its way or in doubt on this account: both may be published", blocking: false });
         if (others.some((x) => x.state === "published")) problems.push({ account: a.id, code: "earlier_version", message: "an earlier version of this piece is already published on this account and stays there", blocking: false });
@@ -481,7 +510,7 @@ export class Publisher {
     if (!rec) return null;
     const coverOf = (c: Publication["cover"] | PublishDraft["cover"]) => c && (c.kind === "frame" ? c.at : [c.artifact, c.sha256]);
     const same = (p: Pick<Publication | PublishRequest, "piece" | "connection" | "cover" | "allowDuplicates"> & { targets: PublishDraft["targets"] }, sha: string, when: string | null) =>
-      JSON.stringify([p.piece, p.connection, sha, when, coverOf(p.cover), p.targets.map((t) => [t.account, t.text, t.title ?? null, t.options]), p.allowDuplicates.map((d) => [d.account, d.publication])]);
+      JSON.stringify([p.piece, p.connection, sha, when, coverOf(p.cover), p.targets.map((t) => [t.account, t.text, t.title ?? null, t.options, t.collaborators ?? [], t.userTags ?? []]), p.allowDuplicates.map((d) => [d.account, d.publication])]);
     if (same(rec, rec.video.sha256, rec.when) !== same(req, req.sha256, req.when && new Date(req.when).toISOString()))
       throw new PublishError(409, "request_reused", "this confirmation was already used for another publication");
     return rec;
@@ -512,12 +541,13 @@ export class Publisher {
       if (!check.ok) throw new PublishError(422, "problems", "fix these problems first", { problems: check.problems });
 
       const result = await this.locked(projectReal, async () => {
-        const { records, foreign } = await this.allRecords(projectReal);
+        const all = await this.allRecords(projectReal);
+        const { records } = all;
         const again = this.repeated(records, req);
         if (again) return { rec: again, created: false };
         if (retry) stillFailed(records.find((r) => r.id === retry.id), retry.account, retry.sends); // another retry or a refresh may have been first
         // the publication being retried went to its other networks on purpose: they are not duplicates of this one
-        refuseDuplicates(duplicatesOf({ records: records.filter((r) => r.id !== retry?.id), foreign }, video.sha256, plan.accounts), req.allowDuplicates);
+        refuseDuplicates(duplicatesOf({ ...all, records: records.filter((r) => r.id !== retry?.id) }, req.piece, video.sha256, plan.accounts), req.allowDuplicates);
         const settings = await readSettings(projectReal);
         await this.assertConnection(plan.connection.id);
         if (settings?.connectionId !== plan.connection.id || settings.profile !== plan.outgoing.profile) throw new PublishError(409, "no_connection", "the connection of this project changed meanwhile: check it again");
@@ -686,6 +716,163 @@ export class Publisher {
     return { ...seen, publications };
   }
 
+  // ------------------------------------- how it is doing, and posts made elsewhere ----
+
+  /** What is out of a project and can be asked about: its publications and its linked posts, if this Frameback signed them. */
+  private async followed(projectReal: string) {
+    const { records, links } = await this.readAll(projectReal);
+    return [
+      ...records.map((r) => ({ ...r, publishedAt: null, targets: r.targets.filter((t) => t.state === "published") })).filter((r) => r.targets.length),
+      ...links.filter((l) => !l.foreign),
+    ].flatMap(({ id, piece, connectionId, ref, publishedAt, targets }) => (ref ? [{ id, piece, connectionId, ref, publishedAt, targets }] : []));
+  }
+
+  /**
+   * The numbers of many projects at once, one entry per project, piece and network, out of what is already known: it never
+   * asks a provider. What is published and was not asked about yet comes with `numbers: null`. A project that cannot be read is left out.
+   */
+  async cachedMetrics(projects: ProjectRef[]): Promise<CachedMetrics[]> {
+    await this.numbers.load();
+    const turn = limiter(8);
+    const all = await Promise.all(projects.map(({ abs, dp }) => turn(async (): Promise<CachedMetrics[]> => {
+      const shown = await fsp.realpath(abs).then((real) => this.followed(real)).catch(() => []);
+      return shown.flatMap(({ id, piece, connectionId, ref, publishedAt, targets }) => targets.map((t) => {
+        const row = this.numbers.entry(connectionId, ref)?.rows.find((r) => r.account === t.account && r.network === t.network);
+        return { project: dp.path, publication: id, piece, account: t.account, accountName: t.accountName, network: t.network, url: t.url, status: row?.status ?? "pending", at: row?.at ?? null, publishedAt: row?.publishedAt ?? publishedAt, numbers: row?.numbers ?? null };
+      }));
+    })));
+    return all.flat();
+  }
+
+  /**
+   * How everything published in the project is doing, its linked posts included: one question per connection and lot, only
+   * for what is due (`MetricsCache`). Without a provider that tells, nothing. Only what this Frameback signed is asked about.
+   */
+  async metrics(project: ProjectRef, force = false): Promise<ProjectMetrics> {
+    const projectReal = await fsp.realpath(project.abs);
+    const shown = await this.followed(projectReal);
+    const errors = await this.askNumbers(shown, force);
+    const entries = shown.map((p) => ({ ...p, entry: this.numbers.entry(p.connectionId, p.ref) })).filter((p) => p.entry);
+    const answered = entries.map((p) => p.entry!.answeredAt);
+    const oldest = answered.includes(null) || !answered.length ? null : Math.min(...(answered as number[]));
+    const error = errors[0];
+    return {
+      path: project.dp.path,
+      posts: entries.flatMap(({ id, piece, targets, entry }) => targets.flatMap((t) => {
+        const row = entry!.rows.find((r) => r.account === t.account && r.network === t.network);
+        return row ? [{ publication: id, piece, account: t.account, network: t.network, status: row.status, at: row.at, publishedAt: row.publishedAt, numbers: row.numbers }] : [];
+      })),
+      checkedAt: oldest === null ? null : new Date(oldest).toISOString(),
+      error: error ? { code: error.code, message: error.message } : null,
+    };
+  }
+
+  /** Asks what is due of these posts, of any project: one question per connection and lot. Answers why some could not be asked. */
+  private async askNumbers(shown: { connectionId: string; ref: string }[], force: boolean): Promise<PublishError[]> {
+    const connections = await this.connections();
+    await this.numbers.load();
+    const errors = await Promise.all(connections.map(async (connection) => {
+      const provider = this.opts.providers.get(connection.provider);
+      const refs = shown.filter((p) => p.connectionId === connection.id).map((p) => p.ref);
+      if (!provider?.metrics || !refs.length) return null;
+      return this.numbers.read({ connectionId: connection.id, refs, ask: (lot) => this.ask(connection, PostMetrics, (ctx) => provider.metrics!(ctx, lot)) }, force);
+    }));
+    return errors.filter((e) => e !== null);
+  }
+
+  /**
+   * For the Performance view: asks in the background for the numbers of these projects that are missing or older than half an
+   * hour, with the rules of `metrics`. Whoever asks meanwhile shares it. `gathering` tells how it goes.
+   */
+  gatherMetrics(projects: ProjectRef[]): void {
+    if (this.gathering.asking) return;
+    this.gathering = { asking: true, error: this.gathering.error };
+    const turn = limiter(8);
+    void Promise.all(projects.map(({ abs }) => turn(() => fsp.realpath(abs).then((real) => this.followed(real)).catch(() => []))))
+      .then((all) => this.askNumbers(all.flat(), false))
+      .then((errors) => { this.gathering = { asking: false, error: errors[0]?.message ?? null }; },
+        (e) => { this.gathering = { asking: false, error: e instanceof PublishError ? e.message : "the numbers could not be read" }; });
+  }
+
+  /** Is there a connection whose provider tells how a post is doing? */
+  async tellsMetrics(): Promise<boolean> {
+    return (await this.connections().catch(() => [])).some((c) => !!this.opts.providers.get(c.provider)?.metrics);
+  }
+
+  /** The latest posts of the project's profile, as the provider tells them now. */
+  private async recent(projectReal: string): Promise<{ connection: Connection; posts: LinkablePosts["posts"] }> {
+    const settings = await readSettings(projectReal);
+    const connection = settings && (await this.connections()).find((c) => c.id === settings.connectionId);
+    if (!connection) throw new PublishError(409, "no_connection", "choose the connection of this project first");
+    const { provider } = await this.connection(connection.name);
+    if (!provider.recentPosts) throw new PublishError(409, "not_supported", "this provider cannot list the posts made elsewhere");
+    const [{ posts }, { accounts }] = await Promise.all([
+      this.ask(connection, RecentPosts, (ctx) => provider.recentPosts!(ctx, settings.profile)),
+      this.ask(connection, ProviderAccounts, (ctx) => provider.listAccounts(ctx)),
+    ]);
+    const mine = accounts.filter((a) => !settings.profile || a.profile === settings.profile);
+    return {
+      connection,
+      posts: posts.flatMap((p) => {
+        const targets = p.targets.flatMap((t) => {
+          const account = mine.find((a) => a.id === t.account && a.network === t.network);
+          return account ? [{ ...t, accountName: account.name }] : [];
+        });
+        return targets.length ? [{ ...p, targets }] : [];
+      }),
+    };
+  }
+
+  /** Is that post already in the project, published by Frameback or linked? */
+  private static has({ records, links }: Records, connectionId: string, ref: string): boolean {
+    return [...records, ...links.filter((l) => !l.foreign)].some((r) => r.connectionId === connectionId && r.ref === ref);
+  }
+
+  async linkable(project: ProjectRef): Promise<LinkablePosts> {
+    const projectReal = await fsp.realpath(project.abs);
+    const { connection, posts } = await this.recent(projectReal);
+    const all = await this.readAll(projectReal);
+    return { connection: connection.name, posts: posts.filter((p) => !Publisher.has(all, connection.id, p.ref)) };
+  }
+
+  /** "This post is of this piece." What is saved is what the provider says of it, asked again now; the page only names it. */
+  async link(project: ProjectRef, piece: string, ref: string, by: "local" | "owner"): Promise<LinkedPostView> {
+    const projectReal = await fsp.realpath(project.abs);
+    const refuseRepeated = (all: Records, id: string) => {
+      if (Publisher.has(all, id, ref)) throw new PublishError(409, "already_linked", "this project already follows that post");
+    };
+    const { connection, posts } = await this.recent(projectReal);
+    refuseRepeated(await this.readAll(projectReal), connection.id);
+    const post = posts.find((p) => p.ref === ref);
+    if (!post) throw new PublishError(404, "post_not_found", "the provider does not list that post among the latest ones of this project's accounts");
+    return this.locked(projectReal, async () => {
+      refuseRepeated(await this.readAll(projectReal), connection.id);
+      await this.assertConnection(connection.id);
+      const link: LinkedPost = {
+        schemaVersion: 1,
+        id: `lnk-${randomBytes(12).toString("hex")}`,
+        createdAt: new Date(this.now()).toISOString(),
+        by,
+        piece,
+        connection: connection.name,
+        connectionId: connection.id,
+        provider: connection.provider,
+        ref,
+        publishedAt: post.publishedAt,
+        targets: post.targets,
+      };
+      await writeLink(projectReal, this.signer, link);
+      return { ...link, foreign: false };
+    });
+  }
+
+  /** Stops following it here. Nothing changes at the provider nor on the networks. */
+  async unlink(project: ProjectRef, id: string): Promise<ProjectPublishResponse> {
+    const projectReal = await fsp.realpath(project.abs);
+    if (!(await this.locked(projectReal, () => removeLink(projectReal, id)))) throw new PublishError(404, "not_found", "no such linked post in this project");
+    return this.project(project);
+  }
+
   async cancel(project: ProjectRef, id: string): Promise<PublicationView> {
     const projectReal = await fsp.realpath(project.abs);
     const { connection, provider } = await this.ownConnection(await readRecord(projectReal, this.signer, id));
@@ -764,7 +951,7 @@ export class Publisher {
     // the provider repeats what it has: another date needs a new publication
     const inPlace = !!provider.retry && !!rec.ref && (when === undefined || (when === null && (isOverdue() || !date)));
     if (!inPlace) {
-      const { network: _n, accountName: _a, state: _s, url: _u, error: _e, closedByOwner: _c, unconfirmedSince: _us, sends: _n2, ...content } = target;
+      const { network: _n, accountName: _a, state: _s, url: _u, error: _e, closedByOwner: _c, unconfirmedSince: _us, sends: _n2, droppedCollaborators: _d, ...content } = target;
       const cover = rec.cover?.kind === "image" ? { kind: "image" as const, artifact: rec.cover.artifact as "cover-9x16", sha256: rec.cover.sha256 } : rec.cover;
       const req: PublishRequest = { path: project.dp.path, piece: rec.piece, connection: rec.connection, cover, when: when === undefined ? rec.when : when, targets: [content], sha256: rec.video.sha256, requestId: randomUUID(), confirm: true, allowDuplicates };
       return (await this.publish(project, req, by, { id, account, sends })).publication;
@@ -781,9 +968,9 @@ export class Publisher {
     const started = await this.update(projectReal, id, async (r) => {
       const t = stillFailed(r, account, sends); // another click, device or answer may have been first
       this.refuseWhileSending(r);
-      const { records, foreign } = await this.allRecords(projectReal);
+      const all = await this.allRecords(projectReal);
       const again: Account = { id: account, name: target.accountName, network: target.network, connectionId: rec.connectionId };
-      refuseDuplicates(duplicatesOf({ records: records.filter((x) => x.id !== id), foreign }, rec.video.sha256, [again]), allowDuplicates);
+      refuseDuplicates(duplicatesOf({ ...all, records: all.records.filter((x) => x.id !== id) }, rec.piece, rec.video.sha256, [again]), allowDuplicates);
       await this.assertConnection(r.connectionId);
       await assertFinal(true);
       askDate();

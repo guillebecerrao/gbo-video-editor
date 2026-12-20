@@ -10,7 +10,7 @@ const pub = (states: [BoardPublication["targets"][number]["network"], BoardPubli
   targets: states.map(([network, state]) => ({ network, accountName: "@brand", state, url: null, error: state === "failed" ? "the network refused it" : null })), ...p,
 });
 const piece = (p: Partial<BoardPiece> = {}): BoardPiece => ({ project: "demo", id: "reel-1-talk-hook", thumb: null, final: { version: 1, at: "2026-12-17T12:00:00.000Z" }, reopened: false, cover: "final", text: "final", tags: mergeTags({}, {}), publications: [], ...p });
-const data = (pieces: BoardPiece[]): BoardResponse => ({ root: { configured: true }, truncated: false, projects: [{ path: "demo", name: "Demo", pieces: [{ id: "reel-1-talk-hook" }, { id: "reel-2-talk-end" }], inReview: 0, problem: null }], pieces, tagValues: { topic: [], format: [], style: [] }, metrics: null });
+const data = (pieces: BoardPiece[]): BoardResponse => ({ root: { configured: true }, truncated: false, projects: [{ path: "demo", name: "Demo", pieces: [{ id: "reel-1-talk-hook" }, { id: "reel-2-talk-end" }], inReview: 0, problem: null }], pieces, tagValues: { topic: [], format: [], style: [] }, metrics: null, gathering: { asking: false, error: null } });
 
 describe("filters", () => {
   it("go to the URL and back, combined; what the URL cannot mean is ignored", () => {

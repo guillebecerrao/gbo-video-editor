@@ -33,7 +33,7 @@ const pub = (p: Partial<PublicationView> & { targets: ViewTarget[] }) => ({ id: 
 
 describe("what is shown", () => {
   const overview = (available: boolean[]): PublishOverview => ({ providers: [], connections: available.map((a, i) => ({ name: `c${i}`, provider: "fake", source: "file" as const, available: a })) });
-  const data = (publications: PublicationView[] = [], unreadable: string[] = []): ProjectPublishResponse => ({ path: "p", settings: null, publications, preparing: [], unreadable, refreshAfter: null });
+  const data = (publications: PublicationView[] = [], unreadable: string[] = []): ProjectPublishResponse => ({ path: "p", settings: null, publications, linked: [], preparing: [], unreadable, refreshAfter: null });
   const final = { status: "final" as const, finalState: null };
   it("nothing for a reviewer (403: no overview), nor without connections", () => {
     expect(publishView(null, null, final)).toBeNull();
@@ -223,6 +223,15 @@ describe("states", () => {
   });
   it("only https links of that network, without credentials", () => {
     expect(["https://www.instagram.com/p/1/", "http://www.instagram.com/p/1/", "javascript:alert(1)", "https://u:p@www.instagram.com/", "https://instagram.com.evil.example/", "https://www.tiktok.com/@a/video/1", null].map((u) => networkLink("instagram", u))).toEqual(["https://www.instagram.com/p/1/", null, null, null, null, null, null]);
+  });
+  it("BL-143: who is invited and tagged goes only where the provider takes it, and not at all when there is nobody", () => {
+    const networks = provider.networks.map((n) => (n.network === "instagram" ? { ...n, people: [{ id: "collaborators" as const, max: 3 }, { id: "userTags" as const, max: 20 }] } : n));
+    const accounts = provider.networks.map((n) => ({ id: n.network, network: n.network, name: n.network, profile: null, status: "connected" as const }));
+    const c = { accounts: accounts.map((a) => a.id), texts: {}, titles: {}, options: {}, cover: null, when: null, people: { instagram: { collaborators: ["a1"], userTags: [] }, tiktok: { collaborators: ["a1"] } } };
+    const sent = (p: object) => draftOf({ path: "p", piece: "reel", connection: "demo" }, { ...c, ...p }, accounts, { ...provider, profiles: false, networks }).targets.map((t) => [t.account, t.collaborators, t.userTags]);
+    expect(sent({}).find(([a]) => a === "instagram")).toEqual(["instagram", ["a1"], undefined]);
+    expect(sent({}).filter(([a]) => a !== "instagram").every(([, x, y]) => x === undefined && y === undefined)).toBe(true);
+    expect(sent({ people: undefined })[0]!.slice(1)).toEqual([undefined, undefined]);
   });
   it("BL-135: a record not made by this Frameback says nothing as certain", () => {
     const foreign = pub({ foreign: true, targets: [target({ url: null })] });
