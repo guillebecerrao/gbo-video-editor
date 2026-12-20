@@ -5,7 +5,7 @@ tipo: historia
 via: apuesta
 acepta: "Guillermo"
 padre: EP-008
-estado: en-revision
+estado: en-validacion
 creado: 2026-12-19
 actualizado: 2026-12-19
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -28,6 +28,7 @@ historial:
   - {estado: en-revision, fecha: 2026-12-19T20:59, por: "orquestador: corregido en 072392c (2146 tests, 0 fallos), segunda verificación en curso"}
   - {estado: en-revision, fecha: 2026-12-19T21:20, por: "orquestador: respuesta perdida corregida en 903f006 (2152 tests, 0 fallos), tercera verificación acotada a ese caso"}
   - {estado: en-revision, fecha: 2026-12-19T21:36, por: "orquestador: regresión corregida en d5281a0 (2153 tests, 0 fallos), verificación de cierre"}
+  - {estado: en-validacion, fecha: 2026-12-19T21:41, por: "orquestador: verificado aparte (4 vueltas) e integrado; 2153 tests, 0 fallos. Falta cuenta real (BL-131) e iPhone físico"}
 ---
 
 ## Problema / intención
