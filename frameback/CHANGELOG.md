@@ -23,6 +23,9 @@ versioning follows [SemVer](https://semver.org/).
 - Tags (EP-010, BL-149): topic, format and editing style of each piece. The agent proposes them in `contexto/etiquetas/<piece>.json` (PROTOCOL §9.15); in the
   dashboard the owner confirms them with one tap or corrects them, and what the owner settles is never overwritten. Values in use are offered first, and
   one tag written with other capitals or accents counts as the same. The dashboard filters by them.
+- Performance view of the dashboard (EP-010, BL-150): total views, and the median per video of each network compared by topic, format, style, project or
+  network, with how many videos are behind each number and how long they have been out. Fewer than 3 videos are not compared, and a number that is not
+  known is never a 0. It shows what the server already knows: it needs a source of metrics, and says so while there is none.
 - "Publish to…" (EP-008, BL-134): publish a final to Instagram, TikTok and YouTube, now or on a date, from Publish on the
   desktop and on the phone. It opens with the accounts of last time, the piece's text and its approved cover; a summary checked by the server shows what
   goes out, where and when, and one OK sends it. Choices a network obliges you to make are asked, never filled in;

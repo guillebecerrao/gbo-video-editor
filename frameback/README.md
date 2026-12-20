@@ -93,6 +93,7 @@ npm run demo:projects && frameback serve --root examples/projects-demo   # from 
 - **Dashboard** shows the videos of every project by state: what needs attention, ready to schedule, scheduled and published, with filters by project,
   network and tags (topic, format, editing style: the agent proposes them, you confirm or correct them). It only reads: opening it publishes nothing
   and asks no provider.
+  **Performance** compares the published videos by topic, format, style, project or network: the median per video, with how many videos are behind it.
 - Each project has **Review** (its videos and their reviews, by piece), **Publish**, **Files** and **Requests**. Files: list, preview and
   download; upload from the phone into `raw/` (resumable, never overwrites); **Approve as final** copies a version into
   `final/<piece>/` and records it in the manifest (the previous final moves to `.previous/`, nothing is deleted).

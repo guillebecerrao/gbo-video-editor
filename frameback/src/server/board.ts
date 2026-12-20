@@ -5,16 +5,21 @@
 import { promises as fsp } from "node:fs";
 import path from "node:path";
 import type { Express } from "express";
-import { legacyVersionOf, unifyTags, type BoardPiece, type BoardProject, type BoardPublication, type BoardResponse, type DiscoveredProject, type PieceSummary, type PieceTags, type ProjectDetail, type PublicationView } from "../core/index.js";
+import { legacyVersionOf, unifyTags, type BoardMetric, type BoardPiece, type BoardProject, type BoardPublication, type BoardResponse, type DiscoveredProject, type PieceSummary, type PieceTags, type ProjectDetail, type PublicationView } from "../core/index.js";
 import { can } from "./capabilities.js";
 import { pool, principalOf, sendError, type ProjectIndex } from "./projects.js";
 import { readTags } from "./tags.js";
-import type { Publisher } from "./publish/publisher.js";
+import type { ProjectRef, Publisher } from "./publish/publisher.js";
+
+/** What is already known about every published post of these projects; it must not ask a provider. */
+export type BoardMetricsSource = (projects: ProjectRef[]) => Promise<BoardMetric[]>;
 
 interface BoardOptions {
   index: ProjectIndex | null;
   detailOf: (abs: string, dp: DiscoveredProject) => Promise<ProjectDetail>;
   publisher: Publisher;
+  /** BL-150: undefined = no metrics */
+  metrics?: BoardMetricsSource;
 }
 
 const nameOf = (rel: string) => path.posix.basename(rel);
@@ -54,7 +59,7 @@ function pieceOf(project: string, p: PieceSummary, publications: PublicationView
   };
 }
 
-export function mountBoardRoute(app: Express, { index, detailOf, publisher }: BoardOptions): void {
+export function mountBoardRoute(app: Express, { index, detailOf, publisher, metrics }: BoardOptions): void {
   const read = async (rootReal: string, dp: DiscoveredProject): Promise<{ project: BoardProject; pieces: BoardPiece[] }> => {
     const abs = path.join(rootReal, ...dp.path.split("/"));
     const project: BoardProject = { path: dp.path, name: dp.name, pieces: [], inReview: 0, problem: null };
@@ -85,10 +90,14 @@ export function mountBoardRoute(app: Express, { index, detailOf, publisher }: Bo
     void (async () => {
       res.setHeader("Cache-Control", "no-store");
       if (!can(principalOf(req, res), "publish.social")) return sendError(res, 403, "forbidden", "not available for this access");
-      if (!index) return void res.json({ root: { configured: false }, truncated: false, projects: [], pieces: [], tagValues: { topic: [], format: [], style: [] } } satisfies BoardResponse);
+      if (!index) return void res.json({ root: { configured: false }, truncated: false, projects: [], pieces: [], tagValues: { topic: [], format: [], style: [] }, metrics: null } satisfies BoardResponse);
       const found = await index.get();
       const rootReal = await fsp.realpath(index.root).catch(() => index.root);
-      const all = await pool(found.projects, 8, (dp) => read(rootReal, dp));
+      const [all, known] = await Promise.all([
+        pool(found.projects, 8, (dp) => read(rootReal, dp)),
+        // without them the videos still show
+        metrics?.(found.projects.map((dp) => ({ abs: path.join(rootReal, ...dp.path.split("/")), dp }))).catch(() => null) ?? null,
+      ]);
       const pieces = all.flatMap((x) => x.pieces);
       const { tags, values } = unifyTags(pieces.map((p) => p.tags));
       res.json({
@@ -97,6 +106,7 @@ export function mountBoardRoute(app: Express, { index, detailOf, publisher }: Bo
         projects: all.map((x) => x.project).sort((a, b) => a.name.localeCompare(b.name)),
         pieces: pieces.map((p, i) => ({ ...p, tags: tags[i] })),
         tagValues: values,
+        metrics: known && known.map(({ project, piece, publication, network, at, publishedAt, numbers }) => ({ project, piece, publication, network, at, publishedAt, numbers })),
       } satisfies BoardResponse);
     })().catch(next);
   });

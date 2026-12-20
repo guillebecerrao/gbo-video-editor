@@ -6,6 +6,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import type { BoardResponse } from "../core/index.js";
+import type { BoardMetricsSource } from "./board.js";
 import { startServer, type RunningServer } from "./index.js";
 import { FakeProvider } from "./publish/fake.js";
 import { RecordSigner } from "./publish/signature.js";
@@ -18,6 +19,7 @@ const sha = createHash("sha256").update("a video").digest("hex");
 
 let tmp: string, root: string, home: string;
 let s: RunningServer;
+let metrics: BoardMetricsSource;
 let asked: string[];
 
 class Watched extends FakeProvider {
@@ -67,7 +69,8 @@ beforeEach(async () => {
   home = path.join(tmp, "home");
   await fs.mkdir(home, { recursive: true, mode: 0o700 });
   for (const p of ["2026-12-01_demo_charla", "2026-12-02_demo_charla"]) await makeProject(p);
-  s = await startServer({ port: 0, serveWeb: false, root, devicesHome: home, share: "tailscale", shareNetwork: NET, publish: { providers: new Map([["fake", new Watched()]]) } });
+  metrics = async () => [];
+  s = await startServer({ port: 0, serveWeb: false, root, devicesHome: home, share: "tailscale", shareNetwork: NET, publish: { providers: new Map([["fake", new Watched()]]) }, boardMetrics: (projects) => metrics(projects) });
 });
 afterEach(async () => {
   await s.close();
@@ -149,4 +152,14 @@ it("tags: a link in place of the agent's folder is not followed", async () => {
   await fs.mkdir(path.join(root, ONE, "contexto"), { recursive: true });
   await fs.symlink(path.join(tmp, "outside"), path.join(root, ONE, "contexto/etiquetas"));
   expect((await tagsOf()).topic.values).toEqual([]);
+});
+
+it("metrics: what is already known goes with the videos, without the account; if it fails, the videos still show", async () => {
+  const post = { project: ONE, piece: "reel", publication: "pub-1", network: "instagram" as const, at: null, publishedAt: null, numbers: null };
+  metrics = async (projects) => projects.filter((p) => p.dp.path === ONE).map(() => ({ ...post, account: "acc-1", accountName: "@brand" }));
+  expect((await board()).metrics).toEqual([post]);
+  metrics = async () => { throw new Error("broken"); };
+  const b = await board();
+  expect(b.metrics).toBeNull();
+  expect(b.pieces.length).toBeGreaterThan(0);
 });

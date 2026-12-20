@@ -11,8 +11,10 @@ import { api } from "../api/client";
 import { thumbUrl } from "../lib/assetStatus";
 import { SECTION_EMPTY, SECTION_TITLE, SEND_MARK, TAG_LABEL, UNTAGGED, dashHref, isFiltered, latestSends, linesOf, pieceKey, pieceNames, placedPieces, proposedOf, readFilters, sendLabel } from "../lib/dashboard";
 import { deviceZone, networkName, plural, zoneName } from "../lib/publishTo";
+import { compact, viewsOf } from "../lib/performance";
 import { HOME, formatRoute, navigate, onLinkClick } from "../lib/routes";
 import { useFrame } from "./AppShell";
+import { Performance } from "./Performance";
 import { TagEditor } from "./TagEditor";
 import "./Dashboard.css";
 
@@ -52,10 +54,16 @@ export function Dashboard({ search }: { search: URLSearchParams }) {
   // a filter replaces the address: "back" leaves the dashboard
   const set = (change: Record<string, string | null>) => navigate(dashHref(search, change), { replace: true });
 
+  const performance = search.get("view") === "performance";
+
   return (
     <div className="page dash">
       <header className="dash-head">
         <h2>Dashboard</h2>
+        <div className="dash-tabs" role="group" aria-label="View">
+          <button type="button" aria-pressed={!performance} onClick={() => set({ view: null })}>Videos</button>
+          <button type="button" aria-pressed={performance} onClick={() => set({ view: "performance" })}>Performance</button>
+        </div>
         {mode === "none" && <a href={HOME} onClick={(e) => onLinkClick(e, HOME)}>Projects</a>}
         {data && <InReview data={data} project={filters.project} />}
       </header>
@@ -77,7 +85,7 @@ export function Dashboard({ search }: { search: URLSearchParams }) {
             ))}
             {isFiltered(filters) && <button type="button" className="btn" onClick={() => set({ project: null, network: null, topic: null, format: null, style: null })}>Clear</button>}
           </div>
-          <Videos placed={placed} names={names} now={now} inUse={data.tagValues} onTagged={tagged} show={filters.show} onShow={(show) => set({ show })} />
+          {performance ? <Performance data={data} filters={filters} search={search} now={now} onChange={set} /> : <Videos data={data} placed={placed} names={names} now={now} inUse={data.tagValues} onTagged={tagged} show={filters.show} onShow={(show) => set({ show })} />}
         </>
       )}
     </div>
@@ -121,7 +129,7 @@ type Names = ReturnType<typeof pieceNames>;
 
 interface Tagging { inUse: TagValues; onTagged: (project: string, id: string, tags: PieceTags) => void }
 
-function Videos({ placed, names, now, show, onShow, ...tagging }: Tagging & { placed: Placed[]; names: Names; now: number; show: BoardSection | null; onShow: (s: BoardSection | null) => void }) {
+function Videos({ data, placed, names, now, show, onShow, ...tagging }: Tagging & { data: BoardResponse; placed: Placed[]; names: Names; now: number; show: BoardSection | null; onShow: (s: BoardSection | null) => void }) {
   return (
     <>
       <div className="dash-counts" role="group" aria-label="Show one state">
@@ -143,7 +151,7 @@ function Videos({ placed, names, now, show, onShow, ...tagging }: Tagging & { pl
                 {show && <button type="button" className="btn small" onClick={() => onShow(null)}>Show every state</button>}
               </header>
               {mine.length === 0 && <p className="dash-empty">{SECTION_EMPTY[s]}</p>}
-              <ul className="dash-rows">{first.map((x) => <Card key={pieceKey(x.piece)} x={x} section={s} names={names} now={now} {...tagging} />)}</ul>
+              <ul className="dash-rows">{first.map((x) => <Card key={pieceKey(x.piece)} data={data} x={x} section={s} names={names} now={now} {...tagging} />)}</ul>
               {first.length < mine.length && <button type="button" className="btn dash-more" onClick={() => onShow(s)}>Show all {mine.length}</button>}
             </section>
           );
@@ -153,11 +161,13 @@ function Videos({ placed, names, now, show, onShow, ...tagging }: Tagging & { pl
   );
 }
 
-function Card({ x, section, names, now, inUse, onTagged }: Tagging & { x: Placed; section: BoardSection; names: Names; now: number }) {
+function Card({ data, x, section, names, now, inUse, onTagged }: Tagging & { data: BoardResponse; x: Placed; section: BoardSection; names: Names; now: number }) {
   const p = x.piece;
   const name = names.get(pieceKey(p));
   const to = formatRoute(p.project, "publish", [p.id]);
   const sends = latestSends(x.sends);
+  const views = section === "published" ? viewsOf(data, p) : null;
+  const counted = views ? [...views.by.values()].filter((v) => v !== null).length : 0;
   const unverified = x.sends.some((s) => s.publication.foreign);
   return (
     <li className="dash-row" data-sec={section}>
@@ -168,6 +178,11 @@ function Card({ x, section, names, now, inUse, onTagged }: Tagging & { x: Placed
         <a className="dash-name" href={to} onClick={(e) => onLinkClick(e, to)} title={name?.name}>{name?.name ?? p.id}</a>
         <span className="dash-sub" title={p.project}>{name?.project ?? p.project}</span>
         {linesOf(x, section, now).map((l) => <span key={l.text} className={`dash-main${l.tone ? ` t-${l.tone}` : ""}`}>{l.text}</span>)}
+        {views && (
+          <span className="dash-note">
+            {views.total === null ? "No views known yet" : `${compact(views.total)} ${views.total === 1 ? "view" : "views"}${counted < views.by.size ? `, from ${counted} of ${views.by.size} networks` : ""}`}
+          </span>
+        )}
         {p.reopened && <span className="dash-note">Its final is reopened for changes.</span>}
         {sends.length > 0 ? (
           <span className="dash-nets">
@@ -177,7 +192,7 @@ function Card({ x, section, names, now, inUse, onTagged }: Tagging & { x: Placed
               const label = sendLabel(s, sends);
               return (
                 <span key={`${s.publication.id} ${s.network} ${s.accountName}`} title={`${networkName(s.network)} (${s.accountName}): ${m.label}`}>
-                  <i aria-hidden className={m.tone ? `t-${m.tone}` : ""}>{m.mark}</i> {link ? <a href={link} target="_blank" rel="noreferrer noopener">{label}</a> : label}<span className="sr-only"> {m.label}</span>
+                  <i aria-hidden className={m.tone ? `t-${m.tone}` : ""}>{m.mark}</i> {link ? <a href={link} target="_blank" rel="noreferrer noopener">{label}</a> : label}<span className="sr-only"> {m.label}</span>{s.kind === "published" && views?.by.get(s.network) != null && <b> {compact(views.by.get(s.network)!)}</b>}
                 </span>
               );
             })}

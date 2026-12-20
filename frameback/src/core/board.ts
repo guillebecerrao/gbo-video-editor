@@ -64,6 +64,21 @@ export interface BoardProject {
   tagsUnreadable?: boolean;
 }
 
+/**
+ * BL-150: how one publication (or a linked post) does on one network, as `Publisher.cachedMetrics` tells it (BL-145): what the
+ * server already knows. `numbers: null` = published, and nobody asked yet; a null inside = that network does not give it.
+ */
+export interface BoardMetric {
+  project: string;
+  piece: string;
+  publication: string;
+  network: PublishNetwork;
+  /** date of the numbers */
+  at: string | null;
+  publishedAt: string | null;
+  numbers: { views: number | null; likes: number | null; comments: number | null; shares: number | null; saves: number | null; /** seconds */ averageWatch: number | null } | null;
+}
+
 /** GET /api/board: from the disk only. `pieces`: those with a final or a publication. */
 export interface BoardResponse {
   root: { configured: boolean; error?: string | null };
@@ -72,6 +87,8 @@ export interface BoardResponse {
   pieces: BoardPiece[];
   /** tags in use in every project, the most used first */
   tagValues: TagValues;
+  /** null: this server has no metrics */
+  metrics: BoardMetric[] | null;
 }
 
 // --------------------------------------------------------------- the rules ----

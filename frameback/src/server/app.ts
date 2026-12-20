@@ -96,7 +96,7 @@ import { attachmentFile, attachmentKindOf } from "../core/attachments.js";
 import { mountFinalRoutes, type FinalOptions } from "./finals.js";
 import { mountPackageRoutes } from "./package.js";
 import { mountPostTextRoutes } from "./post-text.js";
-import { mountBoardRoute } from "./board.js";
+import { mountBoardRoute, type BoardMetricsSource } from "./board.js";
 import { mountTagsRoute } from "./tags.js";
 import { mountPublishRoutes } from "./publish/routes.js";
 import { ConnectionStore } from "./publish/connections.js";
@@ -172,6 +172,8 @@ export interface AppOptions {
   finals?: FinalOptions;
   /** publishing to social networks (BL-132): tests inject the providers, the connections and the times */
   publish?: Partial<PublisherOptions>;
+  /** tests: the metrics of the dashboard (BL-150) */
+  boardMetrics?: BoardMetricsSource;
 }
 
 const COMMENT_ID = /^c-\d{4,}$/;
@@ -746,7 +748,8 @@ export function createApp(opts: AppOptions): express.Express {
   mountPackageRoutes(app, { index, registry });
   mountPublishRoutes(app, { publisher, index });
   mountTagsRoute(app, { index });
-  mountBoardRoute(app, { index, detailOf, publisher });
+  // BL-150: the one place where the dashboard gets its metrics. With BL-145: `opts.boardMetrics ?? ((projects) => publisher.cachedMetrics(projects))`
+  mountBoardRoute(app, { index, detailOf, publisher, metrics: opts.boardMetrics });
   mountAdoptRoutes(app, { index, registry });
   mountFolderRoutes(app, { index });
   mountRequestRoutes(app, { index, registry });

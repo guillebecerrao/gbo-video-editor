@@ -1861,6 +1861,12 @@ has an approved video or a publication, with its cover and text decisions (§10.
   `scheduled`, `published`.
 - `problem`: `publications` = some record cannot be read, so a piece may be out already; `project` = its files cannot be read.
 - `foreign` records (made elsewhere) tell their history and are marked as not verified; a failure they tell is not believed.
+- `tags` of each piece and `tagValues` (§9.15).
+- `metrics` (BL-150): one entry per published post and network, `{project, piece, publication, network, at, publishedAt, numbers}`, out of what the server already
+  knows. `null` = this server has no metrics; `numbers: null` = not asked about yet; a null inside `numbers` = not available. Neither is ever a 0. The source is
+  `metrics` of `mountBoardRoute`, given in one place (`src/server/app.ts`); it must not ask a provider.
+- What the Performance view may say (`web/src/lib/performance.ts`): the median per video beside each total, how many videos are behind it and the median of the
+  days they have been out; networks are added up only in the total views; with fewer than 3 videos with data there is no bar nor rank; it tells what happened, not why.
 
 ### 10.12 The owner edits the post text (BL-137)
 
