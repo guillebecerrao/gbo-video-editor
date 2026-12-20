@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Se elige destino y partes, se copia con avance, se comprueba archivo por archivo y, con otro OK, lo copiado va a la Papelera"
 padre: EP-009
-estado: en-curso
+estado: en-revision
 creado: 2026-12-20
 actualizado: 2026-12-20
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -24,6 +24,7 @@ resultado: {senal: null, revisar: null, observado: null, experimento: null}   # 
 historial:
   - {estado: aprobado, fecha: 2026-12-20T00:21}
   - {estado: en-curso, fecha: 2026-12-20T00:22}
+  - {estado: en-revision, fecha: 2026-12-20T01:28, por: "orquestador: construido (127c4c0); revisión con ataques en curso"}
 ---
 
 ## Problema / intención
