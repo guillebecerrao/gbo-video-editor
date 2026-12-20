@@ -4,7 +4,7 @@
  * `.frameback/freed.json` is the list of delivered files Frameback moved to the Trash at the owner's request. A name
  * counts only while its file is missing: a file put back from the Trash is simply there again.
  */
-import { promises as fsp } from "node:fs";
+import { promises as fsp, constants as FS } from "node:fs";
 import path from "node:path";
 import { FRAMEBACK_DIR, type ArtifactKey } from "./project.js";
 
@@ -26,28 +26,40 @@ export type FreedInfo = Pick<FreedFile, "at" | "by">;
 /** Where files wait on their way to the Trash, inside `.frameback/`: `<name>/`, and the note `<name>.json` (PROTOCOL §9.15). */
 export const TO_TRASH_DIR = "to-trash";
 
-export async function readFreed(projectDir: string): Promise<Map<string, FreedFile>> {
+/** A regular file of ours, as JSON. Never through a symlink, and never waiting on a FIFO that has its name. */
+export async function readOwn(file: string): Promise<unknown> {
+  const fh = await fsp.open(file, FS.O_RDONLY | FS.O_NOFOLLOW | FS.O_NONBLOCK);
+  try {
+    const st = await fh.stat();
+    if (!st.isFile() || st.size > MAX_FREED_BYTES) throw new Error("not a regular file");
+    return JSON.parse(await fh.readFile("utf8"));
+  } finally {
+    await fh.close();
+  }
+}
+
+const isBy = (by: unknown): by is FreedFile["by"] => by === "cleanup" || by === "archive";
+
+/** What `freed.json` itself says. */
+export async function readFreedFile(projectDir: string): Promise<Map<string, FreedFile>> {
   const out = new Map<string, FreedFile>();
   if (!(await fsp.lstat(path.join(projectDir, FRAMEBACK_DIR)).catch(() => null))?.isDirectory()) return out;
-  try {
-    const file = path.join(projectDir, FRAMEBACK_DIR, FREED_FILE);
-    const st = await fsp.lstat(file);
-    const raw = (st.isFile() && st.size <= MAX_FREED_BYTES ? JSON.parse(await fsp.readFile(file, "utf8")) : {}) as { files?: Record<string, FreedFile> };
-    for (const [name, f] of Object.entries(raw.files ?? {}))
-      if (typeof f?.path === "string" && typeof f.at === "string" && (f.by === "cleanup" || f.by === "archive")) out.set(name, { path: f.path, at: f.at, by: f.by });
-  } catch {
-    /* none */
-  }
-  // in the Trash, but not in freed.json yet (a crash, or it cannot be written): the note says it
+  const raw = (await readOwn(path.join(projectDir, FRAMEBACK_DIR, FREED_FILE)).catch(() => null)) as { files?: Record<string, FreedFile> } | null;
+  for (const [name, f] of Object.entries(raw?.files ?? {})) if (typeof f?.path === "string" && typeof f.at === "string" && isBy(f.by)) out.set(name, { path: f.path, at: f.at, by: f.by });
+  return out;
+}
+
+/** `freed.json`, and what is in the Trash but not there yet (a crash, or it cannot be written): the notes say it. */
+export async function readFreed(projectDir: string): Promise<Map<string, FreedFile>> {
+  const out = await readFreedFile(projectDir);
+  if (!(await fsp.lstat(path.join(projectDir, FRAMEBACK_DIR)).catch(() => null))?.isDirectory()) return out;
   const waiting = path.join(projectDir, FRAMEBACK_DIR, TO_TRASH_DIR);
+  if (!(await fsp.lstat(waiting).catch(() => null))?.isDirectory()) return out;
   for (const name of await fsp.readdir(waiting).catch(() => [] as string[])) {
     if (!name.endsWith(".json") || (await fsp.lstat(path.join(waiting, name.slice(0, -5))).catch(() => null))) continue;
-    try {
-      const n = JSON.parse(await fsp.readFile(path.join(waiting, name), "utf8")) as { at: string; by: FreedFile["by"]; named: string[] };
-      if (typeof n.at === "string" && (n.by === "cleanup" || n.by === "archive")) for (const f of n.named) out.set(path.posix.basename(f), { path: f, at: n.at, by: n.by });
-    } catch {
-      /* not one of ours */
-    }
+    const n = (await readOwn(path.join(waiting, name)).catch(() => null)) as { at?: unknown; by?: unknown; named?: unknown } | null;
+    if (typeof n?.at !== "string" || !isBy(n.by) || !Array.isArray(n.named)) continue;
+    for (const f of n.named) if (typeof f === "string") out.set(path.posix.basename(f), { path: f, at: n.at, by: n.by });
   }
   return out;
 }

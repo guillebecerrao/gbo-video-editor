@@ -1,9 +1,11 @@
 /** EP-009 (BL-146): what is kept, what goes to the Trash, and every reason not to touch anything. */
+import { execFileSync } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { writeCursorFile } from "../core/presence.js";
 import { resolveChainVideo } from "../core/chain.js";
+import { readFreed } from "../core/space.js";
 import * as S from "../core/store.js";
 import { blockersOf } from "./busy.js";
 import { ProjectIndex } from "./projects.js";
@@ -305,6 +307,28 @@ describe("review of 06c0c7d: in doubt it stays, and the truth is said", () => {
     await api.get(`/api/project?path=${PROJECT}`);
     expect(await fs.readFile(FREED(), "utf8")).toContain("demo_calle_reel_v01.mp4");
     expect(await waiting()).toEqual([]);
+  });
+
+  it("a file the owner took back by hand while the note waits is not written down as freed", async () => {
+    await fs.mkdir(FREED(), { recursive: true });
+    const { trashName } = (await run()).json;
+    await fs.copyFile(path.join(lab.tmp, "trash", trashName, V(1, OLD)), path.join(lab.proj, V(1, OLD)));
+    await fs.rmdir(FREED());
+    await api.get(`/api/project?path=${PROJECT}`);
+    expect(Object.keys(JSON.parse(await fs.readFile(FREED(), "utf8")).files)).not.toContain("demo_calle_reel_v01.mp4");
+    expect(Object.keys(JSON.parse(await fs.readFile(FREED(), "utf8")).files)).toContain("demo_calle_reel_v02.mp4");
+  });
+
+  it.skipIf(process.platform === "win32")("a FIFO or a symlink where a note or freed.json would be never hangs nor counts", async () => {
+    const dir = path.join(lab.proj, ".frameback/to-trash");
+    await fs.mkdir(dir, { recursive: true });
+    await fs.mkdir(path.join(dir, "z"));
+    execFileSync("mkfifo", [path.join(dir, "x.json"), path.join(dir, "z/frameback-restore.json"), FREED()]);
+    const note = path.join(lab.tmp, "note.json");
+    await fs.writeFile(note, JSON.stringify({ by: "cleanup", at: AT, named: [V(9)], files: [V(9)], log: {}, pid: 999_999 }));
+    await fs.symlink(note, path.join(dir, "y.json"));
+    expect([...(await readFreed(lab.proj)).keys()]).toEqual([]);
+    expect((await api.get(`/api/project?path=${PROJECT}`)).status).toBe(200);
   });
 
   it("a note of something that did not happen is dropped: nothing is called freed", async () => {
