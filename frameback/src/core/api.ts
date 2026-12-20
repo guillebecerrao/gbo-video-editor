@@ -107,6 +107,8 @@
  *  POST   /api/projects  CreateProjectRequest      -> 201 CreateProjectResponse  (EP-005 R3; project.create; 409 conflict + `suggestion`)
  *  POST   /api/project/requests CreateAgentRequest -> 201 AgentRequestView    (EP-005 R5; request.create; writes contexto/pedidos/<iso>_<kind>.md, never runs anything; 429 rate_limited)
  *  GET    /api/project/requests?path=             -> AgentRequestsResponse      (EP-005 R5; projects.read; state read from <request>.status.json)
+ *  POST   /api/project/tags {path, piece, tags} -> {tags}  (BL-149; review.open; .frameback/tags.json)
+ *  GET    /api/board                   -> BoardResponse (EP-010; publish.social; src/core/board.ts; from the disk only)
  *  POST   /api/project/seen {path, requests? | piece? | keep?} -> {requestsSeenAt}  (BL-136; review.open; .frameback/owner-seen.json)
  *  GET    /media/project/thumb?path=&file=        -> a small JPEG of a cover / thumbnail (BL-136; files.read; 404 without ffmpeg)
  * Errors use { error, code } with `code` from ProjectErrorCode. Who may call what: CAPABILITY_MATRIX below

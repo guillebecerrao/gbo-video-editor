@@ -82,6 +82,8 @@ allowlist and scope when it carries only a reviewer key.
 | `GET`, `POST /api/project/cleanup` (EP-009; a POST needs an `Origin`) | `space.manage` | yes | yes | no |
 | `GET /api/project/package`, `GET /media/project/package` (zip of `final/<piece>/`, sanitized names, no symlinks) | `publish.package` | yes | yes | no |
 | `GET /api/publish`, `GET /api/publish/accounts`, `GET/POST /api/project/publish`, `PUT /api/project/publish/settings`, `POST /api/project/publish/{validate,refresh,cancel,retry,close,metrics,link,unlink}`, `GET /api/project/publish/posts` | `publish.social` | yes | yes | no |
+| `POST /api/project/tags` (EP-010: the tags the owner settles; writes only `.frameback/tags.json`) | `review.open` | yes | yes | no |
+| `GET /api/board` (EP-010: every project's videos and what they have published), `POST /api/board/metrics` (asks for their numbers) | `publish.social` | yes | yes | no |
 | `POST /api/project/context` (notes, links) | `context.write` | yes | yes | no |
 | `POST /api/project/requests` / `GET /api/project/requests` | `request.create` / `projects.read` | yes | yes | no |
 | `POST /api/project/adopt/plan` | `adopt.plan` | yes | yes | no |

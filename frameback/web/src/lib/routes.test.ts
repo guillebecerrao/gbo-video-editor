@@ -6,6 +6,10 @@ const parse = (p: string) => parseRoute(p, (x) => projects.has(x));
 
 describe("parseRoute", () => {
   it("/ is Inicio", () => expect(parse("/")).toEqual({ kind: "home" }));
+  it("/dashboard is the dashboard, and nothing under it", () => {
+    expect(parse("/dashboard")).toEqual({ kind: "dashboard" });
+    expect(parse("/dashboard/x")).toEqual({ kind: "error", reason: "not-found" });
+  });
   it("project + section + piece", () => {
     expect(parse("/p/solo/review/reel")).toEqual({ kind: "project", project: "solo", section: "review", rest: ["reel"] });
   });

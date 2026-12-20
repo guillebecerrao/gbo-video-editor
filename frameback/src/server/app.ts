@@ -100,6 +100,8 @@ import { mountCleanupRoutes } from "./cleanup.js";
 import { putBackStaged, systemTrash, type Trash } from "./trash.js";
 import { mountPackageRoutes } from "./package.js";
 import { mountPostTextRoutes } from "./post-text.js";
+import { mountBoardRoute } from "./board.js";
+import { mountTagsRoute } from "./tags.js";
 import { mountPublishRoutes } from "./publish/routes.js";
 import { ConnectionStore } from "./publish/connections.js";
 import { builtinProviders } from "./publish/provider.js";
@@ -728,7 +730,7 @@ export function createApp(opts: AppOptions): express.Express {
 
   // ---------------------------------------------------------------- projects --
 
-  const { index } = mountProjectRoutes(app, { registry, root: opts.root, summary });
+  const { index, detailOf } = mountProjectRoutes(app, { registry, root: opts.root, summary });
   // BL-105: a cover change queued while the video review was sent / processing becomes its ONE comment as soon as the piece's
   // current video review opens or is back to `reviewing`. It only adds a comment: it never generates or sends anything.
   registry.afterRegister = (entry) => applyQueuedFor(entry);
@@ -761,6 +763,8 @@ export function createApp(opts: AppOptions): express.Express {
   mountPublishRoutes(app, { publisher, index });
   if (index) void putBackAll(index); // EP-009: what a crash left half way, without waiting for someone to open the project
   mountCleanupRoutes(app, { index, publisher, uploads, trash: opts.space?.trash ?? systemTrash });
+  mountTagsRoute(app, { index });
+  mountBoardRoute(app, { index, detailOf, publisher });
   mountAdoptRoutes(app, { index, registry });
   mountFolderRoutes(app, { index });
   mountRequestRoutes(app, { index, registry });

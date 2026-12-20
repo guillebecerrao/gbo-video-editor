@@ -88,5 +88,12 @@ export function usePublications(project: string, when: unknown): OnNetworks {
     api.projectPublish(project).then((d) => { known.set(project, d); if (live) setList(d); }, (e) => { if (live && e instanceof ApiError && e.status === 403) setList(NOTHING); });
     return () => { live = false; };
   }, [project, when]);
+  // the server is asking whether something past its date went out
+  const asking = list.publications.some((p) => p.confirming?.asking);
+  useEffect(() => {
+    if (!asking) return;
+    const id = window.setInterval(() => { if (document.visibilityState === "visible") api.projectPublish(project).then((d) => { known.set(project, d); setList(d); }, () => undefined); }, 3000);
+    return () => window.clearInterval(id);
+  }, [asking, project]);
   return list;
 }

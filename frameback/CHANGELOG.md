@@ -16,6 +16,20 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- Dashboard (EP-010, BL-148): the videos of every project in one place, from its own entry in the navigation (desktop and phone; `g` `d`). What needs
+  attention (failed, in doubt, or past its date and not confirmed), what is ready to schedule and what it lacks, what is scheduled and when, and what
+  is published, with its links. Filters by project and network are kept in the address. Published on one network and failed on another: it is in both
+  places. Only the owner sees it.
+- What was scheduled and is past its date is confirmed by itself when the dashboard or the Review list is open: the server asks the provider in the background, only about
+  that, 4 at a time and every 5 minutes at most for each. It says "Checking…", and "Needs attention" only if it is still not known after 15 minutes.
+- The size of each video is kept between restarts, so the first Review list or dashboard after starting does not measure every video again.
+- Tags (EP-010, BL-149): topic, format and editing style of each piece. The agent proposes them in `contexto/etiquetas/<piece>.json` (PROTOCOL §9.16); in the
+  dashboard the owner confirms them with one tap or corrects them, and what the owner settles is never overwritten. Values in use are offered first, and
+  one tag written with other capitals or accents counts as the same. The dashboard filters by them.
+- Performance view of the dashboard (EP-010, BL-150): total views, and the median per video of each network compared by topic, format, style, project or
+  network, with how many videos are behind each number and how long they have been out. Fewer than 3 videos are not compared, and a number that is not
+  known is never a 0. Opening it asks in the background for the numbers that are missing or
+  older than half an hour; posts made elsewhere and linked to a piece count too.
 - How each published post is doing (BL-145): views, likes, comments, shares, saves and average watch time in the piece, per network and with their
   date; what a network does not give is left out, never shown as 0. The Review list shows the views of each piece. Asked at most every half hour,
   in one question per project, with a button to update; without a connection to the internet the last numbers stay. "Link a post made elsewhere" follows in a piece a

@@ -81,6 +81,16 @@ describe("what goes and what stays", () => {
     expect((await plan()).remove).toEqual([]);
   });
 
+  it("EP-010: in the dashboard the piece is the same before and after", async () => {
+    const board = async () => (await api.get("/api/board")).json;
+    const before = await board();
+    expect(before.pieces).toMatchObject([{ id: "reel", final: { version: 3 }, cover: "final" }]);
+    expect((await run()).status).toBe(200);
+    const after = await board();
+    expect(after).toEqual(before);
+    expect(await lab.has(after.pieces[0].thumb.file)).toBe(true);
+  });
+
   it("keeps the source of the final when the producer archived it", async () => {
     await fs.rename(path.join(lab.proj, V(3)), path.join(lab.proj, V(3, OLD)));
     expect((await plan()).remove.map((f: { version: number }) => f.version)).toEqual([1, 2, 1, 1]);

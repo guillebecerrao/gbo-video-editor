@@ -59,6 +59,8 @@ const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
   // BL-136: small pictures of covers for the Review list; what the owner saw or settled there (owner and local only)
   [["GET"], /^\/media\/project\/thumb\/?$/, "files.read"],
   [["POST"], /^\/api\/project\/seen\/?$/, "review.open"],
+  // BL-149: the tags the owner settles for a piece
+  [["POST"], /^\/api\/project\/tags\/?$/, "review.open"],
   // resumable upload to raw/ (N7); DELETE aborts the caller's own session (removes only its `.part`)
   [["POST"], /^\/api\/project\/uploads\/?$/, "upload.raw"],
   [["GET", "PUT", "DELETE"], new RegExp(`^/api/uploads/${SEG}/?$`), "upload.raw"],
@@ -77,6 +79,9 @@ const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
   [["PUT"], /^\/api\/project\/publish\/settings\/?$/, "publish.social"],
   [["POST"], /^\/api\/project\/publish\/(validate|refresh|cancel|retry|close|metrics|link|unlink)\/?$/, "publish.social"],
   [["GET"], /^\/api\/project\/publish\/posts\/?$/, "publish.social"],
+  // the dashboard (EP-010): every project's videos with what they have published; never a reviewer
+  [["GET"], /^\/api\/board\/?$/, "publish.social"],
+  [["POST"], /^\/api\/board\/metrics\/?$/, "publish.social"],
   // adopt the template (N10/N11): plan for owner and local, apply/undo local only
   [["POST"], /^\/api\/project\/adopt\/plan\/?$/, "adopt.plan"],
   [["POST"], /^\/api\/project\/adopt\/apply\/?$/, "adopt.apply"],

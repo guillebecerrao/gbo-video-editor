@@ -5,6 +5,7 @@
  */
 import type { AssetStatus, PieceSummary, ReviewableVideo } from "@core/api";
 import type { LinkedPostView, PublicationView } from "@core/publish";
+import { stillChecking } from "@core/board";
 import { assetLabel, decisionText, isCover, workChips, type ChipTone, type StatusChip } from "./assetStatus";
 import { deviceZone, inText, isPast, networkName, retriedIn, shortWhen, targetStatus } from "./publishTo";
 import { FILTER_LABEL, STATUS_TEXT, formatAge, groupByPiece, inFilter, isDoneRow, isNew, isSuperseded, isUnseen, needsYou, pieceView, piecesWithAssets, versionStatus, type ListFilter, type PieceView } from "./reviewList";
@@ -137,7 +138,7 @@ export function cellPhrase(c: QueueCell): string {
 
 // ------------------------------------------------------- social networks ----
 
-export interface SocialState { kind: "failed" | "doubt" | "due" | "publishing" | "scheduled" | "published"; tone: Tone; text: string;
+export interface SocialState { kind: "failed" | "doubt" | "checking" | "due" | "publishing" | "scheduled" | "published"; tone: Tone; text: string;
   /** it waits on the owner: which network and why, and since when; null = nothing to do */
   needs: { why: string; since: string } | null }
 
@@ -163,6 +164,8 @@ export function networkState(publications: readonly PublicationView[], now: numb
   const doubt = waits("checking");
   if (doubt) return { kind: "doubt", tone: "you", text: `Not sure · ${doubt.net}`, needs: doubt.needs };
   const when = all.filter(({ t }) => t.state === "scheduled").map(({ p }) => p.when).filter((w): w is string => !!w).sort((a, b) => Date.parse(a) - Date.parse(b))[0];
+  // the server is asking by itself (EP-010)
+  if (when && isPast(when, now) && own.some((p) => p.when === when && stillChecking(p, now) && p.targets.some((t) => t.state === "scheduled"))) return { kind: "checking", tone: "agent", text: "Checking…", needs: null };
   if (when && isPast(when, now)) return { kind: "due", tone: "you", text: `Unconfirmed · ${inText(shortWhen(when, now, tz))}`, needs: null };
   if (all.some(({ t }) => t.state === "sending" || t.state === "publishing")) return { kind: "publishing", tone: "agent", text: "Publishing", needs: null };
   if (when) return { kind: "scheduled", tone: "agent", text: `Scheduled · ${inText(shortWhen(when, now, tz))}`, needs: null };

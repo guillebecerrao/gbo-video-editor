@@ -201,6 +201,18 @@ frameback watch entregas/reel/publicacion/cover-9x16/reel_cover-9x16_a_v02.jpg -
   the newest version, keep the owner's wording except where asked, and create your file without overwriting (`set -C` / `wx`); if the number is taken, read it and take the next one.
 - MCP: `frameback_open_asset` + the usual tools (`frameback_get_review` shows `asset`, `choice`, `target`, `request`).
 
+## 6. Tags of each piece (`contexto/etiquetas/<piece>.json`)
+
+When you deliver the first version of a piece, propose what it is about, its format and its editing style. The owner confirms or corrects them in the
+dashboard and compares results with them.
+
+```json
+{ "topic": ["ai agents"], "format": ["talking head"], "style": ["fast cuts", "captions only"] }
+```
+
+- Short values, one to three per field. **Reuse the ones in use** (`contexto/etiquetas/` and `.frameback/tags.json` of the other projects) before making a new one.
+- Never write `.frameback/tags.json`: it is what the owner settled, and it wins over your file. If it differs from yours, learn from it for the next piece.
+
 ## Rules
 
 - Never edit human fields (anchor, body, category, priority, human status). Agents only write `agent.*` and thread

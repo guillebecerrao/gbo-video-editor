@@ -90,6 +90,10 @@ npm run demo:projects && frameback serve --root examples/projects-demo   # from 
 
 - **Home** lists the projects under the root (5 levels deep), most recent activity first, with search. A project is a
   folder with a `proyecto.json`, or a legacy one (a brief plus `raw/` or `edit/`), shown as "No template".
+- **Dashboard** shows the videos of every project by state: what needs attention, ready to schedule, scheduled and published, with filters by project,
+  network and tags (topic, format, editing style: the agent proposes them, you confirm or correct them). Opening it publishes nothing;
+  it only asks the provider about what is past its date, to confirm by itself that it went out.
+  **Performance** compares the published videos by topic, format, style, project or network: the median per video, with how many videos are behind it.
 - Each project has **Review** (its videos and their reviews, by piece), **Publish**, **Files** and **Requests**. Files: list, preview and
   download; upload from the phone into `raw/` (resumable, never overwrites); **Approve as final** copies a version into
   `final/<piece>/` and records it in the manifest (the previous final moves to `.previous/`, nothing is deleted).
@@ -397,6 +401,7 @@ Not using Claude Code? Point any agent at [`docs/INTEGRATION.md`](docs/INTEGRATI
 | `Shift` + `←` / `→` | Back / forward 1 s | `R` | Region tool |
 | `J` / `K` / `L` | Shuttle back / pause / forward | `Ctrl/Cmd` + `Enter` | Send comment |
 | `?` | Shortcut help | `Esc` | Cancel |
+| `g` then `p` / `d` | Projects / Dashboard | | |
 
 ## Privacy
 
