@@ -101,6 +101,31 @@ describe("BL-135: where the keys are", () => {
     expect(out).toEqual([]);
   });
 
+  it("permissions are never changed through a symbolic link: it warns, once", async () => {
+    const base = path.dirname(home);
+    const elsewhere = path.join(base, "elsewhere");
+    await new ConnectionStore(elsewhere, {}).add({ name: "brand", provider: "fake", key: KEY });
+    const mode = async (p: string) => (await fs.stat(p)).mode & 0o777;
+    const out = warned();
+
+    await fs.chmod(elsewhere, 0o755);
+    await fs.symlink(elsewhere, home); // the folder is a link
+    expect(await new ConnectionStore(home, {}).all()).toHaveLength(1);
+    await new ConnectionStore(home, {}).all();
+    expect(await mode(elsewhere)).toBe(0o755);
+    expect(out.filter((l) => /the Frameback folder is a symbolic link/.test(l))).toHaveLength(1);
+
+    const other = path.join(base, "other"); // only the file is
+    await fs.mkdir(other, { mode: 0o700 });
+    await fs.chmod(path.join(elsewhere, "publish.json"), 0o644);
+    await fs.symlink(path.join(elsewhere, "publish.json"), path.join(other, "publish.json"));
+    out.length = 0;
+    expect(await new ConnectionStore(other, {}).all()).toHaveLength(1);
+    expect(await mode(path.join(elsewhere, "publish.json"))).toBe(0o644);
+    expect(out.join("")).toMatch(/publish\.json is a symbolic link/);
+    expect(out.join("")).not.toMatch(/canary|fb-conn-/);
+  });
+
   it("a FRAMEBACK_HOME inside the projects is refused; the usual places are not", async () => {
     const base = path.dirname(home);
     const add = (h: string, root?: string) => new ConnectionStore(h, {}, root).add({ name: "brand", provider: "fake", key: KEY });

@@ -1555,6 +1555,18 @@ describe("BL-135: a record acts only if this Frameback signed it for this projec
     expect(Publication.parse(rec).targets[0].url).toBeNull();
   });
 
+  it("a record with a date that is not one cannot be read; the dates Frameback writes can", async () => {
+    const id = await scheduled();
+    const { signature: _s, ...rec } = await read(id);
+    const t = rec.targets[0];
+    const bad = [{ when: "x" }, { when: "" }, { createdAt: "y" }, { createdAt: "x 1" }, { updatedAt: "y" }, { missingSince: "y" }, { sender: { id: "s", at: "y", until: rec.createdAt } }, { sender: { id: "s", at: rec.createdAt, until: "y" } }, { targets: [{ ...t, unconfirmedSince: "y" }] }, { targets: [{ ...t, closedByOwner: { at: "y", by: "owner" } }] }];
+    for (const change of bad) {
+      await fs.writeFile(file(id), JSON.stringify({ ...rec, ...change }));
+      expect(await list(), JSON.stringify(change)).toMatchObject({ publications: [], unreadable: [`${id}.json`] });
+    }
+    for (const when of [null, new Date(0).toISOString(), new Date("9999-12-31T23:59:00-12:00").toISOString()]) expect(Publication.parse({ ...rec, when, sender: { id: "s", at: rec.createdAt, until: rec.createdAt }, missingSince: rec.createdAt, targets: [{ ...t, unconfirmedSince: rec.createdAt, closedByOwner: { at: rec.createdAt, by: "owner" } }] }).when).toBe(when);
+  });
+
   it("refresh asks about four publications at a time, for all who look", async () => {
     let now = 0;
     let most = 0;

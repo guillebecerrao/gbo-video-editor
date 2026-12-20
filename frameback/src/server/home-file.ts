@@ -3,7 +3,7 @@
  * folder, replaced atomically, one writer at a time across processes (a lock file created with O_EXCL).
  */
 import { randomBytes } from "node:crypto";
-import { promises as fs } from "node:fs";
+import { constants as FS, promises as fs } from "node:fs";
 import path from "node:path";
 import { MANIFEST_FILES } from "../core/index.js";
 
@@ -45,15 +45,33 @@ async function removeLeftovers(file: string): Promise<void> {
 
 const warned = new Set<string>();
 
-/** If `file` exists, only its user may read it (0600) and its folder (0700): corrects what is more open, and says so. */
+/** Sets the mode of what is really at `target`, never of what a link leads to. */
+async function setMode(target: string, mode: number): Promise<void> {
+  const fh = await fs.open(target, FS.O_RDONLY | FS.O_NOFOLLOW | FS.O_NONBLOCK);
+  try {
+    await fh.chmod(mode);
+  } finally {
+    await fh.close();
+  }
+}
+
+/**
+ * If `file` exists, only its user may read it (0600) and its folder (0700): corrects what is more open, and says so. A symbolic
+ * link leads to something that may not be Frameback's: it only warns.
+ */
 export async function tightenPrivate(file: string): Promise<void> {
   if (process.platform === "win32" || !(await fs.stat(file).catch(() => null))) return;
   for (const [target, mode, name] of [[path.dirname(file), 0o700, "the Frameback folder"], [file, 0o600, path.basename(file)]] as const) {
-    if (!((await fs.stat(target)).mode & 0o077)) continue;
-    const fixed = await fs.chmod(target, mode).then(() => true, () => false);
+    const st = await fs.lstat(target);
+    const link = st.isSymbolicLink();
+    if (!link && !(st.mode & 0o077)) continue;
+    const fixed = !link && (await setMode(target, mode).then(() => true, () => false));
     if (!fixed && warned.has(target)) continue;
     warned.add(target);
-    process.stderr.write(`frameback: warning: other users of this computer could open ${name}; ${fixed ? `its permissions are now 0${mode.toString(8)}` : `correct its permissions to 0${mode.toString(8)}, Frameback could not`}\n`);
+    const octal = `0${mode.toString(8)}`;
+    process.stderr.write(`frameback: warning: ${link
+      ? `${name} is a symbolic link, so its permissions are not checked: make sure that only you can open what it leads to (${octal})`
+      : `other users of this computer could open ${name}; ${fixed ? `its permissions are now ${octal}` : `correct its permissions to ${octal}, Frameback could not`}`}\n`);
   }
 }
 

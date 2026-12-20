@@ -1754,7 +1754,7 @@ A record without a valid signature (made on another computer, changed, copied, o
 counts as a duplicate (`foreign: true`, `certain: false`) to be accepted like any other. So a project synchronised between two computers is followed only on the one
 that published; the other reads it.
 
-A record that cannot be read stops new publications (409 `unreadable_record`): it could be the same video.
+A record that cannot be read (also when one of its dates is not an ISO date in UTC) stops new publications (409 `unreadable_record`): it could be the same video.
 
 | State | Means |
 |---|---|

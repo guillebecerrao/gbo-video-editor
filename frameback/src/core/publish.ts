@@ -225,6 +225,12 @@ export type PublishSettings = z.infer<typeof PublishSettings>;
 /** PUT /api/project/publish/settings. Another connection or profile than the saved one needs `confirmChange`. */
 export const PublishSettingsRequest = PublishSettings.omit({ connectionId: true }).extend({ path: PATH, confirmChange: z.boolean().optional() }).strict();
 
+/** As `toISOString` writes it, which is how every date of a record is written; anything else would not be read the same everywhere. */
+const SavedDate = z.string().refine((v) => {
+  const at = new Date(v);
+  return Number.isFinite(at.getTime()) && at.toISOString() === v;
+}, "must be a date");
+
 const MediaRecord = z.object({ file: z.string().max(4096), sha256: Sha, size: z.number() });
 
 /** `.frameback/publications/<id>.json` — one per publication, saved before anything is sent. The file also has its `signature`. */
@@ -232,8 +238,8 @@ export const Publication = z.object({
   schemaVersion: z.literal(1),
   id: PublicationId,
   requestId: z.string(),
-  createdAt: z.string(),
-  updatedAt: z.string(),
+  createdAt: SavedDate,
+  updatedAt: SavedDate,
   by: z.enum(["local", "owner"]),
   piece: z.string(),
   connection: ConnectionName,
@@ -242,7 +248,7 @@ export const Publication = z.object({
   /** `from`: the approved version */
   video: MediaRecord.extend({ from: z.string(), approvedAt: z.string() }),
   cover: z.union([MediaRecord.extend({ kind: z.literal("image"), artifact: z.string() }), z.object({ kind: z.literal("frame"), at: z.number() })]).nullable(),
-  when: z.string().nullable(),
+  when: SavedDate.nullable(),
   /** what makes the provider treat a repeated send as the same one */
   idempotencyKey: z.string(),
   /** the provider's id of the publication; null until it answers */
@@ -250,9 +256,9 @@ export const Publication = z.object({
   /** changes on every write */
   rev: z.number().int(),
   /** the server process sending it (a random id per process), since when and until when it may be; null = nobody is */
-  sender: z.object({ id: z.string(), at: z.string(), until: z.string() }).nullable(),
+  sender: z.object({ id: z.string(), at: SavedDate, until: SavedDate }).nullable(),
   /** first time the provider answered that what is being checked is not there (or failed); believed the second time */
-  missingSince: z.string().nullable(),
+  missingSince: SavedDate.nullable(),
   /** this one sends again the failed network of another publication */
   retryOf: z.string().nullable(),
   /** the publications of the same file that the person accepted repeating */
@@ -267,9 +273,9 @@ export const Publication = z.object({
     url: z.string().nullable(),
     error: TargetError.extend({ code: z.enum([...TARGET_ERRORS, "unconfirmed", "closed_by_owner"]) }).nullable(),
     /** since when the provider says it failed without proof; null = it does not */
-    unconfirmedSince: z.string().nullable().default(null),
+    unconfirmedSince: SavedDate.nullable().default(null),
     /** the owner looked at the network and said it had not gone out; kept even if the provider says otherwise later */
-    closedByOwner: z.object({ at: z.string(), by: z.enum(["local", "owner"]) }).nullable().default(null),
+    closedByOwner: z.object({ at: SavedDate, by: z.enum(["local", "owner"]) }).nullable().default(null),
   }).transform((t) => ({ ...t, url: networkLink(t.network, t.url) }))).min(1),
 });
 export type Publication = z.infer<typeof Publication>;

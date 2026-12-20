@@ -134,7 +134,7 @@ Optional. Without a connection Frameback asks no provider and opens no connectio
 
 - **The key** is kept only in `$FRAMEBACK_HOME/publish.json` (0600, in clear: whoever can read your files can read it) or in the
   environment of the server, from which no process that Frameback starts inherits it. If the file or its folder are open to other users of the computer, Frameback corrects
-  them (0600 / 0700) and says so; a write that was cut leaves nothing behind after the next one, or after `disconnect`. A `FRAMEBACK_HOME` inside the
+  their permissions (0600 / 0700) and says so; if one of them is a symbolic link it changes nothing and warns, and what it leads to is yours to protect; a write that was cut leaves nothing behind after the next one, or after `disconnect`. A `FRAMEBACK_HOME` inside the
   projects is refused (`~/.frameback` is fine, also with your home folder as the root). It is typed without echo or read from stdin, and refused as an argument. No route answers it;
   connections cannot be changed over HTTP, so not from a phone either. What a provider answers is stripped of the key, in its
   usual encodings and also of any 8 characters in a row of it, before it is cut, stored or shown, and an unexpected error is replaced by a fixed sentence. Tests look for the key
