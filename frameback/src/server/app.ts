@@ -768,7 +768,6 @@ export function createApp(opts: AppOptions): express.Express {
   mountOwnerSeenRoute(app, { index });
   mountReelUsageRoute(app, { entryOf, index, registry });
   mountPackageRoutes(app, { index, registry });
-  mountPackageRoutes(app, { index, registry });
   mountPublishRoutes(app, { publisher, index });
   if (index && opts.history) new HistoryTask(publisher, () => projectRefs(index), opts.publish?.now).start(opts.history);
   if (index) void putBackAll(index); // EP-009: what a crash left half way, without waiting for someone to open the project
