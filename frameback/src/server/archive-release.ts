@@ -72,7 +72,8 @@ function itemsOf(entries: Entry[], contents: ProjectContents, inodes: Map<string
   return [...out.values()];
 }
 
-async function look(manager: ArchiveManager, projectReal: string, dp0: DiscoveredProject): Promise<Found> {
+/** `seen`: files already compared by their bytes, so that looking again under the lock does not read gigabytes. */
+async function look(manager: ArchiveManager, projectReal: string, dp0: DiscoveredProject, seen = new Map<string, boolean>()): Promise<Found> {
   const { archived, job } = await readState(projectReal);
   if (!archived) throw new FinalError(409, "not_archived", "archive the project first: nothing can be freed without a checked copy");
   if (job) throw new FinalError(409, "busy", "a copy of this project is under way or stopped: finish it or cancel it first");
@@ -133,7 +134,7 @@ async function look(manager: ArchiveManager, projectReal: string, dp0: Discovere
     let problem: string | null = null;
     if (copied) {
       const changed: string[] = [];
-      for (const e of entries) if (!links.has(e.rel) && !(await isTheCopied(projectReal, e, journal.entries.get(e.rel)))) changed.push(e.rel);
+      for (const e of entries) if (!links.has(e.rel) && !(await isTheCopied(projectReal, e, journal.entries.get(e.rel), seen))) changed.push(e.rel);
       if (changed.length) problem = `${changed.length} ${changed.length === 1 ? "file is" : "files are"} new or changed since the copy (${changed.slice(0, 3).join(", ")}${changed.length > 3 ? "…" : ""}). Archive the project again first.`;
     } else if (part === "originals") problem = "The originals are not in the copy. Archive the project again with them first."; // irreplaceable: never without a copy
     else if (part === "workshop") {
@@ -153,11 +154,14 @@ async function look(manager: ArchiveManager, projectReal: string, dp0: Discovere
 const sig = (e: Entry) => `${e.rel}\0${e.size}\0${e.mtimeMs}\0${e.ino}`;
 
 /** The file is the one that was copied. Only its `ctime` moved (a Finder tag, an application that opened it): its bytes are read. */
-async function isTheCopied(projectReal: string, e: Entry, c: Copied | undefined): Promise<boolean> {
+async function isTheCopied(projectReal: string, e: Entry, c: Copied | undefined, seen: Map<string, boolean>): Promise<boolean> {
   if (!c?.checked || c.size !== e.size || c.mtimeMs !== e.mtimeMs || c.ino !== e.ino) return false;
   const abs = path.join(projectReal, e.rel);
   const ctimeMs = e.ctimeMs ?? (await lstatOrNull(abs))?.ctimeMs;
-  return c.ctimeMs === ctimeMs || (await hashFile(abs).catch(() => "")) === c.sha256;
+  if (c.ctimeMs === ctimeMs) return true;
+  const key = `${sig(e)}\0${ctimeMs}`;
+  if (!seen.has(key)) seen.set(key, (await hashFile(abs).catch(() => "")) === c.sha256);
+  return seen.get(key)!;
 }
 
 export async function releasePlan(manager: ArchiveManager, project: { abs: string; dp: DiscoveredProject }, deps: CleanupDeps): Promise<ReleasePlan> {
@@ -169,6 +173,16 @@ export async function releasePlan(manager: ArchiveManager, project: { abs: strin
   } catch (e) {
     if (!(e instanceof FinalError)) throw e;
     return { unavailable, blockers, problem: e.message, linksToOriginals: 0, planHash: "", parts: [] };
+  }
+}
+
+/** Walking a big project may take longer than the time after which another process takes a lock for abandoned: keeps it fresh. */
+async function holding<T>(fbDir: string, fn: () => Promise<T>): Promise<T> {
+  const t = setInterval(() => void fsp.utimes(path.join(fbDir, ".lock"), new Date(), new Date()).catch(() => undefined), 1000);
+  try {
+    return await fn();
+  } finally {
+    clearInterval(t);
   }
 }
 
@@ -190,8 +204,9 @@ export async function release(manager: ArchiveManager, project: { abs: string; d
   releasing.add(projectReal);
   const awake = keepAwake();
   try {
+    const seen = new Map<string, boolean>();
     const pick = async () => {
-      const f = await look(manager, projectReal, dp);
+      const f = await look(manager, projectReal, dp, seen);
       if (f.hash !== input.planHash) throw new FinalError(409, "plan_stale", "the files changed since you looked: nothing was moved. Look at the list again");
       const chosen = f.parts.filter((p) => input.parts.includes(p.part));
       if (!chosen.length || chosen.length !== input.parts.length) throw new FinalError(400, "invalid_request", "choose what to free from the list");
@@ -219,7 +234,7 @@ export async function release(manager: ArchiveManager, project: { abs: string; d
     }
     const now = new Date();
     const at = now.toISOString();
-    const { staged, released } = await withProjectLock(projectReal, async () => {
+    const { staged, released } = await withProjectLock(projectReal, (fb) => holding(fb, async () => {
       await assertFree(project.abs, dp, { ...deps, archiving: (p) => manager.isRunning(p) });
       const f = await pick();
       const expected = new Set(f.chosen.flatMap((p) => p.entries.map(sig)));
@@ -236,7 +251,7 @@ export async function release(manager: ArchiveManager, project: { abs: string; d
         return got.length === expected.size && got.every((w) => expected.has(sig(w)));
       });
       return { staged, released };
-    });
+    }));
     const { recorded } = await discard(staged, deps.trash);
     return { ...released, trashName: staged.name, recorded };
   } finally {

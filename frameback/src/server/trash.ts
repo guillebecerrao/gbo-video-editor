@@ -109,15 +109,17 @@ export async function stage(projectReal: string, name: string, items: StageItem[
   let abs = "";
   for (let n = 1; ; n++) {
     abs = path.join(root, n === 1 ? name : `${name} ${n}`);
+    if (active.has(abs)) continue;
+    active.add(abs); // before it exists: the sweep must not take it for something left behind
     try {
       await fsp.mkdir(abs);
       break;
     } catch (e) {
+      active.delete(abs);
       if ((e as NodeJS.ErrnoException).code !== "EEXIST" || n > 99) throw e;
     }
   }
   const staged: Staged = { projectReal, name: path.basename(abs), abs, moved: items.map((i) => i.rel) };
-  active.add(abs);
   try {
     const note: RestoreNote = {
       howToRestore: "Frameback moved these files here to free space. To get one back, move it to the same path inside the project folder.",

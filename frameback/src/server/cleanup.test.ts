@@ -53,6 +53,13 @@ const plan = async () => (await api.get(url)).json;
 const run = async (extra: object = {}) => api.post("/api/project/cleanup", { path: PROJECT, piece: "reel", planHash: (await plan()).planHash, confirm: true, ...extra });
 const open = async (file: string) => (await api.post("/api/project/open-review", { path: PROJECT, file })).json.rid as string;
 const reviewDir = (rid: string) => api.registry.get(rid)!.reviewDir;
+/** A crash leaves the folder whole: it appears in one step, not under the sweep the service does when it starts. */
+const leave = async (dir: string) => {
+  const to = path.join(lab.proj, ".frameback/to-trash/half");
+  await fs.mkdir(path.dirname(to), { recursive: true });
+  await fs.rename(dir, to);
+  return to;
+};
 const setState = async (dir: string, patch: object) => {
   const f = path.join(dir, "review.json");
   await fs.writeFile(f, JSON.stringify({ ...JSON.parse(await fs.readFile(f, "utf8")), ...patch }));
@@ -212,22 +219,24 @@ describe("when something fails, nothing is removed", () => {
 
   it("a crash half way: the next look puts the files back", async () => {
     const before = await tree(lab.proj);
-    const dir = path.join(lab.proj, ".frameback/to-trash/half");
+    const dir = path.join(lab.tmp, "half");
     await fs.mkdir(path.join(dir, OLD), { recursive: true });
     await fs.rename(path.join(lab.proj, V(1, OLD)), path.join(dir, V(1, OLD)));
     await fs.writeFile(path.join(dir, "frameback-restore.json"), JSON.stringify({ at: AT, pid: 999_999, files: [V(1, OLD), V(2, OLD)] }));
+    await leave(dir);
     await api.get(`/api/project?path=${PROJECT}`);
     await intact(before);
   });
 
   it("putting back never replaces a file that took its place", async () => {
-    const dir = path.join(lab.proj, ".frameback/to-trash/half");
+    const dir = path.join(lab.tmp, "half");
     await fs.mkdir(path.join(dir, OLD), { recursive: true });
     await fs.writeFile(path.join(dir, V(1, OLD)), "older");
     await fs.writeFile(path.join(dir, "frameback-restore.json"), JSON.stringify({ at: AT, pid: 999_999, files: [V(1, OLD)] }));
+    const left = await leave(dir);
     await api.get(`/api/project?path=${PROJECT}`);
     expect(await fs.readFile(path.join(lab.proj, V(1, OLD)), "utf8")).toHaveLength(1000);
-    expect(await fs.readFile(path.join(dir, V(1, OLD)), "utf8")).toBe("older");
+    expect(await fs.readFile(path.join(left, V(1, OLD)), "utf8")).toBe("older");
   });
 
   it("no Trash on this computer", async () => {
@@ -261,10 +270,11 @@ describe("review of 06c0c7d: in doubt it stays, and the truth is said", () => {
   });
 
   it("the service puts back what a crash left, without anybody opening the project", async () => {
-    const dir = path.join(lab.proj, ".frameback/to-trash/half");
+    const dir = path.join(lab.tmp, "half");
     await fs.mkdir(path.join(dir, OLD), { recursive: true });
     await fs.rename(path.join(lab.proj, V(1, OLD)), path.join(dir, V(1, OLD)));
     await fs.writeFile(path.join(dir, "frameback-restore.json"), JSON.stringify({ at: AT, pid: 999_999, files: [V(1, OLD)] }));
+    await leave(dir);
     await lab.serve();
     await expect.poll(() => lab.has(V(1, OLD)), { timeout: 10_000 }).toBe(true);
   });

@@ -443,6 +443,29 @@ describe("freeing the space afterwards", () => {
     expect((await state()).archived.released).toMatchObject([{ parts: ["originals"], bytes: 24 }]);
   });
 
+  it("a tag or a permission changed since the copy does not hold the originals back: their bytes are read", async () => {
+    await copy();
+    await fs.chmod(path.join(lab.proj, RAW), 0o600);
+    expect((await free(["originals"])).status).toBe(200);
+  });
+
+  it("the project lock stays fresh however long it looks", async () => {
+    await copy();
+    const lock = path.join(lab.proj, ".frameback/.lock");
+    const { planHash } = await plan();
+    const ages: number[] = [];
+    const roots = disks.roots;
+    disks.list = async () => {
+      if (!ages.length && (await fs.stat(lock).catch(() => null))) {
+        await new Promise((r) => setTimeout(r, 2600));
+        ages.push(Date.now() - (await fs.stat(lock)).mtimeMs);
+      }
+      return roots;
+    };
+    expect((await free(["originals"], { planHash })).status).toBe(200);
+    expect(ages[0]).toBeLessThan(2000);
+  });
+
   it("not with a stale plan, nor while an agent works", async () => {
     await copy();
     expect(await free(["originals"], { planHash: "0".repeat(64) })).toMatchObject({ status: 409, json: { code: "plan_stale" } });
