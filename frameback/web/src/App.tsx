@@ -576,7 +576,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
       embedded={mobile}
       script={bundle.script}
       onAcceptProposal={acceptProposal}
-      onGeneralComment={startGeneral}
+      onGeneralComment={bundle.freed ? undefined : startGeneral}
     />
   );
 
@@ -592,7 +592,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
       <button className={`icon-btn ls-comments${sheetSnap !== "peek" ? " on" : ""}`} onClick={() => setSheetSnap((s) => (s === "peek" ? "half" : "peek"))} aria-expanded={sheetSnap !== "peek"} aria-label="Comments">
         <CommentIcon />{comments.length > 0 && <span className="count">{comments.length}</span>}
       </button>
-      <button className="icon-btn ls-add" onClick={() => (editable ? startComposing() : lockedHint())} aria-label="Comment here" title="Comment at the playhead">+</button>
+      <button className="icon-btn ls-add" onClick={() => (editable ? startComposing() : lockedHint())} disabled={!!bundle.freed} aria-label="Comment here" title={bundle.freed ? FREED_LOCKED : "Comment at the playhead"}>+</button>
       <button className="icon-btn ls-send" onClick={() => setShowProcess(true)} disabled={!proc.enabled} title={proc.enabled ? undefined : proc.title} aria-label="Submit round"><SendIcon /></button>
     </>
   );
@@ -669,6 +669,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
           {editable && composer}
           {!landscape && !keyboardOpen && <UnsentOnFinal bundle={bundle} review={review} comments={comments} />}
           {!landscape && <ActionBar
+            commentOff={bundle.freed ? FREED_LOCKED : undefined}
             onComment={() => (editable ? startComposing() : lockedHint())}
             onSubmit={() => setShowProcess(true)}
             canSubmit={proc.enabled}

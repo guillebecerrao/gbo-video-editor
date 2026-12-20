@@ -267,10 +267,68 @@ describe("review of 06c0c7d: in doubt it stays, and the truth is said", () => {
     await expect.poll(() => lab.has(V(1, OLD)), { timeout: 10_000 }).toBe(true);
   });
 
+  const FREED = () => path.join(lab.proj, ".frameback/freed.json");
+  const waiting = async () => (await tree(path.join(lab.proj, ".frameback/to-trash")));
+
+  it("cut between the Trash and the record: the review still opens, and starting the service completes it", async () => {
+    const rid = await open(V(1, OLD));
+    const move = lab.trash.move.bind(lab.trash);
+    let note = "";
+    lab.trash.move = async (abs) => {
+      note = await fs.readFile(`${abs}.json`, "utf8"); // written before anything leaves
+      await move(abs);
+    };
+    const { trashName } = (await run()).json;
+    // as if it had died right after the Trash took them
+    await fs.rm(FREED());
+    await fs.rm(path.join(lab.proj, ".frameback/project.log.ndjson"));
+    await fs.mkdir(path.join(lab.proj, ".frameback/to-trash"), { recursive: true });
+    const left = path.join(lab.proj, ".frameback/to-trash", `${trashName}.json`);
+    await fs.writeFile(left, JSON.stringify({ ...JSON.parse(note), pid: 999_999 }));
+    api = await lab.serve();
+    await expect.poll(() => fs.readFile(FREED(), "utf8").catch(() => ""), { timeout: 10_000 }).toContain("demo_calle_reel_v01.mp4");
+    await expect.poll(waiting).toEqual([]);
+    expect(JSON.parse(await fs.readFile(path.join(lab.proj, ".frameback/project.log.ndjson"), "utf8"))).toMatchObject({ action: "cleanup", trash: trashName, principal: "local" });
+    expect(await open(V(1, OLD))).toBe(rid);
+    expect((await api.get(`/api/reviews/${rid}`)).json.freed).toMatchObject({ by: "cleanup" });
+  });
+
+  it("the record cannot be written: it says so, the reviews open after a restart, and it is completed later", async () => {
+    const rid = await open(V(1, OLD));
+    await fs.mkdir(FREED(), { recursive: true });
+    const r = await run();
+    expect(r).toMatchObject({ status: 200, json: { recorded: false } });
+    api = await lab.serve();
+    expect(await open(V(1, OLD))).toBe(rid);
+    expect((await api.get(`/api/reviews/${rid}`)).json.freed).toMatchObject({ by: "cleanup" });
+    await fs.rmdir(FREED());
+    await api.get(`/api/project?path=${PROJECT}`);
+    expect(await fs.readFile(FREED(), "utf8")).toContain("demo_calle_reel_v01.mp4");
+    expect(await waiting()).toEqual([]);
+  });
+
+  it("a note of something that did not happen is dropped: nothing is called freed", async () => {
+    lab.trash.fail = new Error("no");
+    expect((await run()).status).toBe(500);
+    expect(await waiting()).toEqual([]);
+    await fs.mkdir(path.join(lab.proj, ".frameback/to-trash"), { recursive: true });
+    await fs.writeFile(path.join(lab.proj, ".frameback/to-trash/x.json"), JSON.stringify({ by: "cleanup", at: AT, named: [V(1, OLD)], files: [V(1, OLD)], log: {}, pid: 999_999 }));
+    await api.get(`/api/project?path=${PROJECT}`);
+    expect(await waiting()).toEqual([]);
+    expect(await fs.readFile(FREED(), "utf8").catch(() => "")).toBe("");
+  });
+
+  it("of the round the final came from, only its variant is called the source", async () => {
+    await lab.put(COVER(2, "b"), JPG);
+    const why = Object.fromEntries((await plan()).keep.map((k: { file: string; why: string }) => [k.file, k.why]));
+    expect(why[COVER(2, "a")]).toBe("the final came from it");
+    expect(why[COVER(2, "b")]).toMatch(/same round/);
+  });
+
   it("a symlink to a folder protects everything under it, whatever the case of its text", async () => {
     await lab.put("edit/notes.txt");
     const link = path.join(lab.proj, "edit/src");
-    for (const to of [path.join(lab.proj, OLD), path.join(lab.proj, "entregas"), "../entregas/reel/anteriores"]) {
+    for (const to of [path.join(lab.proj, OLD), path.join(lab.proj, "entregas"), "../entregas/reel/anteriores", "..", "../..", "/"]) {
       await fs.symlink(to, link);
       expect(await videos(), to).toEqual([]);
       await fs.rm(link);

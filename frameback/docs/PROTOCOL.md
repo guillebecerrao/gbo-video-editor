@@ -1295,10 +1295,10 @@ long video's rid, piece and moment for "Back to …".
   them, and both must be equal (size in the plan, SHA-256 before moving: 409 `final_differs`); if not, every version stays.
 - **What stays.** Every final and its `.previous/`; the version each final came from and any newer one; a version that was
   ever approved (`review.approvedFinal`, or a `final*` line of `.frameback/project.log.ndjson` that names it); an image round with a
-  `choice` made after the approval; a file a symlink of the project leads to, directly or through a folder above it (compared by
+  `choice` made after the approval; a file a symlink of the project leads to, directly or through a folder above it, even above the project (compared by
   device and inode), or that has another hard link; one whose review cannot be read; every sidecar, subtitle, review,
   comment, event, publishing record and file outside the naming convention; every version of an artifact without a final.
-  Links from **other** projects are not looked for: the page says so.
+  Links from **other** projects, or a folder outside that leads back here, are not looked for: the page says so.
 - **Not now** (`blockers`, and 409 `busy`; looked at again under the lock): the newest version of something in the piece is
   `submitted` / `processing`; an agent listens to one of its reviews; an agent request of the piece, or of no piece, is not `done` /
   `declined`; a final is reopened; a publication is being sent or in doubt; the project is being archived. What cannot be
@@ -1310,7 +1310,10 @@ long video's rid, piece and moment for "Back to …".
   starts and when the project is opened, never over another file. 501 `unavailable` without a Trash to use (macOS 15 or
   later only).
 - **The trace.** `.frameback/freed.json` `{ schemaVersion: 1, files: { "<file name>": { path, at, by: "cleanup" | "archive" } } }`
-  and a line `action: "cleanup"` in the project log, both written only once the files are in the Trash. A name counts only while its
+  and a line `action: "cleanup"` in the project log, both written only once the files are in the Trash. What is about
+  to happen is written before anything moves, in `.frameback/to-trash/<name>.json`; once the folder is in the Trash that note
+  counts as the record until it is completed and removed (at once, or the next time the server starts or the project is
+  opened). `recorded: false` in the answer: it could not be written yet. A name counts only while its
   file is missing. The review of a freed file still opens: `reviewables[].freed`, `ReviewBundle.freed` and `asset.variants[].freed` say
   why the file is not there. Its `submit` and `reopen` answer 409 `file_freed`: no round starts from it. **No event is
   written**: agents have nothing to do, and a `nextVideo` that named a freed version is not "repaired" (the next existing

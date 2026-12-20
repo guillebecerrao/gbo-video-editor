@@ -88,9 +88,11 @@ export async function linkedFiles(projectReal: string): Promise<Linked> {
 async function linkKeeps(projectReal: string, file: string, linked: Linked): Promise<string | null> {
   if (linked.unreadable) return `a link of the project cannot be read (${linked.unreadable}), so it may need it`;
   const segs = file.split("/");
-  for (let n = segs.length; n >= 0; n--)
-    if (linked.ids.has(idOf(await fsp.lstat(path.join(projectReal, ...segs.slice(0, n)))))) return n === segs.length ? "another file of the project links to it" : "a link of the project leads to its folder";
-  return null;
+  // up to the top of the disk: a link to a folder that contains the project reaches its files too
+  for (let at = path.join(projectReal, ...segs), self = true; ; at = path.dirname(at), self = false) {
+    if (linked.ids.has(idOf(await fsp.lstat(at)))) return self ? "another file of the project links to it" : "a link of the project leads to its folder";
+    if (at === path.dirname(at)) return null;
+  }
 }
 
 /** The lines of the project log that name an approved final (or cannot be read): a version they name was approved once. Throws if the log cannot be read. */
@@ -169,7 +171,8 @@ export async function pieceVersions(projectReal: string, dp: DiscoveredProject, 
     out.finals.push(artifact);
     for (const v of versions.sort((a, b) => a.version - b.version || (a.file < b.file ? -1 : 1))) {
       const why =
-        v.version === approved.version ? "the final came from it"
+        v.file === approved.source ? "the final came from it"
+        : v.version === approved.version ? "it is of the same round as the one the final came from"
         : v.version > approved.version ? "it is newer than the final"
         : approvals === null ? "the project log cannot be read, so it may have been a final before"
         : approvals.some((line) => line.includes(path.posix.basename(v.file))) ? "it was approved as final before"
@@ -194,16 +197,6 @@ async function reviewKeeps(projectReal: string, file: string, pointer: FinalPoin
 }
 
 const hashOf = (files: Removable[], pointers: unknown, pairs: FinalPair[]) => createHash("sha256").update(JSON.stringify([files.map((f) => [f.file, f.size, f.mtimeMs, f.ino]), pointers ?? null, pairs])).digest("hex");
-
-/** Adds names to `.frameback/freed.json` (under the project lock). Only once the files ARE in the Trash: it says what happened, not a plan. */
-export async function recordFreed(projectReal: string, fbDir: string, files: string[], by: FreedFile["by"], at: string): Promise<void> {
-  const target = path.join(fbDir, FREED_FILE);
-  const st = await lstatOrNull(target);
-  if (st && !st.isFile()) throw new FinalError(403, "outside_root", `${FREED_FILE} must be a regular file`);
-  const all = Object.fromEntries(await readFreed(projectReal));
-  for (const f of files) all[path.posix.basename(f)] = { path: f, at, by };
-  await writeFileSynced(target, JSON.stringify({ schemaVersion: 1, files: all }, null, 2) + "\n");
-}
 
 export const toItem = (f: Removable): StageItem => ({ rel: f.file, ino: f.ino, size: f.size, mtimeMs: f.mtimeMs });
 
@@ -264,17 +257,14 @@ export async function cleanup(abs: string, dp: DiscoveredProject, input: { piece
     const plan = await planOf(projectReal, dp, input.piece, linked);
     if (plan.planHash !== input.planHash) throw new FinalError(409, "plan_stale", "the files changed since you looked: nothing was moved. Look at the list again");
     if (!plan.remove.length) throw new FinalError(409, "nothing_to_free", "there is nothing to free in this piece");
-    return { staged: await stage(projectReal, trashNameOf(dp, now), plan.remove.map(toItem)), files: plan.remove };
+    const files = plan.remove.map((f) => f.file);
+    const log = { at, actor: "human", principal: input.principal, action: "cleanup", piece: input.piece, removed: files, bytes: plan.remove.reduce((n, f) => n + f.size, 0) };
+    return { staged: await stage(projectReal, trashNameOf(dp, now), plan.remove.map(toItem), { by: "cleanup", at, named: files, log }), files: plan.remove };
   });
-  await discard(staged, deps.trash);
+  const { recorded } = await discard(staged, deps.trash);
   const removed = files.map((f) => f.file);
   const bytes = files.reduce((n, f) => n + f.size, 0);
-  // the files are already in the Trash: a full disk here does not undo it
-  await withProjectLock(projectReal, async (fbDir) => {
-    await recordFreed(projectReal, fbDir, removed, "cleanup", at);
-    await appendLog(fbDir, { at, actor: "human", principal: input.principal, action: "cleanup", piece: input.piece, removed, bytes, trash: staged.name });
-  }).catch((e: unknown) => void process.stderr.write(`frameback: the files are in the Trash, but it could not be written down: ${(e as Error).message}\n`));
-  return { piece: input.piece, removed, bytes, trashName: staged.name };
+  return { piece: input.piece, removed, bytes, trashName: staged.name, recorded };
 }
 
 const Body = z.object({ path: z.string().min(1).max(4096), piece: z.string().regex(PIECE_RE), planHash: z.string().regex(/^[0-9a-f]{64}$/), confirm: z.literal(true) }).strict();

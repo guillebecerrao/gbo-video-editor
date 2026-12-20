@@ -23,18 +23,31 @@ export interface FreedFile {
 export type FreedInfo = Pick<FreedFile, "at" | "by">;
 
 /** By file name (names are unique by convention). Missing or unreadable = none. Never follows a symlink. */
+/** Where files wait on their way to the Trash, inside `.frameback/`: `<name>/`, and the note `<name>.json` (PROTOCOL §9.15). */
+export const TO_TRASH_DIR = "to-trash";
+
 export async function readFreed(projectDir: string): Promise<Map<string, FreedFile>> {
   const out = new Map<string, FreedFile>();
+  if (!(await fsp.lstat(path.join(projectDir, FRAMEBACK_DIR)).catch(() => null))?.isDirectory()) return out;
   try {
-    if (!(await fsp.lstat(path.join(projectDir, FRAMEBACK_DIR))).isDirectory()) return out;
     const file = path.join(projectDir, FRAMEBACK_DIR, FREED_FILE);
     const st = await fsp.lstat(file);
-    if (!st.isFile() || st.size > MAX_FREED_BYTES) return out;
-    const raw = JSON.parse(await fsp.readFile(file, "utf8")) as { files?: Record<string, FreedFile> };
+    const raw = (st.isFile() && st.size <= MAX_FREED_BYTES ? JSON.parse(await fsp.readFile(file, "utf8")) : {}) as { files?: Record<string, FreedFile> };
     for (const [name, f] of Object.entries(raw.files ?? {}))
       if (typeof f?.path === "string" && typeof f.at === "string" && (f.by === "cleanup" || f.by === "archive")) out.set(name, { path: f.path, at: f.at, by: f.by });
   } catch {
     /* none */
+  }
+  // in the Trash, but not in freed.json yet (a crash, or it cannot be written): the note says it
+  const waiting = path.join(projectDir, FRAMEBACK_DIR, TO_TRASH_DIR);
+  for (const name of await fsp.readdir(waiting).catch(() => [] as string[])) {
+    if (!name.endsWith(".json") || (await fsp.lstat(path.join(waiting, name.slice(0, -5))).catch(() => null))) continue;
+    try {
+      const n = JSON.parse(await fsp.readFile(path.join(waiting, name), "utf8")) as { at: string; by: FreedFile["by"]; named: string[] };
+      if (typeof n.at === "string" && (n.by === "cleanup" || n.by === "archive")) for (const f of n.named) out.set(path.posix.basename(f), { path: f, at: n.at, by: n.by });
+    } catch {
+      /* not one of ours */
+    }
   }
   return out;
 }
@@ -80,4 +93,6 @@ export interface CleanupResult {
   bytes: number;
   /** name of the folder in the Trash */
   trashName: string;
+  /** false: the files are in the Trash, but it could not be written down yet (Frameback tries again) */
+  recorded: boolean;
 }

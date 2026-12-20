@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { FreedInfo, CleanupPlan, CleanupResult, SpaceBlocker } from "@core/space";
 import { api, ApiError } from "../api/client";
 import { formatSize } from "../lib/files";
-import { formatDay } from "../lib/space";
+import { NOT_RECORDED, formatDay } from "../lib/space";
 import { ELEMENT_LABELS } from "../lib/publishPackage";
 import { Modal } from "./Modal";
 import "./Space.css";
@@ -43,6 +43,7 @@ export function FreeSpaceCard({ projectPath, piece, onChanged }: { projectPath: 
       <div className="pp-zip-text" role="status">
         <strong>{plural(done.removed.length, "file")} in the Trash · {formatSize(done.bytes)}</strong>
         <span className="muted">They are in the folder “{done.trashName}”. The space is free when you empty the Trash; until then you can take them back.</span>
+        {!done.recorded && <span className="warn-box" role="alert">{NOT_RECORDED}</span>}
       </div>
     </section>
   );
@@ -79,11 +80,11 @@ function FreeSpaceDialog({ projectPath, plan, onClose, onStale, onDone }: { proj
   return (
     <Modal title="Free up space" onClose={busy ? () => undefined : onClose}>
       <div className="modal-body final-dialog sp-dialog">
-        <h3>Goes to the Trash · {formatSize(plan.bytes)}</h3>
-        <ul className="sp-files">
+        <h3>Goes to the Trash · {plural(plan.remove.length, "file")} · {formatSize(plan.bytes)}</h3>
+        <ul className="sp-files" tabIndex={0} aria-label="Files that go to the Trash">
           {plan.remove.map((f) => <li key={f.file}><span className="muted">{labelOf(f.artifact)}</span><span className="mono sp-name">{baseName(f.file)}</span><span className="muted">{formatSize(f.size)}</span></li>)}
         </ul>
-        <h3>Stays on this computer</h3>
+        <h3>Stays on this computer{plan.keep.length > 0 && ` · ${plural(plan.keep.length, "version")}, the finals and everything else`}</h3>
         <p>The final files, subtitles and timelines, every comment, the history and the publishing records.</p>
         {plan.keep.length > 0 && <ul className="sp-files">{plan.keep.map((k) => <li key={k.file}><span className="mono sp-name">{baseName(k.file)}</span><span className="muted">{k.why}</span></li>)}</ul>}
         {plan.noFinal.length > 0 && <p className="muted">{plan.noFinal.map(labelOf).join(", ")}: no approved final, so every version stays.</p>}
