@@ -175,7 +175,12 @@ export function PublishTo({ projectPath, pkg: opened, overview, settings: saved,
   const showProblems = (list: PublishProblem[]) => {
     setProblems(list);
     setSummary(null);
-    window.setTimeout(() => (body.current?.querySelector(".pt-problem") ?? body.current?.querySelector("[role=alert]"))?.scrollIntoView({ block: "center" }), 0);
+    window.setTimeout(() => {
+      const first = body.current?.querySelector(".pt-problem") ?? body.current?.querySelector("[role=alert]");
+      const folded = first?.closest("details");
+      if (folded) folded.open = true;
+      first?.scrollIntoView({ block: "center" });
+    }, 0);
   };
   /** back to the first step with a reason, and what the server knows now. `said`: what is certain about what was sent */
   const refuse = async (e: unknown, said = "") => {
@@ -627,11 +632,11 @@ function NetworkFields({ network, names, caps, blocks, peopleAt, compose, onText
   return (
     <section className="pt-set pt-network" aria-label={networkName(network)} data-network={network}>
       <h3>{networkName(network)} <span className="muted">{listOf(names)}</span></h3>
-      <Problems list={problems} />
+      <Problems list={problems.filter((p) => p.code !== "people") /* those are said in their field */} />
       {caps && caps.titleMax !== null && <GrowField label="Title" value={compose.titles[network] ?? ""} max={caps.titleMax} missing={blocks.length > 0 && !titleBlock(blocks, network)} onChange={(v) => onText({ ...compose, titles: { ...compose.titles, [network]: v.replace(/\n/g, " ") } })} />}
       <GrowField label={caps && caps.titleMax !== null ? "Description" : "Text"} value={compose.texts[network] ?? ""} max={caps?.textMax ?? null} missing={blocks.length > 0 && !textBlock(blocks, network)} onChange={(v) => onText({ ...compose, texts: { ...compose.texts, [network]: v } })} />
       {must.length > 0 && <div className="pt-options">{must.map(select)}</div>}
-      {caps?.people && <PeopleFields network={network} limits={caps.people} people={compose.people?.[network] ?? {}} place={peopleAt} problem={problems.some((p) => /people|person/.test(p.code))} onChange={(p) => onText({ ...compose, people: { ...compose.people, [network]: p } })} />}
+      {caps?.people && <PeopleFields network={network} limits={caps.people} people={compose.people?.[network] ?? {}} place={peopleAt} reviewed={problems.filter((p) => p.code === "people").map((p) => p.message)} onChange={(p) => onText({ ...compose, people: { ...compose.people, [network]: p } })} />}
       {may.length > 0 && (
         <details className="pt-more">
           <summary>More options{may.some((o) => chosen[o.id] !== undefined) ? ` (${may.filter((o) => chosen[o.id] !== undefined).length} set)` : ""}</summary>

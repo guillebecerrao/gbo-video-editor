@@ -1635,6 +1635,14 @@ describe("BL-143: collaborators and tagged people", () => {
     expect((await list()).publications[0]!.targets[0]!.droppedCollaborators).toBeUndefined();
   });
 
+  it("a name left out twice in the answer is kept once", async () => {
+    const real = fake.status.bind(fake);
+    fake.status = async (c, ref) => { const r = await real(c, ref); r.targets[0]!.droppedCollaborators = [{ username: "left.out", reason: "one" }, { username: "other", reason: "" }, { username: "left.out", reason: "two" }]; return r; };
+    const id = (await publish({ targets: [{ ...IG, collaborators: ["left.out", "other"] }] })).json.id;
+    await settledPublication(id);
+    expect((await refresh()).publications[0].targets[0].droppedCollaborators).toEqual([{ username: "left.out", reason: "one" }, { username: "other", reason: "" }]);
+  });
+
   it("a record signed before this existed still acts: it is followed, signed again and cancelled", async () => {
     // the file as that version wrote it, signed here with its formula
     const when = new Date(clock + 3_600_000).toISOString();

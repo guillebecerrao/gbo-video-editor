@@ -189,7 +189,7 @@ function applyAnswer(rec: Publication, asked: Publication, answer: ProviderResul
     if (a.state === "failed") t.error = a.error ?? (inDoubt(t) ? null : t.error) ?? { code: "rejected", message: "the network refused it" };
     else t.error = a.state === "checking" ? { code: "unconfirmed", message: a.error?.message ?? "the provider says it failed, without a reason" } : null;
     t.state = a.state;
-    if (a.state === "published" && a.droppedCollaborators) t.droppedCollaborators = a.droppedCollaborators;
+    if (a.state === "published" && a.droppedCollaborators) t.droppedCollaborators = a.droppedCollaborators.filter((d, i, all) => all.findIndex((x) => x.username === d.username) === i);
     t.url = ("url" in a && networkLink(t.network, a.url)) || t.url;
   }
   return sure;

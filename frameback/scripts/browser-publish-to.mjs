@@ -205,10 +205,17 @@ async function flow({ tag, phone, project }) {
   await who("collaborators").getByRole("textbox").press("Enter");
   await who("collaborators").getByRole("textbox").fill("https://www.instagram.com/dropped.person/?hl=en, creator.one ");
   check("with @, as a link and without repeating", (await who("collaborators").locator(".pt-persons li").allInnerTexts()).map((t) => t.replace(/[^@\w.]/g, "")).join() === "@creator.one,@dropped.person");
-  await who("userTags").getByRole("textbox").fill("not/a/user");
+  const wrong = dialog.locator('[data-network="instagram"] .pt-problem');
+  await who("collaborators").getByRole("textbox").fill("third_one, not/one ");
+  check("full, the field stays with what is not a user, and says it once", (await who("collaborators").getByRole("textbox").inputValue()) === "not/one" && (await wrong.count()) === 1);
+  await people.locator("summary").click();
   await button("Review").click();
-  await dialog.locator('[data-network="instagram"] .pt-problem').first().waitFor();
-  check("what is not a user is said, and nothing goes on", (await dialog.locator('[data-network="instagram"] .pt-problem').first().innerText()).includes("“not/a/user” is not a user") && (await dialog.getAttribute("data-publish-dialog")) === "compose");
+  await wrong.waitFor();
+  check("a review opens the field again and says it once", (await wrong.innerText()).includes("“not/one” is not a user") && (await wrong.isVisible()) && (await dialog.getAttribute("data-publish-dialog")) === "compose");
+  await shot("05a-people-wrong");
+  await who("collaborators").getByRole("textbox").fill("");
+  check("full and with nothing written, there is no field", (await who("collaborators").getByRole("textbox").count()) === 0 && (await wrong.count()) === 0);
+  await people.getByRole("button", { name: "Take out @third_one" }).click();
   await who("userTags").getByRole("textbox").fill("friend_2"); // left as written: the review takes it
   await people.scrollIntoViewIfNeeded();
   await shot("05b-people");
