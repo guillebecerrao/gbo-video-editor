@@ -463,6 +463,75 @@ describe("what each post was like", () => {
   });
 });
 
+describe("a post linked to the wrong piece (BL-157)", () => {
+  const B = "reel-2-edit";
+  const link = (piece: string, extra = {}) => call("POST", "/api/project/publish/link", { path: PROJECT, piece, ref: "fake-direct-1", ...extra });
+  const unlink = (id: string) => call("POST", "/api/project/publish/unlink", { path: PROJECT, id });
+  const files = async () => (await fs.readdir(path.join(home, HISTORY_DIR))).filter((n) => n.startsWith("lnk-"));
+  const card = async (piece: string) => (await call("GET", "/api/board")).json.pieces.find((p: { id: string }) => p.id === piece);
+
+  it("is warned about when linked again, and its history goes with it to the right piece, once", async () => {
+    const v = `entregas/${B}/demo_calle_${B}_v01.mp4`;
+    await fs.mkdir(path.dirname(P(v)), { recursive: true });
+    await fs.writeFile(P(v), "the edit");
+    const final = (await call("POST", "/api/project/final", { path: PROJECT, file: v })).json.final.file as string;
+    await fs.mkdir(P("contexto/etiquetas"), { recursive: true });
+    for (const [piece, topic] of [["reel", "wrong"], [B, "right"]]) await fs.writeFile(P(`contexto/etiquetas/${piece}.json`), JSON.stringify({ topic: [topic] }));
+    fake.out = { "a-ig": start - 2 * DAY_MS, "a-tt": start - 2 * DAY_MS };
+
+    // linked before there was a warning: to the piece it is not
+    const first = (await link("reel")).json;
+    await server().run();
+    clock += DAY_MS;
+    await server().run();
+    const before = await saved(first.id);
+    expect(before).toMatchObject({ piece: "reel", features: { tags: { topic: { values: ["wrong"] } } } });
+    expect(before.targets[0].readings.length).toBeGreaterThan(1);
+    expect((await card(B)).publications).toEqual([]); // still "ready": it could be published twice
+
+    expect((await unlink(first.id)).status).toBe(200);
+    expect((await view()).posts).toEqual([]);
+    fake.postFile = async () => ({ name: path.basename(final), size: "the edit".length });
+    expect(await link("reel")).toMatchObject({ status: 409, json: { code: "other_piece", pieces: [B] } });
+    const again = await link(B);
+    expect(again.status, again.text).toBe(200);
+
+    expect((await view()).posts).toEqual([]);
+    expect((await view(B)).posts).toMatchObject([{ publication: again.json.id }]);
+    expect((await view(B)).posts[0].targets[0].readings.length).toBe(before.targets[0].readings.length);
+    const after = await saved(again.json.id);
+    expect(after).toMatchObject({ piece: B, features: { noted: "later", tags: { topic: { values: ["right"] } } } });
+    expect(after.targets).toEqual(before.targets);
+    expect(await files()).toEqual([`${first.id}.json`]);
+    clock += DAY_MS;
+    await server().run();
+    expect((await saved(again.json.id)).targets[0].readings.length).toBe(before.targets[0].readings.length + 1);
+    expect(await files()).toHaveLength(1);
+    const csv = (await call("GET", "/api/publish/history.csv")).text;
+    expect(csv).toContain(`,${B},`);
+    expect(csv).not.toContain(",reel,");
+    expect((await card(B)).publications).toMatchObject([{ linked: true, current: true }]);
+    expect((await card("reel")).publications).toEqual([]);
+  });
+
+  it("the round puts right a history that stayed in the other piece; one that cannot be read does not stop the link", async () => {
+    fake.out = { "a-ig": start - 2 * DAY_MS, "a-tt": start - 2 * DAY_MS };
+    const { id } = (await link("reel")).json;
+    await server().run();
+    const rec = await saved(id);
+    await fs.writeFile(file(id), JSON.stringify({ ...rec, piece: "reel-9-old" }));
+    await server().run();
+    expect(await saved(id)).toEqual({ ...rec, features: { ...rec.features, notedAt: expect.any(String) } });
+
+    await unlink(id);
+    await fs.writeFile(file(id), "{ cut");
+    const r = await link("reel");
+    expect(r.status).toBe(200);
+    expect(r.json.id).not.toBe(id);
+    expect(await fs.readFile(file(id), "utf8")).toBe("{ cut");
+  });
+});
+
 describe("who and when", () => {
   it("starting a server asks nothing, unless it keeps the history, and then not once closed", async () => {
     await published();

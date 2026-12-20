@@ -33,7 +33,7 @@ versioning follows [SemVer](https://semver.org/).
 - History of results (EP-011, BL-152): `frameback serve` reads by itself how each published or linked post is doing 1, 3, 7 and 28 days after it went out on each network,
   and once a day at most in between. Each reading keeps its real date; a late one says so and a missed mark is shown as missed, unless the provider kept the numbers of that day
   ("recovered"). Next to the numbers of a piece: "History", and "Export history (CSV)" with everything. When publishing, what the video was like is noted too
-  (tags, duration, cover, time zone…). Kept in `$FRAMEBACK_HOME/publish-history/`, never in the projects. Owner and local only. PROTOCOL §10.11.2. `scripts/browser-history.mjs` checks it in WebKit.
+  (tags, duration, cover, time zone…). Kept in `$FRAMEBACK_HOME/publish-history/`, never in the projects. A post unlinked and linked to another piece of the project takes its history along. Owner and local only. PROTOCOL §10.11.2. `scripts/browser-history.mjs` checks it in WebKit.
 - Performance view of the dashboard (EP-010, BL-150): total views, and the median per video of each network compared by topic, format, style, project or
   network, with how many videos are behind each number and how long they have been out. Fewer than 3 videos are not compared, and a number that is not
   known is never a 0. Opening it asks in the background for the numbers that are missing or

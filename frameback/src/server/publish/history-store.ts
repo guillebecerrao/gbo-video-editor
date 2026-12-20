@@ -9,7 +9,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { HISTORY_ID, HistoryRecord, isNewReading, pastLastMark, type HistoryReading, type HistoryTarget } from "../../core/index.js";
+import { HISTORY_ID, HistoryRecord, isNewReading, pastLastMark, type HistoryFeatures, type HistoryReading, type HistoryTarget } from "../../core/index.js";
 import { assertPrivateHome, tightenPrivate, withFileLock, writePrivateJson } from "../home-file.js";
 
 export const HISTORY_DIR = "publish-history";
@@ -125,6 +125,16 @@ export class HistoryStore {
       }
       return changed ? old : null;
     });
+  }
+
+  /** The history of a post that was linked in that project before, whatever its piece; null = none. */
+  async ofPost(project: string, connectionId: string, ref: string): Promise<HistoryRecord | null> {
+    return (await this.all()).records.find((r) => r.kind === "linked" && r.project === project && r.connectionId === connectionId && r.ref === ref) ?? null;
+  }
+
+  /** A linked post was of another piece: its readings go along, and what it was like is said again, because the tags were of the piece it is not. */
+  async move(id: string, piece: string, features: HistoryFeatures): Promise<void> {
+    await this.change(id, (rec) => (rec && rec.kind === "linked" && rec.piece !== piece ? { ...rec, piece, features } : null));
   }
 
   /**

@@ -79,6 +79,8 @@ export const HistoryRecord = z.looseObject({
   connection: z.string(),
   connectionId: z.string().regex(CONNECTION_ID),
   provider: z.string(),
+  /** a linked post, at the provider: linked again, also to another piece, it goes on with this history. null = a publication */
+  ref: z.string().nullable(),
   features: Features,
   targets: z.array(Target).min(1),
 });

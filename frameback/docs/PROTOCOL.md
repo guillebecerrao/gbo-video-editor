@@ -2050,6 +2050,8 @@ waits double after each try (up to 2 hours without an answer, up to 24 with one 
 or `"later"` for what was already out or was linked: then the tags and the time zone are the ones of `notedAt`, and what the signed record does not say is null.
 - Tags with who said them (§9.16), exact duration, SHA-256, cover (`image`, `frame` and its second, `none`), `scheduledFor`, time zone; per network: account, visibility, and how
   many collaborators were sent and dropped, never who. `publishedAt` and the dropped ones are completed once, when the provider tells.
+- **Linked again.** A linked post that is unlinked and linked again in the same project, with the same connection, keeps its id and its history (`ref`), also in another piece:
+  the readings go along, none stays in the piece it was in, and its features are noted again, because the tags were those of the other piece.
 - The text is not kept here: its length and hashtags are taken from the signed record when exporting, so they are empty once that record is gone.
 
 **Routes** (capability `publish.social`; neither asks the provider).

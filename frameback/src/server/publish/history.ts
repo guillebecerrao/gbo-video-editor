@@ -66,7 +66,7 @@ export function historyOf(project: string, post: Publication | LinkedPost, featu
         visibility: null, collaborators: { sent: null, dropped: null }, readings: [],
       }));
   const { id, piece, connection, connectionId, provider } = post;
-  return { version: 1, id, kind: "video" in post ? "published" : "linked", project, piece, connection, connectionId, provider, features, targets };
+  return { version: 1, id, kind: "video" in post ? "published" : "linked", project, piece, connection, connectionId, provider, ref: "video" in post ? null : post.ref, features, targets };
 }
 
 // -------------------------------------------------------------------- rounds ----
@@ -133,7 +133,11 @@ export class HistoryTask {
   }
 
   private async begun({ abs, dp }: ProjectRef, post: Publication | LinkedPost): Promise<HistoryRecord | null> {
-    const old = await this.store.read(post.id);
+    let old = await this.store.read(post.id);
+    if (old && old.piece !== post.piece) {
+      await this.store.move(post.id, post.piece, await featuresOf({ abs, dp }, post, this.now(), "later"));
+      old = await this.store.read(post.id);
+    }
     const fresh = historyOf(dp.path, post, old?.features ?? (await featuresOf({ abs, dp }, post, this.now(), "later")));
     const complete = old && fresh.targets.every((t) => {
       const was = old.targets.find(sameTarget(t));

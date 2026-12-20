@@ -916,11 +916,15 @@ export class Publisher {
     const others = acknowledgeOtherPiece ? [] : await this.otherPieces(project, projectReal, connection, piece, ref);
     if (others.length) throw new PublishError(409, "other_piece", `the file of that post is the approved video of ${others.join(", ")}`, { pieces: others });
     return this.locked(projectReal, async () => {
-      refuseRepeated(await this.readAll(projectReal), connection.id);
+      const all = await this.readAll(projectReal);
+      refuseRepeated(all, connection.id);
       await this.assertConnection(connection.id);
+      // linked before and unlinked: the same id, so that its history goes on, also in another piece (BL-152)
+      const before = await this.history.ofPost(project.dp.path, connection.id, ref).catch(() => null);
+      const again = before && !all.links.some((l) => l.id === before.id) ? before.id : null;
       const link: LinkedPost = {
         schemaVersion: 1,
-        id: `lnk-${randomBytes(12).toString("hex")}`,
+        id: again ?? `lnk-${randomBytes(12).toString("hex")}`,
         createdAt: new Date(this.now()).toISOString(),
         by,
         piece,
@@ -932,6 +936,8 @@ export class Publisher {
         targets: post.targets,
       };
       await writeLink(projectReal, this.signer, link);
+      if (again && before!.piece !== piece)
+        await featuresOf(project, link, this.now(), "later").then((f) => this.history.move(again, piece, f)).catch(() => undefined); // the next round does it
       return { ...link, foreign: false };
     });
   }
