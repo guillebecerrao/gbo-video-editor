@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "En una pieza aprobada, con un OK, las versiones que no son la final van a la Papelera; quedan final, comentarios e historial"
 padre: EP-009
-estado: en-curso
+estado: en-revision
 creado: 2026-12-20
 actualizado: 2026-12-20
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -24,6 +24,7 @@ resultado: {senal: null, revisar: null, observado: null, experimento: null}   # 
 historial:
   - {estado: aprobado, fecha: 2026-12-20T00:21}
   - {estado: en-curso, fecha: 2026-12-20T00:22}
+  - {estado: en-revision, fecha: 2026-12-20T01:05, por: "orquestador: 8fd37db pasó los ataques repetidos; quedan 3 mejoras antes de instalar"}
 ---
 
 ## Problema / intención
