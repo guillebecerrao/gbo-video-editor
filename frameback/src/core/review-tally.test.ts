@@ -120,6 +120,10 @@ describe("a status of the agent covers only what it had read", () => {
     expect(hasNewMessage({ ...of("applied", [say(6)]), human: { status: "verified", revision: 1 } })).toBe(false);
     expect(hasNewMessage(of("in_progress", [say(6)]))).toBe(false); // open already
   });
+  it("nor is one that was edited since", () => {
+    const x = of("applied", []);
+    expect(tallyComments([{ ...x, human: { status: "open", revision: 2 }, agent: { ...x.agent, seenRevision: 1 } }], "submitted").resolved).toBe(0);
+  });
   it("it is not counted as resolved", () => {
     expect(tallyComments([of("applied", [say(1), say(2)], 1), of("applied", [say(1)], 1)], "submitted").resolved).toBe(1);
   });

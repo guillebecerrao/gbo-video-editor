@@ -20,6 +20,7 @@ import {
   countComments,
   edlToTimeline,
   fromReview,
+  givenOf,
   hasNewMessage,
   isReplyToAgent,
   noteDelivered,
@@ -154,9 +155,6 @@ function withSnapshotPath<C extends Comment>(c: C, dir: string, root?: string | 
   const hasFiles = c.thread.some((m) => m.attachments?.length || m.about);
   return { ...c, snapshotPath: c.snapshot ? fromReview(dir, c.snapshot) : null, ...(hasFiles && root ? { attachmentsRoot: root } : {}) };
 }
-
-/** What printing these comments in full hands over to the agent. */
-const threadsOf = (comments: readonly Comment[]) => comments.map((c) => ({ id: c.id, messages: c.thread.length }));
 
 /** The attachment root for JSON output, or null when it cannot be resolved (video gone). */
 async function rootOrNull(dir: string): Promise<string | null> {
@@ -400,7 +398,7 @@ program
       const deleted = everything.filter((c) => c.human.status === "deleted");
       const comments = (showDeleted ? everything : live).filter(keep);
       if (o.json) {
-        await noteDelivered(dir, threadsOf(comments));
+        await noteDelivered(dir, comments.map(givenOf));
         // `deleted` is listed (compact) so a resumed agent can undo work it staged for a comment deleted since
         return printJson({
           lastSeq: seq,
@@ -424,7 +422,7 @@ program
     action(async (target: string, id: string, o: { json?: boolean }) => {
       const dir = await existingReviewDir(target);
       const comment = await readComment(dir, commentIdArg(id));
-      await noteDelivered(dir, threadsOf([comment]));
+      await noteDelivered(dir, [givenOf(comment)]);
       if (o.json) return printJson(withSnapshotPath(comment, dir, await rootOrNull(dir)));
       out((await renderComment(dir, comment)).join("\n"));
     }),
@@ -476,8 +474,8 @@ program
   .option("--plan <text>", "what the agent will do / did")
   .option("--reply <text>", "short informative note for the reviewer on the card (never counts as a question)")
   .option("--applied-in <stem>", "version stem where the change landed, e.g. final_v3")
-  .option("--seen-revision <n>", "human revision the agent acted on", intArg("seen-revision"))
-  .option("--seen-messages <n>", "messages of the thread you have read (default: the ones show, list --json, export or update gave you); later ones stay open", intArg("seen-messages"))
+  .option("--seen-revision <n>", "human revision the agent acted on (default: the last one show, list --json, export or update gave you, else the current one)", intArg("seen-revision"))
+  .option("--seen-messages <n>", "messages of the thread you have read (default: the ones show, list --json, export or update gave you; more than there are is refused); later ones stay open", intArg("seen-messages"))
   .option("--propose-target <kind:id[:field]>", "script change proposal: what it changes, e.g. text:s-hook:text, section:s-hook, animation:a-lt-1, guideline:g-1", proposalTargetArg)
   .option("--propose-before <text>", "the current text being replaced, copied exactly from the frozen script (a part of it is fine; \"\" = an addition)")
   .option("--propose-after <text>", "the proposed replacement text")
@@ -503,16 +501,21 @@ program
         const comment = await updateCommentAgent(dir, commentIdArg(id), patch);
         const prop = comment.agent.proposal;
         const notCovered = uncoveredMessages(comment);
-        if (o.json) out(JSON.stringify(notCovered.length ? { ...comment, notCovered } : comment, null, 2));
+        const edited = isStale(comment) ? { revision: comment.human.revision, body: comment.body } : undefined;
+        if (o.json) out(JSON.stringify({ ...comment, ...(edited ? { edited } : {}), ...(notCovered.length ? { notCovered } : {}) }, null, 2));
         else {
           out(`${comment.id} agent=${comment.agent.status}${prop ? ` proposal=rev${prop.revision}` : ""}`);
+          if (edited) {
+            out(`STALE: the reviewer edited ${comment.id} after you read it, so it stays open. This is how it is now:`);
+            out((await renderComment(dir, comment)).join("\n"));
+          }
           if (notCovered.length) {
             out(`NOT COVERED: the reviewer wrote this and you had not read it, so ${comment.id} stays open:`);
             for (const m of notCovered) out(terminalSafe(`  [${m.message}] ${m.text.trim().replace(/\n/g, " ")}${m.about ? ` (about ${m.about.path})` : ""}`));
-            out(`Once it is done too: frameback update ${comment.id} again with --status and --seen-messages ${comment.thread.length}`);
           }
+          if (edited || notCovered.length) out(`Once it is done too: frameback update ${comment.id} again with --status${edited ? ` --seen-revision ${edited.revision}` : ""}${notCovered.length ? ` --seen-messages ${comment.thread.length}` : ""}`);
         }
-        if (o.json || notCovered.length) await noteDelivered(dir, threadsOf([comment]));
+        if (o.json || edited || notCovered.length) await noteDelivered(dir, [givenOf(comment)]);
       },
     ),
   );
@@ -547,7 +550,7 @@ program
       const attachments = (o.attach ?? []).map((p, i) => ({ path: p, label: o.label?.[i] ?? null }));
       const c = await agentReply(dir, { commentId, general: o.general === true, text: message, asks: o.ask === true, attachments, cwd: process.cwd() });
       if (o.json) {
-        await noteDelivered(dir, threadsOf([c]));
+        await noteDelivered(dir, [givenOf(c)]);
         return printJson(withSnapshotPath(c, dir, await attachmentRoot(dir)));
       }
       const n = c.thread[c.thread.length - 1]?.attachments?.length ?? 0;
@@ -603,7 +606,7 @@ program
     action(async (target: string, o: { format: string }) => {
       if (o.format !== "md" && o.format !== "json") throw new Error("--format must be md or json");
       const dir = await existingReviewDir(target);
-      const given = threadsOf(await listComments(dir, { includeDeleted: true })); // before: what arrives meanwhile is not taken as read
+      const given = (await listComments(dir, { includeDeleted: true })).map(givenOf); // before: what arrives meanwhile is not taken as read
       process.stdout.write(terminalSafe(await exportReview(dir, o.format)));
       await noteDelivered(dir, given);
     }),

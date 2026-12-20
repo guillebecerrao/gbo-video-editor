@@ -135,8 +135,7 @@ describe("the owner writes while the agent works", () => {
     const md = await exportReview(dir);
     expect(md).toContain("## Needs action (1)");
     expect(md).not.toMatch(/## (Applied|Messages)/);
-    await S.updateCommentAgent(dir, id, { status: "applied", seenMessages: 99 });
-    expect((await S.readComment(dir, id)).agent.seenMessages).toBe((await S.readComment(dir, id)).thread.length);
+    await S.updateCommentAgent(dir, id, { status: "applied", seenMessages: (await S.readComment(dir, id)).thread.length });
     expect(await exportReview(dir)).not.toContain("## Needs action");
   });
   it("what nobody is known to have read stays open", async () => {

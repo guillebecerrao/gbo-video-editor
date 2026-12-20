@@ -281,6 +281,41 @@ describe("agent commands", () => {
     expect(pending()).toBe(false);
   });
 
+  it.each([["show", ["c-0001"]], ["list", ["--json"]], ["export", []]])("edited after %s gave it: applied leaves it STALE and brings the new text; the second one closes it", async (command, more) => {
+    const { dir } = await S.openReview(video);
+    const { id } = await S.createComment(dir, nc("title in blue"));
+    const row = () => run("list", video, "--needs-work").stdout.split("\n").find((l) => l.startsWith(id));
+    const apply = (...o: string[]) => run("update", video, id, "--status", "applied", ...o).stdout;
+    run(command, video, ...more);
+    await S.updateCommentHuman(dir, id, { body: "title in green, no music" });
+    await S.addThreadMessage(dir, id, "human", "and the logo");
+    const told = apply();
+    expect(told).toMatch(/edited/);
+    expect(told).toContain("title in green, no music");
+    expect(told).toContain("[1] and the logo");
+    expect(row()).toContain("STALE");
+    expect(apply().trim()).toBe(`${id} agent=applied`);
+    expect(row()).toBeUndefined();
+    await S.updateCommentHuman(dir, id, { body: "title in red" });
+    expect(JSON.parse(apply("--json"))).toMatchObject({ edited: { revision: 3, body: "title in red" } });
+    expect(row()).toContain("STALE");
+    expect(JSON.parse(apply("--json")).edited).toBeUndefined();
+    expect(row()).toBeUndefined();
+  });
+
+  it("without knowing what was given, an edited comment goes as always; more messages than there are is refused", async () => {
+    const { dir } = await S.openReview(video);
+    const { id } = await S.createComment(dir, nc("title in blue"));
+    await S.updateCommentHuman(dir, id, { body: "title in green" });
+    expect(run("update", video, id, "--status", "applied").stdout.trim()).toBe(`${id} agent=applied`);
+    await S.addThreadMessage(dir, id, "human", "and the logo");
+    const before = await S.readComment(dir, id);
+    const r = run("update", video, id, "--status", "prepared", "--seen-messages", "2");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/has 1 message/);
+    expect(await S.readComment(dir, id)).toEqual(before);
+  });
+
   it("carry copies comments into the next version", async () => {
     const { dir } = await S.openReview(video);
     await S.createComment(dir, nc("carry me"));

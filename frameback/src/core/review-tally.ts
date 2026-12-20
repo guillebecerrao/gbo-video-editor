@@ -54,6 +54,9 @@ export function awaitsAnswer(c: Pick<Comment, "thread" | "agent"> & Partial<Pick
   return last?.author === "agent" && last.asks === true;
 }
 
+/** The human edited the comment and the agent's last status is about an earlier revision. */
+export const isStale = (c: Pick<Comment, "human" | "agent">): boolean => c.agent.seenRevision != null && c.agent.seenRevision < c.human.revision;
+
 /** Messages of the thread, from the first, that the agent's last status covers. Without `seenMessages` (written before it existed), the dates tell. */
 export function coveredMessages(c: Pick<Comment, "thread" | "agent">): number {
   if (c.agent.seenMessages != null) return c.agent.seenMessages;
@@ -127,7 +130,7 @@ export function tallyComments(comments: readonly TallyComment[], state: ReviewSt
     if (open) out.open++;
     const verify = awaitsVerification(c);
     if (verify) out.toVerify++;
-    if (c.human.status === "verified" || c.human.status === "resolved_by_human" || (c.agent.status === "applied" && !verify && !hasNewMessage(c) && !(c.openedBy === "agent" && open))) out.resolved++;
+    if (c.human.status === "verified" || c.human.status === "resolved_by_human" || (c.agent.status === "applied" && !verify && !isStale(c) && !hasNewMessage(c) && !(c.openedBy === "agent" && open))) out.resolved++;
     if (live && awaitsAnswer(c)) {
       out.toAnswer++;
       since(c.thread[c.thread.length - 1]?.at);

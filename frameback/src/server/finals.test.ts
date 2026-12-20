@@ -320,14 +320,14 @@ describe("AC3 · open comments → 409 unless acknowledged", () => {
     expect(await open()).toBe(1);
     await S.addThreadMessage(dir, info.id, "agent", "ok");
     expect(await open()).toBe(1); // saying it is not doing it
-    await S.updateCommentAgent(dir, info.id, { status: "applied", seenMessages: 9 });
+    await S.updateCommentAgent(dir, info.id, { status: "applied", seenMessages: 3 });
     expect(await open()).toBe(0);
     await S.addThreadMessage(dir, info.id, "human", "and the title in blue");
     expect(await open()).toBe(1);
     await S.updateCommentAgent(dir, info.id, { reply: "ok" });
     await S.updateCommentAgent(dir, info.id, { status: "needs_info" });
     expect(await open()).toBe(1);
-    await S.updateCommentAgent(dir, info.id, { status: "applied", seenMessages: 9 });
+    await S.updateCommentAgent(dir, info.id, { status: "applied", seenMessages: 4 });
     expect(await open()).toBe(0);
     const question = await S.openAgentComment(dir, "Which one?", { asks: true });
     expect((await approve(port, { file: V07 })).json).toMatchObject({ code: "open_comments", open: 1 });

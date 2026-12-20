@@ -228,6 +228,8 @@ saves them, and answers about one of them.
   (`show`, `list --json`, `export`, `reply --json`, `update`; MCP `get_comment`, `wait_for_events`, `export`, `reply`, `update_comment`), noted in `.delivered.json` of the review.
   What `watch` prints does not count by itself: it may go to a log that nobody read. If it is not known, it is not covered. A later human message on an `applied`, `prepared` or `declined` comment makes it work again
   (`hasNewMessage`: `list --needs-work`, "Needs action" in `export`, `newMessages` in MCP). The answer to the update brings what was not covered (`notCovered` in JSON), and from then on it counts as read.
+  An edit of the comment goes the same way: the revision handed over is noted too (also by MCP `get_review` and the events that carry the text), and a status set without `--seen-revision` is about that one. If the current one is newer, the comment
+  is STALE and work, and the answer brings the new text (`edited: {revision, body}` in JSON). If it is not known which one was handed over, the status is about the current one. A `seenMessages` greater than the thread is refused and changes nothing.
   Comments from before this have no number: the dates of the messages and of `agent.updatedAt` decide.
 - Agent messages with attachments are ordinary agent messages: they count for the presence indicator (BL-077) and,
   with `asks: true`, as an unanswered question ("Agent asks").

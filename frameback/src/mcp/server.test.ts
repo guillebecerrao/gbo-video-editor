@@ -142,6 +142,23 @@ describe("frameback MCP server", () => {
     expect((await apply({ seenMessages: 4 })).notCovered).toHaveLength(1);
   });
 
+  it.each(["frameback_get_comment", "frameback_get_review", "frameback_export", "frameback_wait_for_events"])("edited after %s gave it: applied leaves it stale and brings the new text; the second one closes it", async (tool) => {
+    const { id } = await S.createComment(dir, nc("title in blue"));
+    const apply = async (o = {}) => (await call("frameback_update_comment", { review: dir, id, status: "applied", ...o })).json();
+    await call(tool, { review: dir, ...(tool === "frameback_get_comment" ? { id } : tool === "frameback_wait_for_events" ? { timeoutSec: 1 } : {}) });
+    await S.updateCommentHuman(dir, id, { body: "title in green, no music" });
+    await S.addThreadMessage(dir, id, "human", "and the logo");
+    expect(await apply()).toMatchObject({ stale: true, edited: { revision: 2, body: "title in green, no music" }, notCovered: [{ message: 1, text: "and the logo" }], note: expect.stringContaining("edited") });
+    const second = await apply();
+    expect(second).toMatchObject({ stale: false, newMessages: 0 });
+    expect(second.edited ?? second.notCovered ?? second.note).toBeUndefined();
+    const before = await S.readComment(dir, id);
+    const { res, content } = await call("frameback_update_comment", { review: dir, id, status: "prepared", seenMessages: 2 });
+    expect(res.isError).toBe(true);
+    expect(content[0].text).toMatch(/has 1 message/);
+    expect(await S.readComment(dir, id)).toEqual(before);
+  });
+
   it("frameback_reply delivers attachments and opens general messages (BL-089)", async () => {
     const c = await S.createComment(dir, nc("variations"));
     const videoDir = path.dirname(await S.videoPathOf(dir));

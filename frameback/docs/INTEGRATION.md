@@ -123,7 +123,7 @@ Resumable consumption: `frameback list <video> --json` returns `{ lastSeq, revie
    undo.
 7. Render once per submitted review. Then `applied` + `appliedIn`, `review --state delivered --next-video`, and open
    the next version so comments carry over for verification.
-   If the answer to `update` says NOT COVERED (`notCovered` in JSON), the reviewer wrote more while you worked: do that
+   If the answer to `update` says NOT COVERED or STALE (`notCovered`, `edited` in JSON), the reviewer wrote more or edited it while you worked: do that
    too and update again.
 8. Never write human fields; only `agent.*` and thread messages.
 

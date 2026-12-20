@@ -150,8 +150,8 @@ versioning follows [SemVer](https://semver.org/).
   nothing is approved, and the dialog shows how it is now. The dialog shows the cover or the whole text everywhere. Videos over 32 MB are compared by size, date and file,
   not by their whole content. `POST /api/project/final` takes it as `seen` and `choice`, both optional. PROTOCOL §9.9.
   If the file of a version that already is the final changes, the dialog says that the final still is the earlier one, and approving makes the new one the final.
-- What you write in a comment while the agent works is no longer lost when it sets that comment as applied: the status covers only what the agent had read, the rest stays as work for the agent,
-  and `frameback update` (and MCP) answers with it. Optional `--seen-messages` / `seenMessages`. PROTOCOL §3.2.
+- What you write in a comment while the agent works is no longer lost when it sets that comment as applied: the status covers only what the agent had read, the rest stays as work for the agent
+  (the same if you edit the comment), and `frameback update` (and MCP) answers with it. Optional `--seen-messages` / `seenMessages`. PROTOCOL §3.2.
 - Messages that the agent opens by itself (BL-158) no longer count as open comments for ever: one that only informs is not pending anywhere, nor when you
   approve. One that asks is, until you answer or close it, and so is what you write in one until the agent sets it as applied or you close it: an "ok" does not settle it. Each has a *Close* button,
   also while the round is sent. Messages from before are right too, and no project file is rewritten. Agents see them named as messages. Closing one updates

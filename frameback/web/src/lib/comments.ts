@@ -1,5 +1,6 @@
 /** Pure helpers over comments: filtering, labels, counts. */
-import { awaitsAnswer, hasNewMessage, isOpenComment } from "@core/review-tally";
+import { awaitsAnswer, hasNewMessage, isOpenComment, isStale } from "@core/review-tally";
+export { isStale };
 import type { AgentStatus, Category, Comment, Priority, ReviewState } from "@core/schema";
 
 export const AGENT_LABEL: Record<AgentStatus, string> = {
@@ -29,11 +30,6 @@ export const FILTERS: { id: FilterId; label: string }[] = [
   { id: "needs_info", label: "Needs info" },
   { id: "to_verify", label: "To verify" },
 ];
-
-/** Human edited after the agent acted on an earlier revision. */
-export function isStale(c: Comment): boolean {
-  return c.agent.seenRevision != null && c.agent.seenRevision < c.human.revision;
-}
 
 /** Carried over from a previous version and still waiting for the human to verify or reopen it. */
 export function needsVerification(c: Comment): boolean {
