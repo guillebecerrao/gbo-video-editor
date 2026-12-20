@@ -389,6 +389,8 @@ export interface PublicationView extends Omit<Publication, "targets" | "sender" 
   unverifiable: boolean;
   /** why the last refresh could not ask the provider */
   refreshError?: { code: string; message: string };
+  /** its date passed and this server is finding out whether it went out (`Publisher.confirmDue`). `asking`: a question is on its way now */
+  confirming?: { since: string; asking: boolean };
 }
 
 /**
@@ -439,6 +441,8 @@ export interface PublishedMetrics {
 
 /** The same out of what the server already knows, for a view of many projects. `numbers: null` = published, and not asked about yet. */
 export interface CachedMetrics extends Omit<PublishedMetrics, "numbers" | "status"> {
+  /** where it is: tells the same post followed twice */
+  url: string | null;
   project: string;
   accountName: string;
   status: PublishedMetrics["status"];

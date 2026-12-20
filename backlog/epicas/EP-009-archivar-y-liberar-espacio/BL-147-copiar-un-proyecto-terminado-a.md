@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Se elige destino y partes, se copia con avance, se comprueba archivo por archivo y, con otro OK, lo copiado va a la Papelera"
 padre: EP-009
-estado: en-curso
+estado: en-revision
 creado: 2026-12-20
 actualizado: 2026-12-20
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -17,13 +17,14 @@ depende_de: []
 asignacion: {carril: null, agente: "general-purpose", worktree: "../frameback-ep009", rama: "ep-009-archive"}
 lote: null
 trazabilidad: {objetivo: null, origen: "Guillermo, 2026-12-20", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
-retrabajos: 0
+retrabajos: 1
 prs: []
 release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: aprobado, fecha: 2026-12-20T00:21}
   - {estado: en-curso, fecha: 2026-12-20T00:22}
+  - {estado: en-revision, fecha: 2026-12-20T01:28, por: "orquestador: construido (127c4c0); revisión con ataques en curso"}
 ---
 
 ## Problema / intención
@@ -41,3 +42,4 @@ historial:
 ## Registro
 
 - 2026-12-20 — creado (Guillermo, 2026-12-20).
+- 2026-12-20 — retrabajo 1: revisión con ataques: bloqueado por 5 fallos (originales sin copia que salen, revisiones en raw, relectura desde memoria, historial de copias perdido, diario manipulado que borra fuera). No se instaló

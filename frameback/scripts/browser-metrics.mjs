@@ -7,7 +7,8 @@
  *   npm run build && PLAYWRIGHT_DIR=/tmp/fb-pw node scripts/browser-metrics.mjs
  *
  * Synthetic data only: publish → numbers per network → link a post made elsewhere → the warning before publishing there again →
- * a failure keeps the last numbers → views in the Review list, in one question → unlink. SCREENSHOT_DIR saves the screenshots.
+ * a failure keeps the last numbers → views in the Review list, in one question → Performance gets by itself the numbers of a piece
+ * nobody opened → unlink → a restart keeps the numbers. SCREENSHOT_DIR saves the screenshots.
  */
 import { execFile, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -55,7 +56,8 @@ for (const { project } of VIEWPORTS) {
 const env = { ...process.env, FRAMEBACK_HOME: path.join(tmp, "home"), FRAMEBACK_FAKE_PROVIDER: "1" };
 for (const k of Object.keys(env)) if (k.startsWith("FRAMEBACK_PUBLISH_CONNECTION_")) delete env[k];
 env.FRAMEBACK_PUBLISH_CONNECTION_DEMO_BRAND = "fake:not-a-real-key";
-const server = spawn(process.execPath, [path.join(root, "dist/cli/index.js"), "serve", "--root", rootDir, "--port", String(port), "--no-open"], { stdio: "ignore", env });
+const serve = () => spawn(process.execPath, [path.join(root, "dist/cli/index.js"), "serve", "--root", rootDir, "--port", String(port), "--no-open"], { stdio: "ignore", env });
+let server = serve();
 const url = `http://127.0.0.1:${port}`;
 const api = async (method, p, body) => {
   const r = await fetch(`${url}${p}`, { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
@@ -139,6 +141,24 @@ async function flow(browser, { tag, phone, project }) {
   check("a published piece and one posted elsewhere say the same, with their views beside", (await page.locator(".q-social").allInnerTexts()).every((t) => /^Published\s+\S+ views$/.test(t.trim())), (await page.locator(".q-social").allInnerTexts()).join(" | "));
   await look("05-list");
 
+  // EP-010: a third piece, published and never opened
+  await api("POST", "/api/project/final", { path: project, file: videoOf(project, PIECES[2]) });
+  await api("POST", "/api/project/open-review", { path: project, file: videoOf(project, PIECES[2]) });
+  // the same file in this test: it counts as a duplicate on each place where it is
+  const draft = { path: project, piece: PIECES[2], connection: "demo-brand", targets: [{ account: "a-ig", text: "again" }] };
+  const { duplicates } = await api("POST", "/api/project/publish/validate", draft);
+  await api("POST", "/api/project/publish", { ...draft, sha256, requestId: randomUUID(), confirm: true, allowDuplicates: duplicates.map(({ account, publication }) => ({ account, publication })) });
+  await until(async () => (await api("POST", "/api/project/publish/refresh", { path: project })).publications.every((p) => p.targets.every((t) => t.state === "published")));
+  await page.goto(`${url}/dashboard?project=${project}`);
+  await page.locator('.dash-row[data-sec="published"]').nth(2).waitFor();
+  check("the dashboard has the three pieces as published, also the one posted elsewhere, and asks nothing", (await page.locator('.dash-row[data-sec="published"]').count()) === 3 && (await page.getByText("No views known yet").count()) === 1 && (await page.getByText("Includes a post made outside Frameback.").count()) === 1);
+  await look("06-dashboard");
+  await page.getByRole("button", { name: "Performance" }).click();
+  await page.locator(".perf-tile").filter({ hasText: "Instagram" }).getByText("3 videos", { exact: true }).waitFor();
+  check("Performance gets the numbers nobody had asked for; each piece is one video", (await page.locator(".perf-tile").first().innerText()).includes("3 videos") && !/with data/.test(await page.locator(".perf-tiles").innerText()), await page.locator(".perf-tiles").innerText());
+  await page.getByText("Getting the latest numbers").waitFor({ state: "detached" });
+  await look("07-performance");
+
   await open(PIECES[1]);
   await linked.getByRole("button", { name: "Unlink" }).click();
   await linked.getByRole("button", { name: "Yes, unlink it" }).click();
@@ -153,6 +173,14 @@ try {
   await until(() => fetch(url).then((r) => r.ok, () => false));
   browser = await webkit.launch();
   for (const v of VIEWPORTS) await flow(browser, v);
+  const before = (await api("GET", "/api/board")).metrics;
+  const closed = new Promise((r) => server.once("exit", r));
+  server.kill();
+  await closed;
+  server = serve();
+  await until(() => fetch(url).then((r) => r.ok, () => false));
+  const after = (await api("GET", "/api/board")).metrics;
+  check("after a restart the numbers are still there", before.length === 8 && after.every((m) => m.numbers) && JSON.stringify(after) === JSON.stringify(before), `${before.length} / ${after.length}`);
 } catch (e) {
   check("the whole flow", false, e.stack);
 } finally {

@@ -422,7 +422,7 @@ async function summarize(
 const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 /** Runs `fn` over `items` with at most `limit` in flight. */
-async function pool<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+export async function pool<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length);
   let next = 0;
   await Promise.all(
@@ -822,7 +822,7 @@ export function principalOf(req: Request, res: Response): Principal {
 const OpenReviewBody = z.object({ path: z.string().min(1).max(4096), file: z.string().min(1).max(4096) });
 
 /** Mounts the project routes on `app`. Must be called before the `/api` catch-all. */
-export function mountProjectRoutes(app: Express, opts: ProjectRoutesOptions): { index: ProjectIndex | null } {
+export function mountProjectRoutes(app: Express, opts: ProjectRoutesOptions): { index: ProjectIndex | null; detailOf: (abs: string, dp: DiscoveredProject) => Promise<ProjectDetail> } {
   const { registry } = opts;
   const index = opts.root ? new ProjectIndex(path.resolve(opts.root)) : null;
   const facts = new ReviewFactsCache();
@@ -955,5 +955,5 @@ export function mountProjectRoutes(app: Express, opts: ProjectRoutesOptions): { 
     }),
   );
 
-  return { index };
+  return { index, detailOf: (abs, dp) => detail(abs, dp, registry, facts) };
 }

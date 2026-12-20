@@ -1,4 +1,4 @@
-/** EP-009 (BL-147): the routes of archiving (PROTOCOL §9.16). Capability `space.manage`; POSTs only from the page (space-guard.ts). */
+/** EP-009 (BL-147): the routes of archiving (PROTOCOL §9.17). Capability `space.manage`; POSTs only from the page (space-guard.ts). */
 import { promises as fsp } from "node:fs";
 import type { Express, Request, Response } from "express";
 import { z } from "zod";

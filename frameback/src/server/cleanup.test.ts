@@ -88,6 +88,16 @@ describe("what goes and what stays", () => {
     expect((await plan()).remove).toEqual([]);
   });
 
+  it("EP-010: in the dashboard the piece is the same before and after", async () => {
+    const board = async () => (await api.get("/api/board")).json;
+    const before = await board();
+    expect(before.pieces).toMatchObject([{ id: "reel", final: { version: 3 }, cover: "final" }]);
+    expect((await run()).status).toBe(200);
+    const after = await board();
+    expect(after).toEqual(before);
+    expect(await lab.has(after.pieces[0].thumb.file)).toBe(true);
+  });
+
   it("keeps the source of the final when the producer archived it", async () => {
     await fs.rename(path.join(lab.proj, V(3)), path.join(lab.proj, V(3, OLD)));
     expect((await plan()).remove.map((f: { version: number }) => f.version)).toEqual([1, 2, 1, 1]);
@@ -448,6 +458,24 @@ describe("not while something is going on", () => {
     expect((await plan()).blockers).toEqual([]);
   });
 
+  it("BL-141: a round the agent gives back is over; sent again, it counts again", async () => {
+    const dir = reviewDir(await open(V(4)));
+    for (const state of ["submitted", "processing"]) {
+      await setState(dir, { state });
+      await refused("review_sent");
+      await S.returnReview(dir, "Nothing to change here.");
+      expect((await plan()).blockers).toEqual([]);
+    }
+    await setState(dir, { state: "submitted" });
+    await refused("review_sent");
+  });
+
+  it("BL-141: sent on the approved final itself", async () => {
+    await fs.rename(path.join(lab.proj, V(4)), path.join(lab.tmp, "v04.mp4"));
+    await setState(reviewDir(await open(V(3))), { state: "submitted" });
+    await refused("review_sent");
+  });
+
   it("an agent listening", async () => {
     await writeCursorFile(reviewDir(await open(V(4))), "agent", { seq: 0, kind: "watch", heartbeatAt: new Date().toISOString(), ttlMs: 20_000, startedAt: new Date().toISOString() });
     await refused("agent_listening");
@@ -486,6 +514,15 @@ describe("not while something is going on", () => {
     expect(await ask({})).toEqual([]); // an upload to raw/ does not matter to a piece
     for (const s of ["sending", "checking", "publishing"]) expect(await ask(pub(s))).toEqual(["publishing"]);
     for (const s of ["published", "scheduled", "failed", "cancelled"]) expect(await ask(pub(s))).toEqual([]);
+    const at = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
+    const dated = (when: string, o: object = {}) => ({ publications: [{ foreign: false, when, targets: [{ state: "scheduled" }], ...o }] });
+    expect(await ask(dated(at(2)))).toEqual([]);
+    expect(await ask(dated(at(-2)))).toEqual(["publishing"]); // "Unconfirmed" in the Review list
+    expect(await ask(dated(at(-2), { connectionMissing: true }))).toEqual([]); // nobody could ever settle it
+    // a post made elsewhere and linked is done; with a failure there is nothing going out, whoever still has to look at it
+    expect(await ask({ linked: [{ id: "lnk-1", piece: "reel", foreign: false, targets: [{ account: "a" }] }] })).toEqual([]);
+    expect(await ask({ publications: [{ foreign: false, targets: [{ state: "failed", error: { code: "closed_by_owner" } }, { state: "published" }] }] })).toEqual([]);
+    expect(await ask({ publications: [{ foreign: false, targets: [{ state: "checking", error: { code: "unconfirmed" } }, { state: "published" }] }] })).toEqual(["publishing"]);
     expect(await ask({ preparing: ["r1"] })).toEqual(["publishing"]);
     expect(await ask({ unreadable: ["x.json"] })).toEqual(["publishing"]);
     expect(await ask({}, true)).toEqual(["archiving"]);

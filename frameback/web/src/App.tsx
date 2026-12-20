@@ -731,6 +731,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
 
 function Banner({ rid, review, bundle, final, onReopen }: { rid: string; review: Review; bundle: ReviewBundle; final: boolean; onReopen: () => void }) {
   if (review.state === "submitted" || review.state === "processing") {
+    if (bundle.freed) return null; // an old round nobody answers any more: its notice is the one of the removed file
     const n = sentNotice(review.state, final);
     return (
       <div className="banner info" role="status" data-sent={review.state}>

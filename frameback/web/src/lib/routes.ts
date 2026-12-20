@@ -14,6 +14,7 @@ export type RouteError = "unknown-section" | "no-project" | "not-found";
 
 export type Route =
   | { kind: "home" }
+  | { kind: "dashboard" }
   | {
       kind: "project";
       /** project path relative to the root, `/`-separated, decoded */
@@ -51,6 +52,7 @@ export function parseRoute(pathname: string, isProject: (path: string) => boolea
   const segs = segments(pathname);
   if (!segs) return { kind: "error", reason: "not-found" };
   if (segs.length === 0) return { kind: "home" };
+  if (segs.length === 1 && segs[0] === "dashboard") return { kind: "dashboard" };
   if (segs[0] !== "p" || segs.length < 2) return { kind: "error", reason: "not-found" };
   const rest = segs.slice(1);
   for (let n = rest.length; n >= 1; n--) {
@@ -72,6 +74,8 @@ export function formatRoute(project: string, section: Section, rest: readonly st
 }
 
 export const HOME = "/";
+/** EP-010: every project's videos by state; its filters live in the query string. */
+export const DASHBOARD = "/dashboard";
 
 // ------------------------------------------------------------------ history ----
 

@@ -12,3 +12,11 @@ it("BL-141: on a final already sent the panel offers the same as the notice, “
   }
   expect(html("closed", true)).toContain(">Reopen review<");
 });
+
+it("EP-009: a removed version offers neither to take it back nor to comment, sent or not, final or not", () => {
+  for (const state of ["submitted", "processing", "closed"] as const) for (const final of [true, false]) {
+    const h = renderToStaticMarkup(createElement(LockedComposer, { state, final, freed: true, canReopen: false, onReopen: () => {} }));
+    expect(h).toContain("read only");
+    expect(h).not.toMatch(/<button|take it back|sent to the agent/i);
+  }
+});

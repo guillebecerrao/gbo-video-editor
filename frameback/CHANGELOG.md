@@ -18,18 +18,32 @@ versioning follows [SemVer](https://semver.org/).
 
 - "Archive project…" in Files (EP-009, BL-147): copy a project to another disk in the background, with a check of every file (SHA-256), a readable
   manifest, pause, resume and cancel; then, as a separate step, free its space on this Mac to the Trash, telling apart what has no other copy.
-  Archived projects stay in the list with their finals, comments and history. Mac only, owner only, from the page. PROTOCOL §9.16.
-- "Free up space" in the package of a finished piece (EP-009, BL-146): shows which earlier versions of the video, covers and
-  texts would go, how much that frees and what stays; one OK moves them to the Mac's Trash, all or none. Finals, the version each
-  came from, comments, history, sidecars and publishing records always stay. Not offered while a round, a request, an agent, a
-  reopened final or a publication is going on. The review of a removed version still opens and says why its file is not there.
-  Owner only, from the page; no CLI nor MCP. New capability `space.manage`; PROTOCOL §9.15.
+  Archived projects stay in the list with their finals, comments and history. Mac only, owner only, from the page. PROTOCOL §9.17.
+- Dashboard (EP-010, BL-148): the videos of every project in one place, from its own entry in the navigation (desktop and phone; `g` `d`). What needs
+  attention (failed, in doubt, or past its date and not confirmed), what is ready to schedule and what it lacks, what is scheduled and when, and what
+  is published, with its links. Filters by project and network are kept in the address. Published on one network and failed on another: it is in both
+  places. Only the owner sees it.
+- What was scheduled and is past its date is confirmed by itself when the dashboard or the Review list is open: the server asks the provider in the background, only about
+  that, 4 at a time and every 5 minutes at most for each. It says "Checking…", and "Needs attention" only if it is still not known after 15 minutes.
+- The size of each video is kept between restarts, so the first Review list or dashboard after starting does not measure every video again.
+- Tags (EP-010, BL-149): topic, format and editing style of each piece. The agent proposes them in `contexto/etiquetas/<piece>.json` (PROTOCOL §9.16); in the
+  dashboard the owner confirms them with one tap or corrects them, and what the owner settles is never overwritten. Values in use are offered first, and
+  one tag written with other capitals or accents counts as the same. The dashboard filters by them.
+- Performance view of the dashboard (EP-010, BL-150): total views, and the median per video of each network compared by topic, format, style, project or
+  network, with how many videos are behind each number and how long they have been out. Fewer than 3 videos are not compared, and a number that is not
+  known is never a 0. Opening it asks in the background for the numbers that are missing or
+  older than half an hour; posts made elsewhere and linked to a piece count too.
 - How each published post is doing (BL-145): views, likes, comments, shares, saves and average watch time in the piece, per network and with their
   date; what a network does not give is left out, never shown as 0. The Review list shows the views of each piece. Asked at most every half hour,
   in one question per project, with a button to update; without a connection to the internet the last numbers stay. "Link a post made elsewhere" follows in a piece a
   post made straight at the provider, only to look at it, and warns before publishing that piece there again. Owner and local only. A provider may
   not offer it; with Zernio the key needs analytics. **Going back to an earlier version:** it cannot read the record of a publication that accepted a linked
   post (`lnk-…`) as a duplicate, so it publishes nothing more in that project until you return to this one. `scripts/browser-metrics.mjs` checks it in WebKit.
+- "Free up space" in the package of a finished piece (EP-009, BL-146): shows which earlier versions of the video, covers and
+  texts would go, how much that frees and what stays; one OK moves them to the Mac's Trash, all or none. Finals, the version each
+  came from, comments, history, sidecars and publishing records always stay. Not offered while a round, a request, an agent, a
+  reopened final or a publication is going on. The review of a removed version still opens and says why its file is not there.
+  Owner only, from the page; no CLI nor MCP. New capability `space.manage`; PROTOCOL §9.15.
 - "Publish to…" (EP-008, BL-134): publish a final to Instagram, TikTok and YouTube, now or on a date, from Publish on the
   desktop and on the phone. It opens with the accounts of last time, the piece's text and its approved cover; a summary checked by the server shows what
   goes out, where and when, and one OK sends it. Choices a network obliges you to make are asked, never filled in;

@@ -54,7 +54,7 @@ export async function blockersOf(abs: string, dp: DiscoveredProject, deps: BusyD
       continue;
     }
     if ((review.state === "submitted" || review.state === "processing") && (legacyVersionOf(`${d.stem}.x`) ?? 0) >= newest.get(seriesOf(d.stem))!)
-      add("review_sent", `The review of ${d.stem} was sent to the agent and it has not delivered yet. Wait for the new version, or use “Reopen review” there.`);
+      add("review_sent", `The review of ${d.stem} was sent to the agent and it has not delivered yet. Wait for the new version, or take it back there.`);
   }
 
   // requests by file: those of the piece, and those that name no piece
@@ -70,7 +70,9 @@ export async function blockersOf(abs: string, dp: DiscoveredProject, deps: BusyD
 
   try {
     const { publications, preparing, unreadable } = await deps.publisher.project({ abs, dp }, piece);
-    if (preparing.length || publications.some((p) => !p.foreign && p.targets.some((t) => t.state === "sending" || t.state === "checking" || t.state === "publishing")))
+    // scheduled, its date passed and the provider has not said: it may be going out now (without its connection nobody can ever tell)
+    const due = (p: (typeof publications)[number]) => !!p.when && Date.parse(p.when) <= Date.now() && !p.connectionMissing && p.targets.some((t) => t.state === "scheduled");
+    if (preparing.length || publications.some((p) => !p.foreign && (due(p) || p.targets.some((t) => t.state === "sending" || t.state === "checking" || t.state === "publishing"))))
       add("publishing", "A publication is being sent or its result is not known yet. Wait for it, or settle it in Publish.");
     if (unreadable.length) add("publishing", "A publishing record cannot be read, so Frameback cannot tell whether something is being sent.");
   } catch {

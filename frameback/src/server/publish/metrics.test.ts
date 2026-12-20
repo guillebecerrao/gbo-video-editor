@@ -2,17 +2,17 @@
  * BL-145 (EP-008) — how a published post is doing, and the posts made straight at the provider that the owner links to a
  * piece. With the fake provider only. Made-up names; no network.
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import type { ProjectMetrics, ProjectPublishResponse } from "../../core/index.js";
+import type { BoardResponse, ProjectMetrics, ProjectPublishResponse } from "../../core/index.js";
 import * as S from "../../core/store.js";
 import { startServer, type RunningServer } from "../index.js";
 import { shareCookieName, type ShareNetwork } from "../share.js";
-import { ConnectionStore } from "./connections.js";
+import { CONNECTIONS_FILE, ConnectionStore } from "./connections.js";
 import { FakeProvider } from "./fake.js";
 import { Publisher, type ProjectRef } from "./publisher.js";
 import { METRICS_FILE, MetricsCache } from "./metrics.js";
@@ -377,6 +377,59 @@ describe("a post made straight at the provider", () => {
   });
 });
 
+describe("in the dashboard (EP-010)", () => {
+  const board = async (): Promise<BoardResponse> => (await call("GET", "/api/board")).json;
+  const gathered = () => vi.waitFor(async () => { const b = await board(); expect(b.gathering.asking).toBe(false); return b; }, { timeout: 10_000, interval: 10 });
+  const views = (b: BoardResponse) => b.metrics!.map((m) => [m.publication.slice(0, 3), m.network, typeof m.numbers?.views]);
+
+  it("opening it asks nothing; Performance asks for what is missing or older than half an hour, once for all who look", async () => {
+    await published();
+    expect(views(await board())).toEqual([["pub", "instagram", "undefined"], ["pub", "youtube", "undefined"]]);
+    expect(fake.asked).toEqual([]);
+    const answers = await Promise.all([call("POST", "/api/board/metrics", {}), call("POST", "/api/board/metrics", {})]);
+    expect(answers.map((r) => r.status)).toEqual([202, 202]);
+    expect(views(await gathered())).toEqual([["pub", "instagram", "number"], ["pub", "youtube", "number"]]);
+    clock += 29 * MIN;
+    await call("POST", "/api/board/metrics", {});
+    await gathered();
+    expect(fake.asked).toEqual([["fake-1"]]);
+    clock += 2 * MIN;
+    fake.reply = () => { throw new Error("offline"); };
+    await call("POST", "/api/board/metrics", {});
+    const b = await gathered();
+    expect(fake.asked).toHaveLength(2);
+    expect(b.gathering.error).toMatch(/clear answer/);
+    expect(views(b)).toEqual([["pub", "instagram", "number"], ["pub", "youtube", "number"]]);
+  });
+
+  it("a linked post is published, with its numbers; a piece also published from here is still one; a restart keeps them", async () => {
+    clock = Date.now() + MIN; // after its final was approved
+    await link("fake-direct-1");
+    expect((await board()).pieces).toMatchObject([{ id: "reel", publications: [{ linked: true, current: true, targets: [{ network: "instagram", state: "published" }, { network: "tiktok", state: "published" }] }] }]);
+    const [{ id }] = (await list()).linked;
+    expect((await call("POST", "/api/project/publish", request({ allowDuplicates: [{ account: "a-ig", publication: id }] }))).status).toBe(202);
+    await vi.waitFor(async () => { await call("POST", "/api/project/publish/refresh", { path: PROJECT }); expect((await list()).publications[0].targets[0].state).toBe("published"); }, { timeout: 10_000 });
+    await call("POST", "/api/board/metrics", {});
+    const before = await gathered();
+    expect(before.pieces).toHaveLength(1);
+    expect(views(before).sort()).toEqual([["lnk", "instagram", "number"], ["lnk", "tiktok", "number"], ["pub", "instagram", "number"]]);
+    expect(fake.asked).toHaveLength(1); // both in one question
+    await s.close();
+    await start();
+    fake.asked = [];
+    expect((await board()).metrics).toEqual(before.metrics);
+    expect(fake.asked).toEqual([]);
+  });
+
+  it("without a connection that tells, it says that there are no metrics", async () => {
+    await published();
+    await fs.rm(path.join(home, CONNECTIONS_FILE));
+    await s.close();
+    await start();
+    expect((await board()).metrics).toBeNull();
+  });
+});
+
 it("a reviewer link gets nothing of this", async () => {
   await published([IG]);
   const Cookie = `${shareCookieName(s.share!)}=${s.share!.key}`;
@@ -385,6 +438,7 @@ it("a reviewer link gets nothing of this", async () => {
     expect((await send({ Cookie })).status, p).toBe(403);
     expect((await send({})).status, p).toBe(401);
   }
+  expect((await call("POST", "/api/board/metrics", {}, { Host: TS_NAME, Cookie })).status).toBe(403);
   expect(fake.asked).toEqual([]);
   expect(fake.lists).toBe(0);
 });

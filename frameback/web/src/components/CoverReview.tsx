@@ -248,7 +248,7 @@ export function CoverReview({ rid, bundle, review, comments, api: store }: Props
   ) : null;
 
   const composer = !editable ? (
-    latest ? <LockedNote state={review.state} canReopen={canReopen} onReopen={reopen} /> : <EarlierNote newest={newest} />
+    latest ? <LockedNote state={review.state} freed={!!bundle.freed} canReopen={canReopen} onReopen={reopen} /> : <EarlierNote newest={newest} />
   ) : draft && !(phone && isAdjustingRegion(rphase)) ? (
     <Composer
       key={draft.id}
@@ -580,6 +580,7 @@ function CoverBanner({ rid, review, bundle, latest, newest, onReopen }: { rid: s
     );
   }
   if (review.state === "submitted" || review.state === "processing") {
+    if (bundle.freed) return null;
     return (
       <div className="banner info" role="status">
         <span className="spinner" aria-hidden />
@@ -599,11 +600,11 @@ function CoverBanner({ rid, review, bundle, latest, newest, onReopen }: { rid: s
   return null;
 }
 
-function LockedNote({ state, canReopen, onReopen }: { state: Review["state"]; canReopen: boolean; onReopen: () => void }) {
+function LockedNote({ state, freed, canReopen, onReopen }: { state: Review["state"]; freed: boolean; canReopen: boolean; onReopen: () => void }) {
   return (
     <div className="locked">
       <LockIcon />
-      <p>{state === "submitted" || state === "processing" ? "These covers were sent to the agent. Comments are locked until you add more feedback." : "Comments are locked for this review."}</p>
+      <p>{freed ? FREED_LOCKED : state === "submitted" || state === "processing" ? "These covers were sent to the agent. Comments are locked until you add more feedback." : "Comments are locked for this review."}</p>
       {canReopen && <button className="btn" onClick={onReopen}>{state === "submitted" || state === "processing" ? "Add more feedback" : "Reopen review"}</button>}
     </div>
   );

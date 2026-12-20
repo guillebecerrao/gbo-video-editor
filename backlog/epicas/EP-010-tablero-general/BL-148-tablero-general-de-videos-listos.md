@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Una vista reúne los videos de todos los proyectos por estado, filtra por proyecto y lleva a cada pieza"
 padre: EP-010
-estado: en-revision
+estado: en-validacion
 creado: 2026-12-20
 actualizado: 2026-12-20
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,7 @@ historial:
   - {estado: aprobado, fecha: 2026-12-20T00:21}
   - {estado: en-curso, fecha: 2026-12-20T00:22}
   - {estado: en-revision, fecha: 2026-12-20T01:05, por: "orquestador: construido (2224 tests, 0 fallos); falta conectar métricas reales e integrar"}
+  - {estado: en-validacion, fecha: 2026-12-20T01:28, por: "orquestador: integrado (2348 tests, 0 fallos)"}
 ---
 
 ## Problema / intención

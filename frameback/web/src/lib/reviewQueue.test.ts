@@ -128,6 +128,8 @@ describe("BL-144: social networks in the row", () => {
   it("scheduled: for when; a date that passed without an answer is not “Scheduled”", () => {
     expect(says(pub([["instagram", "scheduled"]], { when: soon }))).toBe("scheduled|Scheduled · today 15:00");
     expect(says(pub([["instagram", "scheduled"]], { when: ago(60) }))).toBe("due|Unconfirmed · today 11:00");
+    expect(says(pub([["instagram", "scheduled"]], { when: ago(60), confirming: { since: ago(5), asking: false } }))).toBe("checking|Checking…");
+    expect(says(pub([["instagram", "scheduled"]], { when: ago(60), confirming: { since: ago(16), asking: true } }))).toBe("due|Unconfirmed · today 11:00");
     expect(says(pub([["tiktok", "scheduled"]], { when: new Date(NOW + 86_400_000).toISOString() }), pub([["instagram", "scheduled"]], { when: soon }))).toBe("scheduled|Scheduled · today 15:00");
   });
   it("what asks for attention goes first", () => {

@@ -8,6 +8,8 @@ import type {
   Comment, CommentPatch, CreateCommentRequest, HumanStatus, OpenReviewRequest, OpenReviewResponse, PackageResponse, ProjectDetail, ProjectsResponse, Review, ReviewBundle, ReviewPresence,
   ReviewSeenResponse, ReviewSummary, ReloadSidecarsResult, SidecarsStatus, ScriptVersionDoc, ScriptVersionList, VideoInfo, VideoStatus, Waveform, MulticamView, ReelUsageView,
 } from "@core/api";
+import type { BoardResponse } from "@core/board";
+import type { PieceTags, TagValues } from "@core/tags";
 import type { AllowDuplicates, LinkablePosts, LinkedPostView, ProjectMetrics, ProjectPublishResponse, ProviderAccounts, PublicationView, PublishCheck, PublishDraft, PublishOverview, PublishRequest } from "@core/publish";
 
 import type { ArchiveDisk, ArchiveFolders, ArchivePart, ArchiveParts, ArchiveState, CleanupPlan, CleanupResult, ReleasePart, ReleasePlan, ReleaseResult } from "@core/space";
@@ -85,6 +87,12 @@ export const api = {
     if (opts.cursor) qs.set("cursor", opts.cursor);
     return request<ProjectsResponse>("GET", `/api/projects${qs.size ? `?${qs}` : ""}`);
   },
+  /** EP-010: every project's videos, for the dashboard (owner / local only). Asks no provider. */
+  board: () => request<BoardResponse>("GET", "/api/board"),
+  /** Asks in the background for the numbers that are missing or old; they come with `board`. */
+  gatherMetrics: () => request<BoardResponse["gathering"]>("POST", "/api/board/metrics", {}),
+  /** BL-149: the fields named stay as the owner says, whatever the agent proposes later. */
+  setTags: (body: { path: string; piece: string; tags: Partial<TagValues> }) => request<{ tags: PieceTags }>("POST", "/api/project/tags", body),
   project: (path: string) => request<ProjectDetail>("GET", `/api/project?path=${encodeURIComponent(path)}`),
   openReview: (body: OpenReviewRequest) => request<OpenReviewResponse>("POST", "/api/project/open-review", body),
   /** EP-006 N6: one page of a project directory (owner / local only). */

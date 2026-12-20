@@ -1,5 +1,5 @@
 /**
- * EP-009: freeing space. Contract shared by the server and the UI (PROTOCOL §9.13).
+ * EP-009: freeing space. Contract shared by the server and the UI (PROTOCOL §9.15).
  *
  * `.frameback/freed.json` is the list of delivered files Frameback moved to the Trash at the owner's request. A name
  * counts only while its file is missing: a file put back from the Trash is simply there again.
