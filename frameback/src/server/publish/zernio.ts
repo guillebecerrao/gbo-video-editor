@@ -18,7 +18,7 @@ import { pipeline } from "node:stream";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
 import type { NetworkCapabilities, PostMetrics, ProviderAccounts, ProviderCapabilities, ProviderResult, PublishNetwork, PublishProblem, RecentPosts } from "../../core/index.js";
-import { PUBLISH_NETWORKS, REF_PATTERN, networkLink, userIn } from "../../core/index.js";
+import { PUBLISH_NETWORKS, PostFile, REF_PATTERN, networkLink, userIn } from "../../core/index.js";
 import { ProviderError, cleanText, type MediaFile, type OutgoingPublication, type ProviderContext, type PublishProvider } from "./provider.js";
 
 const MAX_ANSWER = 5 * 1024 * 1024;
@@ -68,6 +68,7 @@ const Profiles = z.object({ data: z.array(z.object({ id: Id, name: z.string() })
 const UploadId = z.string().regex(/^(?!(?:.*\/)?\.+(?:\/|$))[A-Za-z0-9._:+/=-]{1,1024}$/);
 const Upload = z.object({ id: UploadId, uploadUrl: z.string().max(8192) });
 const Uploaded = z.object({ url: z.url({ protocol: /^https$/ }).max(2048), status: z.literal("completed") });
+const PostMedia = z.object({ mediaItems: z.array(z.object({ type: z.unknown(), filename: z.unknown(), size: z.unknown() }).nullable().catch(null)) });
 const Post = z.object({
   id: Id,
   status: z.string(),
@@ -576,6 +577,12 @@ export class ZernioProvider implements PublishProvider {
       posts.set(ref, post);
     }
     return { posts: [...posts.values()] };
+  }
+
+  /** Only the post itself brings `filename` and `size`, and both may be null; a post not made through Zernio has no such detail. */
+  async postFile(ctx: ProviderContext, ref: string): Promise<PostFile> {
+    const videos = (await this.read(ctx, PostMedia, `/posts/${segment(ref)}`)).mediaItems.filter((m) => m?.type === "video");
+    return videos.length === 1 ? PostFile.safeParse({ name: videos[0]!.filename, size: videos[0]!.size }).data ?? null : null;
   }
 
   // ---------------------------------------------------------------- answers ----

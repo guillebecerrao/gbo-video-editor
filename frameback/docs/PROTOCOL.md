@@ -1960,6 +1960,10 @@ in place of `"frameback.publication"`), so it is never valid as a publication: i
 on what may be the same account it counts as a duplicate (`linked: true`, `certain: false`), accepted by its id in `allowDuplicates`. Without a valid signature
 it is `foreign: true`: no link, not asked about, still a possible duplicate. One that cannot be read stops new publications. `unlink` removes it in any case.
 
+*Is it of another piece?* (BL-157). For the post the owner picks, and only that one, `postFile` (optional) gives the name and size of its video. When both are exactly those of the approved
+video of other pieces (its final, or the version it is a copy of) and not of the chosen one, `link` answers 409 `other_piece` with `pieces: [id]`, and the owner links it to the right
+one or repeats with `acknowledgeOtherPiece: true`. Without name or size, or when the provider does not answer, nothing is said and the link goes on.
+
 **Agents.** An agent may prepare the post text (§10.4). It must not publish: there is no MCP tool and no CLI command for it,
 and an agent must not call these routes. See the limits in [SECURITY.md](../SECURITY.md).
 
@@ -1984,7 +1988,8 @@ receive the idempotency key of the publication: the adapter must check that the 
 - If the date passes during the upload, the post is not created (Zernio would publish it at once): `failed` / `choose_date`.
 - Metrics: `GET /metrics/posts` by `postId`. Zernio updates them about every 90 minutes. `averageWatchTime` is read as milliseconds: documented
   for v1 (`igReelsAvgWatchTime`); the v2 page gives no unit. The key needs analytics. YouTube gives views, likes and comments.
-- Posts made elsewhere: the newest 100 of the last 90 days of the project's profile, on its three networks.
+- Posts made elsewhere: the newest 100 of the last 90 days of the project's profile, on its three networks. That list brings no file name nor size; `GET /posts/{id}` does (`mediaItems[].filename`, `size`),
+  either may be null, and a post not made through Zernio is not there. Frameback uploads with neutral names, so a post it made is not recognised by them.
 - A frame as cover: Instagram and TikTok. An image: the three. YouTube takes videos of up to 3 minutes here (Shorts).
 
 #### 10.11.1 Dashboard — `GET /api/board` (EP-010, BL-148)

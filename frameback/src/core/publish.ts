@@ -242,6 +242,10 @@ export const RecentPosts = z.object({
 });
 export type RecentPosts = z.infer<typeof RecentPosts>;
 
+/** BL-157: answer of `postFile`, the name and the bytes of the video of a post; null = the provider does not say both. */
+export const PostFile = z.object({ name: z.string().min(1).max(1024), size: z.number().int().positive() }).nullable();
+export type PostFile = z.infer<typeof PostFile>;
+
 const Sha = z.string().regex(/^[0-9a-f]{64}$/);
 const PATH = z.string().min(1).max(4096);
 export const CONNECTION_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;

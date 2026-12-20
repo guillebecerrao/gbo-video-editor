@@ -147,6 +147,8 @@ versioning follows [SemVer](https://semver.org/).
   also while the round is sent. Messages from before are right too, and no project file is rewritten. Agents see them named as messages. PROTOCOL §3.2.
 - A cover that is chosen is no longer taken for an approved one (BL-156): Review, Publish and the dashboard say "chosen but not approved as final". In "Ready to
   schedule" the card approves the chosen cover and the text, showing them first, or takes you to choose a cover.
+- Linking a post made elsewhere (BL-157) warns when its file has the name and size of the approved video of another piece, and offers that piece first. You can still link it
+  to the one you were on. When the provider does not tell both, nothing is claimed. PROTOCOL §10.11.
 - A cover change that is already done no longer asks for anything (BL-141): no notice, and nothing left to process, when the video
   carries that cover or the agent applied it. What the agent applied in the same version can be verified there.
 - "Agent on your change" is not said for a remark the agent only read and answered (BL-141).

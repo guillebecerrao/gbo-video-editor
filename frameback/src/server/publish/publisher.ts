@@ -36,6 +36,7 @@ import {
   PublishProblem,
   probeVideo,
   withLock,
+  PostFile,
   PostMetrics,
   RecentPosts,
   type CachedMetrics,
@@ -59,7 +60,7 @@ import {
 } from "../../core/index.js";
 import { plainDir } from "../finals.js";
 import { limiter } from "../multicam.js";
-import { HashCache, PublishError, openApproved, type ApprovedFile } from "./approved.js";
+import { HashCache, PublishError, approvedVideos, openApproved, type ApprovedFile } from "./approved.js";
 import type { Connection, ConnectionStore } from "./connections.js";
 import { METRICS_FILE, MetricsCache } from "./metrics.js";
 import { ProviderError, askProvider, providerView, type OutgoingPublication, type ProviderContext, type Providers, type PublishProvider } from "./provider.js";
@@ -836,7 +837,7 @@ export class Publisher {
   }
 
   /** "This post is of this piece." What is saved is what the provider says of it, asked again now; the page only names it. */
-  async link(project: ProjectRef, piece: string, ref: string, by: "local" | "owner"): Promise<LinkedPostView> {
+  async link(project: ProjectRef, piece: string, ref: string, by: "local" | "owner", acknowledgeOtherPiece = false): Promise<LinkedPostView> {
     const projectReal = await fsp.realpath(project.abs);
     const refuseRepeated = (all: Records, id: string) => {
       if (Publisher.has(all, id, ref)) throw new PublishError(409, "already_linked", "this project already follows that post");
@@ -845,6 +846,8 @@ export class Publisher {
     refuseRepeated(await this.readAll(projectReal), connection.id);
     const post = posts.find((p) => p.ref === ref);
     if (!post) throw new PublishError(404, "post_not_found", "the provider does not list that post among the latest ones of this project's accounts");
+    const others = acknowledgeOtherPiece ? [] : await this.otherPieces(project, projectReal, connection, piece, ref);
+    if (others.length) throw new PublishError(409, "other_piece", `the file of that post is the approved video of ${others.join(", ")}`, { pieces: others });
     return this.locked(projectReal, async () => {
       refuseRepeated(await this.readAll(projectReal), connection.id);
       await this.assertConnection(connection.id);
@@ -864,6 +867,22 @@ export class Publisher {
       await writeLink(projectReal, this.signer, link);
       return { ...link, foreign: false };
     });
+  }
+
+  /**
+   * BL-157: the other pieces whose approved video has the very name and size of the post's file. Empty when it may be of
+   * `piece` too, and whenever it is not known: not told by the provider, or it cannot be asked or compared. It never stops a link.
+   */
+  private async otherPieces(project: ProjectRef, projectReal: string, connection: Connection, piece: string, ref: string): Promise<string[]> {
+    try {
+      const { provider } = await this.connection(connection.name);
+      const file = provider.postFile ? await this.ask(connection, PostFile, (ctx) => provider.postFile!(ctx, ref)) : null;
+      if (!file) return [];
+      const same = (await approvedVideos(projectReal, project.dp)).filter((v) => v.size === file.size && v.names.includes(file.name)).map((v) => v.piece);
+      return same.includes(piece) ? [] : same;
+    } catch {
+      return [];
+    }
   }
 
   /** Stops following it here. Nothing changes at the provider nor on the networks. */

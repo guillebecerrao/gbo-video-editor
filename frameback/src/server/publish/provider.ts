@@ -16,7 +16,7 @@
  */
 import type { Readable } from "node:stream";
 import type { z } from "zod";
-import type { PostMetrics, ProviderAccounts, ProviderCapabilities, ProviderResult, ProviderView, PublishNetwork, PublishOptions, PublishProblem, RecentPosts } from "../../core/index.js";
+import type { PostFile, PostMetrics, ProviderAccounts, ProviderCapabilities, ProviderResult, ProviderView, PublishNetwork, PublishOptions, PublishProblem, RecentPosts } from "../../core/index.js";
 import { redactPaths } from "../redact.js";
 import { FakeProvider } from "./fake.js";
 import { ZernioProvider } from "./zernio.js";
@@ -70,6 +70,8 @@ export interface PublishProvider {
   metrics?(ctx: ProviderContext, refs: string[]): Promise<PostMetrics>;
   /** the latest posts of a profile, whoever made them; read only, optional */
   recentPosts?(ctx: ProviderContext, profile: string | null): Promise<RecentPosts>;
+  /** the video of one of those posts; null = it is not told, or there is more than one. Read only, optional */
+  postFile?(ctx: ProviderContext, ref: string): Promise<PostFile>;
 }
 
 export const METRICS_LOT = 100;

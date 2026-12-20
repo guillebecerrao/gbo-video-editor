@@ -132,7 +132,7 @@ export const api = {
   publishMetrics: (path: string, refresh = false) => request<ProjectMetrics>("POST", "/api/project/publish/metrics", { path, ...(refresh ? { refresh } : {}) }),
   /** The latest posts made outside this project, to link one to a piece; linking and unlinking change nothing at the provider. */
   publishPosts: (path: string) => request<LinkablePosts>("GET", `/api/project/publish/posts?${new URLSearchParams({ path })}`),
-  publishLink: (body: { path: string; piece: string; ref: string }) => request<LinkedPostView>("POST", "/api/project/publish/link", body),
+  publishLink: (body: { path: string; piece: string; ref: string; acknowledgeOtherPiece?: boolean }) => request<LinkedPostView>("POST", "/api/project/publish/link", body),
   publishUnlink: (body: { path: string; id: string }) => request<ProjectPublishResponse>("POST", "/api/project/publish/unlink", body),
   /** EP-006 N10/N11: adopt the template. Plan: owner / local; apply and undo: this computer only. */
   adoptPlan: (path: string) => request<AdoptPlanView>("POST", "/api/project/adopt/plan", { path }),
