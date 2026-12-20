@@ -678,7 +678,7 @@ describe("AC5 · one PUT at a time (a new one supersedes it, BL-111); idle sessi
   });
 
   it("BL-111: a PUT whose body goes silent is cut after the idle limit; the bytes stay and the upload resumes", async () => {
-    const s = await local({ bodyIdleMs: 500 });
+    const s = await local({ bodyIdleMs: 3000 }); // client and server share this process: a stall longer than this would cut it before its first byte
     const a = api(s.port);
     const id = (await a.create(file("silent.mp4", 1000))).json.uploadId;
     const first = silentPut(s.port, id, 0, 1000, 300);

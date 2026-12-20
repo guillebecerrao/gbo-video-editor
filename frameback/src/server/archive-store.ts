@@ -105,7 +105,7 @@ export function updateState(projectReal: string, change: (s: StateFile) => void)
 /** When a process started, as the system says it; null when it cannot be known. */
 /** In UTC: the same answer for every process, also after changing the time zone. */
 export const startedOf = (pid: number): Promise<string | null> =>
-  new Promise((resolve) => execFile("/bin/ps", ["-o", "lstart=", "-p", String(pid)], { env: { ...childEnv(), LC_ALL: "C", TZ: "UTC" }, timeout: 5000 }, (e, out) => resolve(e ? null : out.trim() || null)));
+  new Promise((resolve) => execFile("/usr/bin/env", ["LC_ALL=C", "TZ=UTC", "/bin/ps", "-o", "lstart=", "-p", String(pid)], { env: childEnv(), timeout: 5000 }, (e, out) => resolve(e ? null : out.trim() || null)));
 
 // ------------------------------------------------------------------- journal ----
 

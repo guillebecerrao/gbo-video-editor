@@ -43,7 +43,7 @@ const MAX_FOLDERS = 500;
 export type Ask = (cmd: string, args: string[], ms: number) => Promise<string>;
 export const ask: Ask = (cmd, args, ms) =>
   new Promise((resolve) => {
-    const p = execFile(cmd, args, { env: { ...childEnv(), LC_ALL: "en_US.UTF-8" }, maxBuffer: 8 * 1024 * 1024 }, (e, out) => {
+    const p = execFile(cmd, args, { env: childEnv(), maxBuffer: 8 * 1024 * 1024 }, (e, out) => {
       clearTimeout(t);
       resolve(e ? "" : out);
     });
