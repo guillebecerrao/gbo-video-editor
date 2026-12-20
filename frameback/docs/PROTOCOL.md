@@ -1329,6 +1329,40 @@ long video's rid, piece and moment for "Back to …".
   written**: agents have nothing to do, and a `nextVideo` that named a freed version is not "repaired" (the next existing
   version is shown instead). An agent that needs an old cut asks the owner for it.
 
+### 9.16 Archive a project on another disk (BL-147)
+
+Capability `space.manage` (owner and local client, from the page; a POST without `Origin` → 403). Mac only: elsewhere `unavailable` / 501.
+A disk is its `id` (the volume's UUID; `home` = this Mac) and a folder is relative to it; no absolute path is ever sent or accepted.
+
+| Route | |
+|---|---|
+| `GET /api/archive/disks?path=` | disks with free space and why one cannot be used |
+| `GET /api/archive/folders?path=&disk=&folder=`, `POST` `{path, disk, folder, name}` | browse, create a folder |
+| `GET /api/project/archive?path=` | `{unavailable, job, archived}` |
+| `GET /api/project/archive/parts?path=` | weight of each part, blockers, links that leave the project |
+| `POST /api/project/archive/start` `{path, disk, folder, parts, confirm: true}` | 409 `bad_destination` / `busy`, 404 `disk_gone`, 507 `no_space` |
+| `POST /api/project/archive/resume`, `…/cancel` `{path}` | cancel removes only what it wrote; `left` = a folder it could not empty |
+| `GET /api/project/archive/release?path=`, `POST` `{path, parts, planHash, confirm: true, noOtherCopy?: true}` | free the space afterwards |
+
+- **Parts.** Each file is in one: `originals` (raw), `finals`, `record` (`.frameback/`, context, manifest, reviews, sidecars and subtitles, also
+  inside the workshop), `workshop`, `versions` (deliveries), `other`.
+- **The copy** goes to `<project>.copying-<id>/` in the chosen folder and takes the name `<project>` (or `<project>-2`…) at the end. An existing
+  folder is never written into. Disks without hard links (exFAT, FAT) get portable names (`:` → `_`); names equal on a disk that ignores case or
+  accents' form get `~2`. The same blockers as §9.15, for the whole project and uploads too, are looked at before and while it copies.
+- **The check.** After writing everything, each copied file is read back and its SHA-256 compared with the one taken while reading the original. A
+  file that changed meanwhile is copied again; if files keep changing, or a copy is damaged twice, it stops.
+- **Stops** (`job.phase: "paused"`, `pause.code`: `no_space`, `disk_gone`, `copy_missing`, `busy`, `changing`, `bad_copy`, `no_permission`,
+  `read_only`, `in_the_way`, `restart`, `error`) keep what was copied; resuming is the owner's action.
+- **`frameback-archive.json`**, at the top of the copy: `{kind: "frameback.archive", schemaVersion: 1, id, state: "checked", project, archivedAt, parts, totals,
+  files: [{path, copiedAs?, size, sha256, modified, goneFromProject?}], links: [{path, target, inside, targetCopied?}], leftOut}`. Symlinks are written down, never
+  followed nor copied.
+- **State** in the project: `.frameback/archive/state.json` and `<id>.ndjson` (one line per file copied and checked). Frameback's own; not copied.
+- **Freeing the space.** Only `originals`, `workshop` and the versions §9.15 would remove. Finals, `record`, `other` and whatever is not recognised stay. Copied
+  parts need every file to be the one that was copied, and its copy, read again now, to be equal; one new or changed file holds back the part
+  (409 `held_back`, `bad_copy`). Originals never go without a copy. A part that was not copied needs `noOtherCopy: true`, finals equal to their source
+  (`final_differs`), and, for the workshop, an approved final video in every piece and no link of what stays into it. Then, as in §9.15: plan made again
+  under the lock, to the Trash all or none, intention written first. Log lines `archive` and `archive-release`.
+
 ## 10. Publishing assets — covers, thumbnails and post text (EP-004)
 
 Covers, thumbnails and the post text are reviewed **with the same pattern as the video**: a viewer, anchored comments,

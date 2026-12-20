@@ -16,6 +16,9 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- "Archive project…" in Files (EP-009, BL-147): copy a project to another disk in the background, with a check of every file (SHA-256), a readable
+  manifest, pause, resume and cancel; then, as a separate step, free its space on this Mac to the Trash, telling apart what has no other copy.
+  Archived projects stay in the list with their finals, comments and history. Mac only, owner only, from the page. PROTOCOL §9.16.
 - "Free up space" in the package of a finished piece (EP-009, BL-146): shows which earlier versions of the video, covers and
   texts would go, how much that frees and what stays; one OK moves them to the Mac's Trash, all or none. Finals, the version each
   came from, comments, history, sidecars and publishing records always stay. Not offered while a round, a request, an agent, a

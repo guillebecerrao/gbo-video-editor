@@ -43,7 +43,7 @@ export function ArchiveButton({ projectPath }: { projectPath: string }) {
   if (!state || state.unavailable) return null;
   return (
     <>
-      <button type="button" className="files-btn" onClick={() => setOpen(true)}>{state.job || state.archived ? "Archive…" : "Archive project…"}</button>
+      <button type="button" className="files-btn ar-open" onClick={() => setOpen(true)}>{state.job || state.archived ? "Archive…" : "Archive project…"}</button>
       {open && <ArchiveDialog projectPath={projectPath} onClose={() => setOpen(false)} />}
     </>
   );
@@ -56,6 +56,7 @@ export function ArchiveBar({ projectPath }: { projectPath: string }) {
   if (!state || (!state.job && !state.archived)) return null;
   const { job, archived } = state;
   return (
+    <>
     <div className={`banner info adopt-bar${job?.phase === "paused" ? " sp-stopped" : ""}`} role="status" data-archive-bar>
       <span>
         {job ? (
@@ -64,8 +65,9 @@ export function ArchiveBar({ projectPath }: { projectPath: string }) {
         ) : <><strong>Archived</strong> on “{archived!.disk}”, in {archived!.folder}, on {formatDay(archived!.at)}.</>}
       </span>
       <button className="btn small" onClick={() => setOpen(true)}>{job?.phase === "paused" ? "Resume or cancel…" : "Details…"}</button>
-      {open && <ArchiveDialog projectPath={projectPath} onClose={() => setOpen(false)} />}
     </div>
+    {open && <ArchiveDialog projectPath={projectPath} onClose={() => setOpen(false)} />}
+    </>
   );
 }
 
@@ -395,7 +397,7 @@ function Release({ projectPath, onBack, onFreed, onClose }: { projectPath: strin
             {only.length > 0 && <><h3 className="ar-danger">NOT in the copy: no other copy exists</h3><p className="muted">If you choose these, the only copy goes to the Trash, and it is gone for good when you empty it.</p><ul className="sp-files ar-only">{only.map(row)}</ul></>}
             {!plan.parts.length && <p>There is nothing left to free here.</p>}
             {chosen.has("originals") && plan.linksToOriginals > 0 && !chosen.has("workshop") && <p className="warn-box">{plan.linksToOriginals === 1 ? "1 link" : `${plan.linksToOriginals} links`} of the edit lead to the originals. To edit this video again you will have to bring the originals back to the same place.</p>}
-            {lost.length > 0 && <label className="warn-box ar-sure"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} disabled={busy} /><span>I know that {lost.map((p) => RELEASE_TEXT[p.part].toLowerCase()).join(" and ")} ({formatSize(lost.reduce((n, p) => n + p.bytes, 0))}) {lost.length > 1 ? "have" : "has"} no other copy.</span></label>}
+            {lost.length > 0 && <label className="warn-box ar-sure"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} disabled={busy} /><span>I know that {lost.map((p) => `the ${RELEASE_TEXT[p.part].toLowerCase()}`).join(" and ")} ({formatSize(lost.reduce((n, p) => n + p.bytes, 0))}) {lost.length > 1 ? "have" : "has"} no other copy.</span></label>}
           </>
         )}
         {error && <p className="warn-box" role="alert">{error}</p>}
