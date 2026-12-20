@@ -178,7 +178,7 @@ export function piecesWithAssets(pieces: readonly PieceSummary[]): string[] {
   return pieces.filter((p) => p.assets?.some((a) => a.decision !== "none" || a.waiting || a.working || a.declined || a.answered)).map((p) => p.id);
 }
 
-export const LIST_FILTERS = ["needs", "new", "agent", "no-cover", "choose-cover", "no-text"] as const;
+export const LIST_FILTERS = ["needs", "new", "agent", "no-cover", "choose-cover", "no-text", "scheduled"] as const;
 export type ListFilter = (typeof LIST_FILTERS)[number];
 export const FILTER_LABEL: Record<ListFilter, string> = {
   needs: "Needs you",
@@ -187,6 +187,7 @@ export const FILTER_LABEL: Record<ListFilter, string> = {
   "no-cover": "No cover",
   "choose-cover": "Choose a cover",
   "no-text": "No text",
+  scheduled: "Scheduled",
 };
 export const isListFilter = (v: unknown): v is ListFilter => (LIST_FILTERS as readonly unknown[]).includes(v);
 
@@ -197,7 +198,7 @@ export function isNew(v: PieceView): boolean {
 }
 
 /** Does the piece belong to a filter? Rows without a piece ("Other videos") only have a video to look at. */
-export function inFilter(v: PieceView, f: ListFilter): boolean {
+export function inFilter(v: PieceView, f: Exclude<ListFilter, "scheduled">): boolean {
   const covers = v.assets.filter((a) => a.artifact !== "post");
   const videos = v.current ? [v.current] : v.shown;
   switch (f) {

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CATEGORIES, PRIORITIES, type Attachment, type Category, type Comment, type CommentPatch, type HumanStatus, type Priority, type ReviewState, type Script } from "@core/schema";
 import { snapshotUrl } from "../api/client";
 import {
-  AGENT_LABEL, CATEGORY_ICON, FILTERS, PRIORITY_LABEL, canEdit, filterCounts, hasUnansweredQuestion, isAnsweredWaiting, isCarriedOpen, isStale, matchesFilter,
+  AGENT_LABEL, CATEGORY_ICON, FILTERS, PRIORITY_LABEL, canEdit, canVerify, filterCounts, hasUnansweredQuestion, isAnsweredWaiting, isCarriedOpen, isStale, matchesFilter,
   needsVerification, sortByTime, partitionResolved, firstLine, isResolved, isGeneral, type FilterId,
 } from "../lib/comments";
 import { formatSpan, formatTimecode } from "../lib/time";
@@ -201,7 +201,7 @@ function CommentCard({ comment: c, rid, fps, state, focused, onFocus, onPatch, o
   const agentOpened = isAgentOpened(c);
   const editable = canEdit(state) && !agentOpened;
   const stale = isStale(c);
-  const verify = needsVerification(c);
+  const verify = canVerify(c, state);
   const question = hasUnansweredQuestion(c);
   const answeredWaiting = isAnsweredWaiting(c);
   const carriedOpen = isCarriedOpen(c);
@@ -305,7 +305,7 @@ function CommentCard({ comment: c, rid, fps, state, focused, onFocus, onPatch, o
 
       {verify && (
         <div className="verify">
-          <span>Carried from the previous version. Is it fixed?</span>
+          <span>{needsVerification(c) ? "Carried from the previous version. Is it fixed?" : "The agent applied it. Is it fixed?"}</span>
           <button className="btn small ok" onClick={() => onStatus(c.id, "verified")}><CheckIcon /> Verified</button>
           <button className="btn small" onClick={() => onStatus(c.id, "reopened")}>Reopen</button>
         </div>

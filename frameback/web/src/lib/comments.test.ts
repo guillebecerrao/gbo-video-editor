@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Comment } from "@core/schema";
-import { firstLine, hasUnansweredQuestion, isGeneral, isResolved, partitionResolved, isAnsweredWaiting, isCarriedOpen, needsVerification, sortByTime } from "./comments";
+import { canVerify, firstLine, hasUnansweredQuestion, isGeneral, isResolved, partitionResolved, isAnsweredWaiting, isCarriedOpen, needsVerification, sortByTime } from "./comments";
 
 const base = (over: Record<string, unknown>) => ({
   id: "c-0001",
@@ -79,5 +79,16 @@ describe("general comments (BL-080)", () => {
     ];
     expect(sortByTime(list).map((c) => c.id)).toEqual(["c-0003", "c-0005", "c-0004", "c-0001", "c-0002"]);
     expect(list.filter(isGeneral).map((c) => c.id)).toEqual(["c-0003", "c-0005"]);
+  });
+});
+
+describe("BL-141: verify what was asked and applied in the same version", () => {
+  it("while reviewing, and never on a message of the agent", () => {
+    const applied = base({ agent: { status: "applied", seenRevision: 1 } });
+    expect(canVerify(applied, "reviewing")).toBe(true);
+    expect(canVerify(applied, "delivered")).toBe(false); // it is verified on the next version
+    expect(canVerify(base({ agent: { status: "prepared" } }), "reviewing")).toBe(false);
+    expect(canVerify({ ...applied, openedBy: "agent" } as typeof applied, "reviewing")).toBe(false);
+    expect(canVerify({ ...applied, human: { ...applied.human, status: "verified" } } as typeof applied, "reviewing")).toBe(false);
   });
 });

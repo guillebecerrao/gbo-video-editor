@@ -28,6 +28,11 @@ versioning follows [SemVer](https://semver.org/).
   New in `GET /api/project/package`, finals only: `approved` (the version a final came from, and when) and `file.sha256`.
   If the answer to the OK is lost, or takes more than ten seconds, the dialog stays on that question until the server tells whether it arrived; new for it in
   `GET /api/project/publish`: `requestId` in each publication, and `preparing`.
+- The Review list says what each piece has on social networks (BL-144): "Scheduled · today 9:00", "Publishing", "Published", "Failed" or
+  "Not sure", with what needs you first and a "Scheduled" filter. A date that passed without an answer is said as such. It reads the
+  records on disk and asks the provider nothing; without publications, or for a reviewer, the list does not change.
+- An agent with nothing to change can give a sent review back: `frameback review <target> --state reviewing --note "…"`, or
+  `frameback_set_review_state` with `note` (BL-141, PROTOCOL §7). The note is left as its message; a final stays final.
 - A final approved again is shown at once in Publish and Files: its address now carries what identifies its content.
 - Review list redesigned to go through many pieces with little scrolling (BL-139): one row per piece with its picture,
   its number and its name without the words every piece shares, and what its video, cover and text say. Grouped by whose
@@ -102,6 +107,15 @@ versioning follows [SemVer](https://semver.org/).
 - Asking for a cover or a text no longer counts as a comment to process on the video (BL-136).
 
 ### Fixed
+
+- A cover change that is already done no longer asks for anything (BL-141): no notice, and nothing left to process, when the video
+  carries that cover or the agent applied it. What the agent applied in the same version can be verified there.
+- "Agent on your change" is not said for a remark the agent only read and answered (BL-141).
+- A final with a round in flight says both in one notice, instead of "Final", "It is processing" and "Agent hasn't read your submit"
+  at once; "working" is only said once an agent took it, and an agent that moved the review has read it (BL-141).
+- With a filter or a search on, the Review list says how many pieces it hides and shows them with one press; it also says when the piece
+  you come back from left the filter. A piece without a number says so next to numbered ones, unless it has a `label` (BL-142).
+- "Publish to…" no longer moves while the page loads, and a second tap after the OK presses nothing under the dialog (BL-140).
 
 - A comment could vanish from the screen, with Process review disabled, although the server had it: an answer asked for
   before the comment landed after it and replaced the newer state (BL-127). Answers are now ordered by the event they

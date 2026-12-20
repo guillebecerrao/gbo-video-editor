@@ -245,7 +245,7 @@ Every line: `{ "seq": 12, "at": "ISO", "type": "<type>", "review": "<stem>", "co
 | `review.final_kept` | human | the reopening ended without a new version (§9.9.1): stop working on this version; its open comments are kept but not to be applied | `{ file, from, approvedAt, openComments }` |
 | `choice.set` | human | the reviewer chose (or cleared) the variant of an image-set review (§10.5) | `{ variant, previous }` (`variant` null = cleared) |
 | `review.sidecars_reloaded` | human | the owner loaded timeline/script sidecars that appeared or changed after the review was created (§8.10) | `{ timeline: {origin, sourceHash} \| null, script: {scriptId, version, status} \| null, kept, moved: [ids], detached: [ids] }` |
-| `review.state` | agent\|human | processing / delivered / closed (agent); reviewing after reopen (human, `reopened: true`, `round`) | `{ state, nextVideo?, reopened?, round?, edited? }` (`delivered` by `human` with `edited`: the owner saved the next version of a post text, §10.12) |
+| `review.state` | agent\|human | processing / delivered / closed (agent); reviewing after reopen (human, `reopened: true`, `round`); reviewing by the agent = given back with nothing to change (`returned: true`, §7) | `{ state, nextVideo?, reopened?, returned?, round?, edited? }` (`delivered` by `human` with `edited`: the owner saved the next version of a post text, §10.12) |
 
 ## 5. Agent interface
 
@@ -260,6 +260,7 @@ frameback update <reviewDir> <commentId> --status <agentStatus> [--plan …] [--
 frameback reply <reviewDir> <commentId> [--ask] [--attach <path> [--label <text>]]… "<message>"   # informative by default; --ask = a question (asks: true); files §3.2
 frameback reply <reviewDir> --general [--ask] [--attach <path>]… "<message>"                       # a message of the agent's own (no comment to answer)
 frameback review <reviewDir> --state <processing|delivered|closed> [--next-video <path>]
+frameback review <reviewDir> --state reviewing --note "<why>"      # nothing to change: gives a sent review back (§7)
 frameback carry <fromVideo> <toVideo>
 frameback export <reviewDir> [--format md|json]       # FEEDBACK.md-style summary for the agent
 ```
@@ -276,7 +277,7 @@ view and prints a stderr notice; agents must pass `--json`.
 
 Tools: `frameback_list_reviews`, `frameback_get_review`, `frameback_get_comment` (includes the snapshot image),
 `frameback_update_comment` (accepts `proposal`, §8.7), `frameback_reply` (`asks: true` for a question; informative by
-default; `attachments: [{path, label?, kind?}]` and `general: true` instead of `id`, §3.2), `frameback_set_review_state`, `frameback_wait_for_events` (long-poll: blocks up to
+default; `attachments: [{path, label?, kind?}]` and `general: true` instead of `id`, §3.2), `frameback_set_review_state` (`state: "reviewing"` + `note` gives it back, §7), `frameback_wait_for_events` (long-poll: blocks up to
 `timeoutSec` until events after `sinceSeq` exist), `frameback_export`.
 
 ## 6. Timeline sidecar — `<video stem>.timeline.json` (optional)
@@ -423,9 +424,15 @@ where `who` is `video` (the deliverable) or `<speaker>.<source>`; made with ffmp
 reviewing --(human: Process review)--> submitted --(agent)--> processing --(agent)--> delivered --(agent/human)--> closed
     ^                                      |                       |
     +------(human: reopen, round++)--------+-----------------------+
+    +------(agent: give back + note)-------+-----------------------+
 ```
 - While not `reviewing`, the UI locks the composer and human edits (store rejects them); threads and human
   verification statuses stay open; agents may write in any state.
+- **Nothing to change** (BL-141, additive). The agent answers each comment and gives the review back with `--state reviewing`
+  and a note, from `submitted` or `processing` only (otherwise `conflict`; without a note, `invalid`). The note is left as a
+  message of the agent (`openedBy: "agent"`), the round stays the same and the event is `review.state`
+  `{state: "reviewing", returned: true, round}` by `agent`. It renders nothing and never approves, removes or reopens a
+  final: a version approved as final stays so.
 - The human can also reopen a `delivered` or `closed` review while no newer version exists (no `nextVideo`, or its
   file is missing): it is still the latest cut. Once the next version exists, feedback belongs there.
 - Agents set `delivered` / `closed` only on the review of the version they **replaced**; the review of the version
@@ -484,10 +491,13 @@ version (`_v(N+1)`) instead. A review without a fingerprint adopts the current f
   `unread_comments` when human events after `readSeq` are older than 60 s, or `submit_not_acted` when the review is
   `submitted`, the submit was read, nobody listens and no agent event followed it for 2 min. Read-only; the reviewer
   link may call it. The UI shows it as "Agent listening · read up to your last comment", "No agent listening" or a
-  warning ("Agent hasn't read your submit").
+  warning ("Agent hasn't read your submit"). A `review.state` written by the agent proves that it read the submit before it,
+  also without a consumer (BL-141): `unread` and `attention` count from there; `readSeq` does not change. On a version
+  approved as final with a round in flight the UI says both things in one notice and does not show this one.
 
 **Carry-over** never re-triggers work: carried comments keep their agent fields and emit `comment.carried`.
 The UI shows them as "verify" (`carriedFrom != null`, human.status `open`) until the human marks `verified` or `reopened`.
+While `reviewing`, a comment of the human that the agent `applied` in this same version can be verified too (BL-141).
 
 **Agent etiquette**
 - Act only on comments with `human.status` in {open, reopened}; on `comment.deleted` undo prepared staging work.
@@ -1058,7 +1068,7 @@ Served only when a root is configured (`frameback serve --root <dir>` or `FRAMEB
     `final` or `unknown` (with `why`: something could not be read; never shown as finished). `version` and `variant` are
     those of the decided one. The latest choice counts, also from a round already in `anteriores/`.
   - Work: `news` (`{version, count, seen}`, a delivery the owner has not opened, or not settled when there was already a
-    decision), `waiting` (`{since, change}`, asked and not taken), `working` (`{change}`), `declined` (`{note, file}`),
+    decision), `waiting` (`{since, change}`, asked and not taken), `working` (`{change}`; not for a remark read and answered: `acknowledged` without a plan and with the last word yours), `declined` (`{note, file}`),
     `answered` (`done` without a new version), `unreadable` (the state of a request cannot be read), `toVerify`,
     `toAnswer`. A request counts once, also when its notice comment is in the video review (§10.9).
   - `inVideo` (covers): `carried`, `next` (it goes in the next version), `not-yet`, `without` or `unknown`.
@@ -1684,6 +1694,9 @@ final* on a `cover-9x16` / `cover-4x5` / `thumb-16x9`) or choosing "No cover" re
   *delivered* review with nothing newer is reopened, like "add more feedback" (a sent / processing one is queued, above). A `--share` reviewer link
   gets `403` there, `403` when creating a comment with `request.kind: "cover"`, and `403` when editing, resolving or deleting one; a
   reviewer's own choice of a variant (§10.5) is a signal only and never records the cover.
+- **Already done** (BL-141). An open cover comment is not pending once the video carries what it asks (`basedOn` equals the sidecar's
+  `cover`) or the agent marked it `applied` and it was not changed since: no notice, `PackageElement.cover.pending` is `null` and it
+  does not count as a comment to process. Frameback does not close it: the human verifies it, or leaves it.
 - **Agent.** On a `request.kind: "cover"` comment: re-render the video with that cover (or without it), write `cover` / `coverFrames` in the new
   sidecar, deliver vNN+1 as usual and answer the comment. The new version follows the normal review and approval flow.
 

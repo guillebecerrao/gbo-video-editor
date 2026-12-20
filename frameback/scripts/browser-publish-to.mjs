@@ -81,11 +81,13 @@ const CAREFUL = [{ tag: "1440", phone: false, project: "2026-12-03_demo_care" },
 const DOUBTS = ["video", "cover"].flatMap((what, i) => [{ tag: "1440", phone: false, what, project: `2026-12-0${5 + i}_demo_${what}wide` }, { tag: "390", phone: true, what, project: `2026-12-0${7 + i}_demo_${what}phone` }]);
 /** other projects: the same is confirmed again on purpose, and a request that hangs */
 const AGAIN = [{ tag: "1440", phone: false, project: "2026-12-09_demo_again" }, { tag: "390", phone: true, project: "2026-12-10_demo_more" }];
+/** other projects: where a tap lands while the page loads, and after the OK */
+const TAPS = [{ tag: "1440", phone: false, project: "2026-12-11_demo_taps" }, { tag: "390", phone: true, project: "2026-12-12_demo_touch" }];
 const base = (project) => project.slice(11);
 const videoOf = (project, piece, v = 1) => `entregas/${piece}/${base(project)}_${piece}_v0${v}.mp4`;
 const coverOf = (project, v = 1) => `entregas/reel/publicacion/cover-9x16/${base(project)}_reel_cover-9x16_v0${v}.jpg`;
 const postOf = (project, v) => `entregas/reel/publicacion/post/${base(project)}_reel_post_v0${v}.md`;
-for (const { project } of [...VIEWPORTS, ...CAREFUL, ...DOUBTS, ...AGAIN]) {
+for (const { project } of [...VIEWPORTS, ...CAREFUL, ...DOUBTS, ...AGAIN, ...TAPS]) {
   const P = (rel) => path.join(rootDir, project, ...rel.split("/"));
   for (const d of ["entregas/reel-2-tip", "entregas/reel/publicacion/cover-9x16", "entregas/reel/publicacion/post"]) await mkdir(P(d), { recursive: true });
   for (const piece of PIECES) await copyFile(path.join(tmp, `${piece}.mp4`), P(videoOf(project, piece)));
@@ -663,6 +665,69 @@ async function onceMore({ tag, phone, project }) {
 }
 
 /** A project nobody published from, on a Frameback with no connection: Publish is as it always was. */
+/** BL-140: "Publish to…" does not move once it is there, and a double tap on the OK presses nothing under the dialog. BL-144: the list says it. */
+async function taps({ tag, phone, project }) {
+  console.log(`\n${tag} px, where the taps land`);
+  await api("POST", "/api/project/final", { path: project, file: videoOf(project, "reel") });
+  await api("POST", "/api/project/open-review", { path: project, file: videoOf(project, "reel") });
+  const { accounts } = await api("GET", "/api/publish/accounts?connection=demo-brand");
+  await api("PUT", "/api/project/publish/settings", { path: project, connection: "demo-brand", profile: accounts.find((a) => a.id === "a-ig").profile, accounts: ["a-ig"] });
+  const context = await browser.newContext({ ...(phone ? devices["iPhone 13"] : { viewport: { width: 1440, height: 900 } }), timezoneId: "America/Santiago" });
+  const page = await context.newPage();
+  page.setDefaultTimeout(15_000);
+  const button = page.locator("[data-publish-to]");
+  const here = `${url}/p/${project}/publish/reel`;
+  // each thing above the button comes late in turn
+  for (const late of ["**/api/project?*", "**/api/me", "**/api/project/requests?*"]) {
+    await page.route(late, async (route) => { await new Promise((r) => setTimeout(r, 900)); await route.fallback().catch(() => {}); });
+    await page.goto(here);
+    await button.waitFor();
+    const first = (await button.boundingBox()).y;
+    await page.waitForLoadState("networkidle");
+    const last = (await button.boundingBox()).y;
+    check(`it stays where it appears, with ${late} late`, first === last, `${first} → ${last}`);
+    await page.unroute(late);
+  }
+  for (const [i, when] of [null, "tomorrow"].entries()) {
+    await page.goto(here, { waitUntil: "networkidle" });
+    await button.click();
+    const dialog = page.locator("[data-publish-dialog]");
+    await dialog.locator("[data-account]").first().waitFor();
+    await dialog.getByRole("textbox", { name: "Text" }).first().fill(`Number ${i}`);
+    if (when) {
+      await dialog.getByText("On a date").click();
+      const d = new Date(Date.now() + 86_400_000);
+      await dialog.locator('input[type="datetime-local"]').fill(`${new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago" }).format(d)}T09:00`);
+    }
+    await dialog.getByRole("button", { name: "Review", exact: true }).click();
+    await page.locator('[data-publish-dialog="summary"]').waitFor();
+    const again = dialog.getByText("publish it there again");
+    if (await again.count()) await again.click();
+    await page.waitForTimeout(700);
+    const r = await dialog.locator("[data-publish-ok]").boundingBox();
+    const [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
+    const tap = () => (phone ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+    await tap();
+    await dialog.waitFor({ state: "detached" }); // the worst moment for the second tap
+    await tap();
+    await page.waitForTimeout(800);
+    check(`a second tap after the OK ${when ? "with a date " : ""}stays in the piece`, page.url() === here && (await dialog.count()) === 0, page.url());
+    check("and then the page answers again", await page.locator(".pt-shield").count() === 0);
+  }
+  check("one publication for each OK", (await api("GET", `/api/project/publish?path=${project}&piece=reel`)).publications.length === 2);
+  let asked = 0;
+  page.on("request", (r) => { if (/publish\/refresh|publish\/accounts/.test(r.url())) asked++; });
+  await page.goto(`${url}/p/${project}/review?list=1`);
+  const net = page.locator('.q-row[data-key="reel"] .q-net');
+  await net.waitFor();
+  check("the list says when it goes out, without opening the row", (await net.innerText()).trim() === "Scheduled · tomorrow 9:00", await net.innerText());
+  await page.locator('[data-filter="scheduled"]').click();
+  check("and finds it by that", (await page.locator(".q-row").count()) === 1);
+  check("the provider was not asked", asked === 0, asked);
+  if (shots) await page.screenshot({ path: path.join(shots, `${tag}-30-list-scheduled.png`) });
+  await context.close();
+}
+
 async function withoutConnection() {
   console.log("\nwithout a connection");
   for (const { project } of VIEWPORTS) await rm(path.join(rootDir, project, ".frameback", "publications"), { recursive: true, force: true });
@@ -681,6 +746,7 @@ try {
   for (const v of CAREFUL) await careful(v).catch((e) => check(`${v.tag} presses and changes`, false, e.message));
   for (const v of DOUBTS) await doubts(v).catch(async (e) => check(`${v.tag} a lost answer and another ${v.what}`, false, `${e.message}\n${await browser.contexts().at(-1)?.pages()[0]?.locator("[data-publish-dialog]").innerText().catch(() => "")}`));
   for (const v of AGAIN) await onceMore(v).catch(async (e) => check(`${v.tag} the same again`, false, `${e.message}\n${await browser.contexts().at(-1)?.pages()[0]?.locator("[data-publish-dialog]").innerText().catch(() => "")}`));
+  for (const v of TAPS) await taps(v).catch((e) => check(`${v.tag} where the taps land`, false, e.message));
   await withoutConnection().catch((e) => check("without a connection", false, e.message));
 } finally {
   await browser?.close();

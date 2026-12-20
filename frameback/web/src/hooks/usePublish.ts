@@ -3,7 +3,7 @@
  * provider is asked at the pace the server says, only with the page in sight, and never once everything is settled.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ProjectPublishResponse, PublishOverview } from "@core/publish";
+import type { ProjectPublishResponse, PublicationView, PublishOverview } from "@core/publish";
 import { api, ApiError } from "../api/client";
 import { inProgress, problemText, problemsIn, sentence, waitText } from "../lib/publishTo";
 
@@ -71,4 +71,20 @@ export function publishErrorText(e: unknown): string {
   if (e.code === "still_sending" && typeof wait === "number") return `Frameback is sending it, or was when it stopped. Try again in ${waitText(wait)}.`;
   const problems = problemsIn(e.body);
   return problems.length ? problems.map(problemText).join(" ") : sentence(e.message);
+}
+
+const known = new Map<string, PublicationView[]>();
+
+/**
+ * BL-144: what a project has on social networks, for the Review list: one read of the records on disk each time `when` changes.
+ * The provider is never asked and nothing is written. Empty without access. The last answer is kept, so the list opens with it.
+ */
+export function usePublications(project: string, when: unknown): PublicationView[] {
+  const [list, setList] = useState(known.get(project) ?? []);
+  useEffect(() => {
+    let live = true;
+    api.projectPublish(project).then((d) => { known.set(project, d.publications); if (live) setList(d.publications); }, (e) => { if (live && e instanceof ApiError && e.status === 403) setList([]); });
+    return () => { live = false; };
+  }, [project, when]);
+  return list;
 }

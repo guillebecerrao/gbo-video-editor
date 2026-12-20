@@ -16,6 +16,7 @@ import {
   isPast, stillWaiting,
   sentence, shortWhen, targetStatus, valueLabel, versionOf, whenText, zoneName, type ViewTarget,
 } from "../lib/publishTo";
+import { useFrame } from "./AppShell";
 import { PublishButton } from "./PublishButton";
 import { PublishTo } from "./PublishTo";
 import "./PublishTo.css";
@@ -24,6 +25,8 @@ export function PublishPanel({ projectPath, pkg, onPackage }: { projectPath: str
   const { overview, data, error, reload } = usePublish(projectPath, pkg.piece);
   const [open, setOpen] = useState(false);
   const [older, setOlder] = useState(false);
+  const settled = useFrame()?.settled ?? true;
+  const [shield, raiseShield] = useShield();
   const section = useRef<HTMLElement>(null);
   const now = useNow(!!data && inProgress(data.publications));
   const video = pkg.elements.find((e) => e.key === "video");
@@ -31,6 +34,7 @@ export function PublishPanel({ projectPath, pkg, onPackage }: { projectPath: str
   const view = publishView(overview, data, video) ?? (doubt ? { canPublish: false } : null);
   if (!view || !overview || !data) return error ? <p className="pp-error" role="alert">Social networks: {sentence(error)} <button type="button" className="btn small" onClick={() => void reload()}>Try again</button></p> : null;
 
+  if (!settled) return null; // BL-140: "Publish to…" appears where it stays
   const all = data.publications;
   const versions = publishedVersions(all);
   const eyes = all.filter((p) => needsEyes(all, p));
@@ -55,11 +59,23 @@ export function PublishPanel({ projectPath, pkg, onPackage }: { projectPath: str
       {main.length > 0 && <ul className="ps-list">{main.map(card)}</ul>}
       {rest.length > 0 && (older ? <ul className="ps-list">{rest.map(card)}</ul> : <button type="button" className="btn ps-older" onClick={() => setOlder(true)}>Show {rest.length} earlier</button>)}
       {open && (
-        <PublishTo projectPath={projectPath} pkg={pkg} overview={overview} settings={data.settings} reload={reload} onPackage={onPackage} onClose={() => { setOpen(false); onPackage(); }}
-          onSent={() => { setOpen(false); void reload().then(() => section.current?.scrollIntoView({ block: "nearest" })); }} />
+        <PublishTo projectPath={projectPath} pkg={pkg} overview={overview} settings={data.settings} reload={reload} onPackage={onPackage} onClose={() => { setOpen(false); raiseShield(); onPackage(); }}
+          onSent={() => { setOpen(false); raiseShield(); void reload().then(() => section.current?.scrollIntoView({ block: "nearest" })); }} />
       )}
+      {shield && <div className="pt-shield" aria-hidden />}
     </section>
   );
+}
+
+/** BL-140: for a moment after the dialog goes, the second tap of a double one lands here and not on what was under it. */
+function useShield(): [boolean, () => void] {
+  const [up, setUp] = useState(false);
+  useEffect(() => {
+    if (!up) return;
+    const id = window.setTimeout(() => setUp(false), 600);
+    return () => window.clearTimeout(id);
+  }, [up]);
+  return [up, () => setUp(true)];
 }
 
 /** "Tomorrow" and "Today" move on by themselves while something waits for its date. */

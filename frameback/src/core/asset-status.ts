@@ -9,7 +9,7 @@
  * `review.choice` lives in one round and is never copied to the next one (PROTOCOL §10.5), so the decision is the latest
  * one found in ANY round, the archived ones included.
  */
-import { awaitsAnswer, awaitsVerification } from "./review-tally.js";
+import { awaitsAnswer, awaitsVerification, isOnlyAnswered } from "./review-tally.js";
 import type { Comment, CommentRequest } from "./schema.js";
 
 export const COVER_STATUS_ARTIFACTS = ["cover-9x16", "thumb-16x9", "cover-4x5"] as const;
@@ -217,7 +217,7 @@ export function assetStatus(f: AssetFacts): AssetStatus {
     else if (c.agent.status === "pending" || editedSince(c)) wait(c.createdAt, true);
     else if (c.agent.status === "declined") {
       if (c.thread[c.thread.length - 1]?.author !== "human") declined ??= { note: c.agent.reply?.trim() || null, file: false };
-    } else if (c.agent.status !== "applied") working = { change: true };
+    } else if (c.agent.status !== "applied" && !isOnlyAnswered(c)) working = { change: true };
   }
 
   // ---- the decided cover against the one in the video

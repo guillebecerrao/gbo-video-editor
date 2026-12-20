@@ -20,6 +20,7 @@ If `frameback` is not on PATH, install it with `npm install -g frameback` (or ru
 | Deliver files (prototypes, variations) in the thread | `frameback reply <target> <id> "<message>" --attach <path> [--label "<caption>"] [--attach …] [--ask]` |
 | A message of your own with files (no comment to answer) | `frameback reply <target> --general "<message>" --attach <path> [--attach …]` |
 | Review state | `frameback review <target> --state processing\|delivered\|closed [--next-video <path>]` |
+| Give the review back, nothing to change | `frameback review <target> --state reviewing --note "<why>"` |
 | Carry comments to a new version | `frameback carry <fromVideo> <toVideo>` (done automatically by `open` for `_vN` files) |
 | Summary for the agent | `frameback export <target> --format md\|json` |
 | Timeline the UI shows | `frameback timeline <video\|edl> --json` |

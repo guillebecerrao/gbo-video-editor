@@ -15,7 +15,8 @@ import { Sheet, type SheetTab } from "./components/Sheet";
 import { Timeline } from "./components/Timeline";
 import { ReopenedBanner, TopBar, UnsentOnFinal, processState, useApprovedAsFinal } from "./components/TopBar";
 import { CoverBanner } from "./components/CoverBanner";
-import { hasSomethingToProcess, pendingCover } from "./lib/videoCover";
+import { hasSomethingToProcess, openWork, pendingCover } from "./lib/videoCover";
+import { sentNotice } from "./lib/finalState";
 import { useMediaQuery } from "./hooks/useMediaQuery";
 import { useReview, type ReviewApi } from "./hooks/useReview";
 import { usePresence } from "./hooks/usePresence";
@@ -202,7 +203,8 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   const [showHelp, setShowHelp] = useState(false);
   const [showProcess, setShowProcess] = useState(false);
   const approvedAsFinal = useApprovedAsFinal(bundle);
-  const proc = processState(review.state, approvedAsFinal, !!pendingCover(comments), hasSomethingToProcess(comments)); // BL-100, BL-105
+  const carries = bundle.timeline?.cover ?? null;
+  const proc = processState(review.state, approvedAsFinal, !!pendingCover(comments, carries), hasSomethingToProcess(openWork(comments, carries))); // BL-100, BL-105, BL-141
   const [sheetSnap, setSheetSnap] = useState<SheetSnap>("peek");
   const [sheetTab, setSheetTab] = useState("comments");
   const [tlHeight, setTlHeight] = useState(() => readStoredHeight() ?? autoHeight(bundle.timeline?.tracks.length ?? 0, true));
@@ -617,11 +619,11 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
 
   return (
     <div className={`app${mobile ? " is-mobile" : ""}${landscape ? " is-landscape" : ""}${landscape && sheetSnap !== "peek" ? " panel-open" : ""}${keyboardOpen ? " kb-open" : ""}${mobile && !landscape && sheetSnap === "full" ? " sheet-full" : ""}`} style={landscape ? ({ "--ls-panel-w": `${Math.round(Math.min(vpW * LS_PANEL_RATIO, LS_PANEL_MAX))}px`, "--ls-tl-max": `${Math.floor(vpH * LS_TIMELINE_MAX_RATIO)}px` } as React.CSSProperties) : undefined}>
-      <TopBar bundle={bundle} review={review} comments={comments} live={live} compact={mobile} presence={presence} onProcess={() => setShowProcess(true)} onHelp={() => setShowHelp(true)} />
+      <TopBar bundle={bundle} review={review} comments={comments} live={live} compact={mobile} presence={approvedAsFinal && (review.state === "submitted" || review.state === "processing") ? null : presence} onProcess={() => setShowProcess(true)} onHelp={() => setShowHelp(true)} />
       {/* Every notice goes in here: on the phone they share one area that scrolls when there is no room (BL-120, styles.css). */}
       <div className="notices">
       <ReturnToLong rid={rid} />
-      <CoverBanner carries={bundle.timeline?.cover ?? null} reviewState={review.state} comments={comments} canProcess={proc.enabled} onProcess={() => setShowProcess(true)} />
+      <CoverBanner carries={carries} reviewState={review.state} comments={comments} canProcess={proc.enabled} onProcess={() => setShowProcess(true)} />
       {bundle.videoStatus?.changed && (
         <div className="banner warn" role="alert">
           <span>
@@ -639,7 +641,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
       )}
       {review.state === "reviewing" && <ReopenedBanner bundle={bundle} comments={comments} />}
       {(!mobile || landscape) && <UnsentOnFinal bundle={bundle} review={review} comments={comments} />}
-      <Banner rid={rid} review={review} bundle={bundle} onReopen={reopen} />
+      <Banner rid={rid} review={review} bundle={bundle} final={approvedAsFinal} onReopen={reopen} />
       </div>
       {mobile ? (
         <>
@@ -716,19 +718,20 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
         </>
       )}
       {floatingComposer && composer}
-      {showProcess && <ProcessDialog comments={comments} fps={fps} presence={presence} onConfirm={submit} onClose={() => setShowProcess(false)} onSeek={seek} />}
+      {showProcess && <ProcessDialog carries={carries} comments={comments} fps={fps} presence={presence} onConfirm={submit} onClose={() => setShowProcess(false)} onSeek={seek} />}
       {showHelp && <HelpOverlay onClose={() => setShowHelp(false)} />}
     </div>
   );
 }
 
-function Banner({ rid, review, bundle, onReopen }: { rid: string; review: Review; bundle: ReviewBundle; onReopen: () => void }) {
+function Banner({ rid, review, bundle, final, onReopen }: { rid: string; review: Review; bundle: ReviewBundle; final: boolean; onReopen: () => void }) {
   if (review.state === "submitted" || review.state === "processing") {
+    const n = sentNotice(review.state, final);
     return (
-      <div className="banner info" role="status">
-        <span className="spinner" aria-hidden />
-        <span><strong>Sent to agent. It is processing.</strong> You can keep watching and answering questions; comments are locked.</span>
-        <button className="btn small" onClick={onReopen}>Add more feedback</button>
+      <div className="banner info" role="status" data-sent={review.state}>
+        {review.state === "processing" && <span className="spinner" aria-hidden />}
+        <span><strong>{n.title}</strong> {n.text}</span>
+        <button className="btn small" onClick={onReopen}>{n.action}</button>
       </div>
     );
   }

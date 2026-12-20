@@ -51,7 +51,7 @@ describe("processState: nothing to process", () => {
     expect(processState("reviewing", true, true, false).enabled).toBe(true);
   });
   it("with the real predicate: an open cover comment counts; resolved or deleted comments do not", () => {
-    const c = (status: string, request: unknown = null) => ({ id: "c-1", human: { status }, request }) as never;
+    const c = (status: string, request: unknown = null) => ({ id: "c-1", human: { status }, agent: { status: "pending" }, request }) as never;
     const cover = [c("open", { kind: "cover", artifact: "cover-9x16", basedOn: "x_reel_cover-9x16_b_v02" })];
     expect(processState("reviewing", false, !!pendingCover(cover), hasSomethingToProcess(cover)).enabled).toBe(true);
     const done = [c("verified"), c("resolved_by_human"), c("deleted")];

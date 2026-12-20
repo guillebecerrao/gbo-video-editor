@@ -294,6 +294,58 @@ try {
     await page.context().close();
   }
 
+  // ---- BL-142: what a filter hides, said and shown with one press. BL-144: social networks in the row, at three sizes
+  const at = (h) => new Date(Date.now() + h * 3_600_000).toISOString();
+  const pub = (n, state, when = null) => ({ id: `pub-${n}`, piece: id(n), createdAt: at(-30), when, foreign: false, retryOf: null, connection: "demo", cover: null, video: { file: "x.mp4", from: videoOf(id(n)) }, targets: [{ network: "instagram", account: "a", accountName: "@demo", state, error: null, url: null, text: "", options: {} }] });
+  const publications = [pub(2, "scheduled", at(24 * 8)), pub(4, "failed"), pub(5, "checking"), pub(10, "scheduled", at(24)), pub(17, "published"), pub(3, "scheduled", at(-24 * 8))];
+  for (const [tag, mine] of [["1440", 19], ["390", 21]]) {
+    const video = await open(videoOf(id(mine)));
+    await comment(video, "Cut the pause"); // a comment to send: it needs the owner
+    const page = await (await browser.newContext(SCREENS[tag])).newPage();
+    const shot = async (name) => { if (shots) await page.screenshot({ path: path.join(shots, `${tag}-${name}.png`) }); };
+    const row = (n) => page.locator(`.q-row[data-key="${id(n)}"]`);
+    await page.goto(url);
+    await row(2).waitFor();
+    await page.waitForLoadState("networkidle");
+    check(`${tag}: with nothing on social networks there is nothing about them`, (await page.locator('.q-net, [data-filter="scheduled"]').count()) === 0);
+    check(`${tag}: without a filter nothing is said to be hidden`, (await page.locator(".q-hidden").count()) === 0);
+
+    await page.locator('[data-filter="needs"]').click();
+    await row(mine).locator(".q-name").click();
+    await page.waitForURL(/\?r=/);
+    await review(video, "submit"); // now it is with the agent
+    await page.locator('a.back-to-list[href*="list=1"]').first().click();
+    await page.locator(".q-hidden strong").waitFor();
+    const said = await page.locator(".q-hidden").innerText();
+    check(`${tag}: coming back, it says which piece left the filter and how many are hidden`, new RegExp(`${mine} Plain is no longer in “Needs you”[\\s\\S]*\\d+ pieces hidden by “Needs you”`).test(said), said);
+    await shot("left-the-filter");
+    await page.locator(".q-hidden button").click();
+    check(`${tag}: one press shows them all, that piece in sight`, (await page.locator(".q-row").count()) === CASES.length && (await page.locator(".q-hidden").count()) === 0 && await row(mine).evaluate((e) => { const a = e.getBoundingClientRect(), b = document.querySelector(".q-list").getBoundingClientRect(); return a.top >= b.top && a.bottom <= b.bottom; }));
+
+    await page.route("**/api/project/publish?*", (r) => r.fulfill({ json: { path: PROJECT, settings: null, publications, preparing: [], unreadable: [], refreshAfter: null } }));
+    await page.evaluate(() => sessionStorage.clear());
+    await page.goto(url);
+    await page.locator(".q-net").first().waitFor();
+    for (const [n, re] of [[2, /^Scheduled · \w{3} \d+ \w{3,4}( \d{4})? \d+:\d\d$/], [10, /^Scheduled · tomorrow \d+:\d\d$/], [4, /^Failed$/], [5, /^Not sure$/], [17, /^Published$/], [3, /^Unconfirmed · \w{3} \d+ /]]) {
+      if (tag === "390" && !(await row(n).count())) await page.locator('[data-turn="quiet"] > .q-group').click();
+      const text = (await row(n).locator(".q-net").innerText()).trim();
+      check(`${tag}: ${n} says ${re}`, re.test(text), text);
+    }
+    for (const size of ["small", "medium", "large"]) {
+      const bad = await page.locator(".q-row.has-net").evaluateAll((l) => l.flatMap((r) => {
+        const g = r.querySelector(".q-grid").getBoundingClientRect(), net = r.querySelector(".q-net"), s = net.querySelector("span"), b = net.getBoundingClientRect();
+        const others = [...r.querySelectorAll(".q-line2, .q-cell, .q-wait, .q-id")].filter((e) => e.offsetParent).map((e) => e.getBoundingClientRect());
+        return [s.scrollWidth > s.clientWidth + 1 && "cut", (b.top < g.top - 1 || b.bottom > g.bottom + 1) && "out of the row", others.some((o) => o.left < b.right - 1 && b.left < o.right - 1 && o.top < b.bottom - 1 && b.top < o.bottom - 1) && "over something"].filter(Boolean).map((w) => `${r.dataset.key} ${w}`);
+      }));
+      check(`${tag}: it fits in ${size} rows`, bad.length === 0, bad.join(" | "));
+      await page.locator(".q-list").evaluate((e) => { e.scrollTop = 0; });
+      await shot(`networks-${size}`);
+      await page.locator(".q-size input").focus();
+      for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowRight");
+    }
+    await page.context().close();
+  }
+
   // ---- a project with one piece, and one whose files follow no pattern
   for (const [name, files] of [["2026-12-02_solo_uno", ["entregas/reel/solo_uno_reel_9x16_v01.mp4"]], ["sueltos", ["edit/final cut v2.mp4", "edit/teaser.mp4"]]]) {
     const dir = path.join(tmp, "root", name);
