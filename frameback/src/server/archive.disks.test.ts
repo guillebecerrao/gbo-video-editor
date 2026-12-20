@@ -36,7 +36,7 @@ describe.skipIf(process.platform !== "darwin")("real disks", () => {
   beforeAll(async () => {
     lab = await makeLab();
     for (const [kind, type] of [["exfat", "ExFAT"], ["apfs", "APFS"]]) {
-      await run("/usr/bin/hdiutil", ["create", "-size", "40m", "-fs", type, "-volname", `FB${kind}`, image(kind)]);
+      await run("/usr/bin/hdiutil", ["create", "-size", "90m", "-fs", type, "-volname", `FB${kind}`, image(kind)]);
       await fs.mkdir(at(kind));
       await mount(kind);
     }
@@ -138,7 +138,7 @@ describe.skipIf(process.platform !== "darwin")("real disks", () => {
     opts.onBlock = (p, r) => { copied.push(r); if (p === "checking") throw Object.assign(new Error("full"), { code: "ENOSPC" }); };
     const before = await visible("exfat");
     expect((await copy("exfat")).job).toBeTruthy();
-    expect(copied.join()).toContain("a 2/x.mov");
+    expect(copied).toContain("raw/di\u0301a 2/x.mov");
     expect((await api.post("/api/project/archive/cancel", { path: PROJECT })).json.left).toBeNull();
     expect(await visible("exfat")).toEqual(before);
     await fs.rm(path.dirname(extra), { recursive: true });
@@ -146,7 +146,7 @@ describe.skipIf(process.platform !== "darwin")("real disks", () => {
 
   it("a disk that is really full: it stops, and cancelling cleans up", async () => {
     opts.onBlock = undefined;
-    const huge = await lab.put("raw/huge.mov", Buffer.alloc(40 * MB, 1));
+    const huge = await lab.put("raw/huge.mov", Buffer.alloc(90 * MB, 1));
     expect((await copy("exfat")).job.pause.code).toBe("no_space");
     expect((await api.post("/api/project/archive/cancel", { path: PROJECT })).json.left).toBeNull();
     expect(await visible("exfat")).toEqual([PROJECT, `${PROJECT}-2`]);

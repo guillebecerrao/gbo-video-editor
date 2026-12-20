@@ -3,7 +3,7 @@
 /* the dialog itself scrolls; the lists are whole and the buttons always in sight */
 .sp-files { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .sp-dialog + .modal-foot { position: sticky; bottom: 0; background: var(--bg-2); }
-.sp-files li { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; padding: 6px 10px; background: var(--bg-3); border-radius: 8px; font-size: 12.5px; }
+.sp-files > li { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; padding: 6px 10px; background: var(--bg-3); border-radius: 8px; font-size: 12.5px; }
 .sp-name { overflow-wrap: anywhere; min-width: 0; flex: 1 1 200px; }
 .sp-blockers { display: grid; gap: 2px; margin: 4px 0 0; padding-left: 16px; list-style: disc; }
 .stage .freed-hint { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 20px; color: var(--text-2); pointer-events: none; }
@@ -19,12 +19,13 @@
 .ar-size .muted { font-size: 11px; }
 .ar-held { color: var(--warn); }
 .ar .ar-danger { color: var(--danger, #f06262); }
-.ar-only li { box-shadow: inset 3px 0 0 var(--danger, #f06262); }
+.ar-only > li { box-shadow: inset 3px 0 0 var(--danger, #f06262); }
 .ar-sure { display: flex; gap: 12px; align-items: center; cursor: pointer; }
 .ar-progress { width: 100%; height: 10px; accent-color: var(--accent); }
 .ar-stays { flex: 1 1 100%; color: var(--text-2); overflow-wrap: anywhere; }
+.ar-stays li { margin: 4px 0; }
 .ar-stays summary { cursor: pointer; min-height: 28px; }
-.ar-copies li { display: grid; gap: 4px; }
+.ar-copies > li { display: grid; gap: 4px; }
 .ar-free { margin-left: auto; }
 .ar-disks .folder-row { min-height: 56px; }
 .ar-disks .folder-row:disabled { opacity: 0.6; }
