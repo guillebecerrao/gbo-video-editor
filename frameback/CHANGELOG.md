@@ -16,6 +16,11 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- How each published post is doing (BL-145): views, likes, comments, shares, saves and average watch time in the piece, per network and with their
+  date; what a network does not give is left out, never shown as 0. The Review list shows the views of each piece. Asked at most every half hour,
+  in one question per project, with a button to update; without a connection to the internet the last numbers stay. "Link a post made elsewhere" follows in a piece a
+  post made straight at the provider, only to look at it, and warns before publishing that piece there again. Owner and local only. A provider may
+  not offer it; with Zernio the key needs analytics. `scripts/browser-metrics.mjs` checks it in WebKit.
 - "Publish to…" (EP-008, BL-134): publish a final to Instagram, TikTok and YouTube, now or on a date, from Publish on the
   desktop and on the phone. It opens with the accounts of last time, the piece's text and its approved cover; a summary checked by the server shows what
   goes out, where and when, and one OK sends it. Choices a network obliges you to make are asked, never filled in;

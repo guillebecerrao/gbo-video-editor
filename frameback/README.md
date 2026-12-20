@@ -200,7 +200,7 @@ frameback publish disconnect my-brand
 
 `connect` checks the key with a read-only question, shows the accounts it reaches and which ones you must connect again at
 Zernio, and recommends a limited key. Make one that reaches only the profiles you use, with the *publishing* and *accounts*
-permissions and an expiry date. Instagram needs a Business or Creator account. **When you publish, the video and the cover
+permissions, *analytics* if you want to see how your posts do, and an expiry date. Instagram needs a Business or Creator account. **When you publish, the video and the cover
 are uploaded to a public address of Zernio**, and posts on Instagram and TikTok can only be deleted in their own apps.
 
 Then, in **Publish**, a piece whose video is final has **Publish to…**, on the computer and on the phone:
@@ -217,6 +217,12 @@ Then, in **Publish**, a piece whose video is final has **Publish to…**, on the
 The piece keeps saying which version is published and where, also after you reopen the final; reopening offers to cancel what
 is still scheduled. What was published from another computer, or before the project was moved or renamed, is only shown ("Not made by this
 Frameback"): cancel it at the provider.
+
+Each published network also shows how it is doing: views, likes, comments, shares, saves and average watch time, the ones that
+network gives, with the date of the numbers. The Review list adds up the views of each piece. Frameback asks at most every half hour, and
+when you press **Update numbers**; nothing of it is saved in the project. If you posted a piece straight at the provider, **Link a post made
+elsewhere** lists the latest posts of your accounts: choose the one of that piece to see its numbers there, and to be warned before
+publishing it again. Only you see any of this.
 
 You can have several connections, also of the same provider; each project remembers which one it uses, and asks you to
 choose again if you replace its key. Keys stay in

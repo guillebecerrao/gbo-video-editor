@@ -80,7 +80,7 @@ allowlist and scope when it carries only a reviewer key.
 | `GET /api/reviews/:rid/post-text`, `POST /api/reviews/:rid/post-text` (BL-137: edit the post text, PROTOCOL §10.12) | `post.edit` (not in the reviewer allowlist) | yes | yes | no |
 | `POST /api/project/final`, `POST /api/project/final/reopen`, `POST /api/project/final/keep` | `final.approve` | yes | yes | no |
 | `GET /api/project/package`, `GET /media/project/package` (zip of `final/<piece>/`, sanitized names, no symlinks) | `publish.package` | yes | yes | no |
-| `GET /api/publish`, `GET /api/publish/accounts`, `GET/POST /api/project/publish`, `PUT /api/project/publish/settings`, `POST /api/project/publish/{validate,refresh,cancel,retry,close}` | `publish.social` | yes | yes | no |
+| `GET /api/publish`, `GET /api/publish/accounts`, `GET/POST /api/project/publish`, `PUT /api/project/publish/settings`, `POST /api/project/publish/{validate,refresh,cancel,retry,close,metrics,link,unlink}`, `GET /api/project/publish/posts` | `publish.social` | yes | yes | no |
 | `POST /api/project/context` (notes, links) | `context.write` | yes | yes | no |
 | `POST /api/project/requests` / `GET /api/project/requests` | `request.create` / `projects.read` | yes | yes | no |
 | `POST /api/project/adopt/plan` | `adopt.plan` | yes | yes | no |
@@ -151,6 +151,10 @@ Optional. Without a connection Frameback asks no provider and opens no connectio
   duplicate. Moving or renaming the project, or losing the secret, does the same to its own records: what is scheduled is then cancelled at the provider.
 - **Only our posts are touched.** Before deleting a post or sending it again, the Zernio adapter requires that Zernio gives it the `externalId`
   of this publication; if it is another, or Zernio does not say, nothing is done.
+- **Numbers and linked posts only serve to look (BL-145).** Reading how a post is doing, or listing the posts made elsewhere, sends nothing but ids and changes nothing
+  at the provider. What comes back is not trusted: counts must be whole numbers of zero or more, links of their network, texts cleaned. The numbers stay in the memory
+  of the server. Linking a post takes its data from the provider, not from the page, and saves a record signed as another kind: it cannot act as a publication.
+  For this a key needs *analytics* too; without it everything else works.
 - **A retry shows what it sends** (text, options, connection, account, date) before the button that sends it.
 - **What is published.** Only the file approved as final, checked by its SHA-256 before and during the upload; never through a
   symlink, never a reopened final, nor one whose review cannot be read to tell. The hash is in the project manifest: it protects against a file that changed by mistake or
@@ -177,7 +181,7 @@ Limits you should know:
   an accepted limit (decided by the product owner, 2026-12-19). If you do not trust what runs on this computer, do not add a
   connection.
 - **A stolen paired device or owner link can publish** until it is revoked or expires, with the connections that already exist.
-- **Someone who can write in the project** cannot make a record act, but can delete one, which hides that something was published, and can choose
+- **Someone who can write in the project** cannot make a record act, but can delete one (a linked post too), which hides that something was published, and can choose
   another of your connections. The confirmation always names the connection and the accounts: read it.
 - **An older version of a record, signed in its day, is still valid** if somebody puts it back. Its content cannot be another, and before a retry the
   provider is asked: if it says that the network went out, is scheduled or on its way, nothing is sent. It is not enough when the provider no longer has the post, only gives

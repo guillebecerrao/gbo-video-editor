@@ -93,8 +93,9 @@ async function flow(browser, { tag, phone, project }) {
   const open = async (piece) => { await page.goto(`${url}/p/${project}/publish/${piece}`); await page.locator("[data-publish-panel]").waitFor(); };
 
   await open("reel");
-  await page.locator("[data-link-post]").waitFor({ state: "detached" });
-  check("without a connection chosen there is nothing to link from yet, and nothing is asked", asked === 0);
+  await page.locator("[data-link-post]").click();
+  await page.getByText("First choose the connection of this project").waitFor();
+  check("without a connection chosen it says what to do first, and nothing is asked", asked === 0);
   await api("PUT", "/api/project/publish/settings", { path: project, connection: "demo-brand", profile: "brand-a", accounts: [] });
   const sha256 = createHash("sha256").update(await readFile(path.join(rootDir, project, videoOf(project, "reel")))).digest("hex");
   await api("POST", "/api/project/publish", { path: project, piece: "reel", connection: "demo-brand", sha256, requestId: randomUUID(), confirm: true, targets: [{ account: "a-ig", text: "hello" }, { account: "a-tt", text: "hello", options: { visibility: "public" } }, { account: "a-yt", text: "hello", title: "Hello" }] });
@@ -132,6 +133,7 @@ async function flow(browser, { tag, phone, project }) {
 
   asked = 0;
   await page.goto(`${url}/p/${project}/review`);
+  if (phone) await page.locator('[data-turn="quiet"] .q-group').click(); // what is final starts folded there
   await page.locator(".q-views").nth(1).waitFor();
   check("the list shows the views of the two published pieces, in one question", (await page.locator(".q-views").count()) === 2 && asked === 1, String(asked));
   await look("05-list");
