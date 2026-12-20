@@ -18,6 +18,7 @@ import { ownerCookieName, shareCookieName, type ShareNetwork } from "./share.js"
 import * as S from "../core/store.js";
 import { findBinary } from "../core/probe.js";
 import type { AssetStatus, ProjectDetail } from "../core/api.js";
+import type { BoardResponse } from "../core/board.js";
 
 const PROJECT = "2026-12-01_demo_charla";
 const TS_NAME = "review-mac.example.ts.net";
@@ -92,6 +93,27 @@ afterEach(async () => {
 });
 
 describe("pieces[].assets", () => {
+  it("BL-156: the dashboard gets the file to approve of what is chosen, and the covers to choose from", async () => {
+    const settle = async () => ((await call("GET", "/api/board")).json as BoardResponse).pieces.find((p) => p.id === "reel")!.settle;
+    const approve = async (file: string) => expect((await call("POST", "/api/project/final", { path: PROJECT, file })).status).toBe(200);
+    await approve(VIDEO);
+    expect(await settle()).toEqual({ cover: null, text: null });
+    await write(cover("a", 1));
+    await write(cover("b", 1));
+    await write(post(1), "One");
+    await write(post(2), "Two");
+    expect(await settle()).toEqual({ cover: { file: cover("a", 1), choose: true }, text: { file: post(2) } });
+    await choose(await open(cover("a", 1)), "b");
+    expect(await settle()).toEqual({ cover: { file: cover("b", 1), choose: false }, text: { file: post(2) } });
+    await archiveCovers(1, ["a", "b"]); // an archived one cannot be approved: the newer options are to be decided
+    await write(cover("a", 2));
+    expect((await settle()).cover).toEqual({ file: cover("a", 2), choose: true });
+    await choose(await open(cover("a", 2)), "a");
+    await approve(cover("a", 2));
+    await approve(post(2));
+    expect(await settle()).toEqual({ cover: null, text: null });
+  });
+
   it("no cover and no text; a horizontal piece expects a thumbnail", async () => {
     expect((await assets()).map((a) => [a.artifact, a.decision])).toEqual([["cover-9x16", "none"], ["post", "none"]]);
     expect((await assets("yt")).map((a) => a.artifact)).toEqual(["thumb-16x9", "post"]);

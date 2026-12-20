@@ -8,7 +8,7 @@ const at = (h: number) => new Date(NOW + h * 3_600_000).toISOString();
 const target = (network: BoardTarget["network"], state: BoardTarget["state"], accountName = "@brand"): BoardTarget => ({ network, accountName, state, url: null, error: null });
 let n = 0;
 const pub = (targets: BoardTarget[], p: Partial<BoardPublication> = {}): BoardPublication => ({ id: `pub-${++n}`, createdAt: at(-48), updatedAt: at(-48), when: null, version: 1, current: true, foreign: false, targets, ...p });
-const piece = (publications: BoardPublication[] = [], p: Partial<BoardPiece> = {}): BoardPiece => ({ project: "a/demo", id: "reel", thumb: null, final: { version: 1, at: at(-72) }, reopened: false, cover: "final", text: "final", tags: mergeTags({}, {}), publications, ...p });
+const piece = (publications: BoardPublication[] = [], p: Partial<BoardPiece> = {}): BoardPiece => ({ project: "a/demo", id: "reel", thumb: null, final: { version: 1, at: at(-72) }, reopened: false, cover: "final", text: "final", settle: { cover: null, text: null }, tags: mergeTags({}, {}), publications, ...p });
 const sections = (p: BoardPiece, network: BoardTarget["network"] | null = null) => place(p, NOW, network).sections;
 
 describe("sections of a piece", () => {
@@ -99,4 +99,5 @@ it("what a ready piece lacks", () => {
   expect(missingOf({ cover: null, text: "final" })).toEqual([]);
   expect(missingOf({ cover: "none", text: "none" })).toEqual(["no cover", "no text"]);
   expect(missingOf({ cover: "options", text: "review" })).toEqual(["cover to choose", "text not approved as final"]);
+  expect(missingOf({ cover: "chosen", text: "final" })).toEqual(["cover chosen but not approved as final"]); // BL-156: both steps
 });

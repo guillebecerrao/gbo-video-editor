@@ -9,7 +9,7 @@ const pub = (states: [BoardPublication["targets"][number]["network"], BoardPubli
   id: "pub-1", createdAt: "2026-12-18T12:00:00.000Z", updatedAt: "2026-12-18T12:00:00.000Z", when: null, version: 1, current: true, foreign: false,
   targets: states.map(([network, state]) => ({ network, accountName: "@brand", state, url: null, error: state === "failed" ? "the network refused it" : null })), ...p,
 });
-const piece = (p: Partial<BoardPiece> = {}): BoardPiece => ({ project: "demo", id: "reel-1-talk-hook", thumb: null, final: { version: 1, at: "2026-12-17T12:00:00.000Z" }, reopened: false, cover: "final", text: "final", tags: mergeTags({}, {}), publications: [], ...p });
+const piece = (p: Partial<BoardPiece> = {}): BoardPiece => ({ project: "demo", id: "reel-1-talk-hook", thumb: null, final: { version: 1, at: "2026-12-17T12:00:00.000Z" }, reopened: false, cover: "final", text: "final", settle: { cover: null, text: null }, tags: mergeTags({}, {}), publications: [], ...p });
 const data = (pieces: BoardPiece[]): BoardResponse => ({ root: { configured: true }, truncated: false, projects: [{ path: "demo", name: "Demo", pieces: [{ id: "reel-1-talk-hook" }, { id: "reel-2-talk-end" }], inReview: 0, problem: null }], pieces, tagValues: { topic: [], format: [], style: [] }, metrics: null, gathering: { asking: false, error: null } });
 
 describe("filters", () => {

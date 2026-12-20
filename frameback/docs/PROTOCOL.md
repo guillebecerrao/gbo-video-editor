@@ -2001,6 +2001,9 @@ has an approved video or a publication, with its cover and text decisions (§10.
   minutes at most. The answer is saved in the record as `refresh` does. Meanwhile the publication has `confirming: {since, asking}` and reads "Checking…"; it goes to
   `attention` 15 minutes after its date, or after `since` when that is later (kept in memory: a restart begins again). Without its connection nobody can be asked.
 - `problem`: `publications` = some record cannot be read, so a piece may be out already; `project` = its files cannot be read.
+- **Cover and text of a ready piece** (BL-156). Choosing (§10.5) and approving as final (§9.9) are two steps, and only what is approved is published; every screen
+  says "chosen but not approved as final" (`missingOf`, `CHOSEN_NOT_FINAL`). `settle: {cover: {file, choose} | null, text: {file} | null}` is what the owner can do from the card:
+  approve `file` with `POST /api/project/final` after seeing the cover or the whole text, or (`choose: true`) go to Review and choose one.
 - `foreign` records (made elsewhere) tell their history and are marked as not verified; a failure they tell is not believed.
 - `tags` of each piece and `tagValues` (§9.16).
 - `metrics` (BL-150): one entry per published post and network, `{project, piece, publication, network, at, publishedAt, numbers}`, out of what the server already

@@ -3,7 +3,8 @@
  * (src/core/asset-status.ts); here only what each state says. Pure.
  */
 import type { AssetStatus } from "@core/api";
-import { chosenAfterText } from "./publishPackage";
+import { NOT_FINAL } from "@core/board";
+import { CHOSEN_LABEL, chosenAfterText } from "./publishPackage";
 import { formatRoute } from "./routes";
 import { NOT_TAKEN_FLAG_MS, formatAge } from "./reviewList";
 
@@ -62,7 +63,8 @@ export function workChips(a: AssetStatus, now: number): StatusChip[] {
     else add("waiting", "waiting", what, "No agent has taken it yet");
   }
   if (a.working) add("working", "working", a.working.change ? "Agent on your change" : "Agent working");
-  if (a.final) add("chosen", "muted", chosenAfterText(a), "Chosen after the final was approved. The final stays until you approve this one");
+  if (a.final) add("chosen", "muted", `${chosenAfterText(a)} but ${NOT_FINAL}`, "Chosen after the final was approved. The final stays until you approve this one");
+  else if (a.decision === "chosen") add("chosen", "muted", CHOSEN_LABEL, "Only what you approve as final is published");
   if (a.decision === "unknown") add("why", "muted", a.why ?? "It could not be read");
   if (a.unreadable) add("unreadable", "muted", "Request status unknown", "The state the agent wrote cannot be read");
   if (a.inVideo === "next") add("video", "muted", "In next version", "The current video still carries another cover, or none");
