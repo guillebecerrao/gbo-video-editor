@@ -17,7 +17,7 @@ depende_de: [BL-133, BL-134]
 asignacion: {carril: null, agente: "general-purpose", worktree: "../frameback-bl135", rama: null}
 lote: null
 trazabilidad: {objetivo: null, origen: "EP-008, aprobado por Guillermo, 2026-12-19", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
-retrabajos: 0
+retrabajos: 1
 prs: []
 release: null
 resultado: {senal: "ninguna: requisito para usarlo y publicarlo", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
@@ -47,3 +47,4 @@ Seguridad interna de los proveedores.
 ## Registro
 
 - 2026-12-19 — creado (EP-008, aprobado por Guillermo, 2026-12-19).
+- 2026-12-19 — retrabajo 1: revisión de seguridad: nadie pudo publicar ni leer la clave por la red. Dos hallazgos medios y seis bajos; los medios exigen poder escribir dentro de la carpeta del proyecto (registro de publicación falsificado). Se corrige antes de usar una cuenta real y antes de npm
