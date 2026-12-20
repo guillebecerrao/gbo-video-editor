@@ -1,0 +1,51 @@
+---
+id: BL-159
+titulo: "Bajos de la tanda del 2026-12-20: CLI anterior, lecturas por agente, subtítulos al aprobar y botón en una final cambiada"
+tipo: chore
+via: mantenimiento
+acepta: "Cada punto queda resuelto o descartado con su motivo"
+padre: null
+estado: propuesto
+creado: 2026-12-20
+actualizado: 2026-12-20
+valor: {estrategico: null, urgencia: null, habilita: null}
+tamano: null          # XS | S | M | L
+riesgo: null          # bajo | medio | alto
+puntaje: null
+toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+depende_de: []
+asignacion: {carril: null, agente: null, worktree: null, rama: null}
+lote: null
+trazabilidad: {objetivo: null, origen: "Revisión de BL-152, 156 y 158, 2026-12-20", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
+retrabajos: 0
+prs: []
+release: null
+resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+historial:
+  - {estado: propuesto, fecha: 2026-12-20T16:11}
+---
+
+## Problema / intención
+
+## Resultado esperado
+
+## Criterios de aceptación
+
+- [ ]
+
+## Fuera de alcance
+
+## Preguntas abiertas
+
+## Registro
+
+- 2026-12-20 — creado (Revisión de BL-152, 156 y 158, 2026-12-20).
+
+## Puntos
+
+- La CLI anterior puede cerrar mensajes que no leyó, y su `reply` borra `seenMessages`. Se resuelve con la actualización; evaluar si hace falta rechazarla.
+- Lo entregado se anota por revisión, no por agente: con dos agentes, lo que lee uno cuenta como leído para el otro.
+- El `.srt` que se copia con un video aprobado no se compara con lo visto.
+- En una versión ya final y no reabierta, la página no muestra el botón de aprobar aunque su archivo cambie.
+- En videos de más de 32 MB, un cambio solo de permisos ya se considera un cambio del archivo.
+- Un cover que el navegador no puede mostrar (HEIC en Chrome) no se puede aprobar desde la interfaz.
