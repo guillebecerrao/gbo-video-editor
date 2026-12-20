@@ -93,6 +93,10 @@ npm run demo:projects && frameback serve --root examples/projects-demo   # from 
 - Each project has **Review** (its videos and their reviews, by piece), **Publish**, **Files** and **Requests**. Files: list, preview and
   download; upload from the phone into `raw/` (resumable, never overwrites); **Approve as final** copies a version into
   `final/<piece>/` and records it in the manifest (the previous final moves to `.previous/`, nothing is deleted).
+- **Free up space** (Publish › a piece with an approved final): shows which earlier versions would go, how much that frees
+  and what stays, and one OK moves them to the Mac's Trash. The finals, the version each one came from, comments and
+  history always stay, and the review of a removed version still opens. Only you can do it, from the page: there is no command or
+  MCP tool for agents. Needs macOS 15 or later.
 - **Requests** lists what you asked the agent from Publish or Files (Pending / Taken / Done / Declined), with the
   agent's note and a link to what it delivered. Requests are files in `contexto/pedidos/`, so a session that was not
   listening picks them up next time.

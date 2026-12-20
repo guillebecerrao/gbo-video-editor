@@ -144,9 +144,9 @@ export function VariantCard(p: CardProps) {
     >
       <div className="cr-media" style={style}>
         {v.missing ? (
-          <div className="cr-missing" role="img" aria-label={`Variant ${L}: missing file`}>
+          <div className="cr-missing" role="img" aria-label={`Variant ${L}: ${v.freed ? "removed to free up space" : "missing file"}`}>
             <span className="cr-missing-letter">{L}</span>
-            <span>missing file</span>
+            <span>{v.freed ? "removed to free up space" : "missing file"}</span>
             <span className="cr-missing-name mono">{v.name}</span>
           </div>
         ) : (
@@ -254,8 +254,8 @@ export function FullStage({ v, artifact, comments, focusId, hideResolved, draftR
   return (
     <div className="cr-stage" ref={ref}>
       {v.missing ? (
-        <div className="cr-missing big" role="img" aria-label={`Variant ${v.id.toUpperCase()}: missing file`}>
-          <span className="cr-missing-letter">{v.id.toUpperCase()}</span><span>missing file</span><span className="cr-missing-name mono">{v.name}</span>
+        <div className="cr-missing big" role="img" aria-label={`Variant ${v.id.toUpperCase()}: ${v.freed ? "removed to free up space" : "missing file"}`}>
+          <span className="cr-missing-letter">{v.id.toUpperCase()}</span><span>{v.freed ? "removed to free up space" : "missing file"}</span><span className="cr-missing-name mono">{v.name}</span>
         </div>
       ) : size.w > 0 && (
         <div className="cr-stage-frame" style={{ left: f.x, top: f.y, width: f.w, height: f.h }} data-variant={v.id}>

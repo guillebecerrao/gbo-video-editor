@@ -15,6 +15,7 @@ import { Sheet, type SheetTab } from "./components/Sheet";
 import { Timeline } from "./components/Timeline";
 import { ReopenedBanner, TopBar, UnsentOnFinal, processState, useApprovedAsFinal } from "./components/TopBar";
 import { CoverBanner } from "./components/CoverBanner";
+import { FreedNotice } from "./components/FreeSpace";
 import { hasSomethingToProcess, pendingCover } from "./lib/videoCover";
 import { useMediaQuery } from "./hooks/useMediaQuery";
 import { useReview, type ReviewApi } from "./hooks/useReview";
@@ -594,10 +595,11 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
       <button className="icon-btn ls-send" onClick={() => setShowProcess(true)} disabled={!proc.enabled} title={proc.enabled ? undefined : proc.title} aria-label="Submit round"><SendIcon /></button>
     </>
   );
+  const videoUrl = bundle.freed ? "" : bundle.videoUrl; // EP-009: nothing to load
   const player = (
     <Player
       video={video}
-      videoUrl={bundle.videoUrl}
+      videoUrl={videoUrl}
       fps={fps}
       comments={comments}
       focusId={focusId}
@@ -621,6 +623,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
       {/* Every notice goes in here: on the phone they share one area that scrolls when there is no room (BL-120, styles.css). */}
       <div className="notices">
       <ReturnToLong rid={rid} />
+      {bundle.freed && <FreedNotice freed={bundle.freed} what="video" />}
       <CoverBanner carries={bundle.timeline?.cover ?? null} reviewState={review.state} comments={comments} canProcess={proc.enabled} onProcess={() => setShowProcess(true)} />
       {bundle.videoStatus?.changed && (
         <div className="banner warn" role="alert">
@@ -648,7 +651,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
             {player}
             <div className="m-timeline-slot">
               <MobileTimeline
-                rid={rid} video={video} videoUrl={bundle.videoUrl} fps={fps} duration={duration} timeline={bundle.timeline}
+                rid={rid} video={video} videoUrl={videoUrl} fps={fps} duration={duration} timeline={bundle.timeline}
                 comments={timelineComments} focusId={focusId} selection={selection} editable={editable}
                 landscape={landscape}
                 onSeek={seek} onFocusComment={focusById}

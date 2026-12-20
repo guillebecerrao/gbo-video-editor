@@ -12,6 +12,8 @@ import {
   ChainAmbiguousError,
   ChainOutsideError,
   resolveChainVideo,
+  chainContext,
+  readFreed,
   VERSION,
   VideoInfo,
   acceptProposal,
@@ -94,6 +96,8 @@ import { mountAdoptRoutes } from "./adopt.js";
 import { mountFileRoutes, sendConfinedFile } from "./files.js";
 import { attachmentFile, attachmentKindOf } from "../core/attachments.js";
 import { mountFinalRoutes, type FinalOptions } from "./finals.js";
+import { mountCleanupRoutes } from "./cleanup.js";
+import { systemTrash, type Trash } from "./trash.js";
 import { mountPackageRoutes } from "./package.js";
 import { mountPostTextRoutes } from "./post-text.js";
 import { mountPublishRoutes } from "./publish/routes.js";
@@ -170,6 +174,12 @@ export interface AppOptions {
   finals?: FinalOptions;
   /** publishing to social networks (BL-132): tests inject the providers, the connections and the times */
   publish?: Partial<PublisherOptions>;
+  /** EP-009: where freed files go (tests put a folder in place of the system's Trash) */
+  space?: SpaceOptions;
+}
+
+export interface SpaceOptions {
+  trash?: Trash;
 }
 
 const COMMENT_ID = /^c-\d{4,}$/;
@@ -462,7 +472,9 @@ export function createApp(opts: AppOptions): express.Express {
       previous: scope ? null : await chainLink(entry, "previous"),
       videoStatus: await checkVideo(entry.reviewDir),
       ...(asset ? { asset } : {}),
+      freed: await freedInfo(entry),
     };
+    if (bundle.freed && asset?.kind === "image-set") for (const v of asset.variants) if (v.missing) v.freed = true;
     // BL-109: name ratio vs measured ratio, and a ratio change since the previous version (warnings only)
     if (!asset) bundle.aspect = checkAspect(bundle.videoName, review.video.width, review.video.height, (await chainLink(entry, "previous"))?.name ?? null);
     res.json(bundle);
@@ -716,7 +728,7 @@ export function createApp(opts: AppOptions): express.Express {
   // BL-105: a cover change queued while the video review was sent / processing becomes its ONE comment as soon as the piece's
   // current video review opens or is back to `reviewing`. It only adds a comment: it never generates or sends anything.
   registry.afterRegister = (entry) => applyQueuedFor(entry);
-  mountUploadRoutes(app, { ...opts.uploads, index });
+  const uploads = mountUploadRoutes(app, { ...opts.uploads, index });
   mountContextRoutes(app, { index });
   mountFileRoutes(app, { index, registry });
   const publisher = new Publisher({ connections: new ConnectionStore(), providers: builtinProviders(), ...opts.publish });
@@ -743,6 +755,7 @@ export function createApp(opts: AppOptions): express.Express {
   mountPackageRoutes(app, { index, registry });
   mountPackageRoutes(app, { index, registry });
   mountPublishRoutes(app, { publisher, index });
+  mountCleanupRoutes(app, { index, publisher, uploads, trash: opts.space?.trash ?? systemTrash });
   mountAdoptRoutes(app, { index, registry });
   mountFolderRoutes(app, { index });
   mountRequestRoutes(app, { index, registry });
@@ -861,6 +874,14 @@ async function sendRegisteredFile(res: Response, file: string): Promise<void> {
   });
 }
 
+/** EP-009: the file of this review is missing because the owner freed its space. */
+async function freedInfo(entry: RegistryEntry): Promise<ReviewBundle["freed"]> {
+  if (await fs.lstat(entry.videoPath).catch(() => null)) return null;
+  const root = (await chainContext(entry.videoPath))?.root;
+  const f = root ? (await readFreed(root)).get(path.basename(entry.videoPath)) : undefined;
+  return f ? { at: f.at, by: f.by } : null;
+}
+
 async function chainLink(entry: RegistryEntry, direction: "next" | "previous", storedOnly = false): Promise<{ name: string; url: string } | null> {
   try {
     const found = await resolveChainVideo(entry.reviewDir, direction, { storedOnly });
@@ -879,6 +900,7 @@ async function listVersions(entry: RegistryEntry, registry: Registry): Promise<R
   const baseOf = (stem: string) => { const v = splitVersion(stem); return v ? { base: stripRatio(v.base), n: v.n } : null; };
   const base = baseOf(currentStem)?.base ?? currentStem;
   const names = await fs.readdir(dir).catch(() => [] as string[]);
+  if (!names.includes(currentName)) names.push(currentName); // EP-009: its file was freed; it is still the one open
   const found = names
     .map((name) => ({ name, stem: path.basename(name, path.extname(name)), ext: path.extname(name).toLowerCase() }))
     .filter((f) => (VIDEO_EXTENSIONS as readonly string[]).includes(f.ext))

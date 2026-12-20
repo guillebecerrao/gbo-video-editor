@@ -16,6 +16,11 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- "Free up space" in the package of a finished piece (EP-009, BL-146): shows which earlier versions of the video, covers and
+  texts would go, how much that frees and what stays; one OK moves them to the Mac's Trash, all or none. Finals, the version each
+  came from, comments, history, sidecars and publishing records always stay. Not offered while a round, a request, an agent, a
+  reopened final or a publication is going on. The review of a removed version still opens and says why its file is not there.
+  Owner only, from the page; no CLI nor MCP. New capability `space.manage`; PROTOCOL §9.15.
 - "Publish to…" (EP-008, BL-134): publish a final to Instagram, TikTok and YouTube, now or on a date, from Publish on the
   desktop and on the phone. It opens with the accounts of last time, the piece's text and its approved cover; a summary checked by the server shows what
   goes out, where and when, and one OK sends it. Choices a network obliges you to make are asked, never filled in;

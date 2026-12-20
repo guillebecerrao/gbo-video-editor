@@ -45,13 +45,13 @@ export const isReopenedRow = (r: ReviewableVideo): boolean => isFinalRow(r) && !
 
 export const isDoneRow = (r: ReviewableVideo): boolean => isFinalRow(r) && !r.finalReopened;
 
-export type VersionStatus = "final" | "reopened" | "missing" | "unreviewed" | NonNullable<ReviewableVideo["review"]>["state"];
+export type VersionStatus = "final" | "reopened" | "missing" | "freed" | "unreviewed" | NonNullable<ReviewableVideo["review"]>["state"];
 
 /** The one status the list shows for a version: Final first, then a missing video, then the review state. */
 export function versionStatus(r: ReviewableVideo): VersionStatus {
   if (isReopenedRow(r)) return "reopened";
   if (isFinalRow(r)) return "final";
-  if (r.missing) return "missing";
+  if (r.missing) return r.freed ? "freed" : "missing";
   return r.review ? r.review.state : "unreviewed";
 }
 
@@ -59,6 +59,7 @@ export const STATUS_TEXT: Record<VersionStatus, string> = {
   final: "Final ✓",
   reopened: REOPENED,
   missing: "Video missing",
+  freed: "Video removed to free space",
   unreviewed: "Not reviewed yet",
   reviewing: "In review",
   submitted: "Sent to the agent",

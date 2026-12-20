@@ -10,6 +10,7 @@ import type {
 } from "@core/api";
 import type { AllowDuplicates, ProjectPublishResponse, ProviderAccounts, PublicationView, PublishCheck, PublishDraft, PublishOverview, PublishRequest } from "@core/publish";
 
+import type { CleanupPlan, CleanupResult } from "@core/space";
 import { filesListUrl } from "../lib/files";
 import { packageUrl } from "../lib/publishPackage";
 
@@ -123,6 +124,9 @@ export const api = {
   adoptPlan: (path: string) => request<AdoptPlanView>("POST", "/api/project/adopt/plan", { path }),
   adoptApply: (body: AdoptApplyRequest) => request<AdoptApplyResponse>("POST", "/api/project/adopt/apply", body),
   adoptUndo: (body: AdoptUndoRequest) => request<AdoptApplyResponse>("POST", "/api/project/adopt/undo", body),
+  /** EP-009: the versions of a finished piece that can go to the Trash, and moving them there (owner / local only). */
+  cleanupPlan: (path: string, piece: string) => request<CleanupPlan>("GET", `/api/project/cleanup?${new URLSearchParams({ path, piece })}`),
+  cleanup: (body: { path: string; piece: string; planHash: string; confirm: true }) => request<CleanupResult>("POST", "/api/project/cleanup", body),
   /** Who is calling and what they may do (owner / local; a reviewer gets 403). */
   me: () => request<WhoAmI>("GET", "/api/me"),
   /** EP-005 R3: the folder picker and project creation (owner / local only). */

@@ -94,6 +94,8 @@ const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
   [["POST"], new RegExp(`^/api/reviews/${SEG}/sidecars/reload/?$`), "review.sidecars"],
   // BL-137: edit the post text (creates its next version); owner and local only
   [["GET", "POST"], new RegExp(`^/api/reviews/${SEG}/post-text/?$`), "post.edit"],
+  // EP-009: free space; never a reviewer, never over MCP or the CLI (server/space-guard.ts)
+  [["GET", "POST"], /^\/api\/project\/cleanup\/?$/, "space.manage"],
   // BL-123: the owner's first open of a review (seenAt); owner and local only, never a reviewer
   [["POST"], new RegExp(`^/api/reviews/${SEG}/seen/?$`), "review.open"],
   // BL-126: stretches of a long video used by other pieces; it names other pieces, so never a reviewer

@@ -440,6 +440,20 @@ export async function assetRequests(projectReal: string, dp: DiscoveredProject):
   }
 }
 
+/** EP-009: the requests the agent has not finished (an unreadable state counts). Throws when the folder cannot be read. */
+export async function unfinishedRequests(projectReal: string, dp: DiscoveredProject): Promise<AgentRequestView[]> {
+  const rel = requestsDirOf(dp);
+  const dir = await plainDir(projectReal, rel, false);
+  if (!dir) return [];
+  const names = (await fsp.readdir(dir)).filter((n) => REQUEST_FILE_RE.test(n)).sort().reverse();
+  const out: AgentRequestView[] = [];
+  for (const n of names) {
+    const view = await readRequest(dir, `${rel}/${n}`, REQUEST_FILE_RE.exec(n)![2] as AgentRequestKind);
+    if (view && view.state !== "done" && view.state !== "declined") out.push(view);
+  }
+  return out;
+}
+
 /**
  * BL-112: the requests of a project at a glance (Home card): open (pending + taken), done, and the mtime of the newest
  * `done` status file. Read-only; never follows a symlink; at most MAX_LISTED requests (newest first) are looked at.

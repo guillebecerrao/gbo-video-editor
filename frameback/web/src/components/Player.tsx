@@ -13,6 +13,7 @@ import {
 
 interface PlayerProps {
   video: VideoController;
+  /** "" = the file was removed to free space (EP-009) */
   videoUrl: string;
   fps: number;
   comments: Comment[];
@@ -57,13 +58,14 @@ export function Player(p: PlayerProps) {
       <div className="stage" ref={stageRef}>
         <video
           ref={video.attach}
-          src={p.videoUrl}
+          src={p.videoUrl || undefined}
           className="video"
           preload="auto"
           playsInline
           onClick={() => { if (p.onStageTap?.()) return; if (!p.regionTool) video.toggle(); }}
           onDoubleClick={(e) => e.preventDefault()}
         />
+        {!p.videoUrl && <p className="freed-hint">Video removed to free up space</p>}
         <FrameLayer {...p} frame={frame} />
         <MarksReadout marks={p.marks} fps={fps} />
         {p.regionBar && <RegionBar {...p.regionBar} region={p.region} />}

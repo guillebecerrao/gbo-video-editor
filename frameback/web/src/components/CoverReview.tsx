@@ -38,6 +38,7 @@ import { CoverReviewFeed } from "./CoverReviewFeed";
 import { usePresence } from "../hooks/usePresence";
 import { commentNote, commentStep, liveLine, openReviewAsk, reviewAsks } from "../lib/requestLive";
 import { DuplicateNotice, LiveRequestItem } from "./LiveRequest";
+import { FreedNotice } from "./FreeSpace";
 import "./CoverReview.css";
 
 interface Props {
@@ -364,7 +365,7 @@ export function CoverReview({ rid, bundle, review, comments, api: store }: Props
 
   // the top bar names the artifact + version ("Cover 9:16 · v02"), not the long file name of variant a
   const topBundle = useMemo(() => ({ ...bundle, videoName: `${ARTIFACT_LABEL[artifact]} · ${versionLabel(review.id)}` }), [bundle, artifact, review.id]);
-  const banner = <CoverBanner rid={rid} review={review} bundle={bundle} latest={latest} newest={newest} onReopen={reopen} />;
+  const banner = <>{bundle.freed && <FreedNotice freed={bundle.freed} what="image" />}<CoverBanner rid={rid} review={review} bundle={bundle} latest={latest} newest={newest} onReopen={reopen} /></>;
   const fullV = phone && full ? variants.find((v) => v.id === full) ?? null : null;
   const classes = `app cr-app${phone ? " is-mobile" : ""}${landscape ? " is-landscape" : ""}${keyboardOpen ? " kb-open" : ""}${phone && !landscape && sheetSnap === "full" ? " sheet-full" : ""}`;
 

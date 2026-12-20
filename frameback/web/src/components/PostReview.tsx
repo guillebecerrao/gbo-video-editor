@@ -13,6 +13,7 @@ import { CommentIcon, LockIcon, SendIcon } from "./icons";
 import { useFrame } from "./AppShell";
 import { PostEditor, usePostText } from "./PostEditor";
 import { navigate } from "../lib/routes";
+import { FreedNotice } from "./FreeSpace";
 import { versionOfName, versionLabel } from "../lib/postEdit";
 
 /**
@@ -146,7 +147,8 @@ export function PostReview({ rid, bundle, review, comments, api: store }: Props)
       <div className="pr-body">
         <main className="pr-main" aria-label="Post text">
           {!editable && <div className="pr-locked"><LockIcon /> Comments are locked ({review.state}).</div>}
-          {asset?.error && <div className="banner warn" role="alert"><span><strong>Cannot show this post text.</strong> {asset.error.reason}</span></div>}
+          {bundle.freed && <FreedNotice freed={bundle.freed} what="text" />}
+          {asset?.error && !bundle.freed && <div className="banner warn" role="alert"><span><strong>Cannot show this post text.</strong> {asset.error.reason}</span></div>}
           {asset && !asset.error && blocks.length === 0 && <p className="muted">This post text is empty.</p>}
           {!editing && (
             <div className="pr-versions" data-post-versions>

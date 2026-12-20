@@ -80,6 +80,11 @@ export async function hasLiveListener(reviewDir: string, now: number = Date.now(
   return (await readListeners(reviewDir, now)).some((l) => l.alive === true);
 }
 
+/** EP-009: as `hasLiveListener`, and an old watcher that says nothing about its life counts while its cursor is recent (a day). */
+export async function mayHaveListener(reviewDir: string, now: number = Date.now()): Promise<boolean> {
+  return (await readListeners(reviewDir, now)).some((l) => l.alive === true || (l.alive === null && now - Date.parse(l.lastSeenAt) < 86_400_000));
+}
+
 export interface PresenceOptions {
   now?: number;
   unreadGraceMs?: number;
