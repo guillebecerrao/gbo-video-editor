@@ -53,3 +53,4 @@ historial:
 - Cubre los videos ya publicados y los enlazados. Se puede exportar.
 - Datos personales: viven fuera de los proyectos y del repo.
 - 2026-12-20 — retrabajo 1: revisión: con pocos posts, uno que falla siempre deja a los vecinos sin lecturas; antes, M1 y M2 corregidos
+- 2026-12-23 — Instalado en rc33. Primera vuelta con la cuenta real, solo lectura: 3 publicaciones (2 hechas desde Frameback y 1 enlazada), 3 redes cada una, sin errores. El proveedor sí guarda lecturas pasadas: se recuperaron las de días anteriores, marcadas como recuperadas, con su hora real. YouTube no entrega compartidos, guardados ni tiempo medio: quedan como desconocidos.

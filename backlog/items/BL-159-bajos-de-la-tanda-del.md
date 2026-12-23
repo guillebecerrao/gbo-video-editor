@@ -51,3 +51,4 @@ historial:
 - Un cover que el navegador no puede mostrar (HEIC en Chrome) no se puede aprobar desde la interfaz.
 - `--seen-revision` acepta un número mayor que la revisión actual y taparía ediciones futuras.
 - Un agente que solo usa `watch`, o `list` sin `--json`, no recibe aviso de una edición del dueño.
+- La foto de características deja la duración vacía, también en piezas publicadas desde Frameback con su sha256 conocido.
