@@ -3,7 +3,7 @@
  * resolved paths, owner-only routes behind the opt-in, and the engine (segments on demand, seek, 2 viewers, idle stop,
  * cache by fingerprint outside the manifest folder). Synthetic media in temp folders only.
  */
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { findBinary } from "../core/probe.js";
 import { mayCall } from "./capabilities.js";
 import { startServer, type RunningServer } from "./index.js";
-import { BusyError, LIVE_LIMITS, LiveEngine, ManifestError, buildArgs, inputCount, liveStats, readAheadToPause, parseManifest, playlist, previousRoundDir, segmentsOf, shapeOfRound, timelineOfRound, type LiveRound } from "./live.js";
+import { BusyError, LIVE_LIMITS, LiveEngine, ManifestError, buildArgs, inputCount, liveStats, runCost, readAheadToPause, parseManifest, playlist, previousRoundDir, segmentsOf, shapeOfRound, timelineOfRound, type LiveRound } from "./live.js";
 
 const ffmpeg = await findBinary("ffmpeg");
 let tmp: string;
@@ -729,6 +729,63 @@ describe.skipIf(!ffmpeg)("drawing animated boxes, one decoder per source (BL-169
     expect(yellow(pixel(2.9, 260, 80))).toBe(false); // arrived, mostly faded: not full yellow
     expect(pixel(2.9, 260, 80)[0]).toBeGreaterThan(30); // but still visible
   }, 60_000);
+
+  describe("memory of a run with animated layers (BL-169 review finding 2)", () => {
+    const keyed = (id: string, i: number) => {
+      const lay = (n: number) => [[0, 0, 160, 90], [160, 0, 160, 90], [0, 90, 160, 90], [160, 90, 160, 90]].map((b) => (n % 2 ? b : [b[0], b[1] + 0, b[2], b[3]]))[i];
+      const alt = (n: number) => (n % 2 ? [0, 0, 320, 180] : lay(0));
+      return { kind: "video", source: id, start: 0, end: 12, srcStart: 1 + i, z: i, keys: [0, 2, 2.6, 5, 5.6, 8, 8.6, 12].map((t, n) => ({ t, box: alt(Math.floor((n + 1) / 2)) })) };
+    };
+    it("a layer with many keys is one input, one overlay and never a split decoder; a moving layer is not shared", async () => {
+      const r = await parseManifest(manifest({ audio: undefined, layers: [keyed("a", 0)] }), round);
+      const args = buildArgs(r, 0, 12, "/tmp/x", { encoder: "libx264" });
+      const graph = args[args.indexOf("-filter_complex") + 1];
+      expect(args.filter((a) => a.endsWith("cams/a.mp4"))).toHaveLength(1);
+      expect(graph.match(/\bsplit=|[\];,]trim=/g)).toBeNull(); /* video split or trim (the silence has an atrim) */
+      expect(graph.match(/overlay=/g)).toHaveLength(1);
+      // two moving layers of one source: each its own input (a moving decoder is never split between layers)
+      const two = await parseManifest(manifest({ audio: undefined, layers: [keyed("a", 0), { ...keyed("a", 1), srcStart: 13 }] }), round);
+      expect(inputCount(two, 0, 12)).toBe(2);
+      expect(args.join(" ")).toMatch(/-threads 1 /); // a threaded decoder holds a dozen frames per input
+    });
+
+    it("the window shrinks where animated inputs weigh too much (1080p inputs count by their pixels)", async () => {
+      const dir = await fs.mkdtemp(path.join(tmp, "cost-"));
+      await fs.mkdir(path.join(dir, "cams"));
+      execFileSync(ffmpeg!, ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=1920x1080:r=10:d=3", "-c:v", "libx264", "-pix_fmt", "yuv420p", path.join(dir, "cams/big.mp4")]);
+      const many = Array.from({ length: 48 }, (_, i) => ({
+        kind: "video", source: "big", start: i * 0.25, end: i * 0.25 + 0.25, srcStart: 0.1 * (i % 4), z: i % 4,
+        keys: [{ t: 0, box: [0, 0, 160, 90] }, { t: 0.25, box: [160, 0, 160, 90] }],
+      }));
+      const r = await parseManifest({ version: 1, duration: 12, fps: 10, size: [320, 180], sources: { big: { path: "cams/big.mp4" } }, layers: many }, dir);
+      expect(runCost(r, 0, 1)).toBeLessThanOrEqual(LIVE_LIMITS.runCost);
+      expect(runCost(r, 0, 12)).toBeGreaterThan(LIVE_LIMITS.runCost);
+    });
+
+    it.skipIf(os.platform() !== "darwin")("4 moving 1080p layers with 8 keys each: peak RSS of the ffmpeg run stays well below the split-decoder one", async () => {
+      const dir = await fs.mkdtemp(path.join(tmp, "mem-"));
+      await fs.mkdir(path.join(dir, "cams"));
+      execFileSync(ffmpeg!, ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=30:d=16", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30", "-g", "30", "-pix_fmt", "yuv420p", path.join(dir, "cams/a.mp4")]);
+      const ids = ["a", "b", "c", "d"];
+      for (const id of ids.slice(1)) await fs.link(path.join(dir, "cams/a.mp4"), path.join(dir, `cams/${id}.mp4`));
+      const boxes = [[0, 0, 960, 540], [960, 0, 960, 540], [0, 540, 960, 540], [960, 540, 960, 540]];
+      const layers = ids.map((id, i) => ({ kind: "video", source: id, start: 0, end: 12, srcStart: 1, z: i, keys: [0, 2, 2.6, 5, 5.6, 8, 8.6, 12].map((t, n) => ({ t, box: Math.floor((n + 1) / 2) % 2 ? boxes[(i + 1) % 4] : boxes[i] })) }));
+      const m = { version: 1, duration: 14, fps: 30, size: [1920, 1080], sources: Object.fromEntries(ids.map((id) => [id, { path: `cams/${id}.mp4` }])), layers };
+      const r = await parseManifest(m, dir);
+      const out = await fs.mkdtemp(path.join(tmp, "mem-out-"));
+      const args = buildArgs(r, 0, 12, out, { encoder: "libx264" });
+      const gi = args.indexOf("-filter_complex");
+      await fs.writeFile(path.join(out, "graph.txt"), args[gi + 1]);
+      args.splice(gi, 2, "-/filter_complex", path.join(out, "graph.txt"));
+      const err = await new Promise<string>((resolve, reject) => {
+        const p = execFile("/usr/bin/time", ["-l", ffmpeg!, ...args], { maxBuffer: 1 << 24 }, (e, _o, se) => (e ? reject(new Error(String(se).slice(-400))) : resolve(String(se))));
+        p.on("error", reject);
+      });
+      const rss = Number(/(\d+)\s+maximum resident set size/.exec(err)?.[1]) / 1048576;
+      console.log(`  4 moving 1080p layers, 8 keys, 12 s window (libx264): peak RSS ${rss.toFixed(0)} MB`);
+      expect(rss).toBeLessThan(900); // one split decoder per layer: ~2200 MB
+    }, 120_000);
+  });
 
   it("a viewer who seeks goes first: other viewers' read-ahead pauses", () => {
     const sessions = [

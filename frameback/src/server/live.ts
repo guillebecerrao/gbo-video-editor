@@ -30,6 +30,8 @@ export const LIVE_LIMITS = {
   manifestBytes: 4 << 20, segment: 1, firstWindow: 4, window: 12, ahead: 60,
   /** layers on screen at one moment, decoded pixels of one input, inputs of one ffmpeg run, ffmpeg processes in all */
   onScreen: 16, inputPixels: 3840 * 2160, runInputs: 40, procs: 3,
+  /** memory of one ffmpeg run, in 1080p decoders (a moving one ~50 MB, a still one ~30 MB, on ~190 MB): 8 keeps it near 600 MB */
+  runCost: 8,
   /** BL-169 C2: keys per layer and in all, layers moving at one moment, shortest transition (s), corner radius (px) */
   keysPerLayer: 8, keys: 20_000, animated: 4, transition: 0.2, radius: 2000,
 } as const;
@@ -546,9 +548,15 @@ export interface EncodeChoice {
 
 // ------------------------------------------------------------- composing --
 
-/** A stretch of one layer inside a window: still (one key) or moving (from k0 to k1). Source seconds from `src`. */
-interface Piece { l: LiveLayer; a: number; b: number; src: number; len: number; k0: LiveKey; k1: LiveKey | null; parts: { src: number; len: number }[] }
-/** One ffmpeg input: consecutive pieces of one source read once and cut apart in the graph. */
+/** A stretch of a layer between two keys inside a window: still (one key) or moving (from k0 to k1). Round seconds. */
+interface Seg { a: number; b: number; k0: LiveKey; k1: LiveKey | null }
+/**
+ * One layer inside a window: ONE chain and ONE overlay however many keys it has (its box and opacity are expressions
+ * over time, piece by piece). Source seconds from `src`. Splitting a layer into one overlay per key made the graph hold
+ * the frames that later overlays wait for (1080p30, one moving layer: 1.2 GB).
+ */
+interface Piece { l: LiveLayer; a: number; b: number; src: number; len: number; k0: LiveKey; segs: Seg[]; moving: boolean; parts: { src: number; len: number }[] }
+/** One ffmpeg input: consecutive still cuts of one source read once and cut apart in the graph. */
 interface Group { l: LiveLayer; ss: number; dur: number; pieces: Piece[]; endA: number }
 /** Largest forward jump in a source (seconds) still read through instead of opening it again. */
 const REUSE_GAP = 3;
@@ -556,10 +564,13 @@ const REUSE_GAP = 3;
 const still = (l: LiveLayer): LiveKey => ({ t: 0, box: l.keys?.[0]?.box ?? l.box, ease: "linear", opacity: l.keys?.[0]?.opacity ?? l.opacity ?? 1 });
 const same = (x: LiveKey, y: LiveKey) => x.opacity === y.opacity && x.box.every((v, i) => v === y.box[i]);
 
-const looksSame = (x: Piece, y: Piece) => !x.k1 && !y.k1 && same(x.k0, y.k0) && x.l.kind === "video" && y.l.kind === "video"
+const looksSame = (x: Piece, y: Piece) => !x.moving && !y.moving && same(x.k0, y.k0) && x.l.kind === "video" && y.l.kind === "video" && x.l.z === y.l.z
   && JSON.stringify([x.l.crop, x.l.fit, x.l.focus, x.l.radius]) === JSON.stringify([y.l.crop, y.l.fit, y.l.focus, y.l.radius]);
 
-/** The inputs of a window: per layer its pieces (split at its keys), consecutive cuts of one source sharing one input. */
+/**
+ * The inputs of a window: one piece per layer. Consecutive still cuts of one source share one input (read once, cut apart
+ * in the graph); a layer that moves always opens its own input and is never shared (its decoder is not split).
+ */
 function plan(round: LiveRound, t0: number, t1: number): { groups: Group[]; order: Piece[] } {
   const groups: Group[] = [];
   const order: Piece[] = [];
@@ -570,46 +581,42 @@ function plan(round: LiveRound, t0: number, t1: number): { groups: Group[]; orde
     if (B - A <= 1e-3) continue;
     const srcAt = (t: number) => (l.kind === "video" ? l.srcStart! - (l.at ?? 0) + (t - l.start) * round.speed : t - l.start);
     const k = l.keys && l.keys.length > 1 ? l.keys : null;
-    const pieces: Piece[] = [];
-    if (!k) pieces.push({ l, a: A, b: B, src: srcAt(A), len: 0, k0: still(l), k1: null, parts: [] });
+    const segs: Seg[] = [];
+    if (!k) segs.push({ a: A, b: B, k0: still(l), k1: null });
     else for (let i = 0; i < k.length; i++) {
       const a = Math.max(A, l.start + k[i].t);
       const b = Math.min(B, i + 1 < k.length ? l.start + k[i + 1].t : l.end);
       if (b - a <= 1e-3) continue;
       const next = k[i + 1];
-      pieces.push({ l, a, b, src: srcAt(a), len: 0, k0: k[i], k1: next && !same(k[i], next) ? next : null, parts: [] });
+      segs.push({ a, b, k0: k[i], k1: next && !same(k[i], next) ? next : null });
     }
-    for (const p of pieces) {
-      p.len = (p.b - p.a) * (l.kind === "video" ? round.speed : 1);
-      p.parts = [{ src: p.src, len: p.len }];
-    }
-    const first = pieces[0];
-    const last = pieces[pieces.length - 1];
+    if (!segs.length) continue;
+    const moving = segs.some((x) => x.k1);
+    const p: Piece = { l, a: A, b: B, src: srcAt(A), len: (B - A) * (l.kind === "video" ? round.speed : 1), k0: segs[0].k0, segs, moving, parts: [] };
+    p.parts = [{ src: p.src, len: p.len }];
     const key = `${l.file}\u0000${l.demux}`;
-    const g = l.kind === "video" ? lastOf.get(key) : undefined;
+    const g = l.kind === "video" && !moving ? lastOf.get(key) : undefined;
     const end = g ? g.ss + g.dur : 0;
-    if (g && first.a >= g.endA - 1e-3 && first.src >= end - 1e-3 && first.src - end <= REUSE_GAP && g.pieces.length + pieces.length <= 24) {
-      for (const p of pieces) {
-        // a cut that continues the previous one in the same place and look joins its chain (concatenated in the graph)
-        const prev = g.pieces[g.pieces.length - 1];
-        if (looksSame(prev, p) && Math.abs(p.a - prev.b) < 1e-3 && prev.parts.length < 16) {
-          prev.parts.push(...p.parts);
-          prev.b = p.b;
-          prev.len += p.len;
-        } else {
-          g.pieces.push(p);
-          order.push(p);
-        }
+    if (g && p.a >= g.endA - 1e-3 && p.src >= end - 1e-3 && p.src - end <= REUSE_GAP && g.pieces.length < 24) {
+      // a cut that continues the previous one in the same place and look joins its chain (concatenated in the graph)
+      const prev = g.pieces[g.pieces.length - 1];
+      if (looksSame(prev, p) && Math.abs(p.a - prev.b) < 1e-3 && prev.parts.length < 16) {
+        prev.parts.push(...p.parts);
+        prev.b = p.b;
+        prev.len += p.len;
+      } else {
+        g.pieces.push(p);
+        order.push(p);
       }
-      g.dur = last.src + last.len - g.ss;
-      g.endA = last.b;
+      g.dur = p.src + p.len - g.ss;
+      g.endA = p.b;
       continue;
-    } else {
-      const ng: Group = { l, ss: first.src, dur: last.src + last.len - first.src, pieces, endA: last.b };
-      groups.push(ng);
-      if (l.kind === "video") lastOf.set(key, ng);
     }
-    order.push(...pieces);
+    const ng: Group = { l, ss: p.src, dur: p.len, pieces: [p], endA: p.b };
+    groups.push(ng);
+    if (l.kind === "video" && !moving) lastOf.set(key, ng);
+    else lastOf.delete(key);
+    order.push(p);
   }
   return { groups, order };
 }
@@ -617,6 +624,17 @@ function plan(round: LiveRound, t0: number, t1: number): { groups: Group[]; orde
 /** ffmpeg inputs a window [t0, t1) needs (audio aside): what the engine keeps under LIVE_LIMITS.runInputs. */
 export function inputCount(round: LiveRound, t0: number, t1: number): number {
   return plan(round, t0, t1).groups.length;
+}
+
+/**
+ * What the decoders of a window [t0, t1) weigh, in 1080p decoders: a moving input counts by its pixels, a still one half,
+ * an image almost nothing. The engine shortens a window until this stays under LIVE_LIMITS.runCost.
+ */
+export function runCost(round: LiveRound, t0: number, t1: number): number {
+  return plan(round, t0, t1).groups.reduce((n, g) => {
+    const [w, h] = g.l.size ?? [1920, 1080];
+    return n + (w * h) / (1920 * 1080) * (g.l.kind === "image" ? 0.1 : g.pieces.some((p) => p.moving) ? 1 : 0.5);
+  }, 0);
 }
 
 const n4 = (v: number) => String(Math.round(v * 10000) / 10000);
@@ -636,13 +654,25 @@ function eased(T0: number, T1: number, ease: Ease, tv: string): string {
   return `(${e}+3*${n4(y1)}*${s}*(1-${s})*(1-${s})+3*${n4(y2)}*${s}*${s}*(1-${s})+${s}*${s}*${s})`;
 }
 
-/** Box and opacity of a piece as expressions (numbers when still). */
+/** Box and opacity of a piece as expressions of the time `tv` (numbers when still): one `if` per stretch between keys. */
 function animate(p: Piece, t0: number, tv: string) {
-  const { k0, k1 } = p;
-  if (!k1) return { box: k0.box.map(String), op: n4(k0.opacity), moving: false };
-  const E = eased(p.l.start + k0.t - t0, p.l.start + k1.t - t0, k1.ease, tv);
-  const mix = (v0: number, v1: number) => (v0 === v1 ? String(v0) : `(${v0}+(${v1 - v0})*${E})`);
-  return { box: k0.box.map((v, i) => mix(v, k1.box[i])), op: mix(k0.opacity, k1.opacity), moving: true };
+  if (!p.moving) return { box: p.k0.box.map(String), op: n4(p.k0.opacity), moving: false };
+  const part = (s: Seg, pick: (k: LiveKey) => number, E: string | null) => {
+    const v0 = pick(s.k0);
+    return !s.k1 || E === null || v0 === pick(s.k1) ? n4(v0) : `(${n4(v0)}+(${n4(pick(s.k1) - v0)})*${E})`;
+  };
+  const over = (pick: (k: LiveKey) => number): string => {
+    const all = p.segs.flatMap((s) => (s.k1 ? [pick(s.k0), pick(s.k1)] : [pick(s.k0)]));
+    if (all.every((v) => v === all[0])) return n4(all[0]); // a quantity that never changes stays a number
+    const build = (i: number): string => {
+      const s = p.segs[i];
+      const E = s.k1 ? eased(p.l.start + s.k0.t - t0, p.l.start + s.k1.t - t0, s.k1.ease, tv) : null;
+      const here = part(s, pick, E);
+      return i === p.segs.length - 1 ? here : `if(lt(${tv},${n4(s.b - t0)}),${here},${build(i + 1)})`;
+    };
+    return build(0);
+  };
+  return { box: [0, 1, 2, 3].map((c) => over((k) => k.box[c])), op: over((k) => k.opacity), moving: true };
 }
 
 /**
@@ -663,6 +693,9 @@ export function buildArgs(round: LiveRound, first: number, last: number, outDir:
     const l = g.l;
     const len = g.pieces.length === 1 ? g.pieces[0].b - g.pieces[0].a : 0;
     args.push("-protocol_whitelist", "file");
+    // one decoder thread (two for clips and for pictures above 1080p): a threaded decoder keeps a dozen frames in flight,
+    // 50-100 MB per 1080p input, and a window may open dozens of inputs
+    if (l.kind !== "image") args.push("-threads", l.kind === "clip" || (l.size && l.size[0] * l.size[1] > 1920 * 1080) ? "2" : "1");
     if (l.kind === "video") args.push("-f", l.demux, "-ss", f(g.ss), "-t", f(g.dur + 0.1), "-i", `file:${l.file}`);
     else if (l.kind === "clip") {
       if (l.vp9) args.push("-c:v", "libvpx-vp9");
@@ -728,7 +761,7 @@ export function buildArgs(round: LiveRound, first: number, last: number, outDir:
       return;
     }
     // video with fit, round corners or opacity: drawn on a fixed canvas (the union of its boxes) with a mask
-    const boxes = p.k1 ? [p.k0.box, p.k1.box] : [p.k0.box];
+    const boxes = p.segs.flatMap((x) => (x.k1 ? [x.k0.box, x.k1.box] : [x.k0.box]));
     const UX = Math.min(...boxes.map((b) => b[0]));
     const UY = Math.min(...boxes.map((b) => b[1]));
     const UW = 2 * Math.ceil((Math.max(...boxes.map((b) => b[0] + b[2])) - UX + 2) / 2);
@@ -997,9 +1030,12 @@ export class LiveEngine {
     while (first < total && (await this.exists(this.segFile(round.fp, first)))) first++;
     if (first >= total) return;
     let last = Math.min(total, first + Math.ceil(window / LIVE_LIMITS.segment));
-    // a bounded number of inputs per ffmpeg run: a shorter window where the layers are dense
-    const inputs = (a: number, b: number) => inputCount(round, a * LIVE_LIMITS.segment, Math.min(round.duration, b * LIVE_LIMITS.segment));
-    while (last > first + 1 && inputs(first, last) > LIVE_LIMITS.runInputs) last--;
+    // bounded inputs and decoder weight per ffmpeg run (its memory): a shorter window where the layers are dense or moving
+    const heavy = (a: number, b: number) => {
+      const from = a * LIVE_LIMITS.segment, to = Math.min(round.duration, b * LIVE_LIMITS.segment);
+      return inputCount(round, from, to) > LIVE_LIMITS.runInputs || runCost(round, from, to) > LIVE_LIMITS.runCost;
+    };
+    while (last > first + 1 && heavy(first, last)) last--;
     if (this.stats.runs >= this.maxProcs) throw new BusyError("the Mac is composing enough already");
     const ffmpeg = await findBinary("ffmpeg");
     const choice = await this.encoder();
