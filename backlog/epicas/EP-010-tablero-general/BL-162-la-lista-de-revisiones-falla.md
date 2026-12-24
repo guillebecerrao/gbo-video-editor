@@ -5,7 +5,7 @@ tipo: fix
 via: mantenimiento
 acepta: "GET /api/reviews omite (y reporta) una revisión ilegible en vez de responder error; las demás se listan"
 padre: EP-010
-estado: en-curso
+estado: en-validacion
 creado: 2026-12-24
 actualizado: 2026-12-24
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,8 @@ historial:
   - {estado: propuesto, fecha: 2026-12-24T01:35}
   - {estado: aprobado, fecha: 2026-12-24T02:02, por: "orquestador: arreglo de mantenimiento ligado a BL-161, dentro de lo aprobado por Guillermo"}
   - {estado: en-curso, fecha: 2026-12-24T02:02}
+  - {estado: en-revision, fecha: 2026-12-24T02:31, por: "orquestador: verificado y revisado con ataques"}
+  - {estado: en-validacion, fecha: 2026-12-24T02:31, por: "orquestador: integrado en cb34238"}
 ---
 
 ## Problema / intención

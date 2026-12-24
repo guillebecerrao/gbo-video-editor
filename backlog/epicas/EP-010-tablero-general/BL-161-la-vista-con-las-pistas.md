@@ -5,7 +5,7 @@ tipo: fix
 via: evidencia
 acepta: "Al abrir una revisión como dueño, los datos de edición nuevos se cargan solos si ningún comentario queda suelto; si alguno quedaría suelto, sigue el aviso y «Later» se recuerda hasta que el archivo vuelva a cambiar. Un revisor con enlace no ve cambios. Los comentarios conservan su lugar o quedan marcados como sueltos, igual que con el botón"
 padre: EP-010
-estado: en-curso
+estado: en-validacion
 creado: 2026-12-24
 actualizado: 2026-12-24
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,8 @@ historial:
   - {estado: propuesto, fecha: 2026-12-24T01:35}
   - {estado: aprobado, fecha: 2026-12-24T02:01, por: "Guillermo, 2026-12-24: los carriles deben estar sin pedirlo; causa confirmada"}
   - {estado: en-curso, fecha: 2026-12-24T02:02}
+  - {estado: en-revision, fecha: 2026-12-24T02:31, por: "orquestador: verificado y revisado con ataques"}
+  - {estado: en-validacion, fecha: 2026-12-24T02:31, por: "orquestador: integrado en cb34238"}
 ---
 
 ## Problema / intención
