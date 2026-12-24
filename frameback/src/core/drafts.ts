@@ -18,4 +18,18 @@ export function montageOf(t: Timeline): string {
   return createHash("sha256").update(JSON.stringify(stable(m))).digest("hex");
 }
 
-export const isDraftTimeline = (t: { quality?: unknown } | null | undefined): boolean => typeof t?.quality === "string" && t.quality.trim().toLowerCase() === "draft";
+/** `quality` as compared: invisible characters out, spaces collapsed, lower case; null when it is not a string. */
+export function normalQuality(q: unknown): string | null {
+  if (typeof q !== "string") return null;
+  return q.normalize("NFKC").replace(/[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+export const isDraftTimeline = (t: { quality?: unknown } | null | undefined): boolean => normalQuality(t?.quality) === "draft";
+
+/** A warning (never a refusal) for a `quality` that is neither `draft` nor `full`; null when absent or known. */
+export function qualityWarning(q: unknown): string | null {
+  if (q === undefined || q === null) return null;
+  const n = normalQuality(q);
+  if (n === "draft" || n === "full") return null;
+  return `quality ${JSON.stringify(q).slice(0, 60)} is not "draft" or "full": Frameback treats this version as full quality`;
+}

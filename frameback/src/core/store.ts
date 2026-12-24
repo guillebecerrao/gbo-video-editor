@@ -7,6 +7,7 @@
  *  - write order on create: snapshot -> comment -> event
  *  - events.ndjson is append-only with a monotonically increasing `seq` (starting at 1)
  */
+import { isDraftTimeline } from "./drafts.js";
 import { fireWebhook } from "./webhook.js";
 import { promises as fs, constants as fsc } from "node:fs";
 import { createHash } from "node:crypto";
@@ -856,7 +857,7 @@ export async function clearFinalReopened(reviewDir: string, final: { file: strin
 export const DRAFT_MARK_FILE = ".draft.json";
 
 /** `quality` says draft: any case, spaces around. */
-export const isDraftQuality = (q: unknown): boolean => typeof q === "string" && q.trim().toLowerCase() === "draft";
+export const isDraftQuality = (q: unknown): boolean => isDraftTimeline({ quality: q });
 
 /** Whether the review dir carries the draft mark (a regular file, never a symlink). */
 export async function hasDraftMark(reviewDir: string): Promise<boolean> {

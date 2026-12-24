@@ -1286,7 +1286,9 @@ Videos only.
 The agent may deliver review rounds in low resolution and render in full quality once, when the owner approves.
 
 - **Declaring a draft.** The version's timeline sidecar `<stem>.timeline.json` says `"quality": "draft"` (any case, spaces
-  around ignored). A draft needs its sidecar and its review.
+  around and invisible characters ignored). Any other value (`"borrador"`, `"low"`, `["draft"]`…) is only warned about (timeline
+  warning; `qualityWarning` in the approval dryRun) and the version counts as full quality. A draft needs its sidecar and its
+  review.
 - **A draft stays a draft, for good.** A version counts as a draft when any of these says so: its sidecar now; the timeline
   its review froze; the review's mark `.draft.json` (written when a draft timeline is frozen, or replaced by "Load it");
   its events `review.draft_marked` / `review.final_requested`; the project's list of versions seen as drafts
@@ -1321,7 +1323,8 @@ The agent may deliver review rounds in low resolution and render in full quality
   | `not_higher` | it has no more pixels than the draft |
 
   Then, by default, it is copied exactly like "Approve as final" (§9.9), under the owner's approval, with the `seen` token of
-  the bytes that were measured: `state: "delivered"`, event `review.final_delivered`, log line `final_delivered`. With the
+  the bytes that were measured, and only while that request is still the piece's open one, checked under the project lock
+  (an approval made meanwhile wins: 409 `no_request`, nothing copied): `state: "delivered"`, event `review.final_delivered`, log line `final_delivered`. With the
   owner-tap setting (one switch in the server, `DELIVER_MAKES_FINAL`) it becomes `state: "ready"` (`readyFile`) and the
   owner's approval of that file delivers it.
 - **Never final, never published.** A draft is never copied to `final/`, also when checked again under the project lock

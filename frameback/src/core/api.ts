@@ -1072,6 +1072,8 @@ export interface ApproveFinalPreview {
   draft?: boolean;
   /** BL-164: a warning only: `from` has fewer pixels than an earlier version or the current final (an undeclared draft?) */
   smallerThan?: { file: string; width: number; height: number; thisWidth: number; thisHeight: number } | null;
+  /** BL-164: a warning only: its sidecar's `quality` is neither draft nor full (treated as full) */
+  qualityWarning?: string | null;
 }
 
 /** BL-164: one piece's request for the full-quality render of a draft (PROTOCOL §9.9.2) */

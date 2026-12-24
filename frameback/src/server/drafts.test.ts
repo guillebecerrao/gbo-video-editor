@@ -245,3 +245,42 @@ describe("undeclared low resolution (BL-164)", () => {
     expect(preview).toMatchObject({ smallerThan: { file: FULL, width: 1080, height: 1920 } });
   });
 });
+
+describe("a delivery racing an approval (BL-164 attack review)", () => {
+  it("an approval made while the render is measured wins: nothing of the render is copied", async () => {
+    await approveDraft();
+    await put(V07, "full-v07");
+    sizes[path.basename(V07)] = { duration: 10, width: 1080, height: 1920 };
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let measuring!: () => void;
+    const started = new Promise<void>((r) => (measuring = r));
+    const slow: FinalOptions = { probe: async (abs) => { if (abs.endsWith(path.basename(FULL))) { measuring(); await gate; } return sizes[path.basename(abs)] ?? null; } };
+    const delivery = code(deliverFullRender(proj, await dp(), { file: FULL }, slow));
+    await started;
+    await approveFinal(proj, await dp(), { file: V07, principal: "owner" }, opts);
+    release();
+    expect(await delivery).toBe("no_request");
+    expect(await fs.readFile(P(FINAL), "utf8")).toBe("full-v07");
+    expect((await readDraftsState(proj)).requests.reel).toMatchObject({ state: "cancelled", cancelledBy: V07 });
+  });
+});
+
+describe("an unknown quality is warned about, never refused (BL-164)", () => {
+  it("normalises spaces and invisible characters; warns on anything else", async () => {
+    const { qualityWarning, isDraftTimeline } = await import("../core/drafts.js");
+    expect(isDraftTimeline({ quality: "dr\u200baft" })).toBe(true);
+    expect(isDraftTimeline({ quality: "\u00a0Draft\ufeff " })).toBe(true);
+    expect(qualityWarning("draft")).toBeNull();
+    expect(qualityWarning(" FULL ")).toBeNull();
+    expect(qualityWarning(undefined)).toBeNull();
+    for (const q of [["draft"], "borrador", "low", 3]) expect(qualityWarning(q), JSON.stringify(q)).toMatch(/quality/);
+    // the sidecar still loads, with the warning
+    await put(sidecar(FULL), { ...montage, quality: ["draft"], renderOf: path.basename(DRAFT) });
+    const tl = await resolveTimeline(P(FULL));
+    expect(tl?.warnings.some((w) => w.includes("quality"))).toBe(true);
+    await put(sidecar(FULL), { ...montage, quality: "borrador" });
+    const preview = await approveFinal(proj, await dp(), { file: FULL, principal: "owner", dryRun: true }, opts);
+    expect(preview).toMatchObject({ qualityWarning: expect.stringContaining("borrador") });
+  });
+});

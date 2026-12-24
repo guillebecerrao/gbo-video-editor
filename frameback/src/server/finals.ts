@@ -75,6 +75,7 @@ import {
   type FinalState,
   type ApproveDraftResponse,
   montageOf,
+  qualityWarning,
   probeVideo,
   appendDraftEvent,
   markDraft,
@@ -515,11 +516,13 @@ export async function approveFinal(projectAbs: string, dp: DiscoveredProject, in
   }
   // BL-164: a draft is never copied: approving it asks the agent for the full-quality render of the same montage
   let smaller: ApproveFinalPreview["smallerThan"] = null;
+  let qualityNote: string | null = null;
   if (plan0.artifact === "video") {
     const ds = await draftStateOf(plan0.srcAbs, plan0.projectReal, plan0.fromRel);
     if (ds.unrecorded) await recordDraft(plan0, ds.reviewAbs);
     if (ds.draft) return approveDraft(plan0, ds, input, seen, opts);
     if (input.dryRun) smaller = await smallerThanBefore(plan0, opts);
+    if (input.dryRun) qualityNote = await qualityNoteOf(plan0.srcAbs);
   }
   // BL-107: approving the version that already is this piece's final is idempotent: nothing is written
   const current = (dp.manifest?.finals?.[plan0.piece] as Record<string, FinalPointer | undefined> | undefined)?.[plan0.artifact];
@@ -553,6 +556,7 @@ export async function approveFinal(projectAbs: string, dp: DiscoveredProject, in
       variant: plan0.variant,
       choice: plan0.choice,
       ...(smaller ? { smallerThan: smaller } : {}),
+      ...(qualityNote ? { qualityWarning: qualityNote } : {}),
     };
   }
 
@@ -585,6 +589,11 @@ export async function approveFinal(projectAbs: string, dp: DiscoveredProject, in
         const plan = fresh;
         // BL-164: whatever happened meanwhile, a draft never reaches final/
         if (plan.artifact === "video" && (await draftStateOf(plan.srcAbs, plan.projectReal, plan.fromRel)).draft) throw new FinalError(409, "is_draft", "this version is a draft: it never becomes final");
+        // BL-164: a delivery copies only while its request is still the piece's open one (an approval meanwhile wins)
+        if (input.fulfils) {
+          const open = (await readDraftsState(plan.projectReal)).requests[plan.piece];
+          if (!isOpenRequest(open) || open.at !== input.fulfils) throw new FinalError(409, "no_request", "another version of the piece was approved meanwhile: nothing was made final");
+        }
         checkChoice(plan, input.choice);
         if (plan.srcStat.ino !== plan0.srcStat.ino || plan.srcStat.size !== plan0.srcStat.size || plan.srcStat.mtimeMs !== plan0.srcStat.mtimeMs)
           throw new FinalError(409, "conflict", "the file changed while approving; try again");
@@ -696,6 +705,18 @@ async function recordDraft(plan: Plan, reviewAbs: string | null): Promise<void> 
     await appendLog(fbDir, { at: state.seen[plan.fromRel], actor: "system", action: "draft_seen", from: plan.fromRel });
   });
   if (reviewAbs) await markDraft(reviewAbs, "seen").catch(() => undefined);
+}
+
+/** BL-164: the warning about the sidecar's `quality`, read as the producer wrote it. */
+async function qualityNoteOf(srcAbs: string): Promise<string | null> {
+  const f = path.join(path.dirname(srcAbs), `${path.basename(srcAbs, path.extname(srcAbs))}.timeline.json`);
+  const st = await lstatOrNull(f);
+  if (!st?.isFile() || st.size > 64 * 1024 ** 2) return null;
+  try {
+    return qualityWarning((JSON.parse(await fsp.readFile(f, "utf8")) as { quality?: unknown })?.quality);
+  } catch {
+    return null;
+  }
 }
 
 /** The review dir of a project-relative video (null when it has none). */
