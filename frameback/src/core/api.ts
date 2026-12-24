@@ -269,6 +269,8 @@ export interface ReviewBundle {
   brands?: ProjectBrands | null;
   review: Review;
   videoUrl: string; // "/media/<rid>/video"
+  /** BL-169 C1: a round version, played as HLS (owner and local only; never for a reviewer) */
+  live?: { fp: string; playlist: string; segment: number; warnings: string[] };
   videoName: string;
   timeline: Timeline | null;
   /** the frozen (resolved) script of this version; null when the review has none (the UI may derive an auto-script) */

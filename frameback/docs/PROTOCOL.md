@@ -1467,6 +1467,16 @@ round is the highest lower version of the same series that holds a `manifest.jso
 `anteriores/`, or above it when it is in `anteriores/` (`<series>_vNN.round`, and the trial's `vNN`). Every candidate
 passes the manifest's guard (no symlink out of the root).
 
+### 9.14.2 A round folder as a version (BL-169)
+
+With `serve --live-trial`, `POST /api/live/review?dir=<folder under the root>` (owner and local only) opens a
+`<piece>_vNN.round/` folder as a version: its review lives where a video's would (`review/<piece>_vNN/`), its timeline
+is frozen from the manifest (`cuts` = the video layers in the source clock, `graphics` = clips and images by `id`, with
+their `label`), and duration, fps and size come from the manifest. The review bundle carries
+`live: { fp, playlist, segment, warnings }` for the owner and local only (never for a reviewer); `/media/<rid>/video`
+answers 404. The page plays the playlist natively (Safari) or through Media Source Extensions with the same segments as
+fragmented MP4 (`/media/live/<fp>/<viewer>/<n>.mp4`, a stream copy of `<n>.ts`). Comments and approval are unchanged.
+
 ### 9.15 Free up the space of a finished piece (BL-146)
 
 `GET /api/project/cleanup?path=&piece=` → `CleanupPlan`; `POST` the same route `{path, piece, planHash, confirm: true}` →

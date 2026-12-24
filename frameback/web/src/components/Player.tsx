@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { Comment, Region } from "@core/schema";
 import { SPEEDS, useTime, type VideoController } from "../hooks/useVideo";
 import { coversTime } from "../lib/comments";
@@ -7,6 +7,7 @@ import {
 } from "../lib/region";
 import { formatTimecode, frameIndex } from "../lib/time";
 import type { Marks } from "../lib/anchor";
+import { attachLive, viewerId } from "../lib/liveSource";
 import {
   BackIcon, CommentIcon, ExitFullscreenIcon, ForwardIcon, FullscreenIcon, FrameNextIcon, FramePrevIcon, MuteIcon, PauseIcon, PlayIcon, RegionIcon, VolumeIcon,
 } from "./icons";
@@ -15,6 +16,8 @@ interface PlayerProps {
   video: VideoController;
   /** "" = the file was removed to free space (EP-009) */
   videoUrl: string;
+  /** BL-169 C1: a round version: its HLS playlist (with VIEWER in place of the viewer id) instead of a file */
+  live?: string | null;
   fps: number;
   comments: Comment[];
   focusId: string | null;
@@ -51,21 +54,31 @@ export function Player(p: PlayerProps) {
     return () => ro.disconnect();
   }, []);
 
+  // BL-169 C1: a round version plays from its playlist (native HLS, else MSE)
+  const videoEl = useRef<HTMLVideoElement | null>(null);
+  const [viewer] = useState(viewerId);
+  const attach = video.attach;
+  const setVideoEl = useCallback((el: HTMLVideoElement | null) => { videoEl.current = el; attach(el); }, [attach]);
+  useEffect(() => {
+    if (!p.live || !videoEl.current) return;
+    return attachLive(videoEl.current, p.live.replace("VIEWER", viewer));
+  }, [p.live, viewer]);
+
   const frame = containedRect(stage.w, stage.h, video.size.w, video.size.h);
 
   return (
     <section className="player" aria-label="Video player">
       <div className="stage" ref={stageRef}>
         <video
-          ref={video.attach}
-          src={p.videoUrl || undefined}
+          ref={setVideoEl}
+          src={p.live ? undefined : p.videoUrl || undefined}
           className="video"
           preload="auto"
           playsInline
           onClick={() => { if (p.onStageTap?.()) return; if (!p.regionTool) video.toggle(); }}
           onDoubleClick={(e) => e.preventDefault()}
         />
-        {!p.videoUrl && <p className="freed-hint">Video removed to free up space</p>}
+        {!p.videoUrl && !p.live && <p className="freed-hint">Video removed to free up space</p>}
         <FrameLayer {...p} frame={frame} />
         <MarksReadout marks={p.marks} fps={fps} />
         {p.regionBar && <RegionBar {...p.regionBar} region={p.region} />}

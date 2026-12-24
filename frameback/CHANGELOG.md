@@ -16,6 +16,9 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- A round folder as a version (BL-169): with `--live-trial`, a `.round` folder opens in the normal review page; the
+  owner plays it as HLS (natively in Safari, through Media Source Extensions in Chrome) with its cuts and graphics
+  lanes. Reviewers get nothing of it.
 - What changed since the previous version (BL-168): a Changes lane on the timeline marks the trimmed joins, new
   material and graphics that are new, moved or changed against the previous version, and "Next change" jumps to each
   one (desktop; on the phone, marks on the mini-map and the same button). Also for live rounds of the trial.

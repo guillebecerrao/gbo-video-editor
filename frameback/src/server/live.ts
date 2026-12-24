@@ -19,7 +19,8 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Express, Request, RequestHandler, Response } from "express";
-import { checkAttachment, childEnv, findBinary, safeResolve } from "../core/index.js";
+import { checkAttachment, childEnv, findBinary, openReview, safeResolve } from "../core/index.js";
+import type { Registry, RegistryEntry } from "./registry.js";
 import { changesView, type RoundChangesView, type RoundShape } from "../core/changes.js";
 import { SCHEMA_VERSION, type Timeline } from "../core/schema.js";
 import { LIVE_PAGE, LIVE_SCRIPT } from "./live-page.js";
@@ -883,11 +884,39 @@ export class LiveEngine {
 
 // ------------------------------------------------------------------- routes --
 
+/** A segment as fragmented MP4 (stream copy, next to the .ts, made once). */
+const remuxing = new Map<string, Promise<string>>();
+function remuxed(ts: string): Promise<string> {
+  const out = ts.replace(/\.ts$/, ".mp4");
+  let p = remuxing.get(out);
+  if (!p) {
+    p = (async () => {
+      if (await fs.stat(out).then(() => true, () => false)) return out;
+      const ffmpeg = await findBinary("ffmpeg");
+      if (!ffmpeg) throw new Error("ffmpeg is not available");
+      const tmp = `${out}.${randomBytes(4).toString("hex")}.part`;
+      const args = ["-hide_banner", "-nostdin", "-v", "error", "-y", "-protocol_whitelist", "file", "-f", "mpegts", "-i", `file:${ts}`, "-map", "0", "-c", "copy", "-bsf:a", "aac_adtstoasc",
+        "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", `file:${tmp}`];
+      await new Promise<void>((resolve, reject) => execFile(ffmpeg, args, { timeout: 20_000, env: childEnv() }, (err) => (err ? reject(new Error("remux failed")) : resolve())));
+      await fs.rename(tmp, out);
+      return out;
+    })().finally(() => remuxing.delete(out));
+    remuxing.set(out, p);
+  }
+  return p;
+}
+
 export interface LiveRouteOptions {
   root: string;
   cacheDir: string;
   engine?: LiveEngine;
+  /** BL-169 C1: round folders open as versions of the normal review page */
+  registry?: Registry;
+  /** receives the function the review bundle uses to add `live` for a round version (owner and local only) */
+  onBundle?: (liveOf: (entry: RegistryEntry) => Promise<LiveInfo | null>) => void;
 }
+/** What the review page needs to play a round version. */
+export interface LiveInfo { fp: string; playlist: string; segment: number; warnings: string[] }
 
 const FP = /^[a-f0-9]{24}$/;
 const VIEWER = /^[a-f0-9]{16}$/;
@@ -985,6 +1014,32 @@ export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngin
     res.json(view);
   }));
 
+  // BL-169 C1: a round folder opened as a version of the normal review page
+  const relOf = (abs: string) => path.relative(opts.root, abs).split(path.sep).join("/");
+  const info = (round: LiveRound): LiveInfo => ({ fp: round.fp, playlist: `/media/live/${round.fp}/VIEWER/index.m3u8`, segment: LIVE_LIMITS.segment, warnings: round.warnings });
+  opts.onBundle?.(async (entry) => {
+    if (!(await fs.stat(entry.videoPath).then((st) => st.isDirectory(), () => false))) return null;
+    const got = await load(relOf(entry.videoPath));
+    if (!("round" in got)) return null;
+    engine.register(got.round);
+    return info(got.round);
+  });
+  if (opts.registry) {
+    const registry = opts.registry;
+    app.post("/api/live/review", route(async (req, res) => {
+      const rel = dirOf(req);
+      const got = await load(rel);
+      if (!("round" in got)) return res.status(got.status).json({ error: got.error, ...(got.problems ? { problems: got.problems } : {}) });
+      const { round } = got;
+      const entry = await registry.registerRound(round.dir, () => openReview(round.dir, {
+        timeline: { timeline: timelineOfRound(round), origin: "round", sourceFile: path.join(round.dir, "manifest.json") }, refreshTimeline: true,
+        videoInfo: { duration: round.duration, fps: round.fps, width: round.size[0], height: round.size[1] },
+      }));
+      engine.register(round);
+      res.json({ rid: entry.rid, ...info(round) });
+    }));
+  }
+
   app.get("/media/live/:fp/:viewer/:file", route(async (req, res) => {
     const { fp, viewer, file } = req.params as Record<string, string>;
     if (!FP.test(fp) || !VIEWER.test(viewer)) return bad(res, 400, "invalid address");
@@ -995,11 +1050,13 @@ export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngin
       res.setHeader("Cache-Control", "no-store");
       return res.send(playlist(round));
     }
-    const m = /^(\d{1,5})\.ts$/.exec(file);
+    const m = /^(\d{1,5})\.(ts|mp4)$/.exec(file);
     if (!m) return bad(res, 404, "not found");
     try {
-      const abs = await engine.segment(fp, viewer, Number(m[1]));
-      res.setHeader("Content-Type", "video/mp2t");
+      const ts = await engine.segment(fp, viewer, Number(m[1]));
+      // BL-169 C1: browsers without native HLS (desktop Chrome) append fragmented MP4 to MSE; the same segment, remuxed
+      const abs = m[2] === "mp4" ? await remuxed(ts) : ts;
+      res.setHeader("Content-Type", m[2] === "mp4" ? "video/mp4" : "video/mp2t");
       res.setHeader("Cache-Control", "private, max-age=3600");
       res.send(await fs.readFile(abs));
     } catch (e) {

@@ -566,3 +566,51 @@ describe("large manifests stay cheap (security re-check)", () => {
     }
   }, 30_000);
 });
+
+describe.skipIf(!ffmpeg)("a round folder as a version of the normal review page (BL-169 C1)", () => {
+  it("the owner opens it: frozen timeline, HLS playlist, MP4 segments for MSE; a reviewer gets nothing", async () => {
+    const http = await import("node:http");
+    const { ownerCookieName, shareCookieName } = await import("./share.js");
+    const s = await startServer({ port: 0, serveWeb: false, root, liveTrial: true, share: "tailscale", shareNetwork: { links: [{ host: "review-mac.example.ts.net", kind: "tailscale" }], accepted: ["review-mac.example.ts.net"], listen: [] } });
+    const call = (method: string, p: string, cookie: string) => new Promise<{ status: number; body: Buffer }>((resolve, reject) => {
+      const req = http.request({ method, host: "127.0.0.1", port: s.port, path: p, headers: { Host: `review-mac.example.ts.net:${s.port}`, Cookie: cookie, "Content-Type": "application/json", Origin: `http://review-mac.example.ts.net:${s.port}` } }, (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (c) => chunks.push(c)).on("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks) }));
+      });
+      req.on("error", reject);
+      req.end(method === "POST" ? "{}" : undefined);
+    });
+    const owner = `${ownerCookieName(s.share!)}=${s.share!.ownerKey}`;
+    const reviewer = `${shareCookieName(s.share!)}=${s.share!.key}`;
+    try {
+      expect((await call("POST", "/api/live/review?dir=trial/v1", reviewer)).status).toBe(403);
+      const opened = await call("POST", "/api/live/review?dir=trial/v1", owner);
+      expect(opened.status).toBe(200);
+      const { rid } = JSON.parse(String(opened.body)) as { rid: string };
+      expect(rid).toBe("v1");
+      // the same folder twice is the same version
+      expect(JSON.parse(String((await call("POST", "/api/live/review?dir=trial/v1", owner)).body)).rid).toBe(rid);
+
+      const b = JSON.parse(String((await call("GET", `/api/reviews/${rid}`, owner)).body));
+      expect(b.live).toMatchObject({ segment: LIVE_LIMITS.segment });
+      expect(b.live.playlist).toMatch(/^\/media\/live\/[a-f0-9]{24}\/VIEWER\/index\.m3u8$/);
+      expect(b.review.video.duration).toBe(12);
+      expect(b.timeline.tracks.find((t: { id: string }) => t.id === "cuts").items).toHaveLength(3);
+      expect(b.timeline.tracks.find((t: { id: string }) => t.id === "graphics").items.map((g: { id: string }) => g.id)).toEqual(["pill", "card"]);
+      expect((await call("GET", `/media/${rid}/video`, owner)).status).toBe(404);
+
+      const seg = b.live.playlist.replace("VIEWER", "0123456789abcdef").replace("index.m3u8", "1.mp4");
+      const mp4 = await call("GET", seg, owner);
+      expect(mp4.status, String(mp4.body)).toBe(200);
+      expect(mp4.body.subarray(4, 8).toString("latin1")).toBe("ftyp");
+      expect(mp4.body.includes(Buffer.from("moof"))).toBe(true);
+
+      const rb = await call("GET", `/api/reviews/${rid}`, reviewer);
+      if (rb.status === 200) expect(JSON.parse(String(rb.body)).live).toBeUndefined();
+      expect(String(rb.body)).not.toMatch(/\/media\/live/);
+      expect((await call("GET", seg, reviewer)).status).toBe(403);
+    } finally {
+      await s.close();
+    }
+  }, 60_000);
+});

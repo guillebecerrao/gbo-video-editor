@@ -121,7 +121,7 @@ import { mountContextRoutes } from "./context.js";
 import { streamEvents } from "./sse.js";
 import { markSeen } from "./seen.js";
 import { mountMulticamRoutes, withoutPeakData } from "./multicam.js";
-import { mountLiveRoutes } from "./live.js";
+import { mountLiveRoutes, type LiveInfo } from "./live.js";
 import { mountImageThumbRoute } from "./image-thumb.js";
 import { mountOwnerSeenRoute } from "./owner-seen.js";
 import { mountReelUsageRoute } from "./reel-usage.js";
@@ -501,6 +501,8 @@ export function createApp(opts: AppOptions): express.Express {
     res.json(response);
   }));
 
+  // BL-169 C1: set by the live routes (opt-in); adds how to play a round version, never for a reviewer
+  let liveOf: ((entry: RegistryEntry) => Promise<LiveInfo | null>) | null = null;
   app.get("/api/reviews/:rid", route(async (req, res) => {
     const entry = entryOf(req);
     const scope = scopeOf(res);
@@ -537,6 +539,8 @@ export function createApp(opts: AppOptions): express.Express {
       ...(asset ? { asset } : {}),
       freed: await freedInfo(entry),
     };
+    const live = res.locals.principal !== "reviewer" && liveOf ? await liveOf(entry) : null;
+    if (live) bundle.live = live;
     if (bundle.freed && asset?.kind === "image-set") for (const v of asset.variants) if (v.missing) v.freed = true;
     // BL-109: name ratio vs measured ratio, and a ratio change since the previous version (warnings only)
     if (!asset) bundle.aspect = checkAspect(bundle.videoName, review.video.width, review.video.height, (await chainLink(entry, "previous"))?.name ?? null);
@@ -715,6 +719,8 @@ export function createApp(opts: AppOptions): express.Express {
     const entry = entryOf(req);
     // EP-004: the files of an asset review are served only by /media/:rid/asset/… (extension + magic bytes, confined)
     if (isAssetReview(await readReview(entry.reviewDir))) throw new HttpError(404, "an asset review has no video: use /media/<rid>/asset/<variant>");
+    // BL-169 C1: a round version has no file; the owner plays it from its HLS playlist (bundle.live)
+    if (await fs.stat(entry.videoPath).then((st) => st.isDirectory(), () => false)) throw new HttpError(404, "a round has no video file");
     await sendRegisteredFile(res, entry.videoPath);
   }));
 
@@ -833,7 +839,7 @@ export function createApp(opts: AppOptions): express.Express {
   mountAdoptRoutes(app, { index, registry });
   mountFolderRoutes(app, { index });
   mountRequestRoutes(app, { index, registry });
-  if (opts.live && opts.root) mountLiveRoutes(app, { root: opts.root, cacheDir: opts.live.cacheDir ?? path.join(opts.thumbCacheDir ? path.dirname(opts.thumbCacheDir) : path.join(framebackHome(), "cache"), "live") });
+  if (opts.live && opts.root) mountLiveRoutes(app, { registry, onBundle: (fn) => (liveOf = fn), root: opts.root, cacheDir: opts.live.cacheDir ?? path.join(opts.thumbCacheDir ? path.dirname(opts.thumbCacheDir) : path.join(framebackHome(), "cache"), "live") });
 
   // --------------------------------------------------------------- static UI --
 

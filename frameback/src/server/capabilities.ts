@@ -115,7 +115,9 @@ const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
   [["GET"], new RegExp(`^/api/reviews/${SEG}/reel-usage/?$`), "projects.read"],
   // BL-167 trial: a live round composed on this Mac (only with `serve --live-trial`); owner and local only
   [["GET"], /^\/api\/live(\/changes)?\/?$/, "files.read"],
-  [["GET"], /^\/media\/live\/[a-f0-9]{24}\/[a-f0-9]{16}\/(index\.m3u8|\d{1,5}\.ts)$/, "files.read"],
+  // BL-169 C1: a round folder opened as a version of the normal review page (owner and local only)
+  [["POST"], /^\/api\/live\/review\/?$/, "files.read"],
+  [["GET"], /^\/media\/live\/[a-f0-9]{24}\/[a-f0-9]{16}\/(index\.m3u8|\d{1,5}\.(ts|mp4))$/, "files.read"],
 ];
 
 /**

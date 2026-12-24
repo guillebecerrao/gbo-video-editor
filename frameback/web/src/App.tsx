@@ -621,11 +621,13 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
       <button className="icon-btn ls-send" onClick={() => setShowProcess(true)} disabled={!proc.enabled} title={proc.enabled ? undefined : proc.title} aria-label="Submit round"><SendIcon /></button>
     </>
   );
-  const videoUrl = bundle.freed ? "" : bundle.videoUrl; // EP-009: nothing to load
+  const livePlaylist = bundle.freed ? null : bundle.live?.playlist ?? null; // BL-169 C1: a round version, no file
+  const videoUrl = bundle.freed || livePlaylist ? "" : bundle.videoUrl; // EP-009: nothing to load
   const player = (
     <Player
       video={video}
       videoUrl={videoUrl}
+      live={livePlaylist}
       fps={fps}
       comments={comments}
       focusId={focusId}
