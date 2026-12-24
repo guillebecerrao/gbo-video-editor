@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Los tramos silenciados que declara el archivo de edición se ven en el carril de cada hablante; desde la interfaz se pide no silenciar una pieza o un tramo y el agente lo recibe como pedido estructurado"
 padre: null
-estado: en-curso
+estado: en-validacion
 creado: 2026-12-24
 actualizado: 2026-12-24
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,8 @@ historial:
   - {estado: propuesto, fecha: 2026-12-24T01:47}
   - {estado: aprobado, fecha: 2026-12-24T02:01, por: "Guillermo, 2026-12-24: «apruebo silenciar micrófonos y revisar en baja»"}
   - {estado: en-curso, fecha: 2026-12-24T02:02}
+  - {estado: en-revision, fecha: 2026-12-24T03:16, por: "orquestador: verificado y revisado con ataques"}
+  - {estado: en-validacion, fecha: 2026-12-24T03:16, por: "orquestador: integrado en 6b90236 (2589 tests, smoke, ataques: INTEGRAR)"}
 ---
 
 ## Problema / intención
