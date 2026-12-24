@@ -37,7 +37,7 @@ export const LIVE_SCRIPT = `(() => {
   const info = { dir, rounds: 0, changedAt: null };
   window.__live = info;
   const show = (r, extra) => {
-    s.textContent = (r ? "Round " + r.fp.slice(0, 8) + " · " + r.duration.toFixed(1) + " s · " + r.size.join("×") + " @ " + r.fps + " fps" : "") +
+    s.textContent = (r ? "Live version " + r.fp.slice(0, 8) + " · " + r.duration.toFixed(1) + " s · " + r.size.join("×") + " @ " + r.fps + " fps" : "") +
       (extra ? "\\n" + extra : "") + (r && r.warnings.length ? "\\n" + r.warnings.slice(0, 5).join("\\n") : "");
   };
   let load = async () => {
@@ -53,7 +53,7 @@ export const LIVE_SCRIPT = `(() => {
     if (info.rounds > 1) info.changedAt = Date.now();
     v.src = r.playlist.replace("VIEWER", viewer);
     if (at > 0) v.addEventListener("loadedmetadata", () => { v.currentTime = Math.min(at, r.duration - 0.1); if (playing) v.play().catch(() => {}); }, { once: true });
-    show(r, info.rounds > 1 ? "New round loaded" : "");
+    show(r, info.rounds > 1 ? "New live version loaded" : "");
   };
   // BL-168: what changed since the previous round folder: a band and "Next change"
   let spans = [];

@@ -7,23 +7,24 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Fixed
 
-- Live rounds (BL-169): a round is reviewed with what a video has: the timeline and script beside its folder (lanes,
-  multicam, Script tab) and the comments of the previous version, also from `anteriores/`. A video that follows a round
-  takes the round's comments. A round is the owner's only and is not offered for approval.
+- Live versions (BL-169): a live version is reviewed with what a video has: the timeline and script beside its folder (lanes,
+  multicam, Script tab) and the comments of the previous version, also from `anteriores/`. It shows as one more
+  version in the project page, the review list and the versions menu, and opens from there. A video that follows a live version
+  takes the live version's comments. A live version is the owner's only and is not offered for approval.
 
-- Live rounds (BL-169): each frame shows the source frame on screen at that moment, not the next one (the preview ran one
+- Live versions (BL-169): each frame shows the source frame on screen at that moment, not the next one (the preview ran one
   frame ahead of the final render). A box that leaves the canvas (a zoom) is drawn at its own scale and cut at the edge,
   no longer squeezed into the canvas. A layer shorter than one frame is named in a warning.
-- Live rounds (BL-169): a video and a round with the same version number can no longer share a review, in either order
-  (409). A round with a second too dense to compose, or a picture scaled past 3840×2160, is refused when opened. A segment
+- Live versions (BL-169): a video and a live version with the same version number can no longer share a review, in either order
+  (409). A live version with a second too dense to compose, or a picture scaled past 3840×2160, is refused when opened. A segment
   cut short by a killed ffmpeg is never served; an ffmpeg that cannot start no longer stops the server, and none is left
   running when it stops. Opacity curves that overshoot no longer wrap around. Time-outs answer 503 and the segment cache
   is kept under 4 GiB.
 
 ### Security
 
-- Live rounds (BL-169 review): opening a round folder only takes folders named `<name>_vNN.round` and refuses (409) when a video
-  already holds the same review folder, so a round no longer replaces that video's frozen timeline. One ffmpeg run no longer
+- Live versions (BL-169 review): opening a live version folder only takes folders named `<name>_vNN.round` and refuses (409) when a video
+  already holds the same review folder, so a live version no longer replaces that video's frozen timeline. One ffmpeg run no longer
   splits a decoder across time: a layer with keys is one chain, an ffmpeg run weighs at most about 600 MB (it was 2-3 GB), and
   its window shrinks where animated inputs are many. A graphic that moves and fades at once no longer fails the run. A run stuck
   past 3 times its window is killed; `srcStart` is checked against the source's duration; MP4 remuxes count in the process cap.
@@ -36,19 +37,19 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
-- Animated boxes drawn in live rounds (BL-169): boxes move and fade with their easing curve; `fit` cover and contain
+- Animated boxes drawn in live versions (BL-169): boxes move and fade with their easing curve; `fit` cover and contain
   (with `focus`) and round corners apply on video. Cuts of one source share a single decoder, and a viewer who seeks
   goes first.
-- A round folder as a version (BL-169): with `--live-trial`, a `.round` folder opens in the normal review page; the
+- A live version from a `.round` folder (BL-169): with `--live-trial`, a `.round` folder opens in the normal review page; the
   owner plays it as HLS (natively in Safari, through Media Source Extensions in Chrome) with its cuts and graphics
   lanes. Reviewers get nothing of it.
 - What changed since the previous version (BL-168): a Changes lane on the timeline marks the trimmed joins, new
   material and graphics that are new, moved or changed against the previous version, and "Next change" jumps to each
-  one (desktop; on the phone, marks on the mini-map and the same button). Also for live rounds of the trial.
+  one (desktop; on the phone, marks on the mini-map and the same button). Also for live versions of the trial.
   Owner and local only (PROTOCOL §9.14.1).
-- Trial, off by default (BL-167): `frameback serve --live-trial` composes a round on this computer from `<folder>/manifest.json`
+- Trial, off by default (BL-167): `frameback serve --live-trial` composes a live version on this computer from `<folder>/manifest.json`
   (camera boxes with crop, clips with alpha, PNGs, one mixed audio track, a global speed) and streams it as HLS to the owner's devices
-  at `/live?dir=<folder>`. Composed on demand in 1 s segments, cached by round fingerprint under the Frameback cache, never in the
+  at `/live?dir=<folder>`. Composed on demand in 1 s segments, cached by live version fingerprint under the Frameback cache, never in the
   project; at most 2 viewers; an encoder stops when nobody watches. Paths stay inside the manifest's folder and nothing from the
   manifest enters the ffmpeg command as text. Reviewers get nothing. Measure with `scripts/browser-live.mjs`.
 - Review a draft, approve in full quality (BL-164): a version whose timeline sidecar says `quality: "draft"` is approved without

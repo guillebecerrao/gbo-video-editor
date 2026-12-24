@@ -121,7 +121,7 @@ import { mountContextRoutes } from "./context.js";
 import { streamEvents } from "./sse.js";
 import { markSeen } from "./seen.js";
 import { mountMulticamRoutes, withoutPeakData } from "./multicam.js";
-import { mountLiveRoutes, type LiveInfo } from "./live.js";
+import { mountLiveRoutes, ROUND_FOLDER, type LiveInfo, type LiveRounds } from "./live.js";
 import { mountImageThumbRoute } from "./image-thumb.js";
 import { mountOwnerSeenRoute } from "./owner-seen.js";
 import { mountReelUsageRoute } from "./reel-usage.js";
@@ -505,6 +505,8 @@ export function createApp(opts: AppOptions): express.Express {
 
   // BL-169 C1: set by the live routes (opt-in); adds how to play a round version, never for a reviewer
   let liveOf: ((entry: RegistryEntry) => Promise<LiveInfo | null>) | null = null;
+  // BL-169: set once the live routes are mounted (only with `--live-trial`)
+  let rounds: LiveRounds | null = null;
   app.get("/api/reviews/:rid", route(async (req, res) => {
     const entry = entryOf(req);
     const scope = scopeOf(res);
@@ -534,7 +536,7 @@ export function createApp(opts: AppOptions): express.Express {
       comments,
       lastSeq: seq,
       // a reviewer sees only rids in their scope, only the `next` the agent stored (L1) and no `previous` (not theirs)
-      versions: (asset ? await assetVersions(entry, registry) : await listVersions(entry, registry)).map((v) => (scope && v.rid !== null && !scope.has(v.rid) ? { ...v, rid: null } : v)),
+      versions: (asset ? await assetVersions(entry, registry) : await listVersions(entry, registry, !!rounds && res.locals.principal !== "reviewer")).map((v) => (scope && v.rid !== null && !scope.has(v.rid) ? { ...v, rid: null } : v)),
       next: await chainLink(entry, "next", !!scope),
       previous: scope ? null : await chainLink(entry, "previous"),
       videoStatus: await checkVideo(entry.reviewDir),
@@ -614,7 +616,8 @@ export function createApp(opts: AppOptions): express.Express {
   app.get("/api/reviews/:rid/waveform", route(async (req, res) => {
     const entry = entryOf(req);
     if (isAssetReview(await readReview(entry.reviewDir))) throw new HttpError(404, "an asset review has no waveform");
-    const fine = await peaks.get(entry.videoPath);
+    const audio = isRound(entry) ? await rounds?.audioOf(entry.videoPath) : entry.videoPath;
+    const fine = audio ? await peaks.get(audio) : null;
     const waveform = fine ? windowsToWaveform(fine, waveformBuckets(req)) : null;
     if (!waveform) throw new HttpError(404, "waveform unavailable (ffmpeg missing or no audio track)");
     res.json(waveform);
@@ -722,7 +725,7 @@ export function createApp(opts: AppOptions): express.Express {
     // EP-004: the files of an asset review are served only by /media/:rid/asset/… (extension + magic bytes, confined)
     if (isAssetReview(await readReview(entry.reviewDir))) throw new HttpError(404, "an asset review has no video: use /media/<rid>/asset/<variant>");
     // BL-169 C1: a round version has no file; the owner plays it from its HLS playlist (bundle.live)
-    if (await fs.stat(entry.videoPath).then((st) => st.isDirectory(), () => false)) throw new HttpError(404, "a round has no video file");
+    if (await fs.stat(entry.videoPath).then((st) => st.isDirectory(), () => false)) throw new HttpError(404, "a live version has no video file");
     await sendRegisteredFile(res, entry.videoPath);
   }));
 
@@ -800,7 +803,10 @@ export function createApp(opts: AppOptions): express.Express {
 
   // ---------------------------------------------------------------- projects --
 
-  const { index, detailOf } = mountProjectRoutes(app, { registry, root: opts.root, summary });
+  const { index, detailOf } = mountProjectRoutes(app, {
+    registry, root: opts.root, summary,
+    ...(opts.live && opts.root ? { openRound: (abs: string) => openRound(abs) } : {}),
+  });
   // BL-105: a cover change queued while the video review was sent / processing becomes its ONE comment as soon as the piece's
   // current video review opens or is back to `reviewing`. It only adds a comment: it never generates or sends anything.
   registry.afterRegister = (entry) => applyQueuedFor(entry);
@@ -841,8 +847,9 @@ export function createApp(opts: AppOptions): express.Express {
   mountAdoptRoutes(app, { index, registry });
   mountFolderRoutes(app, { index });
   mountRequestRoutes(app, { index, registry });
+  const openRound = async (abs: string) => rounds!.open(path.relative(await fs.realpath(opts.root!), abs).split(path.sep).join("/"));
   if (opts.live && opts.root) {
-    const engine = mountLiveRoutes(app, { registry, onBundle: (fn) => (liveOf = fn), root: opts.root, cacheDir: opts.live.cacheDir ?? path.join(opts.thumbCacheDir ? path.dirname(opts.thumbCacheDir) : path.join(framebackHome(), "cache"), "live") });
+    const engine = mountLiveRoutes(app, { registry, onBundle: (fn) => (liveOf = fn), onRounds: (r) => (rounds = r), root: opts.root, cacheDir: opts.live.cacheDir ?? path.join(opts.thumbCacheDir ? path.dirname(opts.thumbCacheDir) : path.join(framebackHome(), "cache"), "live") });
     // the server calls it when it stops: no encoder outlives it
     app.locals.closeLive = () => engine.close();
   }
@@ -997,7 +1004,7 @@ async function chainLink(entry: RegistryEntry, direction: "next" | "previous", s
 }
 
 /** Sibling versions of the video (`<base>_v<N>.<ext>` in the same directory), oldest first. */
-async function listVersions(entry: RegistryEntry, registry: Registry): Promise<ReviewBundle["versions"]> {
+async function listVersions(entry: RegistryEntry, registry: Registry, live: boolean): Promise<ReviewBundle["versions"]> {
   const dir = path.dirname(entry.videoPath);
   const currentName = path.basename(entry.videoPath);
   const currentStem = path.basename(currentName, path.extname(currentName));
@@ -1008,7 +1015,8 @@ async function listVersions(entry: RegistryEntry, registry: Registry): Promise<R
   if (!names.includes(currentName)) names.push(currentName); // EP-009: its file was freed; it is still the one open
   const found = names
     .map((name) => ({ name, stem: path.basename(name, path.extname(name)), ext: path.extname(name).toLowerCase() }))
-    .filter((f) => (VIDEO_EXTENSIONS as readonly string[]).includes(f.ext))
+    // BL-169: a round folder is one more version of the piece (the owner's, with `--live-trial`)
+    .filter((f) => (VIDEO_EXTENSIONS as readonly string[]).includes(f.ext) || (live && ROUND_FOLDER.test(f.name)))
     .map((f) => ({ ...f, n: f.stem === base ? 0 : baseOf(f.stem)?.base === base ? baseOf(f.stem)!.n : -1 }))
     .filter((f) => f.n >= 0 || f.name === currentName)
     .sort((a, b) => a.n - b.n || a.name.localeCompare(b.name));

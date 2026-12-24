@@ -1455,19 +1455,19 @@ the local client (it reads the previous version, which **a reviewer link never s
   `words` and `speaker-*` tracks. Matched by id, else by type + label at the position carried through the source. Marked
   when new, moved beyond what its cut moved it, longer or shorter, or with another label or `meta`; a removed one is
   marked where its material is now.
-- **Layout (`layout`, live rounds):** the same source in another box.
+- **Layout (`layout`, live versions):** the same source in another box.
 - Spans closer than 0.25 s are one; `notes` says why in plain words (at most 4).
 - **Bounded:** more than 5000 cuts or 5000 graphics in either version, more than 4 cuts on screen at one moment, or one
   source moment used more than 32 times: `reason: "too_large"`, `spans: []`, without comparing. Answers are cached per
   pair of inputs. A never-reviewed previous version's sidecar (or `edl.json`) is read only when it resolves inside the
   project.
 
-With `serve --live-trial`, `GET /api/live/changes?dir=<round folder>` answers the same for a live round: the previous
-round is the highest lower version of the same series that holds a `manifest.json`, in the same folder, in its
+With `serve --live-trial`, `GET /api/live/changes?dir=<folder>` answers the same for a live version: the previous
+live version is the highest lower version of the same series that holds a `manifest.json`, in the same folder, in its
 `anteriores/`, or above it when it is in `anteriores/` (`<series>_vNN.round`, and the trial's `vNN`). Every candidate
 passes the manifest's guard (no symlink out of the root).
 
-### 9.14.2 A round folder as a version (BL-169)
+### 9.14.2 A live version from a round folder (BL-169)
 
 With `serve --live-trial`, `POST /api/live/review?dir=<folder under the root>` (owner and local only) opens a
 `<piece>_vNN.round/` folder as a version: its review lives where a video's would (`review/<piece>_vNN/`), and duration, fps and size come from the
@@ -1475,21 +1475,23 @@ manifest. It is prepared like a video: `<piece>_vNN.timeline.json`, `<piece>_vNN
 folder are read the same way (a link that leaves the folder they are in is ignored). The sidecar timeline rules; the
 `cuts` and `graphics` tracks it does not bring come from the manifest (`cuts` = the video layers in the source clock,
 `graphics` = clips and images by `id`, with their `label`). Comments carry from the previous version of the series,
-video or round, `anteriores/` included. Sidecars that arrive after the first opening are read the next time it opens.
-A round is not offered for approval (`quality` does not matter). The review bundle carries
-`live: { fp, playlist, segment, warnings }` for the owner and local only (a reviewer link does not reach a round
+video or live version, `anteriores/` included. Sidecars that arrive after the first opening are read the next time it opens.
+A live version is not offered for approval (`quality` does not matter). With the
+flag, the folder is one more version of its piece: in the project page, its review list and the versions menu, and
+`POST /api/project/open-review` opens it. The review bundle carries
+`live: { fp, playlist, segment, warnings }` for the owner and local only (a reviewer link does not reach a live version
 at all: 404); `/media/<rid>/video`
 answers 404. The page plays the playlist natively (Safari) or through Media Source Extensions with the same segments as
 fragmented MP4 (`/media/live/<fp>/<viewer>/<n>.mp4`, a stream copy of `<n>.ts`). Comments and approval are unchanged.
 
-A video and a round share one version counter. `piece_v02.mp4` and `piece_v02.round` cannot both have a review: the
+A video and a live version share one version counter. `piece_v02.mp4` and `piece_v02.round` cannot both have a review: the
 second one is refused with 409, whichever comes first; use the next number. The folder's real name (not a link's) must
 be `<name>_vNN.round`, and its review folder must not lead out of the root (403).
 
 **Picture.** Each output frame shows the source frame on screen at its moment (the last one that started by then, as a
 final render does). A `box` may leave the canvas (a zoom): only the part inside is drawn, at the box's own scale.
 
-**Refused when validated (422).** A second of the round that one ffmpeg run cannot hold (more than 40 inputs, or
+**Refused when validated (422).** A second of the live version that one ffmpeg run cannot hold (more than 40 inputs, or
 pictures weighing more than 8: a moving 1920×1080 input weighs 1, a still one 0.5, plus the pixels scaled past 1080p),
 and a layer whose picture would be scaled past 3840×2160 pixels or 8192 per side. A layer shorter than one frame is a
 warning.

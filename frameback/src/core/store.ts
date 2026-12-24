@@ -459,7 +459,7 @@ async function assertNotSharedWithRound(dir: string, review: Review, arriving: s
   if (![held, arriving].some((f) => f.endsWith(".round"))) return;
   const real = (f: string) => fs.realpath(f).catch(() => path.resolve(f));
   if ((await real(held)) === (await real(arriving))) return;
-  throw new StoreError("conflict", `review/${path.basename(dir)} already belongs to ${path.basename(held)}: a video and a round cannot share a version number. Use the next version number.`);
+  throw new StoreError("conflict", `review/${path.basename(dir)} already belongs to ${path.basename(held)}: a video and a live version cannot share a version number. Use the next version number.`);
 }
 
 /**

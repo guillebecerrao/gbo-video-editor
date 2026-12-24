@@ -198,3 +198,75 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("a round reviewed like 
     }
   }, 60_000);
 });
+
+describe.skipIf(!ffmpeg || process.platform === "win32")("a live version in the project page and the versions menu", () => {
+  let tmp: string;
+  let root: string;
+  let yt: string;
+  const FIRST = "topic_talk_yt_16x9_v01";
+  const LIVE = "topic_talk_yt_16x9_v02";
+
+  beforeAll(async () => {
+    tmp = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "fb-round-list-")));
+    root = path.join(tmp, "root");
+    yt = path.join(root, "proj", "entregas", "yt");
+    const dir = path.join(yt, `${LIVE}.round`);
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(root, "proj", "proyecto.json"), JSON.stringify({ schemaVersion: 1, kind: "frameback.project", name: "Proj", pieces: [{ id: "yt" }] }));
+    const run = (...a: string[]) => execFileSync(ffmpeg!, ["-v", "error", "-y", ...a]);
+    run("-f", "lavfi", "-i", "testsrc2=s=320x180:r=10:d=6", "-f", "lavfi", "-i", "sine=d=6", "-shortest", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", path.join(yt, `${FIRST}.mp4`));
+    await fs.copyFile(path.join(yt, `${FIRST}.mp4`), path.join(dir, "cam.mp4"));
+    run("-f", "lavfi", "-i", "sine=d=6", "-c:a", "aac", path.join(dir, "mix.m4a"));
+    await fs.writeFile(path.join(dir, "manifest.json"), JSON.stringify({
+      version: 1, duration: 6, fps: 10, size: [320, 180], audio: { path: "mix.m4a" }, sources: { camA: { path: "cam.mp4" } },
+      layers: [{ kind: "video", source: "camA", start: 0, end: 6, srcStart: 0, box: [0, 0, 320, 180] }],
+    }));
+  }, 120_000);
+  afterAll(async () => {
+    await fs.rm(tmp, { recursive: true, force: true });
+  });
+
+  const get = async (s: RunningServer, url: string, body?: unknown) => {
+    const res = await fetch(`${s.url}${url}`, body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    return { status: res.status, body: (await res.json().catch(() => null)) as any };
+  };
+
+  it("is one more version of the piece, opens from there, and has a waveform", async () => {
+    const s = await startServer({ port: 0, serveWeb: false, root, liveTrial: true });
+    try {
+      const file = `entregas/yt/${LIVE}.round`;
+      const before = (await get(s, "/api/project?path=proj")).body;
+      expect(before.reviewables.map((r: { file: string }) => r.file)).toContain(file);
+      expect(before.pieces[0].artifacts[0].current.map((f: { name: string }) => f.name)).toEqual([`${LIVE}.round`, `${FIRST}.mp4`]);
+      expect(before.project.currentVersion).toBe(2);
+      const opened = await get(s, "/api/project/open-review", { path: "proj", file });
+      expect(opened.status, JSON.stringify(opened.body)).toBe(200);
+      const bundle = (await get(s, `/api/reviews/${opened.body.rid}`)).body;
+      expect(bundle.live.playlist).toMatch(/index\.m3u8$/);
+      expect(bundle.versions).toEqual([
+        { name: `${FIRST}.mp4`, rid: null, isCurrent: false },
+        { name: `${LIVE}.round`, rid: opened.body.rid, isCurrent: true },
+      ]);
+      expect((await get(s, `/api/reviews/${opened.body.rid}/waveform?buckets=100`)).status).toBe(200);
+      const after = (await get(s, "/api/project?path=proj")).body;
+      expect(after.reviewables.find((r: { file: string }) => r.file === file)).toMatchObject({ rid: opened.body.rid, missing: false });
+      const final = await get(s, "/api/project/final", { path: "proj", file, dryRun: true });
+      expect(final.status).toBeGreaterThanOrEqual(400);
+      expect(final.body.error).toMatch(/live version cannot be approved/);
+    } finally {
+      await s.close();
+    }
+  }, 60_000);
+
+  it("without --live-trial it is nowhere", async () => {
+    const s = await startServer({ port: 0, serveWeb: false, root });
+    try {
+      const d = (await get(s, "/api/project?path=proj")).body;
+      expect(d.reviewables.map((r: { file: string }) => r.file)).toEqual([`entregas/yt/${FIRST}.mp4`]);
+      expect(d.project.currentVersion).toBe(1);
+      expect((await get(s, "/api/project/open-review", { path: "proj", file: `entregas/yt/${LIVE}.round` })).status).toBeGreaterThanOrEqual(400);
+    } finally {
+      await s.close();
+    }
+  });
+});

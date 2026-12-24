@@ -413,7 +413,7 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
     const before = problems.length;
     if (!num(L.start) || !num(L.end) || L.start < -LIVE_LIMITS.duration || L.end > LIVE_LIMITS.duration * 2) problems.push(`${where}: start and end must be numbers`);
     else if (L.end <= L.start || L.end <= 0 || L.start >= duration) {
-      warnings.push(`${where}: shows nothing (empty or outside the round), ignored`);
+      warnings.push(`${where}: shows nothing (empty or outside the live version), ignored`);
       continue;
     }
     const z = L.z === undefined ? 0 : num(L.z) && Math.abs(L.z) <= 1000 ? L.z : (problems.push(`${where}: z must be a number`), 0);
@@ -759,7 +759,7 @@ function tooDense(round: Pick<LiveRound, "duration" | "fps" | "speed" | "layers"
   for (let i = 0; i < count && out.length < 5; i++) {
     const t0 = i * seg, t1 = Math.min(round.duration, t0 + seg);
     const { groups } = plan({ ...(round as LiveRound), layers: touching[i] }, t0, t1);
-    const at = `second ${f(t0).replace(/\.000$/, "")} of the round`;
+    const at = `second ${f(t0).replace(/\.000$/, "")} of the live version`;
     if (groups.length > LIVE_LIMITS.runInputs) out.push(`${at}: ${groups.length} inputs in one second, at most ${LIVE_LIMITS.runInputs} (too many layers one after another)`);
     const cost = weigh(groups);
     if (cost > LIVE_LIMITS.runCost) out.push(`${at}: its pictures weigh ${Math.round(cost * 10) / 10}, at most ${LIVE_LIMITS.runCost} (a moving 1920×1080 input weighs 1, a still one 0.5)`);
@@ -1500,12 +1500,22 @@ export interface LiveRouteOptions {
   registry?: Registry;
   /** receives the function the review bundle uses to add `live` for a round version (owner and local only) */
   onBundle?: (liveOf: (entry: RegistryEntry) => Promise<LiveInfo | null>) => void;
+  /** receives what the other routes need of a round: open one (the project page) and its audio file (the waveform) */
+  onRounds?: (rounds: LiveRounds) => void;
 }
+export interface LiveRounds {
+  /** `rel`: the folder, relative to the root */
+  open(rel: string): Promise<OpenedRound | RefusedRound>;
+  /** the round's mix when it starts with the video (only then do its peaks line up), else null */
+  audioOf(dirAbs: string): Promise<string | null>;
+}
+export interface OpenedRound { entry: RegistryEntry; carried: number; info: LiveInfo }
+export interface RefusedRound { status: number; error: string; problems?: string[] }
 /** What the review page needs to play a round version. */
 export interface LiveInfo { fp: string; playlist: string; segment: number; warnings: string[] }
 
 const FP = /^[a-f0-9]{24}$/;
-const ROUND_FOLDER = /^.+_v\d{2,4}\.round$/;
+export const ROUND_FOLDER = /^.+_v\d{2,4}\.round$/;
 const VIEWER = /^[a-f0-9]{16}$/;
 
 export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngine {
@@ -1614,20 +1624,19 @@ export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngin
   });
   if (opts.registry) {
     const registry = opts.registry;
-    app.post("/api/live/review", route(async (req, res) => {
-      const rel = dirOf(req);
+    const open = async (rel: string): Promise<OpenedRound | RefusedRound> => {
       // only `<series>_vNN.round` is a version; anything else would take a review folder by its name
-      if (!ROUND_FOLDER.test(path.posix.basename(rel))) return bad(res, 400, "the folder must be named <name>_vNN.round");
+      if (!ROUND_FOLDER.test(path.posix.basename(rel))) return { status: 400, error: "the folder must be named <name>_vNN.round" };
       const got = await load(rel);
-      if (!("round" in got)) return res.status(got.status).json({ error: got.error, ...(got.problems ? { problems: got.problems } : {}) });
+      if (!("round" in got)) return got;
       const { round } = got;
       // the rule holds for the folder itself, not only for the name it was asked by (a link)
-      if (!ROUND_FOLDER.test(path.basename(round.dir))) return bad(res, 400, "the folder must be named <name>_vNN.round");
+      if (!ROUND_FOLDER.test(path.basename(round.dir))) return { status: 400, error: "the folder must be named <name>_vNN.round" };
       // the review is written next to it: never through a link that leaves the root (or leads nowhere)
       const reviewDir = reviewDirForVideo(round.dir);
       const inside = await safeResolve(opts.root, await relOf(reviewDir), { mustExist: false });
       const dangling = async (p: string) => (await fs.lstat(p).catch(() => null))?.isSymbolicLink() === true && !(await fs.stat(p).catch(() => null));
-      if (!inside.ok || (await dangling(path.dirname(reviewDir))) || (await dangling(reviewDir))) return bad(res, 403, "the review folder of this round leads outside the project (symlink)");
+      if (!inside.ok || (await dangling(path.dirname(reviewDir))) || (await dangling(reviewDir))) return { status: 403, error: "the review folder of this live version leads outside the project (symlink)" };
       // `piece_v02.round` and `piece_v02.mp4` share one review folder: openReview refuses the second one (409)
       // the same preparation as a video's: sidecars beside the folder, script, comments of the previous version
       let carried = 0;
@@ -1636,7 +1645,19 @@ export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngin
         carried = (await prepareReview(round.dir, { round: { duration: round.duration, fps: round.fps, width: round.size[0], height: round.size[1], manifest, timeline: timelineOfRound(round) } })).carried;
       });
       engine.register(round);
-      res.json({ rid: entry.rid, carried, ...info(round) });
+      return { entry, carried, info: info(round) };
+    };
+    opts.onRounds?.({
+      open,
+      audioOf: async (dirAbs) => {
+        const got = await load(await relOf(dirAbs));
+        return "round" in got && got.round.audio?.start === 0 ? got.round.audio.file : null;
+      },
+    });
+    app.post("/api/live/review", route(async (req, res) => {
+      const got = await open(dirOf(req));
+      if (!("entry" in got)) return res.status(got.status).json({ error: got.error, ...(got.problems ? { problems: got.problems } : {}) });
+      res.json({ rid: got.entry.rid, carried: got.carried, ...got.info });
     }));
   }
 
@@ -1644,7 +1665,7 @@ export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngin
     const { fp, viewer, file } = req.params as Record<string, string>;
     if (!FP.test(fp) || !VIEWER.test(viewer)) return bad(res, 400, "invalid address");
     const round = engine.round(fp);
-    if (!round) return bad(res, 404, "unknown round (open it again)");
+    if (!round) return bad(res, 404, "unknown live version (open it again)");
     if (file === "index.m3u8") {
       res.setHeader("Content-Type", "application/vnd.apple.mpegurl");
       res.setHeader("Cache-Control", "no-store");

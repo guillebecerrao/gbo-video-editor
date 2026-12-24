@@ -235,6 +235,7 @@ async function makePlan(projectAbs: string, dp: DiscoveredProject, file: string)
   const st = await lstatOrNull(srcAbs);
   if (!st) throw new FinalError(404, "not_found", "not found");
   if (st.isSymbolicLink()) throw new FinalError(403, "outside_root", "the file must not be a symlink");
+  if (st.isDirectory() && lex.rel.endsWith(".round")) throw new FinalError(400, "not_versioned", "a live version cannot be approved as final yet");
   if (!st.isFile()) throw new FinalError(400, "not_versioned", "not a file");
 
   const srcDir = path.dirname(srcAbs);
