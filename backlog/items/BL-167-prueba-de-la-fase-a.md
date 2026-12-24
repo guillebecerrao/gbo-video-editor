@@ -43,3 +43,4 @@ historial:
 
 - 2026-12-24 — creado (Propuesta conjunta de revisión sin render (BL-166); video-method informa aprobación de Guillermo el 2026-12-24, pendiente de confirmación directa).
 - 2026-12-25 — Guillermo probó v01 y v02 en su iPhone por la red privada (enlace de dueño; la vinculación del dispositivo no aplicó en ese navegador): ambas se reproducen bien. No midió saltos ni revisó los cambios en detalle. Solo un reproductor, sin la interfaz de revisión (esperado en la fase A).
+- 2026-12-25 — Guillermo: «quedó increíble»; Mac e iPhone en lugares distintos de la ciudad, por Tailscale. Servidor de prueba (4760) apagado a su pedido; el enlace de dueño de la prueba ya no sirve.
