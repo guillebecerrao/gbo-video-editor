@@ -678,7 +678,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
             {player}
             <div className="m-timeline-slot">
               <MobileTimeline
-                rid={rid} video={video} videoUrl={videoUrl} fps={fps} duration={duration} timeline={bundle.timeline}
+                rid={rid} previous={bundle.previous?.name ?? null} video={video} videoUrl={videoUrl} fps={fps} duration={duration} timeline={bundle.timeline}
                 comments={timelineComments} focusId={focusId} selection={selection} editable={editable}
                 landscape={landscape}
                 onSeek={seek} onFocusComment={focusById} onUnmute={onUnmute} brands={bundle.brands}
@@ -723,6 +723,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
           <div className="tl-wrap" hidden={mode === "script"}>
           <Timeline
             rid={rid}
+            previous={bundle.previous?.name ?? null}
             timeline={bundle.timeline}
             timelineInfo={review.timeline}
             fps={fps}

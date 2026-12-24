@@ -20,6 +20,8 @@ import { ThumbCache } from "../lib/thumbs";
 import { PhoneMulticamLanes, useMulticam, type OnUnmute } from "./MulticamLanes";
 import type { ProjectBrands } from "@core/brands";
 import { PhoneReelsLane, ReelMarks, useReelUsage } from "./ReelsLane";
+import { ChangeMarks, NextChange, useChanges } from "./ChangesLane";
+import type { RoundChangesView } from "@core/changes";
 import type { ReelUse } from "@core/api";
 import { formatClock, formatTimecode } from "../lib/time";
 import { indexTrack, itemEnd, mergeRuns, tickStep, visibleItems } from "../lib/virtual";
@@ -42,6 +44,8 @@ const OPEN_KEY = "frameback.mobileTimelineOpen";
 
 interface Props {
   rid: string;
+  /** BL-168: the previous version's name (owner and local only); null = no "what changed" */
+  previous?: string | null;
   video: VideoController;
   videoUrl: string;
   fps: number;
@@ -130,6 +134,7 @@ export function MobileTimeline(p: Props) {
   ppsRef.current = pps;
   const multicam = useMulticam(p.rid, timeline?.multicam);
   const reels = useReelUsage(p.rid, timeline);
+  const changes = useChanges(p.rid, p.previous);
 
   useEffect(() => { if (video.playing) { setHighlight(null); setAnimSel(null); } }, [video.playing]);
 
@@ -184,8 +189,9 @@ export function MobileTimeline(p: Props) {
       <div className="mt-top">
         <MiniMap
           video={video} duration={duration} width={width} pps={pps} comments={p.comments} focusId={p.focusId} selection={p.selection} reels={reels}
-          onSeek={p.onSeek} onFocusComment={p.onFocusComment}
+          changes={changes} onSeek={p.onSeek} onFocusComment={p.onFocusComment}
         />
+        {changes && changes.spans.length > 0 && <span className="mt-next-wrap"><NextChange view={changes} time={video.time} onSeek={p.onSeek} compact /></span>}
         <button
           className={`mt-toggle${open ? " open" : ""}`} onClick={toggleOpen} aria-expanded={open}
           aria-label={open ? "Hide timeline strip" : "Show timeline strip, tracks and Range"}
@@ -277,12 +283,14 @@ function RangeBar({ video, fps, duration, range, onCancel, onConfirm }: {
 
 // ---------------------------------------------------------------------- mini-map ----
 
-function MiniMap({ video, duration, width, pps, comments, focusId, selection, reels, onSeek, onFocusComment }: {
+function MiniMap({ video, duration, width, pps, comments, focusId, selection, reels, changes, onSeek, onFocusComment }: {
   video: VideoController; duration: number; width: number; pps: number; comments: Comment[]; focusId: string | null;
   /** the range being selected or commented (script selection, composer): drawn on the rail even when the strip is folded */
   selection: { start: number; end: number | null } | null;
   /** BL-126: where the reels are in the whole video */
   reels: ReelUse[];
+  /** BL-168: the changed stretches since the previous version */
+  changes: RoundChangesView | null;
   onSeek: (t: number) => void; onFocusComment: (id: string) => void;
 }) {
   const time = useTime(video.time);
@@ -310,6 +318,7 @@ function MiniMap({ video, duration, width, pps, comments, focusId, selection, re
         <div className="mm-rail"><i style={{ width: `${pct(time)}%` }} /></div>
         <span className="mm-view" style={{ left: `${view.left * 100}%`, width: `${view.width * 100}%` }} aria-hidden />
         <ReelMarks uses={reels} duration={duration} />
+        <ChangeMarks view={changes} duration={duration} />
         {selection && (
           <i
             className="mm-sel" data-mm-sel

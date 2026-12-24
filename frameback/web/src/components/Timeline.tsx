@@ -10,6 +10,7 @@ import { AnimKindIcon } from "./icons";
 import { DesktopMulticamLanes, useMulticam, type OnUnmute } from "./MulticamLanes";
 import type { ProjectBrands } from "@core/brands";
 import { DesktopReelsLane, useReelUsage } from "./ReelsLane";
+import { DesktopChangesLane, NextChange, useChanges } from "./ChangesLane";
 import { clamp, formatClock, formatSpan } from "../lib/time";
 import { isCoarsePointer } from "../lib/touch";
 import {
@@ -28,6 +29,8 @@ const DENSE_PX_PER_ITEM = 6;
 export interface TimelineProps {
   /** BL-118: the review, for the multicam lanes (none without it) */
   rid?: string;
+  /** BL-168: the previous version's name (owner and local only); null = no "what changed" */
+  previous?: string | null;
   timeline: TimelineData | null;
   timelineInfo: Review["timeline"];
   fps: number;
@@ -95,6 +98,7 @@ export function Timeline(p: TimelineProps) {
 
   const multicam = useMulticam(p.rid, p.timeline?.multicam);
   const reels = useReelUsage(p.rid, p.timeline);
+  const changes = useChanges(p.rid, p.previous);
   const indexed = useMemo<IndexedTrack[]>(() => (p.timeline?.tracks ?? []).map(indexTrack), [p.timeline]);
 
   // ---- viewport tracking
@@ -193,6 +197,7 @@ export function Timeline(p: TimelineProps) {
         )}
         {!p.timeline && <span className="tl-note">No edit structure for this video. Add a <code>.timeline.json</code> sidecar or an <code>edl.json</code> to see cuts and words here.</span>}
         <div className="spacer" />
+        {changes && <NextChange view={changes} time={time} onSeek={p.onSeek} />}
         {animations.length > 0 && (
           <button
             className={`chip tl-toggle${animOn ? " on" : ""}`} aria-pressed={animOn}
@@ -228,6 +233,7 @@ export function Timeline(p: TimelineProps) {
             timeAt={timeAt} onSeek={p.onSeek} onRange={p.onRange} interacting={interacting}
           />
           <CommentsLane comments={p.comments} pps={pps} focusId={p.focusId} onFocus={p.onFocusComment} t0={t0} t1={t1} />
+          {changes && changes.spans.length > 0 && <DesktopChangesLane view={changes} pps={pps} t0={t0} t1={t1} gutter={GUTTER} onSeek={p.onSeek} />}
           {reels.length > 0 && p.rid && (
             <DesktopReelsLane rid={p.rid} uses={reels} time={time} pps={pps} t0={t0} t1={t1} gutter={GUTTER} viewLeft={view.left} timeAt={timeAt} onSeek={p.onSeek} />
           )}

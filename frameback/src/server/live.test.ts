@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { findBinary } from "../core/probe.js";
 import { mayCall } from "./capabilities.js";
 import { startServer, type RunningServer } from "./index.js";
-import { BusyError, LIVE_LIMITS, LiveEngine, ManifestError, buildArgs, parseManifest, playlist, segmentsOf, type LiveRound } from "./live.js";
+import { BusyError, LIVE_LIMITS, LiveEngine, ManifestError, buildArgs, parseManifest, playlist, previousRoundDir, segmentsOf, shapeOfRound, type LiveRound } from "./live.js";
 
 const ffmpeg = await findBinary("ffmpeg");
 let tmp: string;
@@ -193,7 +193,7 @@ describe("capabilities", () => {
   it("owner and local reach the live routes; a reviewer never does", () => {
     const fp = "a".repeat(24);
     const v = "b".repeat(16);
-    for (const p of ["/api/live", `/media/live/${fp}/${v}/index.m3u8`, `/media/live/${fp}/${v}/3.ts`]) {
+    for (const p of ["/api/live", "/api/live/changes", `/media/live/${fp}/${v}/index.m3u8`, `/media/live/${fp}/${v}/3.ts`]) {
       expect(mayCall("owner", "GET", p), p).toBe(true);
       expect(mayCall("local", "GET", p), p).toBe(true);
       expect(mayCall("reviewer", "GET", p), p).toBe(false);
@@ -340,4 +340,67 @@ describe.skipIf(!ffmpeg)("HTTP (opt-in)", () => {
     expect(res.status).toBe(422);
     expect(((await res.json()) as { problems: string[] }).problems.join(" ")).toMatch(/absolute/);
   });
+});
+
+describe("what changed between rounds (BL-168)", () => {
+  it("previous round: the highest lower version of the same series, here, in anteriores/ or above it", async () => {
+    const mk = async (rel: string) => {
+      await fs.mkdir(path.join(root, rel), { recursive: true });
+      await fs.writeFile(path.join(root, rel, "manifest.json"), "{}");
+    };
+    const piece = "p/entregas/yt";
+    await mk(`${piece}/anteriores/demo_x_yt_v01.round`);
+    await mk(`${piece}/anteriores/demo_x_yt_v02.round`);
+    await mk(`${piece}/anteriores/demo_x_reel_v02.round`); // another series
+    await mk(`${piece}/demo_x_yt_v04.round`);
+    await fs.mkdir(path.join(root, piece, "demo_x_yt_v03.round"), { recursive: true }); // no manifest: not a round
+    expect(await previousRoundDir(root, `${piece}/demo_x_yt_v04.round`)).toBe(`${piece}/anteriores/demo_x_yt_v02.round`);
+    expect(await previousRoundDir(root, `${piece}/anteriores/demo_x_yt_v02.round`)).toBe(`${piece}/anteriores/demo_x_yt_v01.round`);
+    expect(await previousRoundDir(root, `${piece}/anteriores/demo_x_yt_v01.round`)).toBeNull();
+    await mk("trial2/v01");
+    await mk("trial2/v02");
+    expect(await previousRoundDir(root, "trial2/v02")).toBe("trial2/v01");
+    // a candidate that is a symlink out of the root is never followed
+    await fs.mkdir(path.join(tmp, "elsewhere", "v01"), { recursive: true });
+    await fs.writeFile(path.join(tmp, "elsewhere", "v01", "manifest.json"), "{}");
+    await mk("trial3/v02");
+    await fs.symlink(path.join(tmp, "elsewhere", "v01"), path.join(root, "trial3", "v01"));
+    expect(await previousRoundDir(root, "trial3/v02")).toBeNull();
+  });
+
+  it.skipIf(!ffmpeg)("a round's shape: video layers are pieces of their source in their box; clips and images are graphics", async () => {
+    const shape = shapeOfRound(await parseManifest(manifest(), round));
+    expect(shape.duration).toBe(12);
+    expect(shape.pieces.map((p) => [p.name, p.start, p.end, p.srcStart, p.srcEnd])).toEqual([["a", 0, 6, 1, 7], ["a", 6, 12, 9, 15], ["b", 6, 12, 0, 6]]);
+    expect(new Set(shape.pieces.map((p) => p.key)).size).toBe(3);
+    expect(shape.graphics.map((g) => [g.id, g.type, g.start, g.end])).toEqual([["pill", "image", 1, 9], ["card", "clip", 2, 4]]);
+  });
+
+  it.skipIf(!ffmpeg)("GET /api/live/changes compares with the previous round folder (media hardlinked)", async () => {
+    const v2 = path.join(root, "trial", "v2");
+    for (const f of ["cams/a.mp4", "cams/b.mp4", "g/pill.png", "g/card.mov", "mix.m4a"]) {
+      await fs.mkdir(path.dirname(path.join(v2, f)), { recursive: true });
+      await fs.link(path.join(round, f), path.join(v2, f)).catch(() => fs.copyFile(path.join(round, f), path.join(v2, f)));
+    }
+    const m = manifest();
+    const layers = m.layers as Record<string, unknown>[];
+    layers[1].srcStart = 10; // the second cut starts one second later
+    layers[3].start = 3; // the pill comes in later
+    await fs.writeFile(path.join(v2, "manifest.json"), JSON.stringify(m));
+    const s = await startServer({ port: 0, serveWeb: false, root, liveTrial: true });
+    try {
+      const first = await (await fetch(`${s.url}/api/live/changes?dir=trial/v1`)).json();
+      expect(first).toEqual({ previous: null, reason: "no_previous", spans: [] });
+      const res = await fetch(`${s.url}/api/live/changes?dir=trial/v2`);
+      expect(res.status).toBe(200);
+      const r = (await res.json()) as { previous: string; spans: { start: number; end: number; kinds: string[] }[] };
+      expect(r.previous).toBe("trial/v1");
+      expect(r.spans.some((x) => x.kinds.includes("cut") && x.start <= 6 && x.end >= 6)).toBe(true);
+      expect(r.spans.some((x) => x.kinds.includes("graphic") && x.start <= 3 && x.end >= 3)).toBe(true);
+      expect(r.spans.some((x) => x.start < 2.5)).toBe(false);
+      expect((await fetch(`${s.url}/api/live/changes?dir=${encodeURIComponent("../")}`)).status).toBeGreaterThanOrEqual(400);
+    } finally {
+      await s.close();
+    }
+  }, 30_000);
 });

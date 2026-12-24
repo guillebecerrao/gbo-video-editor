@@ -1435,6 +1435,30 @@ client. The answer names other pieces, so **a reviewer link gets 403** (the rout
 In the UI, `?t=<seconds>` on a review URL opens the video at that moment; `from`, `fp` and `ft` on a reel's URL carry the
 long video's rid, piece and moment for "Back to …".
 
+### 9.14.1 What changed since the previous version (BL-168)
+
+`GET /api/reviews/:rid/changes` → `RoundChangesView { previous, reason?, before?, after?, spans: [{ start, end, kinds,
+notes }] }`, in seconds of this version. Additive; producers write nothing new. Capability `review.open`: the owner and
+the local client (it reads the previous version, which **a reviewer link never sees**: 403).
+
+- **Previous version:** the previous review of the chain (its frozen timeline) or, when it was never reviewed, the previous
+  video's `<stem>.timeline.json`. None: `previous: null, reason: "no_previous"`; no timeline on either side:
+  `reason: "no_timeline"`. Both answer `spans: []`.
+- **Edge (`cut`):** a cut starting or ending where what is on screen just before and just after it matches no moment of
+  the previous version (a trim, a reorder, a moved start, a trimmed end): ±0.5 s around it. **New material (`cut`):**
+  source the previous version did not use. A cut only carried later by an earlier change is not marked.
+- **Graphic (`graphic`):** items of the tracks other than the cuts, except `word`, `speaker` and `transition` items and the
+  `words` and `speaker-*` tracks. Matched by id, else by type + label at the position carried through the source. Marked
+  when new, moved beyond what its cut moved it, longer or shorter, or with another label or `meta`; a removed one is
+  marked where its material is now.
+- **Layout (`layout`, live rounds):** the same source in another box.
+- Spans closer than 0.25 s are one; `notes` says why in plain words (at most 4).
+
+With `serve --live-trial`, `GET /api/live/changes?dir=<round folder>` answers the same for a live round: the previous
+round is the highest lower version of the same series that holds a `manifest.json`, in the same folder, in its
+`anteriores/`, or above it when it is in `anteriores/` (`<series>_vNN.round`, and the trial's `vNN`). Every candidate
+passes the manifest's guard (no symlink out of the root).
+
 ### 9.15 Free up the space of a finished piece (BL-146)
 
 `GET /api/project/cleanup?path=&piece=` → `CleanupPlan`; `POST` the same route `{path, piece, planHash, confirm: true}` →

@@ -20,6 +20,7 @@ import os from "node:os";
 import path from "node:path";
 import type { Express, Request, RequestHandler, Response } from "express";
 import { checkAttachment, childEnv, findBinary, safeResolve } from "../core/index.js";
+import { diffRounds, type RoundChangesView, type RoundShape } from "../core/changes.js";
 import { LIVE_PAGE, LIVE_SCRIPT } from "./live-page.js";
 
 export const LIVE_LIMITS = {
@@ -83,6 +84,9 @@ export interface LiveLayer {
   box: Box;
   /** absolute, checked path */
   file: string;
+  /** BL-168: the source id (video) or the graphic id (clip, image), and the file's identity (path, size, mtime) */
+  ref: string;
+  identity: string;
   /** video only */
   srcStart?: number;
   crop?: Box;
@@ -237,7 +241,7 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
       const crop = L.crop === undefined ? undefined : box(L.crop, `${where} crop`, problems, 0) ?? undefined;
       const wh = src ? await mediaSize(src, VIDEO_EXT[ext(src)], `${VIDEO_EXT[ext(src)]}\u0000${src}\u0000${idOf.get(src)}`) : null;
       if (problems.length === before && src && b && wh) {
-        layers.push({ kind, start: L.start as number, end: L.end as number, z, box: clampBox(b, size[0], size[1]), file: src, srcStart: L.srcStart as number, crop: crop && clampCrop(crop, wh[0], wh[1]), demux: VIDEO_EXT[ext(src)] });
+        layers.push({ kind, start: L.start as number, end: L.end as number, z, box: clampBox(b, size[0], size[1]), file: src, ref: L.source as string, identity: idOf.get(src) ?? "", srcStart: L.srcStart as number, crop: crop && clampCrop(crop, wh[0], wh[1]), demux: VIDEO_EXT[ext(src)] });
       }
     } else if (kind === "clip" || kind === "image") {
       keys(L, ["kind", "id", "path", "start", "end", "box", "z"], where, warnings);
@@ -249,7 +253,7 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
       if (abs && kind === "image" && e !== ".png") problems.push(`${where}: an image is a .png`);
       const demux = kind === "image" ? "image2" : e === ".webm" ? "matroska" : "mov";
       if (problems.length === before && abs && b && (await sized(abs, demux, where))) {
-        layers.push({ kind, start: L.start as number, end: L.end as number, z, box: clampBox(b, size[0], size[1]), file: abs, demux, vp9: e === ".webm" });
+        layers.push({ kind, start: L.start as number, end: L.end as number, z, box: clampBox(b, size[0], size[1]), file: abs, ref: L.id as string, identity: idOf.get(abs) ?? "", demux, vp9: e === ".webm" });
       }
     } else problems.push(`${where}: kind must be video, clip or image`);
   }
@@ -268,6 +272,49 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
   const round = { dir, duration, fps, size, speed, audio, layers: ordered, warnings };
   const fp = createHash("sha256").update(JSON.stringify({ round, files: identities.sort() })).digest("hex").slice(0, 24);
   return { ...round, fp };
+}
+
+// ------------------------------------------------------------ what changed --
+
+/** BL-168: a round as pieces (video layers: their source, in their box) and graphics (clips and images, by id). */
+export function shapeOfRound(round: LiveRound): RoundShape {
+  const inside = (l: LiveLayer) => ({ start: Math.max(0, l.start), end: Math.min(round.duration, l.end) });
+  const pieces = round.layers.filter((l) => l.kind === "video").map((l) => {
+    const { start, end } = inside(l);
+    const srcStart = l.srcStart! + (start - l.start) * round.speed;
+    return { name: l.ref, key: JSON.stringify([l.box, l.crop ?? null, l.z]), start, end, srcStart, srcEnd: srcStart + (end - start) * round.speed };
+  });
+  const graphics = round.layers.filter((l) => l.kind !== "video").map((l) => ({ id: l.ref, type: l.kind, label: l.ref, ...inside(l), sig: JSON.stringify([l.identity, l.box, l.z]) }));
+  return { duration: round.duration, pieces, graphics };
+}
+
+const ROUND_NAME = /^(.*?)v(\d{1,4})(\.round)?$/;
+
+/**
+ * BL-168: the previous round of a round folder (relative to the root): the highest lower version of the same series
+ * (`<series>_vNN.round`, or the trial's `vNN`) that holds a manifest, in the same folder, in its `anteriores/`, or in the
+ * folder above when it already is in `anteriores/`. Every candidate passes the same guard as a manifest.
+ */
+export async function previousRoundDir(root: string, rel: string): Promise<string | null> {
+  const parts = rel.split("/").filter(Boolean);
+  const m = ROUND_NAME.exec(parts.pop() ?? "");
+  if (!m) return null;
+  const [, series, n, ext = ""] = m;
+  const here = parts.join("/");
+  const dirs = [here, here ? `${here}/anteriores` : "anteriores"];
+  if (parts[parts.length - 1] === "anteriores") dirs.push(parts.slice(0, -1).join("/"));
+  let best: { rel: string; n: number } | null = null;
+  for (const d of dirs) {
+    const where = d ? await safeResolve(root, d) : { ok: true as const, abs: await fs.realpath(root) };
+    if (!where.ok) continue;
+    for (const name of await fs.readdir(where.abs).catch(() => [] as string[])) {
+      const c = ROUND_NAME.exec(name);
+      if (!c || c[1] !== series || (c[3] ?? "") !== ext || Number(c[2]) >= Number(n) || (best && Number(c[2]) <= best.n)) continue;
+      const cand = d ? `${d}/${name}` : name;
+      if ((await checkAttachment(root, `${cand}/manifest.json`)).ok) best = { rel: cand, n: Number(c[2]) };
+    }
+  }
+  return best?.rel ?? null;
 }
 
 // ------------------------------------------------------------------ command --
@@ -651,29 +698,50 @@ export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngin
   };
   const bad = (res: Response, status: number, error: string) => res.status(status).json({ error });
 
-  app.get("/api/live", route(async (req, res) => {
-    const rel = typeof req.query.dir === "string" ? req.query.dir.replace(/\/+$/, "") : "";
+  type Loaded = { round: LiveRound } | { status: number; error: string; problems?: string[] };
+  /** The round of a folder under the root: its manifest checked like an attachment, then validated. */
+  const load = async (rel: string): Promise<Loaded> => {
     const where = await safeResolve(opts.root, rel);
-    if (!rel || !where.ok) return bad(res, where.ok ? 400 : where.status, where.ok ? "dir is required" : where.reason);
+    if (!rel || !where.ok) return { status: where.ok ? 400 : where.status, error: where.ok ? "dir is required" : where.reason };
     const c = await checkAttachment(where.abs, "manifest.json");
-    if (!c.ok) return bad(res, c.status, `manifest.json: ${c.reason}`);
-    const st = await fs.stat(c.abs);
-    if (st.size > LIVE_LIMITS.manifestBytes) return bad(res, 422, "manifest.json is too large");
+    if (!c.ok) return { status: c.status, error: `manifest.json: ${c.reason}` };
+    if ((await fs.stat(c.abs)).size > LIVE_LIMITS.manifestBytes) return { status: 422, error: "manifest.json is too large" };
     let raw: unknown;
     try {
       raw = JSON.parse(await fs.readFile(c.abs, "utf8"));
     } catch {
-      return bad(res, 422, "manifest.json is not valid JSON");
+      return { status: 422, error: "manifest.json is not valid JSON" };
     }
     try {
-      const round = await parseManifest(raw, where.abs);
-      engine.register(round);
-      res.setHeader("Cache-Control", "no-store");
-      res.json({ fp: round.fp, duration: round.duration, size: round.size, fps: round.fps, segment: LIVE_LIMITS.segment, playlist: `/media/live/${round.fp}/VIEWER/index.m3u8`, warnings: round.warnings });
+      return { round: await parseManifest(raw, where.abs) };
     } catch (e) {
-      if (e instanceof ManifestError) return res.status(422).json({ error: "invalid manifest", problems: e.problems });
+      if (e instanceof ManifestError) return { status: 422, error: "invalid manifest", problems: e.problems };
       throw e;
     }
+  };
+  const dirOf = (req: Request) => (typeof req.query.dir === "string" ? req.query.dir.replace(/\/+$/, "") : "");
+
+  app.get("/api/live", route(async (req, res) => {
+    const got = await load(dirOf(req));
+    if (!("round" in got)) return res.status(got.status).json({ error: got.error, ...(got.problems ? { problems: got.problems } : {}) });
+    const { round } = got;
+    engine.register(round);
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ fp: round.fp, duration: round.duration, size: round.size, fps: round.fps, segment: LIVE_LIMITS.segment, playlist: `/media/live/${round.fp}/VIEWER/index.m3u8`, warnings: round.warnings });
+  }));
+
+  // BL-168: what changed since the previous round folder of the same series
+  app.get("/api/live/changes", route(async (req, res) => {
+    const rel = dirOf(req);
+    const got = await load(rel);
+    if (!("round" in got)) return res.status(got.status).json({ error: got.error });
+    res.setHeader("Cache-Control", "no-store");
+    const previous = await previousRoundDir(opts.root, rel);
+    const before = previous ? await load(previous) : null;
+    const view: RoundChangesView = !previous ? { previous: null, reason: "no_previous", spans: [] }
+      : !before || !("round" in before) ? { previous, reason: "no_timeline", spans: [] }
+      : { previous, ...diffRounds(shapeOfRound(before.round), shapeOfRound(got.round)) };
+    res.json(view);
   }));
 
   app.get("/media/live/:fp/:viewer/:file", route(async (req, res) => {

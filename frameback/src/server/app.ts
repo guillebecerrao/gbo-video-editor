@@ -125,6 +125,7 @@ import { mountLiveRoutes } from "./live.js";
 import { mountImageThumbRoute } from "./image-thumb.js";
 import { mountOwnerSeenRoute } from "./owner-seen.js";
 import { mountReelUsageRoute } from "./reel-usage.js";
+import { mountChangesRoute } from "./changes.js";
 import { PeakCache } from "./peaks-cache.js";
 import { AssetHttpError, assertFitsSubject, assetVersions, buildAssetView, isAssetReview, mountAssetRoutes } from "./assets.js";
 import { SEQ_HEADER, sendWritten } from "./seq.js";
@@ -819,6 +820,7 @@ export function createApp(opts: AppOptions): express.Express {
   mountImageThumbRoute(app, { index, cacheDir: opts.thumbCacheDir ?? path.join(framebackHome(), "cache", "thumbs") });
   mountOwnerSeenRoute(app, { index });
   mountReelUsageRoute(app, { entryOf, index, registry });
+  mountChangesRoute(app, { entryOf });
   mountPackageRoutes(app, { index, registry });
   mountPublishRoutes(app, { publisher, index });
   if (index && opts.history) new HistoryTask(publisher, () => projectRefs(index), opts.publish?.now).start(opts.history);

@@ -16,6 +16,10 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- What changed since the previous version (BL-168): a Changes lane on the timeline marks the trimmed joins, new
+  material and graphics that are new, moved or changed against the previous version, and "Next change" jumps to each
+  one (desktop; on the phone, marks on the mini-map and the same button). Also for live rounds of the trial.
+  Owner and local only (PROTOCOL §9.14.1).
 - Trial, off by default (BL-167): `frameback serve --live-trial` composes a round on this computer from `<folder>/manifest.json`
   (camera boxes with crop, clips with alpha, PNGs, one mixed audio track, a global speed) and streams it as HLS to the owner's devices
   at `/live?dir=<folder>`. Composed on demand in 1 s segments, cached by round fingerprint under the Frameback cache, never in the

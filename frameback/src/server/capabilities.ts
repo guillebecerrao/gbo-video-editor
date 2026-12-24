@@ -50,6 +50,8 @@ const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
   // name; `/api/me` answers who is calling (a reviewer gets 403: their allowlist is unchanged, the UI reads it as such)
   [["GET"], new RegExp(`^/media/${SEG}/previous/?$`), "review"],
   [["GET"], /^\/api\/me\/?$/, "review"],
+  // BL-168: what changed since the previous version (it reads the previous version, which a reviewer never sees)
+  [["GET"], new RegExp(`^/api/reviews/${SEG}/changes/?$`), "review.open"],
   // projects and files (EP-006 N2/N6)
   [["GET"], /^\/api\/projects\/?$/, "projects.read"],
   [["GET"], /^\/api\/project\/?$/, "projects.read"],
@@ -112,7 +114,7 @@ const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
   // BL-126: stretches of a long video used by other pieces; it names other pieces, so never a reviewer
   [["GET"], new RegExp(`^/api/reviews/${SEG}/reel-usage/?$`), "projects.read"],
   // BL-167 trial: a live round composed on this Mac (only with `serve --live-trial`); owner and local only
-  [["GET"], /^\/api\/live\/?$/, "files.read"],
+  [["GET"], /^\/api\/live(\/changes)?\/?$/, "files.read"],
   [["GET"], /^\/media\/live\/[a-f0-9]{24}\/[a-f0-9]{16}\/(index\.m3u8|\d{1,4}\.ts)$/, "files.read"],
 ];
 
