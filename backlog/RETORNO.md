@@ -7,7 +7,7 @@ Regla del perfil: a Guillermo se le explica con contexto, no en clave. Regla nue
 2. Esperar las **tres respuestas de Guillermo** (se le preguntaron el 2026-12-25):
    - BL-168 «qué cambió»: mantener (recomendado, ya hecho y verificado), simplificar o quitar.
    - Las 8 decisiones de BL-169 (`backlog/decisiones/2026-12-25-revision-en-vivo.md`): dijo que «se ven bien» en vista general pero no confirmó.
-   - BL-170 casillas con grupos en rondas en vivo (píldora, subtítulos): 3–4 días-agente; corregido desde 1–1,5. Diseño en el ítem.
+   - BL-170 casillas con grupos en rondas en vivo (píldora, subtítulos): 3–4 días-agente. Video-method dice que Guillermo lo confirmó allá («ok con la casilla y la pildora»): pedirle el sí en una línea.
 3. Avisar a video-method (sesión par «video-method») cuando haya novedades; ellos esperan: aviso para implementar opciones (BL-170), y las correcciones de floor y cajas fuera del lienzo.
 
 ## Revisión sin render (BL-166 → BL-167, BL-168, BL-169)
