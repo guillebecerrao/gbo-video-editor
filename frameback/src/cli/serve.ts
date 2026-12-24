@@ -20,6 +20,8 @@ export interface ServeCommandOptions {
   shareTtl?: number;
   /** largest accepted upload to raw/, in GB (default 8, max 50) */
   maxUploadGb?: number;
+  /** BL-167 trial: compose live rounds from `<folder>/manifest.json` and stream them to the owner (`/live?dir=<folder>`) */
+  liveTrial?: boolean;
 }
 
 const PORT_SPAN = 10;
@@ -51,13 +53,14 @@ export async function serveCommand(opts: ServeCommandOptions): Promise<void> {
     if (!(await portFree(port))) continue;
     let server;
     try {
-      server = await startServer({ port, serveWeb: !opts.dev, dev: opts.dev, root, share: opts.share, shareTtlHours: opts.shareTtl, maxUploadGb: opts.maxUploadGb, space: { disks: systemDisks }, history: true });
+      server = await startServer({ port, serveWeb: !opts.dev, dev: opts.dev, root, share: opts.share, shareTtlHours: opts.shareTtl, maxUploadGb: opts.maxUploadGb, space: { disks: systemDisks }, history: true, liveTrial: opts.liveTrial });
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === "EADDRINUSE") continue;
       throw e;
     }
     console.log(`Frameback: ${server.url}/`);
     console.log(`Projects root: ${root}`);
+    if (opts.liveTrial) console.log(`Live trial: ${server.url}/live?dir=<folder with manifest.json, relative to the root>`);
     if (server.share) {
       // Run as a service (`frameback service install`), stderr goes to a log file: the owner link (a credential) must
       // not be written there. The service is entered with paired devices instead.

@@ -111,6 +111,9 @@ const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
   [["POST"], new RegExp(`^/api/reviews/${SEG}/seen/?$`), "review.open"],
   // BL-126: stretches of a long video used by other pieces; it names other pieces, so never a reviewer
   [["GET"], new RegExp(`^/api/reviews/${SEG}/reel-usage/?$`), "projects.read"],
+  // BL-167 trial: a live round composed on this Mac (only with `serve --live-trial`); owner and local only
+  [["GET"], /^\/api\/live\/?$/, "files.read"],
+  [["GET"], /^\/media\/live\/[a-f0-9]{24}\/[a-f0-9]{16}\/(index\.m3u8|\d{1,4}\.ts)$/, "files.read"],
 ];
 
 /**

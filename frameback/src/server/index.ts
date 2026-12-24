@@ -57,6 +57,8 @@ export interface StartServerOptions {
   publish?: Partial<PublisherOptions>;
   /** take the readings of the history of results in the background (BL-152). Only `frameback serve`: whoever merely starts a server asks nobody anything */
   history?: boolean;
+  /** BL-167 trial: live rounds from a manifest (`serve --live-trial`); off by default */
+  liveTrial?: boolean;
 }
 
 export interface RunningServer {
@@ -146,6 +148,7 @@ export async function startServer(opts: StartServerOptions = {}): Promise<Runnin
     shareLinks: net && cfg ? (rid) => reviewerLinks(rid) : undefined,
     devices: cfg ? new DeviceStore(opts.devicesHome ?? framebackHome()) : undefined,
     iconHome: opts.devicesHome ?? framebackHome(),
+    live: opts.liveTrial ? {} : undefined,
   });
 
   /** Reviewer links for `rid`, with the key scoped to that review (M1); without `rid`, the primary key's review. */

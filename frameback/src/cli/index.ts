@@ -220,6 +220,7 @@ program
   .option("--share [network]", "reach the projects root from your other devices: prints YOUR link (all private networks, or `tailscale` only)", shareArg)
   .option("--share-ttl <hours>", `hours YOUR link stays valid (default 12, max ${MAX_SHARE_TTL_HOURS})`, ttlArg)
   .option("--max-upload-gb <gb>", `largest file accepted by uploads to a project's raw/ (default ${DEFAULT_MAX_UPLOAD_GB}, max ${MAX_UPLOAD_GB_CAP})`, maxUploadArg)
+  .option("--live-trial", "trial (BL-167): compose a round from <folder>/manifest.json on this Mac and stream it to your devices at /live?dir=<folder>")
   .action(
     action((o) => {
       if (o.shareTtl !== undefined && !o.share) throw new Error("--share-ttl needs --share");

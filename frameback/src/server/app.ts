@@ -121,6 +121,7 @@ import { mountContextRoutes } from "./context.js";
 import { streamEvents } from "./sse.js";
 import { markSeen } from "./seen.js";
 import { mountMulticamRoutes, withoutPeakData } from "./multicam.js";
+import { mountLiveRoutes } from "./live.js";
 import { mountImageThumbRoute } from "./image-thumb.js";
 import { mountOwnerSeenRoute } from "./owner-seen.js";
 import { mountReelUsageRoute } from "./reel-usage.js";
@@ -220,6 +221,8 @@ export interface AppOptions {
   history?: AbortSignal;
   /** EP-009: where freed files go (tests put a folder in place of the system's Trash) */
   space?: SpaceOptions;
+  /** BL-167 trial (`serve --live-trial`): compose a round from a manifest and stream it; off by default. Needs `root` */
+  live?: { cacheDir?: string };
 }
 
 export interface SpaceOptions {
@@ -828,6 +831,7 @@ export function createApp(opts: AppOptions): express.Express {
   mountAdoptRoutes(app, { index, registry });
   mountFolderRoutes(app, { index });
   mountRequestRoutes(app, { index, registry });
+  if (opts.live && opts.root) mountLiveRoutes(app, { root: opts.root, cacheDir: opts.live.cacheDir ?? path.join(opts.thumbCacheDir ? path.dirname(opts.thumbCacheDir) : path.join(framebackHome(), "cache"), "live") });
 
   // --------------------------------------------------------------- static UI --
 

@@ -16,6 +16,11 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- Trial, off by default (BL-167): `frameback serve --live-trial` composes a round on this computer from `<folder>/manifest.json`
+  (camera boxes with crop, clips with alpha, PNGs, one mixed audio track, a global speed) and streams it as HLS to the owner's devices
+  at `/live?dir=<folder>`. Composed on demand in 1 s segments, cached by round fingerprint under the Frameback cache, never in the
+  project; at most 2 viewers; an encoder stops when nobody watches. Paths stay inside the manifest's folder and nothing from the
+  manifest enters the ffmpeg command as text. Reviewers get nothing. Measure with `scripts/browser-live.mjs`.
 - Review a draft, approve in full quality (BL-164): a version whose timeline sidecar says `quality: "draft"` is approved without
   copying it; the agent renders the same montage in full quality and delivers it with `frameback final deliver` (MCP
   `frameback_deliver_final`). Frameback checks montage, duration and size and opens it as the next review; the owner approves it

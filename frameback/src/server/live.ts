@@ -1,0 +1,600 @@
+/**
+ * BL-167 (trial, phase A of BL-166) — a round composed on this Mac from a manifest and streamed as HLS. Opt-in only
+ * (`frameback serve --live-trial`); without it nothing here is mounted. Owner and local only (capabilities.ts).
+ *
+ *   GET /api/live?dir=<folder under the root>        -> { fp, duration, size, fps, segment, playlist, warnings } | 422
+ *   GET /media/live/:fp/:viewer/index.m3u8           -> VOD playlist of the whole round (fixed segments)
+ *   GET /media/live/:fp/:viewer/:n.ts                -> one segment, composed on demand
+ *   GET /live?dir=<folder>                           -> a bare player page (the phone only plays)
+ *
+ * Safety: the manifest is data. Every path is relative to the manifest's folder and checked like an attachment (never
+ * absolute, `..`, hidden or a symlink out); ffmpeg gets `file:` + the resolved path, a forced demuxer per kind and
+ * `-protocol_whitelist file`. The filter graph is built only from validated numbers and our own templates: no string
+ * from the manifest ever enters the command. At most `maxSessions` viewers at once; a viewer's encoder stops when it
+ * asks for nothing for `idleMs`; segments are cached by round fingerprint under the Frameback cache, outside the project.
+ */
+import { spawn, execFile, type ChildProcess } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { promises as fs } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { Express, Request, RequestHandler, Response } from "express";
+import { checkAttachment, childEnv, findBinary, safeResolve } from "../core/index.js";
+import { LIVE_PAGE, LIVE_SCRIPT } from "./live-page.js";
+
+export const LIVE_LIMITS = {
+  duration: 900, layers: 200, sources: 16, simultaneous: 3, width: 1920, height: 1080,
+  manifestBytes: 1 << 20, segment: 1, firstWindow: 4, window: 20, ahead: 60,
+} as const;
+
+type Box = [number, number, number, number];
+export interface LiveLayer {
+  kind: "video" | "clip" | "image";
+  start: number;
+  end: number;
+  z: number;
+  box: Box;
+  /** absolute, checked path */
+  file: string;
+  /** video only */
+  srcStart?: number;
+  crop?: Box;
+  /** forced demuxer (and decoder for VP9 with alpha) */
+  demux: "mov" | "matroska" | "image2";
+  vp9?: boolean;
+}
+export interface LiveRound {
+  dir: string;
+  duration: number;
+  fps: number;
+  size: [number, number];
+  speed: number;
+  audio: { file: string; demux: string; start: number } | null;
+  layers: LiveLayer[];
+  warnings: string[];
+  fp: string;
+}
+
+export class ManifestError extends Error {
+  constructor(public problems: string[]) {
+    super(problems.join("; "));
+  }
+}
+
+const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
+const VIDEO_EXT: Record<string, "mov" | "matroska"> = { ".mp4": "mov", ".mov": "mov", ".m4v": "mov", ".mkv": "matroska", ".webm": "matroska" };
+const AUDIO_EXT: Record<string, string> = { ".m4a": "mov", ".mp4": "mov", ".aac": "aac", ".wav": "wav", ".mp3": "mp3" };
+
+function keys(obj: Record<string, unknown>, allowed: string[], where: string, warnings: string[]): void {
+  for (const k of Object.keys(obj)) if (!allowed.includes(k)) warnings.push(`${where}: unknown key '${k.slice(0, 40)}' ignored`);
+}
+
+function box(v: unknown, what: string, problems: string[], min = -10_000): Box | null {
+  if (!Array.isArray(v) || v.length !== 4 || !v.every(num)) {
+    problems.push(`${what} must be [x, y, w, h]`);
+    return null;
+  }
+  const b = v.map((n) => Math.round(n)) as Box;
+  if (b[0] < min || b[1] < min || b[0] > 10_000 || b[1] > 10_000 || b[2] < 2 || b[3] < 2 || b[2] > 8_000 || b[3] > 8_000) {
+    problems.push(`${what} is out of range`);
+    return null;
+  }
+  return b;
+}
+
+/**
+ * Validates a manifest and resolves its files inside `dir` (the manifest's real folder). Throws ManifestError with every
+ * problem found; unknown keys are warnings.
+ */
+export async function parseManifest(raw: unknown, dir: string): Promise<LiveRound> {
+  const problems: string[] = [];
+  const warnings: string[] = [];
+  const identities: string[] = [];
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new ManifestError(["the manifest must be an object"]);
+  const m = raw as Record<string, unknown>;
+  keys(m, ["version", "duration", "fps", "size", "speed", "audio", "sources", "layers"], "manifest", warnings);
+  if (m.version !== 1) problems.push("version must be 1");
+  const duration = num(m.duration) && m.duration > 0 && m.duration <= LIVE_LIMITS.duration ? m.duration : (problems.push(`duration must be > 0 and <= ${LIVE_LIMITS.duration}`), 0);
+  const fps = num(m.fps) && m.fps >= 10 && m.fps <= 60 ? m.fps : (problems.push("fps must be between 10 and 60"), 30);
+  const speed = m.speed === undefined ? 1 : num(m.speed) && m.speed >= 0.25 && m.speed <= 4 ? m.speed : (problems.push("speed must be between 0.25 and 4"), 1);
+  let size: [number, number] = [2, 2];
+  if (Array.isArray(m.size) && m.size.length === 2 && m.size.every((n) => Number.isInteger(n) && n >= 16 && n % 2 === 0) && (m.size[0] as number) <= LIVE_LIMITS.width && (m.size[1] as number) <= LIVE_LIMITS.height) {
+    size = [m.size[0] as number, m.size[1] as number];
+  } else problems.push(`size must be [w, h], even integers up to ${LIVE_LIMITS.width}×${LIVE_LIMITS.height}`);
+
+  const file = async (rel: unknown, what: string): Promise<string | null> => {
+    if (typeof rel !== "string" || !rel) {
+      problems.push(`${what}: path is required`);
+      return null;
+    }
+    const c = await checkAttachment(dir, rel);
+    if (!c.ok) {
+      problems.push(`${what}: ${c.reason}`);
+      return null;
+    }
+    const st = await fs.stat(c.abs);
+    identities.push(`${c.rel}\u0000${st.size}\u0000${Math.floor(st.mtimeMs)}`);
+    return c.abs;
+  };
+  const ext = (p: string) => path.extname(p).toLowerCase();
+
+  let audio: LiveRound["audio"] = null;
+  if (m.audio !== undefined) {
+    const a = m.audio as Record<string, unknown>;
+    if (!a || typeof a !== "object") problems.push("audio must be an object");
+    else {
+      keys(a, ["path", "start"], "audio", warnings);
+      const abs = await file(a.path, "audio");
+      const start = a.start === undefined ? 0 : num(a.start) && a.start >= 0 && a.start <= LIVE_LIMITS.duration ? a.start : (problems.push("audio.start must be >= 0"), 0);
+      const demux = abs ? AUDIO_EXT[ext(abs)] : undefined;
+      if (abs && !demux) problems.push("audio: use .m4a, .mp4, .aac, .wav or .mp3");
+      if (abs && demux) audio = { file: abs, demux, start };
+    }
+  }
+
+  const sources = new Map<string, string>();
+  const rawSources = m.sources && typeof m.sources === "object" && !Array.isArray(m.sources) ? (m.sources as Record<string, unknown>) : (problems.push("sources must be an object"), {});
+  if (Object.keys(rawSources).length > LIVE_LIMITS.sources) problems.push(`at most ${LIVE_LIMITS.sources} sources`);
+  for (const [id, s] of Object.entries(rawSources).slice(0, LIVE_LIMITS.sources)) {
+    if (!ID.test(id)) {
+      problems.push("a source id is invalid (letters, digits, _ . -)");
+      continue;
+    }
+    if (!s || typeof s !== "object") {
+      problems.push(`source ${id} must be an object`);
+      continue;
+    }
+    keys(s as Record<string, unknown>, ["path"], `source ${id}`, warnings);
+    const abs = await file((s as Record<string, unknown>).path, `source ${id}`);
+    if (abs && !VIDEO_EXT[ext(abs)]) problems.push(`source ${id}: use .mp4, .mov, .m4v, .mkv or .webm`);
+    else if (abs) sources.set(id, abs);
+  }
+
+  const layers: LiveLayer[] = [];
+  const rawLayers = Array.isArray(m.layers) ? m.layers : (problems.push("layers must be an array"), []);
+  if (rawLayers.length > LIVE_LIMITS.layers) problems.push(`at most ${LIVE_LIMITS.layers} layers`);
+  for (const [i, l] of rawLayers.slice(0, LIVE_LIMITS.layers).entries()) {
+    const where = `layer ${i}`;
+    if (!l || typeof l !== "object") {
+      problems.push(`${where} must be an object`);
+      continue;
+    }
+    const L = l as Record<string, unknown>;
+    const kind = L.kind;
+    const before = problems.length;
+    if (!num(L.start) || !num(L.end) || L.start < -LIVE_LIMITS.duration || L.end > LIVE_LIMITS.duration * 2) problems.push(`${where}: start and end must be numbers`);
+    else if (L.end <= L.start || L.end <= 0 || L.start >= duration) {
+      warnings.push(`${where}: shows nothing (empty or outside the round), ignored`);
+      continue;
+    }
+    const z = L.z === undefined ? 0 : num(L.z) && Math.abs(L.z) <= 1000 ? L.z : (problems.push(`${where}: z must be a number`), 0);
+    const full: Box = [0, 0, size[0], size[1]];
+    if (kind === "video") {
+      keys(L, ["kind", "source", "start", "end", "srcStart", "box", "crop", "z"], where, warnings);
+      const src = typeof L.source === "string" ? sources.get(L.source) : undefined;
+      if (!src) problems.push(`${where}: unknown source`);
+      if (!num(L.srcStart) || L.srcStart < 0) problems.push(`${where}: srcStart must be >= 0`);
+      const b = box(L.box, `${where} box`, problems);
+      const crop = L.crop === undefined ? undefined : box(L.crop, `${where} crop`, problems, 0) ?? undefined;
+      if (problems.length === before && src && b) {
+        layers.push({ kind, start: L.start as number, end: L.end as number, z, box: b, file: src, srcStart: L.srcStart as number, crop, demux: VIDEO_EXT[ext(src)] });
+      }
+    } else if (kind === "clip" || kind === "image") {
+      keys(L, ["kind", "id", "path", "start", "end", "box", "z"], where, warnings);
+      if (typeof L.id !== "string" || !ID.test(L.id)) problems.push(`${where}: id is required (letters, digits, _ . -)`);
+      const b = L.box === undefined ? full : box(L.box, `${where} box`, problems);
+      const abs = await file(L.path, where);
+      const e = abs ? ext(abs) : "";
+      if (abs && kind === "clip" && e !== ".mov" && e !== ".webm") problems.push(`${where}: a clip is a .mov (ProRes 4444) or a .webm (VP9)`);
+      if (abs && kind === "image" && e !== ".png") problems.push(`${where}: an image is a .png`);
+      if (problems.length === before && abs && b) {
+        layers.push({ kind, start: L.start as number, end: L.end as number, z, box: b, file: abs, demux: kind === "image" ? "image2" : e === ".webm" ? "matroska" : "mov", vp9: e === ".webm" });
+      }
+    } else problems.push(`${where}: kind must be video, clip or image`);
+  }
+  // at most N video sources on screen at once
+  const edges = layers.filter((l) => l.kind === "video").flatMap((l) => [[l.start, 1], [l.end, -1]] as const).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  let on = 0;
+  for (const [, d] of edges) if ((on += d) > LIVE_LIMITS.simultaneous) {
+    problems.push(`at most ${LIVE_LIMITS.simultaneous} video layers at the same time`);
+    break;
+  }
+  if (problems.length) throw new ManifestError(problems.slice(0, 50));
+  // stable order: lower z first; equal z keeps the manifest order (later on top)
+  const ordered = layers.map((l, i) => ({ l, i })).sort((a, b) => a.l.z - b.l.z || a.i - b.i).map((x) => x.l);
+  const round = { dir, duration, fps, size, speed, audio, layers: ordered, warnings };
+  const fp = createHash("sha256").update(JSON.stringify({ round, files: identities.sort() })).digest("hex").slice(0, 24);
+  return { ...round, fp };
+}
+
+// ------------------------------------------------------------------ command --
+
+const f = (n: number) => (Math.round(n * 1000) / 1000).toFixed(3);
+
+/** The segments of a round: count and the duration of each one. */
+export function segmentsOf(round: Pick<LiveRound, "duration">, seg: number = LIVE_LIMITS.segment): number[] {
+  const n = Math.ceil(round.duration / seg - 1e-6);
+  return Array.from({ length: n }, (_, i) => Math.min(seg, round.duration - i * seg));
+}
+
+export interface EncodeChoice {
+  encoder: "h264_videotoolbox" | "libx264";
+}
+
+/**
+ * ffmpeg arguments that compose segments [first, last) of a round into `outDir/<n>.ts`, each completed segment's name
+ * printed on stdout. Only numbers and resolved paths: tested in live.test.ts.
+ */
+export function buildArgs(round: LiveRound, first: number, last: number, outDir: string, choice: EncodeChoice, seg: number = LIVE_LIMITS.segment): string[] {
+  const t0 = first * seg;
+  const t1 = Math.min(round.duration, last * seg);
+  const D = t1 - t0;
+  const [W, H] = round.size;
+  const args = ["-hide_banner", "-nostdin", "-v", "error", "-y"];
+  const chains: string[] = [`color=c=black:s=${W}x${H}:r=${round.fps}:d=${f(D)}[b0]`];
+  let input = 0;
+  let base = "b0";
+  const active = round.layers.filter((l) => Math.min(l.end, t1) - Math.max(l.start, t0) > 1e-3);
+  for (const l of active) {
+    const a = Math.max(l.start, t0);
+    const b = Math.min(l.end, t1);
+    const len = b - a;
+    const k = input++;
+    const off = a - t0;
+    args.push("-protocol_whitelist", "file");
+    if (l.kind === "video") {
+      const from = l.srcStart! + (a - l.start) * round.speed;
+      args.push("-f", l.demux, "-ss", f(from), "-t", f(len * round.speed + 0.1), "-i", `file:${l.file}`);
+    } else if (l.kind === "clip") {
+      if (l.vp9) args.push("-c:v", "libvpx-vp9");
+      args.push("-f", l.demux, "-ss", f(a - l.start), "-t", f(len + 0.1), "-i", `file:${l.file}`);
+    } else {
+      args.push("-f", "image2", "-pattern_type", "none", "-loop", "1", "-framerate", String(round.fps), "-t", f(len + 0.1), "-i", `file:${l.file}`);
+    }
+    const [x, y, w, h] = l.box;
+    const speed = l.kind === "video" ? round.speed : 1;
+    const ops = [`setpts=(PTS-STARTPTS)/${f(speed)}+${f(off)}/TB`];
+    if (l.crop) ops.push(`crop=${l.crop[2]}:${l.crop[3]}:${l.crop[0]}:${l.crop[1]}`);
+    ops.push(`scale=${w}:${h}`);
+    if (l.kind !== "video") ops.push("format=yuva420p");
+    chains.push(`[${k}:v:0]${ops.join(",")}[l${k}]`);
+    const next = `b${k + 1}`;
+    // hard in/out at the layer's own times: a cut where two layers touch never shows both, and never a stale frame
+    chains.push(`[${base}][l${k}]overlay=x=${x}:y=${y}:eof_action=pass:enable='gte(t,${f(off)})*lt(t,${f(off + len)})'[${next}]`);
+    base = next;
+  }
+  chains.push(`[${base}]format=yuv420p[vout]`);
+  chains.push(`anullsrc=r=48000:cl=stereo,atrim=duration=${f(D)}[sil]`);
+  if (round.audio && t1 > round.audio.start) {
+    const k = input++;
+    const from = Math.max(0, t0 - round.audio.start);
+    const delay = Math.max(0, round.audio.start - t0);
+    args.push("-protocol_whitelist", "file", "-f", round.audio.demux, "-ss", f(from), "-t", f(D - delay + 0.1), "-i", `file:${round.audio.file}`);
+    chains.push(`[${k}:a:0]aresample=48000,aformat=channel_layouts=stereo,adelay=${Math.round(delay * 1000)}:all=1[aud]`);
+    chains.push(`[aud][sil]amix=inputs=2:duration=longest:normalize=0,atrim=duration=${f(D)}[aout]`);
+  } else chains.push("[sil]anull[aout]");
+  const gop = Math.round(round.fps * seg);
+  const bitrate = Math.max(300, Math.round((W * H * round.fps * 0.08) / 1000));
+  args.push("-filter_complex", chains.join(";"), "-map", "[vout]", "-map", "[aout]", "-t", f(D));
+  if (choice.encoder === "h264_videotoolbox") args.push("-c:v", "h264_videotoolbox", "-realtime", "1", "-b:v", `${bitrate}k`);
+  else args.push("-c:v", "libx264", "-preset", "veryfast", "-b:v", `${bitrate}k`, "-sc_threshold", "0");
+  args.push("-g", String(gop), "-force_key_frames", `expr:gte(t,n_forced*${seg})`, "-pix_fmt", "yuv420p");
+  args.push("-c:a", "aac", "-b:a", "128k", "-ac", "2", "-ar", "48000");
+  args.push("-output_ts_offset", f(t0), "-muxdelay", "0", "-muxpreload", "0");
+  args.push("-f", "segment", "-segment_time", String(seg), "-segment_format", "mpegts", "-segment_start_number", String(first));
+  args.push("-reset_timestamps", "0", "-segment_list", "pipe:1", "-segment_list_type", "flat", path.join(outDir, "%d.ts"));
+  return args;
+}
+
+export function playlist(round: LiveRound, seg: number = LIVE_LIMITS.segment): string {
+  const lines = ["#EXTM3U", "#EXT-X-VERSION:3", `#EXT-X-TARGETDURATION:${Math.ceil(seg)}`, "#EXT-X-MEDIA-SEQUENCE:0", "#EXT-X-PLAYLIST-TYPE:VOD"];
+  segmentsOf(round, seg).forEach((d, i) => lines.push(`#EXTINF:${d.toFixed(3)},`, `${i}.ts`));
+  lines.push("#EXT-X-ENDLIST", "");
+  return lines.join("\n");
+}
+
+// ------------------------------------------------------------------- engine --
+
+export class BusyError extends Error {}
+
+interface Run {
+  proc: ChildProcess;
+  fp: string;
+  first: number;
+  last: number;
+  /** next segment index this run will print */
+  next: number;
+  dir: string;
+}
+interface Session {
+  viewer: string;
+  seen: number;
+  lastN: number;
+  run?: Run;
+}
+
+export interface LiveEngineOptions {
+  cacheDir: string;
+  maxSessions?: number;
+  idleMs?: number;
+  keepRounds?: number;
+  now?: () => number;
+}
+
+/** Stats for measurements and tests. */
+export interface LiveStats {
+  sessions: number;
+  runs: number;
+  started: number;
+  segmentsMade: number;
+}
+
+export class LiveEngine {
+  private rounds = new Map<string, LiveRound>();
+  private sessions = new Map<string, Session>();
+  private waiters = new Map<string, { resolve: (f: string) => void; reject: (e: Error) => void }[]>();
+  private choice: Promise<EncodeChoice | null> | null = null;
+  private timer: NodeJS.Timeout;
+  readonly stats: LiveStats = { sessions: 0, runs: 0, started: 0, segmentsMade: 0 };
+  private readonly max: number;
+  private readonly idle: number;
+  private readonly now: () => number;
+
+  constructor(private opts: LiveEngineOptions) {
+    this.max = opts.maxSessions ?? 2;
+    this.idle = opts.idleMs ?? 30_000;
+    this.now = opts.now ?? Date.now;
+    this.timer = setInterval(() => this.sweep(), Math.min(5_000, this.idle / 2));
+    this.timer.unref();
+  }
+
+  register(round: LiveRound): void {
+    if (!this.rounds.has(round.fp)) {
+      this.rounds.set(round.fp, round);
+      while (this.rounds.size > 16) this.rounds.delete(this.rounds.keys().next().value as string);
+      void this.prune();
+    }
+  }
+
+  round(fp: string): LiveRound | undefined {
+    return this.rounds.get(fp);
+  }
+
+  private segFile(fp: string, n: number): string {
+    return path.join(this.opts.cacheDir, fp, `${n}.ts`);
+  }
+
+  private async exists(p: string): Promise<boolean> {
+    return fs.stat(p).then((s) => s.isFile(), () => false);
+  }
+
+  /** The cached file of segment `n`, composing it (and what follows) if needed. */
+  async segment(fp: string, viewer: string, n: number): Promise<string> {
+    const round = this.rounds.get(fp);
+    const total = round ? segmentsOf(round).length : 0;
+    if (!round || !Number.isInteger(n) || n < 0 || n >= total) throw new RangeError("unknown segment");
+    const session = this.session(viewer);
+    session.seen = this.now();
+    session.lastN = n;
+    const file = this.segFile(fp, n);
+    if (await this.exists(file)) {
+      if (session.run && session.run.fp === fp && session.run.next >= session.run.last) this.continueAfter(session, round);
+      return file;
+    }
+    const run = session.run;
+    const coming = run && run.fp === fp && n >= run.first && n < run.last && n <= run.next + 1;
+    if (!coming) await this.start(session, round, n, LIVE_LIMITS.firstWindow);
+    return this.wait(fp, n);
+  }
+
+  private session(viewer: string): Session {
+    let s = this.sessions.get(viewer);
+    if (s) return s;
+    this.sweep();
+    if (this.sessions.size >= this.max) throw new BusyError("too many viewers");
+    s = { viewer, seen: this.now(), lastN: 0 };
+    this.sessions.set(viewer, s);
+    this.stats.sessions = this.sessions.size;
+    return s;
+  }
+
+  private wait(fp: string, n: number): Promise<string> {
+    const key = `${fp}/${n}`;
+    return new Promise((resolve, reject) => {
+      const list = this.waiters.get(key) ?? [];
+      const timeout = setTimeout(() => reject(new Error("segment timed out")), 30_000);
+      timeout.unref();
+      list.push({ resolve: (v) => (clearTimeout(timeout), resolve(v)), reject: (e) => (clearTimeout(timeout), reject(e)) });
+      this.waiters.set(key, list);
+    });
+  }
+
+  private settle(fp: string, n: number, file: string | Error): void {
+    const key = `${fp}/${n}`;
+    for (const w of this.waiters.get(key) ?? []) typeof file === "string" ? w.resolve(file) : w.reject(file);
+    this.waiters.delete(key);
+  }
+
+  private encoder(): Promise<EncodeChoice | null> {
+    this.choice ??= (async () => {
+      const ffmpeg = await findBinary("ffmpeg");
+      if (!ffmpeg) return null;
+      const list = await new Promise<string>((resolve) => execFile(ffmpeg, ["-hide_banner", "-encoders"], { env: childEnv() }, (_e, out) => resolve(String(out ?? ""))));
+      return { encoder: /h264_videotoolbox/.test(list) && os.platform() === "darwin" ? "h264_videotoolbox" : "libx264" };
+    })();
+    return this.choice;
+  }
+
+  private stop(session: Session): void {
+    const run = session.run;
+    if (!run) return;
+    session.run = undefined;
+    run.proc.kill("SIGKILL");
+  }
+
+  private async start(session: Session, round: LiveRound, first: number, window: number): Promise<void> {
+    this.stop(session);
+    const total = segmentsOf(round).length;
+    while (first < total && (await this.exists(this.segFile(round.fp, first)))) first++;
+    if (first >= total) return;
+    const last = Math.min(total, first + Math.ceil(window / LIVE_LIMITS.segment));
+    const ffmpeg = await findBinary("ffmpeg");
+    const choice = await this.encoder();
+    if (!ffmpeg || !choice) throw new Error("ffmpeg is not available");
+    const dir = path.join(this.opts.cacheDir, "runs", randomBytes(6).toString("hex"));
+    await fs.mkdir(dir, { recursive: true });
+    await fs.mkdir(path.join(this.opts.cacheDir, round.fp), { recursive: true });
+    const proc = spawn(ffmpeg, buildArgs(round, first, last, dir, choice), { env: childEnv(), stdio: ["ignore", "pipe", "pipe"] });
+    try {
+      if (proc.pid) os.setPriority(proc.pid, 10); // renders go first
+    } catch { /* not allowed: keep the default */ }
+    const run: Run = { proc, fp: round.fp, first, last, next: first, dir };
+    session.run = run;
+    this.stats.runs++;
+    this.stats.started++;
+    let buf = "";
+    let err = "";
+    proc.stderr!.on("data", (d) => (err = (err + String(d)).slice(-2000)));
+    proc.stdout!.on("data", (d) => {
+      buf += String(d);
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const name = buf.slice(0, i).trim();
+        buf = buf.slice(i + 1);
+        const m = /^(\d+)\.ts$/.exec(name);
+        if (!m) continue;
+        const n = Number(m[1]);
+        run.next = n + 1;
+        const to = this.segFile(round.fp, n);
+        void fs.rename(path.join(dir, name), to).then(() => {
+          this.stats.segmentsMade++;
+          this.settle(round.fp, n, to);
+        }, (e: Error) => this.settle(round.fp, n, e));
+      }
+    });
+    proc.on("close", (code) => {
+      this.stats.runs--;
+      void fs.rm(dir, { recursive: true, force: true });
+      const failed = code !== 0 && session.run === run ? new Error(`compose failed: ${err.split("\n").filter(Boolean).slice(-1)[0] ?? code}`) : null;
+      for (let n = run.next; n < run.last; n++) if (failed) this.settle(round.fp, n, failed);
+      if (session.run === run) {
+        session.run = undefined;
+        if (code === 0) this.continueAfter(session, round, run.last);
+      }
+    });
+  }
+
+  /** Keeps composing ahead while the viewer watches, up to LIVE_LIMITS.ahead seconds past the last asked segment. */
+  private continueAfter(session: Session, round: LiveRound, from?: number): void {
+    if (session.run && session.run.next < session.run.last) return;
+    if (this.now() - session.seen > this.idle || !this.sessions.has(session.viewer)) return;
+    const next = from ?? session.lastN + 1;
+    if ((next - session.lastN) * LIVE_LIMITS.segment > LIVE_LIMITS.ahead) return;
+    void this.start(session, round, next, LIVE_LIMITS.window).catch(() => undefined);
+  }
+
+  /** Drops viewers that asked for nothing for `idleMs` (their encoder stops). */
+  sweep(): void {
+    const t = this.now();
+    for (const [id, s] of this.sessions) if (t - s.seen > this.idle) {
+      this.stop(s);
+      this.sessions.delete(id);
+    }
+    this.stats.sessions = this.sessions.size;
+  }
+
+  /** Keeps the newest `keepRounds` round folders of the cache. */
+  private async prune(): Promise<void> {
+    const keep = this.opts.keepRounds ?? 8;
+    const names = await fs.readdir(this.opts.cacheDir).catch(() => [] as string[]);
+    const dirs = await Promise.all(names.filter((n) => /^[a-f0-9]{24}$/.test(n)).map(async (n) => ({ n, t: (await fs.stat(path.join(this.opts.cacheDir, n)).catch(() => null))?.mtimeMs ?? 0 })));
+    for (const d of dirs.sort((a, b) => b.t - a.t).slice(keep)) if (!this.rounds.has(d.n)) await fs.rm(path.join(this.opts.cacheDir, d.n), { recursive: true, force: true });
+  }
+
+  close(): void {
+    clearInterval(this.timer);
+    for (const s of this.sessions.values()) this.stop(s);
+    this.sessions.clear();
+  }
+}
+
+// ------------------------------------------------------------------- routes --
+
+export interface LiveRouteOptions {
+  root: string;
+  cacheDir: string;
+  engine?: LiveEngine;
+}
+
+const FP = /^[a-f0-9]{24}$/;
+const VIEWER = /^[a-f0-9]{16}$/;
+
+export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngine {
+  const engine = opts.engine ?? new LiveEngine({ cacheDir: opts.cacheDir });
+  const route = (fn: (req: Request, res: Response) => Promise<unknown>): RequestHandler => (req, res, next) => {
+    // owner and local only; the capability check already refuses reviewers, this is the second lock
+    if (res.locals.principal === "reviewer") return void res.status(403).json({ error: "forbidden" });
+    fn(req, res).catch(next);
+  };
+  const bad = (res: Response, status: number, error: string) => res.status(status).json({ error });
+
+  app.get("/api/live", route(async (req, res) => {
+    const rel = typeof req.query.dir === "string" ? req.query.dir.replace(/\/+$/, "") : "";
+    const where = await safeResolve(opts.root, rel);
+    if (!rel || !where.ok) return bad(res, where.ok ? 400 : where.status, where.ok ? "dir is required" : where.reason);
+    const c = await checkAttachment(where.abs, "manifest.json");
+    if (!c.ok) return bad(res, c.status, `manifest.json: ${c.reason}`);
+    const st = await fs.stat(c.abs);
+    if (st.size > LIVE_LIMITS.manifestBytes) return bad(res, 422, "manifest.json is too large");
+    let raw: unknown;
+    try {
+      raw = JSON.parse(await fs.readFile(c.abs, "utf8"));
+    } catch {
+      return bad(res, 422, "manifest.json is not valid JSON");
+    }
+    try {
+      const round = await parseManifest(raw, where.abs);
+      engine.register(round);
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ fp: round.fp, duration: round.duration, size: round.size, fps: round.fps, segment: LIVE_LIMITS.segment, playlist: `/media/live/${round.fp}/VIEWER/index.m3u8`, warnings: round.warnings });
+    } catch (e) {
+      if (e instanceof ManifestError) return res.status(422).json({ error: "invalid manifest", problems: e.problems });
+      throw e;
+    }
+  }));
+
+  app.get("/media/live/:fp/:viewer/:file", route(async (req, res) => {
+    const { fp, viewer, file } = req.params as Record<string, string>;
+    if (!FP.test(fp) || !VIEWER.test(viewer)) return bad(res, 400, "invalid address");
+    const round = engine.round(fp);
+    if (!round) return bad(res, 404, "unknown round (open it again)");
+    if (file === "index.m3u8") {
+      res.setHeader("Content-Type", "application/vnd.apple.mpegurl");
+      res.setHeader("Cache-Control", "no-store");
+      return res.send(playlist(round));
+    }
+    const m = /^(\d{1,4})\.ts$/.exec(file);
+    if (!m) return bad(res, 404, "not found");
+    try {
+      const abs = await engine.segment(fp, viewer, Number(m[1]));
+      res.setHeader("Content-Type", "video/mp2t");
+      res.setHeader("Cache-Control", "private, max-age=3600");
+      res.send(await fs.readFile(abs));
+    } catch (e) {
+      if (e instanceof BusyError) return res.status(503).setHeader("Retry-After", "5").json({ error: "two viewers are already watching" });
+      if (e instanceof RangeError) return bad(res, 404, "not found");
+      return bad(res, 500, (e as Error).message.slice(0, 300));
+    }
+  }));
+
+  app.get("/live", route(async (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.type("html").send(LIVE_PAGE);
+  }));
+  app.get("/live/app.js", route(async (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.type("application/javascript").send(LIVE_SCRIPT);
+  }));
+  return engine;
+}

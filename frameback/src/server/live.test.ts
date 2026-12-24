@@ -1,0 +1,253 @@
+/**
+ * BL-167 trial — a live round from a manifest: validation and path guard, a command built only from numbers and
+ * resolved paths, owner-only routes behind the opt-in, and the engine (segments on demand, seek, 2 viewers, idle stop,
+ * cache by fingerprint outside the manifest folder). Synthetic media in temp folders only.
+ */
+import { execFileSync } from "node:child_process";
+import { promises as fs } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { findBinary } from "../core/probe.js";
+import { mayCall } from "./capabilities.js";
+import { startServer, type RunningServer } from "./index.js";
+import { BusyError, LIVE_LIMITS, LiveEngine, ManifestError, buildArgs, parseManifest, playlist, segmentsOf, type LiveRound } from "./live.js";
+
+const ffmpeg = await findBinary("ffmpeg");
+let tmp: string;
+let root: string;
+let round: string;
+let cache: string;
+
+const manifest = (over: Record<string, unknown> = {}) => ({
+  version: 1, duration: 12, fps: 10, size: [320, 180], speed: 1,
+  audio: { path: "mix.m4a" },
+  sources: { a: { path: "cams/a.mp4" }, b: { path: "cams/b.mp4" } },
+  layers: [
+    { kind: "video", source: "a", start: 0, end: 6, srcStart: 1, box: [0, 0, 320, 180], z: 1 },
+    { kind: "video", source: "a", start: 6, end: 12, srcStart: 9, box: [0, 0, 160, 180], crop: [10, 0, 100, 90], z: 1 },
+    { kind: "video", source: "b", start: 6, end: 12, srcStart: 0, box: [160, 0, 160, 180], z: 1 },
+    { kind: "image", id: "pill", path: "g/pill.png", start: 1, end: 9, box: [10, 10, 40, 40], z: 5 },
+    { kind: "clip", id: "card", path: "g/card.mov", start: 2, end: 4, z: 6 },
+  ],
+  ...over,
+});
+
+beforeAll(async () => {
+  tmp = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "fb-live-")));
+  root = path.join(tmp, "root");
+  round = path.join(root, "trial", "v1");
+  cache = path.join(tmp, "cache");
+  await fs.mkdir(path.join(round, "cams"), { recursive: true });
+  await fs.mkdir(path.join(round, "g"), { recursive: true });
+  await fs.writeFile(path.join(tmp, "outside.mp4"), "x");
+  if (ffmpeg) {
+    const run = (...a: string[]) => execFileSync(ffmpeg, ["-v", "error", "-y", ...a]);
+    run("-f", "lavfi", "-i", "testsrc2=s=320x180:r=10:d=30", "-c:v", "libx264", "-g", "10", "-pix_fmt", "yuv420p", path.join(round, "cams/a.mp4"));
+    run("-f", "lavfi", "-i", "smptebars=s=320x180:r=10:d=30", "-c:v", "libx264", "-g", "10", "-pix_fmt", "yuv420p", path.join(round, "cams/b.mp4"));
+    run("-f", "lavfi", "-i", "color=c=yellow:s=40x40,format=rgba", "-frames:v", "1", path.join(round, "g/pill.png"));
+    run("-f", "lavfi", "-i", "color=c=red@0.5:s=100x50:r=10:d=2,format=yuva444p10le", "-c:v", "prores_ks", "-profile:v", "4444", path.join(round, "g/card.mov"));
+    run("-f", "lavfi", "-i", "sine=f=440:d=12", "-c:a", "aac", path.join(round, "mix.m4a"));
+  } else {
+    for (const f of ["cams/a.mp4", "cams/b.mp4", "g/pill.png", "g/card.mov", "mix.m4a"]) await fs.writeFile(path.join(round, f), "x");
+  }
+  await fs.writeFile(path.join(round, "manifest.json"), JSON.stringify(manifest()));
+});
+
+afterAll(async () => {
+  await fs.rm(tmp, { recursive: true, force: true });
+});
+
+describe("parseManifest", () => {
+  it("accepts the agreed shape, warns on unknown keys and ignores empty layers", async () => {
+    const m = manifest({ extra: 1 });
+    (m.layers as object[]).push({ kind: "image", id: "empty", path: "g/pill.png", start: 3, end: 3, z: 1 });
+    const r = await parseManifest(m, round);
+    expect(r.layers).toHaveLength(5);
+    expect(r.warnings.join("\n")).toMatch(/unknown key 'extra'/);
+    expect(r.warnings.join("\n")).toMatch(/layer 5: shows nothing/);
+    expect(r.layers.map((l) => l.z)).toEqual([1, 1, 1, 5, 6]); // drawn bottom to top
+    expect(r.layers[4].box).toEqual([0, 0, 320, 180]); // no box: the whole frame
+    expect(r.fp).toMatch(/^[a-f0-9]{24}$/);
+  });
+
+  it("refuses absolute paths, '..', hidden files and symlinks that leave the folder", async () => {
+    await fs.symlink(path.join(tmp, "outside.mp4"), path.join(round, "cams", "link.mp4")).catch(() => undefined);
+    for (const p of [path.join(tmp, "outside.mp4"), "../../../outside.mp4", "cams/../../x.mp4", ".hidden.mp4", "cams/link.mp4"]) {
+      await expect(parseManifest(manifest({ sources: { a: { path: p }, b: { path: "cams/b.mp4" } } }), round), p).rejects.toBeInstanceOf(ManifestError);
+    }
+  });
+
+  it("refuses more than 3 video layers at once, a size over 1920×1080 and an unknown kind", async () => {
+    const four = [0, 1, 2, 3].map((i) => ({ kind: "video", source: "a", start: 0, end: 5, srcStart: i, box: [0, 0, 32, 18], z: i }));
+    await expect(parseManifest(manifest({ layers: four }), round)).rejects.toThrow(/at most 3 video layers/);
+    await expect(parseManifest(manifest({ size: [3840, 2160] }), round)).rejects.toThrow(/size/);
+    await expect(parseManifest(manifest({ layers: [{ kind: "text", start: 0, end: 1 }] }), round)).rejects.toThrow(/kind/);
+  });
+
+  it("a touching cut (one layer ends where the next starts) is not three at once", async () => {
+    const layers = [
+      { kind: "video", source: "a", start: 0, end: 5, srcStart: 0, box: [0, 0, 32, 18] },
+      { kind: "video", source: "a", start: 5, end: 9, srcStart: 7, box: [0, 0, 32, 18] },
+      { kind: "video", source: "b", start: 0, end: 9, srcStart: 0, box: [32, 0, 32, 18] },
+      { kind: "video", source: "b", start: 0, end: 9, srcStart: 3, box: [64, 0, 32, 18] },
+    ];
+    await expect(parseManifest(manifest({ layers }), round)).resolves.toBeTruthy();
+  });
+
+  it("the fingerprint changes with the manifest and with a file's content", async () => {
+    const a = await parseManifest(manifest(), round);
+    const moved = manifest();
+    (moved.layers as { start: number; end: number }[])[3] = { ...(moved.layers as object[])[3], start: 2, end: 10 } as never;
+    expect((await parseManifest(moved, round)).fp).not.toBe(a.fp);
+    const pill = path.join(round, "g/pill.png");
+    const t = new Date(Date.now() + 5_000);
+    await fs.utimes(pill, t, t);
+    expect((await parseManifest(manifest(), round)).fp).not.toBe(a.fp);
+  });
+});
+
+describe("buildArgs — nothing from the manifest enters the command as text", () => {
+  it("only fixed words, numbers, and file: paths after -i", async () => {
+    // a file name that looks like a filter and an id that looks like an option never reach the graph
+    const odd = "g/x;movie=evil'[o].png";
+    await fs.copyFile(path.join(round, "g/pill.png"), path.join(round, odd));
+    const m = manifest();
+    (m.layers as object[]).push({ kind: "image", id: "x.filter_complex", path: odd, start: 0, end: 2, box: [0, 0, 20, 20], z: 9 });
+    const r = await parseManifest(m, round);
+    const args = buildArgs(r, 0, 3, path.join(tmp, "out"), { encoder: "libx264" });
+    const graph = args[args.indexOf("-filter_complex") + 1];
+    expect(graph).not.toMatch(/movie|evil|pill|card|\.png|\.mov|\.mp4/);
+    expect(graph).toMatch(/^[\w[\]=:;,.()'*+/@-]+$/);
+    expect(args).not.toContain("-filter_complex-filter_complex");
+    args.forEach((a, i) => {
+      if (a.startsWith("file:")) {
+        expect(args[i - 1]).toBe("-i");
+        expect(path.isAbsolute(a.slice(5))).toBe(true);
+        expect(a.slice(5).startsWith(round)).toBe(true);
+      }
+    });
+    expect(args.filter((a) => a === "-i")).toHaveLength(args.filter((a) => a.startsWith("file:")).length);
+    // every input is file-only with a forced demuxer
+    for (let i = 0; i < args.length; i++) if (args[i] === "-i") expect(args.slice(0, i).lastIndexOf("-protocol_whitelist")).toBeGreaterThan(args.slice(0, i).lastIndexOf("-i"));
+    expect(args.filter((a) => !a.startsWith("file:")).join(" ")).not.toMatch(/\bconcat\b|\bhls\b|lavfi|movie=/);
+  });
+
+  it("only the layers inside the window, source time = srcStart + (t - start) × speed", async () => {
+    const r = await parseManifest(manifest({ speed: 1.5 }), round);
+    const args = buildArgs(r, 4, 6, path.join(tmp, "out"), { encoder: "libx264" }, 2); // t 8..12 with 2 s segments
+    const inputs = args.filter((a) => a.startsWith("file:")).map((a) => path.relative(round, a.slice(5)));
+    expect(inputs).toEqual(["cams/a.mp4", "cams/b.mp4", "g/pill.png", "mix.m4a"]);
+    const ss = args.flatMap((a, i) => (a === "-ss" ? [Number(args[i + 1])] : []));
+    expect(ss[0]).toBeCloseTo(9 + (8 - 6) * 1.5); // a, second cut
+    expect(ss[1]).toBeCloseTo(0 + (8 - 6) * 1.5); // b
+    expect(args).toContain("-output_ts_offset");
+    expect(args[args.indexOf("-output_ts_offset") + 1]).toBe("8.000");
+    expect(args[args.indexOf("-segment_start_number") + 1]).toBe("4");
+  });
+
+  it("playlist: fixed segments for the whole round", async () => {
+    const r = { duration: 7 } as LiveRound;
+    expect(segmentsOf(r, 2)).toEqual([2, 2, 2, 1]);
+    expect(playlist({ ...r, fp: "x" } as LiveRound, 2)).toMatch(/#EXT-X-PLAYLIST-TYPE:VOD[\s\S]*#EXTINF:1.000,\n3.ts\n#EXT-X-ENDLIST/);
+  });
+});
+
+describe("capabilities", () => {
+  it("owner and local reach the live routes; a reviewer never does", () => {
+    const fp = "a".repeat(24);
+    const v = "b".repeat(16);
+    for (const p of ["/api/live", `/media/live/${fp}/${v}/index.m3u8`, `/media/live/${fp}/${v}/3.ts`]) {
+      expect(mayCall("owner", "GET", p), p).toBe(true);
+      expect(mayCall("local", "GET", p), p).toBe(true);
+      expect(mayCall("reviewer", "GET", p), p).toBe(false);
+    }
+    expect(mayCall("owner", "GET", `/media/live/${fp}/${v}/../x`)).toBe(false);
+  });
+});
+
+describe.skipIf(!ffmpeg)("engine", () => {
+  let r: LiveRound;
+  let engine: LiveEngine;
+  let now = 0;
+  beforeAll(async () => {
+    r = await parseManifest(manifest(), round);
+    engine = new LiveEngine({ cacheDir: cache, idleMs: 60_000, now: () => now });
+    engine.register(r);
+  });
+  afterAll(() => engine.close());
+
+  it("composes a segment on demand, then seeks; segments are valid MPEG-TS at the right time, cached outside the folder", async () => {
+    now = 1;
+    const first = await engine.segment(r.fp, "1".repeat(16), 0);
+    expect(first.startsWith(cache)).toBe(true);
+    const seek = await engine.segment(r.fp, "1".repeat(16), 5);
+    const probe = (f: string) => execFileSync(ffmpeg!.replace(/ffmpeg$/, "ffprobe"), ["-v", "error", "-show_entries", "format=start_time:stream=codec_name", "-of", "json", f]).toString();
+    const p = JSON.parse(probe(seek));
+    expect(p.streams.map((s: { codec_name: string }) => s.codec_name).sort()).toEqual(["aac", "h264"]);
+    expect(Number(p.format.start_time)).toBeGreaterThan(5 * LIVE_LIMITS.segment - 0.2);
+    expect(Number(p.format.start_time)).toBeLessThan(5 * LIVE_LIMITS.segment + 0.2);
+    // nothing written in the manifest folder
+    const names = await fs.readdir(round, { recursive: true });
+    expect(names.some((n) => String(n).endsWith(".ts"))).toBe(false);
+  }, 60_000);
+
+  it("a cached segment is served again without composing", async () => {
+    const before = engine.stats.started;
+    await engine.segment(r.fp, "1".repeat(16), 0);
+    expect(engine.stats.started).toBe(before);
+  });
+
+  it("at most 2 viewers; an idle viewer's encoder stops and frees its place", async () => {
+    now = 2;
+    await engine.segment(r.fp, "2".repeat(16), 0);
+    await expect(engine.segment(r.fp, "3".repeat(16), 1)).rejects.toBeInstanceOf(BusyError);
+    now = 100_000;
+    engine.sweep();
+    expect(engine.stats.sessions).toBe(0);
+    await vi.waitFor(() => expect(engine.stats.runs).toBe(0), { timeout: 5_000 }); // the encoders were killed
+    await expect(engine.segment(r.fp, "3".repeat(16), 2)).resolves.toMatch(/2\.ts$/);
+  }, 60_000);
+});
+
+describe.skipIf(!ffmpeg)("HTTP (opt-in)", () => {
+  let on: RunningServer;
+  let off: RunningServer;
+  beforeAll(async () => {
+    on = await startServer({ port: 0, serveWeb: false, root, liveTrial: true });
+    off = await startServer({ port: 0, serveWeb: false, root });
+  });
+  afterAll(async () => {
+    await on.close();
+    await off.close();
+  });
+
+  it("off by default: nothing is mounted", async () => {
+    expect((await fetch(`${off.url}/api/live?dir=trial/v1`)).status).toBe(404);
+  });
+
+  it("opens a round, serves its playlist and a segment; refuses folders outside the root", async () => {
+    const res = await fetch(`${on.url}/api/live?dir=trial/v1`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { fp: string; playlist: string; duration: number };
+    expect(body.duration).toBe(12);
+    const pl = body.playlist.replace("VIEWER", "c".repeat(16));
+    const list = await fetch(`${on.url}${pl}`);
+    expect(list.headers.get("content-type")).toMatch(/mpegurl/);
+    expect(await list.text()).toMatch(/0\.ts/);
+    const seg = await fetch(`${on.url}${pl.replace("index.m3u8", "1.ts")}`);
+    expect(seg.status).toBe(200);
+    expect(seg.headers.get("content-type")).toBe("video/mp2t");
+    expect((await seg.arrayBuffer()).byteLength).toBeGreaterThan(1000);
+    for (const d of ["../", "..", "/etc", "trial/../.."]) expect((await fetch(`${on.url}/api/live?dir=${encodeURIComponent(d)}`)).status, d).toBeGreaterThanOrEqual(400);
+    expect((await fetch(`${on.url}/media/live/${"f".repeat(24)}/${"c".repeat(16)}/0.ts`)).status).toBe(404);
+  }, 60_000);
+
+  it("a bad manifest answers 422 with its problems", async () => {
+    await fs.mkdir(path.join(root, "bad"), { recursive: true });
+    await fs.writeFile(path.join(root, "bad", "manifest.json"), JSON.stringify(manifest({ sources: { a: { path: "/etc/hosts" } } })));
+    const res = await fetch(`${on.url}/api/live?dir=bad`);
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { problems: string[] }).problems.join(" ")).toMatch(/absolute/);
+  });
+});
