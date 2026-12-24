@@ -17,7 +17,7 @@ depende_de: []
 asignacion: {carril: null, agente: "product-builder", worktree: "../frameback-b1224", rama: "batch-1224"}
 lote: null
 trazabilidad: {objetivo: null, origen: "Pedido de video-method (BL-023 de gbo-video), 2026-12-24; falta confirmarlo con Guillermo", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
-retrabajos: 1
+retrabajos: 2
 prs: []
 release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
@@ -48,3 +48,4 @@ historial:
 - El archivo de edición marca `quality: "draft"`. Al aprobar un borrador, Frameback emite `review.final_requested`; el agente renderiza en alta con el mismo EDL y Frameback lo copia a `final/` al llegar, comprobando que el timeline es el mismo.
 - Toca la aprobación de finales y lo que se publica: requiere revisión con ataques.
 - 2026-12-24 — retrabajo 1: Revisión con ataques 2026-12-24: BLOQUEAR. B1: quitar la marca de borrador y «Load it» deja aprobar el borrador como final y publicarlo. B2: un pedido viejo pisa una aprobación posterior. Medios: pedido huérfano si el borrador pasa a anteriores; el dueño no ve el render pendiente; «Draft» con mayúscula no cuenta; avisar si una versión tiene menos píxeles que otra anterior o el final previo.
+- 2026-12-24 — retrabajo 2: Re-ataque 2026-12-24: B1 y B2 cerrados; BLOQUEAR por carrera: una entrega en curso pone como final un render que el dueño ya reemplazó (el pedido se lee fuera del lock). Avisar ante quality desconocido. Hallazgo para la decisión del dueño: en modo automático el render pasa a final sin que nadie lo vea, y un borrador reescalado pasa las comprobaciones; en modo espera, aprobar no exige haber visto el render.
