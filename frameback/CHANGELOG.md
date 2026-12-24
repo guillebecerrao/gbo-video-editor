@@ -7,6 +7,8 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Fixed
 
+- Live versions (BL-172): no line of video left outside a rounded camera. Odd positions, sizes and corner radii were
+  moved by a pixel while composing; the mask and the video now land on the pixel asked for.
 - A piece delivered faster or slower than its recording (BL-171): the source time of a comment, its carry-over to the next
   version and the speaker lanes (waveforms, thumbnails) now follow the speed of each cut; they assumed 1×. Comments
   already written are told with the right source time and are not rewritten.

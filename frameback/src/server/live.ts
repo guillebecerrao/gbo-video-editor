@@ -47,7 +47,7 @@ export const LIVE_LIMITS = {
 } as const;
 
 /** Bumped when the same manifest composes into different pictures: part of the fingerprint, so of the cache. */
-const COMPOSE_VERSION = 3;
+const COMPOSE_VERSION = 4;
 /** The files a validated round depends on, with their identity (path, size, mtime) when it was checked. */
 const filesOf = new WeakMap<LiveRound, [string, string][]>();
 /** Counters for tests and the log: ffprobe runs and manifest validations. */
@@ -898,9 +898,11 @@ export function buildArgs(round: LiveRound, first: number, last: number, outDir:
     }
     // video with fit, round corners or opacity: drawn on a fixed canvas (the union of its boxes) with a mask
     const boxes = p.segs.flatMap((x) => (x.k1 ? [x.k0.box, x.k1.box] : [x.k0.box]));
-    // the canvas is the part of that union inside the frame, however far a zoomed box goes
-    const UX = Math.max(0, Math.min(...boxes.map((b) => b[0])));
-    const UY = Math.max(0, Math.min(...boxes.map((b) => b[1])));
+    // the canvas is the part of that union inside the frame, however far a zoomed box goes. Its corner is even: it is laid
+    // on the 4:2:0 picture, which only takes even positions. Inside it everything is 4:4:4, so the video, the mask and the
+    // corner pieces land on the pixel asked for (BL-172: 4:2:0 moved odd ones and left a line of video outside the corners)
+    const UX = 2 * Math.floor(Math.max(0, Math.min(...boxes.map((b) => b[0]))) / 2);
+    const UY = 2 * Math.floor(Math.max(0, Math.min(...boxes.map((b) => b[1]))) / 2);
     const UW = 2 * Math.ceil((Math.max(0, Math.min(W, Math.max(...boxes.map((b) => b[0] + b[2]))) - UX) + 2) / 2);
     const UH = 2 * Math.ceil((Math.max(0, Math.min(H, Math.max(...boxes.map((b) => b[1] + b[3]))) - UY) + 2) / 2);
     const [sw, sh] = l.crop ? [l.crop[2], l.crop[3]] : l.size ?? [W, H];
@@ -911,33 +913,35 @@ export function buildArgs(round: LiveRound, first: number, last: number, outDir:
     const CW = l.fit ? even(`${K}*${sw}`) : BW;
     const CH = l.fit ? even(`${K}*${sh}`) : BH;
     const contain = l.fit === "contain";
-    const MX = contain ? `(${bx})+((${BW})-(${CW}))*${n4(fx)}` : bx;
-    const MY = contain ? `(${by})+((${BH})-(${CH}))*${n4(fy)}` : by;
-    const MW = contain ? CW : BW;
-    const MH = contain ? CH : BH;
+    // the mask is the box to the pixel, not the box rounded up to the even size the video is scaled to (which covers it)
+    const exact = (at: string, size: string) => `max(2,round((${at})+(${size}))-round(${at}))`;
+    const MX = contain ? `(${bx})+max(0,((${BW})-(${CW}))*${n4(fx)})` : `round(${bx})`;
+    const MY = contain ? `(${by})+max(0,((${BH})-(${CH}))*${n4(fy)})` : `round(${by})`;
+    const MW = contain ? `min(${CW},${exact(bx, bw)})` : exact(bx, bw);
+    const MH = contain ? `min(${CH},${exact(by, bh)})` : exact(by, bh);
     const ops = [...head];
     if (l.crop) ops.push(`crop=${l.crop[2]}:${l.crop[3]}:${l.crop[0]}:${l.crop[1]}`);
     ops.push(`scale=w='${CW}':h='${CH}'${ev}`);
     chains.push(`[${labelOf.get(p)}]${ops.join(",")}[s${j}]`);
     const canvas = (fmt: string, dur: number) => `color=c=black:s=${UW}x${UH}:r=${fps}:d=${f(dur)},format=${fmt},${place(first, fps)}`;
-    chains.push(`${canvas("yuv420p", len)}[c${j}]`);
-    chains.push(`[c${j}][s${j}]overlay=x='(${bx})-${UX}+((${BW})-overlay_w)*${n4(fx)}':y='(${by})-${UY}+((${BH})-overlay_h)*${n4(fy)}'${ev}:eof_action=pass[v${j}]`);
+    chains.push(`${canvas("yuv444p", len)}[c${j}]`);
+    chains.push(`[c${j}][s${j}]overlay=x='(${bx})-${UX}+((${BW})-overlay_w)*${n4(fx)}':y='(${by})-${UY}+((${BH})-overlay_h)*${n4(fy)}'${ev}:eof_action=pass:format=yuv444[v${j}]`);
     // the mask: one frame looped while still; per frame while moving (opacity in the white, 4 corner pieces)
     const md = A.moving ? len : 1 / fps;
     const T = animate(p, t0, "T").op;
     chains.push(`color=c=white:s=16x16:r=${fps}:d=${f(md)},format=yuv420p,${place(first, fps)},geq=lum='clip(255*(${T}),0,255)':cb=128:cr=128,scale=w='${MW}':h='${MH}'${ev}:flags=neighbor[mw${j}]`);
-    chains.push(`${canvas("yuv420p", md)}[mc${j}]`);
+    chains.push(`${canvas("yuv444p", md)}[mc${j}]`);
     let m = `m${j}_0`;
-    chains.push(`[mc${j}][mw${j}]overlay=x='(${MX})-${UX}':y='(${MY})-${UY}'${ev}[${m}]`);
+    chains.push(`[mc${j}][mw${j}]overlay=x='(${MX})-${UX}':y='(${MY})-${UY}'${ev}:format=yuv444[${m}]`);
     const R = Math.min(l.radius ?? 0, ...boxes.map((b) => Math.floor(Math.min(b[2], b[3]) / 2)));
     if (R > 0) {
       const loop = A.moving ? `,loop=loop=-1:size=1,trim=duration=${f(len)},${place(first, fps)}` : `,${place(first, fps)}`;
-      chains.push(`color=c=black:s=${R}x${R}:r=${fps}:d=${f(1 / fps)},format=yuva420p,geq=lum=0:cb=128:cr=128:a='255*clip(hypot(${R}-X-0.5,${R}-Y-0.5)-${R}+0.5,0,1)'${loop},split=4[q${j}a][q${j}b0][q${j}c0][q${j}d0]`);
+      chains.push(`color=c=black:s=${R}x${R}:r=${fps}:d=${f(1 / fps)},format=yuva444p,geq=lum=0:cb=128:cr=128:a='255*clip(hypot(${R}-X-0.5,${R}-Y-0.5)-${R}+0.5,0,1)'${loop},split=4[q${j}a][q${j}b0][q${j}c0][q${j}d0]`);
       chains.push(`[q${j}b0]hflip[q${j}b]`, `[q${j}c0]vflip[q${j}c]`, `[q${j}d0]hflip,vflip[q${j}d]`);
       const at = [["0", "0"], [`(${MW})-${R}`, "0"], ["0", `(${MH})-${R}`], [`(${MW})-${R}`, `(${MH})-${R}`]];
       ["a", "b", "c", "d"].forEach((q, i) => {
         const nm = `m${j}_${i + 1}`;
-        chains.push(`[${m}][q${j}${q}]overlay=x='(${MX})-${UX}+${at[i][0]}':y='(${MY})-${UY}+${at[i][1]}'${ev}[${nm}]`);
+        chains.push(`[${m}][q${j}${q}]overlay=x='(${MX})-${UX}+${at[i][0]}':y='(${MY})-${UY}+${at[i][1]}'${ev}:format=yuv444[${nm}]`);
         m = nm;
       });
     }
