@@ -7,6 +7,7 @@
  *  - write order on create: snapshot -> comment -> event
  *  - events.ndjson is append-only with a monotonically increasing `seq` (starting at 1)
  */
+import { isDraftTimeline } from "./drafts.js";
 import { fireWebhook } from "./webhook.js";
 import { promises as fs, constants as fsc } from "node:fs";
 import { createHash } from "node:crypto";
@@ -325,6 +326,9 @@ export const TIMELINE_DISPLAY_KEYS = ["multicam", "speakers", "muted"] as const;
 
 /** Write the frozen timeline into the review dir; returns the `review.timeline` reference. MUST hold the lock. */
 async function freezeTimelineInto(dir: string, tl: FrozenTimeline): Promise<NonNullable<Review["timeline"]>> {
+  // BL-164: a draft stays a draft: the copy it replaces was one, or this one is
+  const was = await readJson<{ quality?: unknown }>(p.timeline(dir)).catch(() => null);
+  if (isDraftQuality(was?.quality) || isDraftQuality(tl.timeline.quality)) await markDraftLocked(dir, "frozen");
   await atomicWriteJson(p.timeline(dir), tl.timeline);
   return {
     file: TIMELINE_FILE,
@@ -844,6 +848,48 @@ export async function clearFinalReopened(reviewDir: string, final: { file: strin
   });
 }
 
+// ---- BL-164: drafts (PROTOCOL §9.9.2) ----
+
+/**
+ * Written into a review dir the first time its frozen timeline is (or was, before a "Load it") a draft. Never removed:
+ * a version once a draft stays a draft, whatever its sidecar says later.
+ */
+export const DRAFT_MARK_FILE = ".draft.json";
+
+/** `quality` says draft: any case, spaces around. */
+export const isDraftQuality = (q: unknown): boolean => isDraftTimeline({ quality: q });
+
+/** Whether the review dir carries the draft mark (a regular file, never a symlink). */
+export async function hasDraftMark(reviewDir: string): Promise<boolean> {
+  const st = await fs.lstat(path.join(reviewDir, DRAFT_MARK_FILE)).catch(() => null);
+  return !!st?.isFile();
+}
+
+/** MUST hold the review lock. True when the mark was written now. */
+async function markDraftLocked(reviewDir: string, why: string): Promise<boolean> {
+  if (await hasDraftMark(reviewDir)) return false;
+  await atomicWriteJson(path.join(reviewDir, DRAFT_MARK_FILE), { at: now(), why });
+  return true;
+}
+
+/** Set the mark (idempotent) and record it in the review's events the first time. */
+export async function markDraft(reviewDir: string, why: string): Promise<void> {
+  await withLock(reviewDir, async () => {
+    if (!(await exists(p.review(reviewDir)))) return;
+    if (!(await markDraftLocked(reviewDir, why))) return;
+    const r = Review.parse(await readJson(p.review(reviewDir)));
+    await appendEventLocked(reviewDir, { type: "review.draft_marked", review: r.id, actor: "system", data: { why } });
+  });
+}
+
+/** BL-164: an event of the final requests of a draft (requested, delivered, cancelled) in the draft's review. */
+export async function appendDraftEvent(reviewDir: string, type: "review.final_requested" | "review.final_delivered" | "review.final_request_cancelled", actor: Actor, data: Record<string, unknown>): Promise<void> {
+  await withLock(reviewDir, async () => {
+    const r = Review.parse(await readJson(p.review(reviewDir)));
+    await appendEventLocked(reviewDir, { type, review: r.id, actor, data });
+  });
+}
+
 /**
  * BL-074: re-point `nextVideo` at `target` (the file the chain resolver found after the producer moved it, e.g. into
  * `entregas/<piece>/anteriores/`). Only when the stored value is still `expectedRel` (a concurrent change wins); records
@@ -1348,15 +1394,16 @@ export { isStale };
  * info the times are kept as-is (method "identity"). Anchors with a script `target` are carried by target when the new
  * review has a (non-stale) frozen script (method "target"). Skips comments already carried.
  */
-export async function carryComments(fromReviewDir: string, toReviewDir: string): Promise<Comment[]> {
+export async function carryComments(fromReviewDir: string, toReviewDir: string, opts: { keepState?: boolean } = {}): Promise<Comment[]> {
   if (path.resolve(fromReviewDir) === path.resolve(toReviewDir)) {
     throw new StoreError("invalid", "cannot carry a review into itself");
   }
   const from = await readReview(fromReviewDir);
   // comments the reviewer already closed (verified / resolved) are not verification work any more
   // agent-opened messages (BL-089) are a conversation about that version, not feedback to verify: never carried
+  // BL-164 `keepState` (the full-quality render of a draft: the same montage): every comment, in the state it had
   const src = (await listComments(fromReviewDir)).filter(
-    (c) => c.human.status !== "verified" && c.human.status !== "resolved_by_human" && c.openedBy !== "agent",
+    (c) => c.openedBy !== "agent" && (opts.keepState ? c.human.status !== "deleted" : c.human.status !== "verified" && c.human.status !== "resolved_by_human"),
   );
   return withLock(toReviewDir, async () => {
     const to = Review.parse(await readJson(p.review(toReviewDir)));
@@ -1391,7 +1438,7 @@ export async function carryComments(fromReviewDir: string, toReviewDir: string):
         createdAt: t,
         updatedAt: t,
         snapshot,
-        human: { status: "open", revision: c.human.revision },
+        human: opts.keepState ? c.human : { status: "open", revision: c.human.revision },
         carriedFrom: { review: from.id, id: c.id, time: oldTime, remap },
       });
       await atomicWriteJson(p.comment(toReviewDir, id), nc);

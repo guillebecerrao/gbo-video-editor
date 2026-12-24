@@ -5,6 +5,7 @@
  * (video-use shape, see docs/PROTOCOL.md §6) -> null. EDL-derived timelines are `approximate: true`:
  * the EDL describes the intended cut, not the rendered file.
  */
+import { qualityWarning } from "./drafts.js";
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -77,7 +78,7 @@ export async function resolveTimeline(videoPath: string, opts: ResolveTimelineOp
 
 async function fromSidecar(file: string, opts: ResolveTimelineOptions, warnings: string[]): Promise<FrozenTimeline> {
   const bytes = await fs.readFile(file);
-  const timeline = parseJson(Timeline, dropInvalidMuted(dropInvalidMulticam(bytes.toString("utf8"), warnings), warnings), file);
+  const timeline = parseJson(Timeline, dropInvalidMuted(dropInvalidMulticam(checkQuality(bytes.toString("utf8"), warnings), warnings), warnings), file);
   warnDurationDrift(timeline.duration, opts.videoDuration, warnings);
   return {
     timeline: { ...timeline, origin: "sidecar" },
@@ -133,6 +134,25 @@ function dropInvalidMulticam(text: string, warnings: string[]): string {
  * BL-163: `muted` entries that do not parse are dropped one by one (warning); a `muted` that is not a list is dropped
  * whole. A range whose speaker is not a multicam speaker is kept, with a warning.
  */
+/** BL-164: an unknown `quality` is warned about; one that is not a string is dropped (the sidecar still loads). */
+function checkQuality(text: string, warnings: string[]): string {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return text;
+  }
+  if (!raw || typeof raw !== "object" || !("quality" in raw)) return text;
+  const rec = raw as Record<string, unknown>;
+  const w = qualityWarning(rec.quality);
+  if (w) warnings.push(w);
+  if (rec.quality != null && typeof rec.quality !== "string") {
+    delete rec.quality;
+    return JSON.stringify(rec);
+  }
+  return text;
+}
+
 function dropInvalidMuted(text: string, warnings: string[]): string {
   let raw: unknown;
   try {

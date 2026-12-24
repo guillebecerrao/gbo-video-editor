@@ -1281,6 +1281,72 @@ Videos only.
 **Agent:** on `review.final_reopened`, go back to triage as with `review.state` `reopened: true`; the next delivery is a new
 `_vNN`, never a write in `final/`. On `review.final_kept`, drop the staged work of this version and do not render it.
 
+### 9.9.2 Review a draft, approve its full-quality render (BL-164)
+
+The agent may deliver review rounds in low resolution and render in full quality once, when the owner approves.
+
+- **Declaring a draft.** The version's timeline sidecar `<stem>.timeline.json` says `"quality": "draft"` (any case, spaces
+  around and invisible characters ignored). Any other value (`"borrador"`, `"low"`, `["draft"]`…) is only warned about (timeline
+  warning; `qualityWarning` in the approval dryRun) and the version counts as full quality. A draft needs its sidecar and its
+  review.
+- **A draft stays a draft, for good.** A version counts as a draft when any of these says so: its sidecar now; the timeline
+  its review froze; the review's mark `.draft.json` (written when a draft timeline is frozen, or replaced by "Load it");
+  its events `review.draft_marked` / `review.final_requested`; the project's list of versions seen as drafts
+  (`.frameback/drafts.json` `seen`, with a `draft_seen` line in the project log). Removing `quality` later changes none of
+  them but the first.
+- **The montage** is the SHA-256 of `duration`, `cover`, `coverFrames`, `tracks` and `muted` of the resolved sidecar (keys in
+  a stable order). `quality`, `renderOf`, `video`, `multicam` and `speakers` are not part of it.
+- **Approving a draft** (`POST /api/project/final`, same capability and checks: open comments, `seen`, `choice`) writes
+  nothing in `final/` or in the manifest. The sidecar must still be the reviewed one (its sha1 = `review.timeline.sourceHash`,
+  else 409 `sidecar_changed`), and ffprobe must measure the draft (else 409 `cannot_check`). The piece's request in
+  `.frameback/drafts.json` `requests.<piece>` becomes `{piece, file, at, montage, principal, draft: {width, height, duration},
+  state: "requested"}`; the event `review.final_requested` `{file, montage, at}` goes to the draft's review and a
+  `final_requested` line to the project log. Answer: `ApproveDraftResponse` `{requested: true, piece, artifact, from, montage,
+  at}`. The dryRun says `draft: true`.
+- **One request per piece.** Approving another draft of the piece replaces the open request; approving any other video of
+  the piece as final cancels it (`state: "cancelled"`, `cancelledBy`, event `review.final_request_cancelled`, log line
+  `final_request_cancelled`), also while its render is ready. A cancelled request cannot be delivered.
+- **Delivering the full-quality render.** The agent renders a newer `_vNN` of the same piece, its sidecar with the same
+  montage, without `quality: "draft"` and with `"renderOf": "<draft file name>"`, and runs `frameback final deliver <file>`
+  (MCP `frameback_deliver_final`). The request knows the draft by its name, so the draft may have moved (e.g. to
+  `anteriores/`). Frameback checks, and writes nothing when a check fails (the request stays open):
+
+  | Code | Why |
+  |------|-----|
+  | `is_draft` | the delivered file is a draft itself |
+  | `no_render_of` / `invalid_path` | its sidecar does not name the draft / names a path |
+  | `no_request` | the piece has no open request for that draft (none, delivered, cancelled, replaced) |
+  | `not_newer` | not a newer version than the draft |
+  | `montage_differs` | its montage is not the approved one |
+  | `cannot_check` | ffprobe cannot measure it |
+  | `duration_differs` | it differs from the draft's duration by more than 0.1 s |
+  | `not_higher` | it has no more pixels than the draft |
+
+  A render that passes **never becomes final by itself** (the owner's decision): under the project lock, and only while
+  that request is still the piece's open one (an approval made meanwhile wins: 409 `no_request`), the request becomes
+  `state: "ready"` (`readyFile`, log line `final_ready`), and the render opens as a normal review of its own version, carrying
+  the draft's comments and chained as the draft review's `nextVideo`. The CLI/MCP answer is `{piece, draft, ready: true, file,
+  review}`. Its review carries the draft's comments in the state they had (the same montage: closed ones stay closed,
+  nothing re-opens), and the draft's review becomes `delivered` with the render as `nextVideo`, as for a normal next
+  version.
+- **The owner approves the render from its review.** The server records "opened" itself: when a principal with
+  `final.approve` loads the review bundle of the ready render (`GET /api/reviews/<rid>` of that very file), it stores the
+  `seen` token of what the file holds (`openedSeen`, log line `final_render_opened`). No client flag counts; the Files
+  preview, a reviewer link and the other reviews of the chain do not count. Approving it needs `seen` equal to that token,
+  checked before the copy and again under the project lock, else 409 `not_opened` `{piece, version, file}` (the dialog says
+  to open its review and links to it). A render changed after it was opened must be opened again. The dryRun of the ready
+  render says `renderReady` `{piece, version, draft, opened}`. This protects against approving by mistake, not against the
+  local agent: a process with local owner access can do anything the owner can. Then it is copied exactly like
+  "Approve as final" (§9.9):
+  `state: "delivered"`, event `review.final_delivered`, log line `final_delivered`.
+- **Never final, never published.** A draft is never copied to `final/`, also when checked again under the project lock
+  (409 `is_draft`). Publishing refuses a final whose `from` is a draft (409 `draft_final`).
+- **Seen on the piece.** `ProjectDetail.finalRequests.<piece>` `{state, file, at, readyFile?, deliveredFile?, cancelledBy?}`;
+  the project's Review page shows it.
+- **Undeclared low resolution** is only warned about: the dryRun says `smallerThan` `{file, width, height, thisWidth,
+  thisHeight}` when the version has fewer pixels than the newest earlier version of the piece or than its current final
+  (multicam sources are not compared).
+
 ### 9.10 Adopt the template (N10/N11)
 
 `frameback adopt <dir> [--json]` prints the plan (dry-run, nothing written); `--apply <planHash>` applies it, `--undo

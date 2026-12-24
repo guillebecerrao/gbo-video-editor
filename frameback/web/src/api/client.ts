@@ -1,7 +1,7 @@
 /** Thin typed wrapper over the HTTP contract in src/core/api.ts. */
 import type {
   PostTextState, SavePostTextRequest, SavePostTextResponse,
-  FilesListResponse, FilesSort, ApproveFinalPreview, ApproveFinalRequest, ApproveFinalResponse, FinalReopenRequest, FinalReopenResponse,
+  FilesListResponse, FilesSort, ApproveFinalPreview, ApproveFinalRequest, ApproveFinalResponse, ApproveDraftResponse, FinalReopenRequest, FinalReopenResponse,
   AdoptApplyRequest, AdoptApplyResponse, AdoptPlan, AdoptUndoRequest, ContextNoteRequest, ContextNoteResponse,
   AgentRequestView, AgentRequestsResponse, CreateAgentRequest,
   CreateFolderRequest, CreateFolderResponse, CreateProjectRequest, CreateProjectResponse, FoldersResponse, WhoAmI,
@@ -105,7 +105,8 @@ export const api = {
   /** BL-127: reopen the final video for changes, or undo it; `final/` is never touched (owner / local only) */
   reopenFinal: (body: FinalReopenRequest) => request<FinalReopenResponse>("POST", "/api/project/final/reopen", body),
   keepFinal: (body: FinalReopenRequest) => request<FinalReopenResponse>("POST", "/api/project/final/keep", body),
-  approveFinal: (body: Omit<ApproveFinalRequest, "dryRun">) => request<ApproveFinalResponse>("POST", "/api/project/final", body),
+  /** BL-164: approving a draft answers ApproveDraftResponse (nothing copied; the agent renders it in full quality) */
+  approveFinal: (body: Omit<ApproveFinalRequest, "dryRun">) => request<ApproveFinalResponse | ApproveDraftResponse>("POST", "/api/project/final", body),
   /** BL-137: the newest version of the post text, and saving the owner's next one (owner / local only: a reviewer gets 403). */
   postText: (rid: string) => request<PostTextState>("GET", `${r(rid)}/post-text`),
   savePostText: (rid: string, body: SavePostTextRequest) => request<SavePostTextResponse>("POST", `${r(rid)}/post-text`, body),

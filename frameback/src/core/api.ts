@@ -765,6 +765,8 @@ export interface ProjectDetail {
   reviewables: ReviewableVideo[];
   /** BL-165: the brands of `proyecto.json` (`marcas`) with warnings; empty without a valid manifest */
   brands: ProjectBrands;
+  /** BL-164: per piece, the latest request for the full-quality render of an approved draft, and how it ended */
+  finalRequests?: Record<string, FinalRequestView>;
 }
 
 /**
@@ -1066,6 +1068,36 @@ export interface ApproveFinalPreview {
   /** covers: the variant of `from`, and the one chosen in its review */
   variant: string | null;
   choice: string | null;
+  /** BL-164: `from` is a draft: approving asks for its full-quality render, nothing is copied now */
+  draft?: boolean;
+  /** BL-164: a warning only: `from` has fewer pixels than an earlier version or the current final (an undeclared draft?) */
+  smallerThan?: { file: string; width: number; height: number; thisWidth: number; thisHeight: number } | null;
+  /** BL-164: `from` is the piece's checked full-quality render: approving needs its review opened on this very file */
+  renderReady?: { piece: string; version: number | null; draft: string; opened: boolean } | null;
+  /** BL-164: a warning only: its sidecar's `quality` is neither draft nor full (treated as full) */
+  qualityWarning?: string | null;
+}
+
+/** BL-164: one piece's request for the full-quality render of a draft (PROTOCOL §9.9.2) */
+export interface FinalRequestView {
+  state: "requested" | "ready" | "delivered" | "cancelled";
+  /** the draft */
+  file: string;
+  at: string;
+  readyFile?: string;
+  deliveredFile?: string;
+  cancelledBy?: string;
+}
+
+/** BL-164: a draft was approved: nothing is in final/ yet; the agent renders the same montage in full quality (PROTOCOL §9.9.2) */
+export interface ApproveDraftResponse {
+  requested: true;
+  piece: string;
+  artifact: AssetName["artifact"];
+  from: string;
+  /** SHA-256 of the approved montage (`montageOf`) */
+  montage: string;
+  at: string;
 }
 
 export interface ApproveFinalResponse {

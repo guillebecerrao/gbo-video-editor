@@ -59,6 +59,7 @@ const INSTRUCTIONS = [
   "Delivering files (prototypes, variations, a draft): frameback_reply with attachments [{path, label}] (files inside the project folder; never paths in the text). With no comment to answer, frameback_reply general: true opens a message of your own. The reviewer's answer about one file is thread.message with data.about.path.",
   "Pass actors:[\"human\",\"system\"] to frameback_wait_for_events to skip the echoes of your own updates.",
   "Covers and post text (EP-004): a review of a cover/thumb image set or of a post text works like a video review, but a comment has no time. Its target is {kind:\"image\", id:<artifact, e.g. cover-9x16>, variant:<letter>} (with a region = the spot the reviewer circled) or {kind:\"copy\", id:<platform/block>, quote} for a fragment of the post text. A comment may carry request {kind:\"variants\", count, basedOn}: produce that many NEW variants (next letters) based on that one. The reviewer's pick arrives as the event choice.set (data.variant, null = cleared) and as review.choice in frameback_get_review: a choice, not an approval. Never edit files of a version under review: deliver the next round as the next vNN (cover files <piece>_cover-9x16_a_v03.jpg ... or <piece>_post_v02.md), reply with those files as attachments, frameback_set_review_state delivered (nextVideo = the first new file), then frameback_open_asset on the new version: it carries the open comments and chains previous.",
+  "Drafts (BL-164): a version whose timeline sidecar has quality \"draft\" is a low-resolution render for review. When the owner approves it you get review.final_requested (data.montage): render the SAME montage in full quality as the next vNN, its sidecar identical in duration, cover, tracks and muted, without quality draft and with renderOf = the draft's file name; then frameback_deliver_final with that file: when it passes the checks it opens as the next review and the owner approves it as final there; it never becomes final by itself. Never put a draft in final/ (a version once a draft stays one). review.final_request_cancelled = the owner approved another version: drop it.",
   "Starting a video review (`frameback open <video>`, which also serves the UI to the human) and carrying video comments need the CLI; frameback_open_asset only prepares the asset review on disk: the human sees it once `frameback open <file>` is running.",
 ].join("\n");
 
@@ -359,6 +360,21 @@ export function createMcpServer(opts: McpServerOptions = {}): McpServer {
       const dir = await reviewDirOf(review);
       const r = state === "reviewing" ? await returnReview(dir, note ?? "") : await setReviewState(dir, state, { nextVideo: nextVideo ? path.resolve(root, nextVideo) : undefined, force });
       return text({ id: r.id, state: r.state, round: r.round, nextVideo: r.nextVideo ?? null });
+    },
+  );
+
+  tool(
+    "frameback_deliver_final",
+    "BL-164: after the owner approved a DRAFT (event review.final_requested), deliver its full-quality render: a newer version of the same piece whose timeline sidecar has the same montage and names the draft in renderOf. Frameback checks it (montage, duration, larger size) and opens it as the next review for the owner to approve as final; refused with a reason otherwise (nothing written).",
+    { file: z.string().describe("The full-quality render (absolute, or relative to the server root)") },
+    async ({ file }) => {
+      const { deliverFullRenderAt, FinalError } = await import("../server/finals.js");
+      try {
+        const out = await deliverFullRenderAt(path.resolve(root, file));
+        return text({ ready: true, file: out.file, draft: out.draft, review: out.review, note: "checked; the owner watches it in its review and approves it as final there" });
+      } catch (e) {
+        throw e instanceof FinalError ? new Error(`${e.code}: ${e.message}`) : e;
+      }
     },
   );
 

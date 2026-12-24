@@ -2085,3 +2085,8 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .brand-persona { color: var(--text-2); }
 .brand-warn { color: var(--warn); }
 .mc-brand { margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 10.5px; background: var(--bg-3); border: 1px solid var(--line-2); color: var(--text-2); white-space: nowrap; flex: none; }
+
+/* BL-164: the full-quality render of a draft, per piece */
+.final-requests { padding: 6px 16px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+.final-request { margin: 2px 0; color: var(--text-2); }
+.final-request.requested, .final-request.ready { color: var(--warn); }

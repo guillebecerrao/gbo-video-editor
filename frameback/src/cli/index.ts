@@ -293,6 +293,25 @@ devices
     }),
   );
 
+const finalCmd = program.command("final").description("finals of a project (BL-164: the full-quality render of an approved draft)");
+finalCmd
+  .command("deliver")
+  .argument("<file>", "the full-quality render: a newer version whose timeline sidecar names the approved draft in renderOf")
+  .description("check it against the approved draft (same montage, as long, larger) and copy it to final/; nothing is written when a check fails")
+  .option("--json", "print the result as JSON")
+  .action(
+    action(async (file: string, o: { json?: boolean }) => {
+      const { deliverFullRenderAt, FinalError } = await import("../server/finals.js");
+      try {
+        const res = await deliverFullRenderAt(path.resolve(file));
+        if (o.json) return printJson(res);
+        out(`checked: ${res.file} (the full-quality render of ${res.draft}) is open for review (${res.review}); the owner approves it as final from there`);
+      } catch (e) {
+        throw e instanceof FinalError ? new Error(`${e.code}: ${e.message}`) : e;
+      }
+    }),
+  );
+
 const publish = program.command("publish").description("optional: the connections Frameback may publish approved finals with (publishing itself is done by you, in the app)");
 const publishDeps = () => ({ store: new ConnectionStore(), out });
 // anything unexpected reaches exactArgs, which refuses it without repeating it (commander would): it may be a key
