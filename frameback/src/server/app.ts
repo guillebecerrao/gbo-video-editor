@@ -443,7 +443,13 @@ export function createApp(opts: AppOptions): express.Express {
 
   app.get("/api/reviews", route(async (_req, res) => {
     const scope = scopeOf(res);
-    const list = await Promise.all(registry.list().filter((e) => !scope || scope.has(e.rid)).map(summary));
+    // BL-162: a review that cannot be read (lost review.json, broken JSON) is skipped and reported, not a 500 for all
+    const entries = registry.list().filter((e) => !scope || scope.has(e.rid));
+    const settled = await Promise.all(entries.map((e) => summary(e).then((s) => s, (err: unknown) => ({ skipped: e.rid, err }))));
+    const list = settled.filter((s): s is ReviewSummary => !("skipped" in s));
+    const skipped = settled.flatMap((s) => ("skipped" in s ? [s] : []));
+    for (const s of skipped) process.stderr.write(`frameback: review '${s.skipped}' left out of the list, it cannot be read: ${s.err instanceof Error ? s.err.message : String(s.err)}\n`);
+    if (skipped.length) res.setHeader("X-Frameback-Skipped", skipped.map((s) => s.skipped).join(","));
     // remote peers never see absolute paths of this machine
     res.json(res.locals.remote ? list.map(({ reviewDir: _dir, ...rest }) => rest) : list);
   }));

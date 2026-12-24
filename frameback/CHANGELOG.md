@@ -146,6 +146,8 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Fixed
 
+- The list of reviews no longer fails whole when one review cannot be read (BL-162, e.g. it lost its `review.json`): that one is left out, logged,
+  and named in the `X-Frameback-Skipped` header; the others are listed.
 - What is approved as final is what was on screen: if the file changes under the same name between looking at it and confirming, or another cover is chosen meanwhile,
   nothing is approved, and the dialog shows how it is now. The dialog shows the cover or the whole text everywhere. Videos over 32 MB are compared by size, date and file,
   not by their whole content. `POST /api/project/final` takes it as `seen` and `choice`, both optional. PROTOCOL §9.9.
