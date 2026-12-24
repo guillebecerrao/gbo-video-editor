@@ -60,3 +60,7 @@ Hay que trabajar el branding para que las marcas no choquen y el conjunto sea ar
 - No hay manuales de marca, solo algunos formatos. Referencias de Doble Contexto en la carpeta de marca del proyecto (logo en dos colores y un fondo).
 - Repo abierto: los perfiles concretos no quedan en Frameback ni en gbo-video. La skill sabe que puede haber varios perfiles y reglas, y los crea, mantiene y maneja excepciones (regla en PERFIL).
 - Pedido pasado a video-method para la skill, empezando por Doble Contexto.
+
+## Forma tentativa del manifiesto (video-method, BL-028 de gbo-video; sin aprobar)
+
+`proyecto.json` → `marcas: [{id, papel: principal|presenta|apoyo, persona?}]`; datos de cada marca en el perfil local de la skill, fuera de los repos; excepciones por pieza en `edit/reglas.md`. Respuesta de Frameback: no lee el perfil de la skill ni pide handles en el manifiesto; asocia cada `id` de marca con sus cuentas de publicación en su propia configuración local (`~/.frameback/publish.json`), elegidas una vez por el dueño. Se fija cuando Guillermo apruebe la forma.
