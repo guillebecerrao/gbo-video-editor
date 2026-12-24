@@ -14,7 +14,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import type { OwnerEdit, VideoStatus } from "./api.js";
 import { POST_LIMITS } from "./post.js";
-import { remapAnchor } from "./remap.js";
+import { remapAnchor, sourceAt } from "./remap.js";
 import { awaitsAnswer, coveredMessages, isOpenComment, isStale } from "./review-tally.js";
 import { resolveProposal } from "./script.js";
 import { assetReviewStem, reviewableAssetName } from "./assets.js";
@@ -959,6 +959,21 @@ export async function listComments(reviewDir: string, opts: { includeDeleted?: b
   // general comments (scope "video", BL-080) go first; comments anchored only to the script (no time) go last
   const key = (c: Comment) => (c.anchor.scope === "video" ? Number.NEGATIVE_INFINITY : c.anchor.time?.start ?? Number.POSITIVE_INFINITY);
   return out.sort((a, b) => key(a) - key(b) || a.id.localeCompare(b.id));
+}
+
+/**
+ * BL-171: comments as they are told (UI, API, CLI, MCP, export): `anchor.source.time` is worked out again from the
+ * review's frozen cuts, because a stored one may have ignored the speed. Nothing is written.
+ */
+export async function withSourceTimes<T extends Comment>(reviewDir: string, comments: T[]): Promise<T[]> {
+  if (!comments.some((c) => c.anchor.source && c.anchor.time)) return comments;
+  const timeline = await readTimeline(reviewDir).catch(() => null);
+  return comments.map((c) => {
+    // a lost one keeps naming the moment of the older version it was about
+    if (!c.anchor.source || !c.anchor.time || c.carriedFrom?.remap?.status === "lost") return c;
+    const now = sourceAt(timeline, c.anchor.time.start);
+    return now && now.name === c.anchor.source.name ? { ...c, anchor: { ...c.anchor, source: now } } : c;
+  });
 }
 
 export async function readComment(reviewDir: string, id: string): Promise<Comment> {

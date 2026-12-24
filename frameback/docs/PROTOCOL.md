@@ -555,14 +555,15 @@ While `reviewing`, a comment of the human that the agent `applied` in this same 
 
 **Carry-over remap** (`src/core/remap.ts`): a re-cut moves content in output time, so carried anchors are remapped through
 source time using the two frozen timelines. The primary track is the `cuts` track (every item of it that carries `source`, whatever its
-`type`: `range`, `cut`…; else the first track with `range` items that carry `source`). Output time `t` → the old cut containing `t` → `(source, srcT)` (or `anchor.source` when
-stored) → the new cut with the same source name whose source range contains `srcT` (nearest in cut order if several)
+`type`: `range`, `cut`…; else the first track with `range` items that carry `source`). Output time `t` → the old cut containing `t` → `(source, srcT)`, where `srcT` follows the cut's own speed,
+`(source.end − source.start) / (end − start)` (BL-171; `anchor.source` is used only when the cuts cannot say) → the new cut with the same source name whose source range contains `srcT` (nearest in cut order if several)
 → new output time. Spans map both ends; a partly surviving span is clamped to the surviving part.
 `carriedFrom.remap.method` is `source`, or `identity` (times kept as-is) when either timeline has no cuts with source info
 or the anchor has no time (including general comments, `scope: "video"`, §3.1: always `identity`/`exact`), or `target` when the anchor was moved through its script target (§8.8).
 `status` is `exact`; `clamped` (part of the span was cut or reordered); or `lost` (the content was removed: `anchor.time`
 then holds the nearest surviving neighbour position and `anchor.entity` is dropped). `carriedFrom.time` keeps the original
-anchor time. `anchor.frame` is recomputed from the review's fps when known, else dropped; `region` is untouched; `entity` is
+anchor time. `anchor.source.time` is told (UI, API, CLI, MCP, export) as the frozen cuts give it for `anchor.time`,
+whatever was stored; files are not rewritten. Speaker lanes place a sped-up cut at the same speed. `anchor.frame` is recomputed from the review's fps when known, else dropped; `region` is untouched; `entity` is
 re-pointed to the new item at the mapped time (same track and type), or dropped. Remap never changes agent fields.
 **By graphic id first (BL-169).** A comment whose `entity` is a graphic (any item type but `range`, `cut`, `word`, `speaker`
 and `transition`, whose ids are positions) follows the item of the new version with the same track, id, type and label:

@@ -29,6 +29,7 @@ import {
   exportReview,
   lastSeq,
   listComments,
+  withSourceTimes,
   probeVideo,
   readComment,
   readReview,
@@ -406,7 +407,7 @@ program
       const wanted = o.agentStatus?.split(",").map((s) => agentStatusArg(s.trim()));
       const wantedHuman = o.humanStatus?.split(",").map((s) => HumanStatus.parse(s.trim()));
       const [review, seq] = [await readReview(dir), await lastSeq(dir)];
-      const everything = await listComments(dir, { includeDeleted: true });
+      const everything = await withSourceTimes(dir, await listComments(dir, { includeDeleted: true }));
       const open = ["pending", "acknowledged", "in_progress", "needs_info"];
       const keep = (c: Comment) =>
         (!wanted || wanted.includes(c.agent.status)) &&
@@ -441,7 +442,7 @@ program
   .action(
     action(async (target: string, id: string, o: { json?: boolean }) => {
       const dir = await existingReviewDir(target);
-      const comment = await readComment(dir, commentIdArg(id));
+      const [comment] = await withSourceTimes(dir, [await readComment(dir, commentIdArg(id))]);
       await noteDelivered(dir, [givenOf(comment)]);
       if (o.json) return printJson(withSnapshotPath(comment, dir, await rootOrNull(dir)));
       out((await renderComment(dir, comment)).join("\n"));

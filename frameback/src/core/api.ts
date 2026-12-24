@@ -449,7 +449,7 @@ export interface MulticamLaneView {
     /** false when the take cannot be placed in the deliverable (no cut times on its clock, no `segments`): the lane says so */
     placed: boolean;
     duration: number | null;
-    segments: { outStart: number; outEnd: number; srcStart: number }[];
+    segments: { outStart: number; outEnd: number; srcStart: number; rate?: number }[];
   }[];
   /** `GET /api/reviews/:rid/multicam/:speaker/waveform` can answer (peaks given, or a file to decode and ffmpeg) */
   waveform: boolean;

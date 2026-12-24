@@ -1,6 +1,7 @@
 /** Building comment anchors from what the reviewer selected, enriched from the timeline. */
 import type { Anchor, Category, EntityRef, Region, Script, ScriptTarget, TimeSpan, Timeline, TimelineItem, TimelineTrack } from "@core/schema";
 import { SCRIPT_LIMITS } from "@core/schema";
+import { sourceAt as cutSourceAt } from "@core/remap";
 import { frameIndex } from "./time";
 
 /** What the reviewer has selected so far and is about to comment on. */
@@ -49,16 +50,9 @@ export function transcriptFor(timeline: Timeline | null, start: number, end: num
   return words.length ? words.join(" ") : undefined;
 }
 
-/** The source clip (and the time inside it) playing at output time `t`, from any track item carrying `source`. */
+/** The source clip and the moment of it on screen at output time `t`, through the cuts (speed included). */
 export function sourceAt(timeline: Timeline | null, t: number): { name: string; time: number } | undefined {
-  if (!timeline) return undefined;
-  for (const track of timeline.tracks) {
-    for (const it of track.items) {
-      if (it.type !== "range" || !it.source || it.end == null) continue;
-      if (t >= it.start && t < it.end) return { name: it.source.name, time: Math.round((it.source.start + (t - it.start)) * 1000) / 1000 };
-    }
-  }
-  return undefined;
+  return cutSourceAt(timeline, t) ?? undefined;
 }
 
 export function entityRef(track: TimelineTrack, item: TimelineItem): EntityRef {

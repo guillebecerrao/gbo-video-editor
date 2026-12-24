@@ -39,7 +39,12 @@ interface Cut {
   srcEnd: number;
   start: number;
   end: number;
+  /** source seconds per second of output (BL-171: a piece delivered at 1.2× uses 1.2) */
+  rate: number;
 }
+
+/** The rate of a cut from its two lengths; lengths that only differ by rounding are normal speed. */
+const rateOf = (srcLen: number, outLen: number) => (srcLen > 0 && Math.abs(srcLen - outLen) > 0.005 + outLen * 0.001 ? srcLen / outLen : 1);
 
 /** The primary cuts of a timeline in output order, or null when it has no source info. */
 export function primaryCuts(tl: Timeline | null | undefined): Cut[] | null {
@@ -55,19 +60,22 @@ export function primaryCuts(tl: Timeline | null | undefined): Cut[] | null {
     .sort((a, b) => a.start - b.start)
     .map((item, index) => {
       const dur = item.end! - item.start;
+      const srcEnd = item.source!.end ?? item.source!.start + dur;
       return {
         index,
         item,
         name: item.source!.name,
         srcStart: item.source!.start,
-        srcEnd: item.source!.end ?? item.source!.start + dur,
+        srcEnd,
         start: item.start,
         end: item.end!,
+        rate: rateOf(srcEnd - item.source!.start, dur),
       };
     });
 }
 
-const toOut = (cut: Cut, srcT: number) => cut.start + (srcT - cut.srcStart);
+const toOut = (cut: Cut, srcT: number) => cut.start + (srcT - cut.srcStart) / cut.rate;
+const toSrc = (cut: Cut, t: number) => cut.srcStart + (t - cut.start) * cut.rate;
 const containsSrc = (cut: Cut, srcT: number) => srcT >= cut.srcStart - EPS && srcT <= cut.srcEnd + EPS;
 
 function locate(cuts: Cut[], t: number): Cut | null {
@@ -75,6 +83,13 @@ function locate(cuts: Cut[], t: number): Cut | null {
   // a point exactly on the last end still belongs to the last cut
   const last = cuts[cuts.length - 1];
   return last && Math.abs(t - last.end) <= EPS ? last : null;
+}
+
+/** The source moment on screen at output time `t` of a timeline (`anchor.source`), or null outside its cuts. */
+export function sourceAt(tl: Timeline | null | undefined, t: number): SourceHint | null {
+  const cuts = primaryCuts(tl);
+  const c = cuts ? locate(cuts, t) : null;
+  return c ? { name: c.name, time: r3(toSrc(c, t)) } : null;
 }
 
 /** Candidates are ordered by closeness to the original position (cut index, then output time). */
@@ -124,13 +139,16 @@ function neighbour(oldCuts: Cut[], newCuts: Cut[], lost: Cut | null, t: number):
 
 const identity = (t: number): MappedTime => ({ time: t, method: "identity", status: "exact" });
 
-/** Map one output time of the old timeline to the new timeline. `hint` is the comment's stored `anchor.source`. */
+/**
+ * Map one output time of the old timeline to the new timeline. `hint` is the comment's stored `anchor.source`, used
+ * only when the old cuts cannot say what was at `t` (BL-171: stored values may have ignored the speed).
+ */
 export function mapTime(oldTl: Timeline | null | undefined, newTl: Timeline | null | undefined, t: number, hint?: SourceHint | null): MappedTime {
   const oldCuts = primaryCuts(oldTl);
   const newCuts = primaryCuts(newTl);
   if (!newCuts || (!oldCuts && !hint)) return identity(t);
   const from = oldCuts ? locate(oldCuts, t) : null;
-  const key = hint ?? (from ? { name: from.name, time: from.srcStart + (t - from.start) } : null);
+  const key = from ? { name: from.name, time: toSrc(from, t) } : hint;
   const lost = (): MappedTime => ({ time: oldCuts ? neighbour(oldCuts, newCuts, from, t) : t, method: "source", status: "lost" });
   if (!key) return lost();
   const best = nearestBy(newCuts.filter((c) => c.name === key.name && containsSrc(c, key.time)).map((c) => ({ c })), from, t);
@@ -155,19 +173,21 @@ export function mapSpan(oldTl: Timeline | null | undefined, newTl: Timeline | nu
   if (oldCuts) {
     for (const c of oldCuts) {
       const lo = Math.max(s, c.start), hi = Math.min(e, c.end);
-      if (hi - lo > EPS) src.push({ name: c.name, a: c.srcStart + (lo - c.start), b: c.srcStart + (hi - c.start), cut: c });
+      if (hi - lo > EPS) src.push({ name: c.name, a: toSrc(c, lo), b: toSrc(c, hi), cut: c });
     }
   } else if (hint) {
-    src.push({ name: hint.name, a: hint.time, b: hint.time + (e - s), cut: null });
+    const rate = newCuts.find((c) => c.name === hint.name && containsSrc(c, hint.time))?.rate ?? 1;
+    src.push({ name: hint.name, a: hint.time, b: hint.time + (e - s) * rate, cut: null });
   }
 
   const pieces: Piece[] = [];
+  /** seconds of the OLD version that survive */
   let covered = 0;
   for (const x of src) {
     const p = findPiece(newCuts, x.name, x.a, x.b, x.cut, s);
     if (p) {
       pieces.push(p);
-      covered += p.len;
+      covered += p.len / (x.cut?.rate ?? p.len / (p.to - p.from));
     }
   }
   if (pieces.length === 0) {
@@ -177,7 +197,8 @@ export function mapSpan(oldTl: Timeline | null | undefined, newTl: Timeline | nu
   const start = pieces[0].from;
   let end = pieces[pieces.length - 1].to;
   if (end <= start + EPS) end = pieces[0].to; // reordered: keep the first surviving piece
-  const exact = Math.abs(covered - (e - s)) < 0.05 && Math.abs(end - start - (e - s)) < 0.05;
+  const kept = pieces.reduce((sum, p) => sum + (p.to - p.from), 0);
+  const exact = Math.abs(covered - (e - s)) < 0.05 && Math.abs(end - start - kept) < 0.05;
   return { time: { start: r3(start), end: r3(end) }, method: "source", status: exact ? "exact" : "clamped" };
 }
 
@@ -202,8 +223,14 @@ export function remapAnchor(
 ): RemappedAnchor {
   const t = anchor.target;
   // targets taken from the auto-script (scriptVersion null) are always remapped by time
-  if (t && newScript && t.scriptVersion !== null) return remapByTarget(oldTl, newTl, anchor, t, newScript, fps);
-  return remapByTime(oldTl, newTl, anchor, fps);
+  const out = t && newScript && t.scriptVersion !== null ? remapByTarget(oldTl, newTl, anchor, t, newScript, fps) : remapByTime(oldTl, newTl, anchor, fps);
+  if (anchor.source) {
+    // lost: it keeps naming what it was about, in the old version
+    const found = out.anchor.time && out.remap.status !== "lost" && out.remap.method !== "identity" ? sourceAt(newTl, out.anchor.time.start) : null;
+    const source = found ?? (anchor.time ? sourceAt(oldTl, anchor.time.start) : null);
+    if (source) out.anchor = { ...out.anchor, source };
+  }
+  return out;
 }
 
 /** Item types whose ids are positions (cuts, words…): never followed by id. */

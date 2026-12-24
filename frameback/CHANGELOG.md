@@ -7,6 +7,9 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Fixed
 
+- A piece delivered faster or slower than its recording (BL-171): the source time of a comment, its carry-over to the next
+  version and the speaker lanes (waveforms, thumbnails) now follow the speed of each cut; they assumed 1×. Comments
+  already written are told with the right source time and are not rewritten.
 - Live versions (BL-169): a live version is reviewed with what a video has: the timeline and script beside its folder (lanes,
   multicam, Script tab) and the comments of the previous version, also from `anteriores/`. It shows as one more
   version in the project page, the review list and the versions menu, and opens from there. It has no filmstrip

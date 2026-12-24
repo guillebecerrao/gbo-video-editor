@@ -26,6 +26,7 @@ import {
   fromReview,
   lastSeq,
   listComments,
+  withSourceTimes,
   p,
   readComment,
   readPresence,
@@ -520,7 +521,7 @@ export function createApp(opts: AppOptions): express.Express {
       readReview(entry.reviewDir),
       readTimeline(entry.reviewDir).then(withoutPeakData),
       readScript(entry.reviewDir),
-      listComments(entry.reviewDir),
+      listComments(entry.reviewDir).then((list) => withSourceTimes(entry.reviewDir, list)),
     ]);
     // EP-004 (BL-058): an image-set or post review carries its asset view (variants with URLs, choice, post blocks)
     const asset = isAssetReview(review) ? await buildAssetView(entry.rid, entry.reviewDir, review) : null;
@@ -642,11 +643,12 @@ export function createApp(opts: AppOptions): express.Express {
     const { reviewDir } = entryOf(req);
     res.setHeader(SEQ_HEADER, await lastSeq(reviewDir)); // before the data, as in the bundle
     res.setHeader("Cache-Control", "no-store"); // a 304 could pair the list with the seq of an earlier answer
-    res.json(await listComments(reviewDir));
+    res.json(await withSourceTimes(reviewDir, await listComments(reviewDir)));
   }));
 
   app.get("/api/reviews/:rid/comments/:id", route(async (req, res) => {
-    res.json(await readComment(entryOf(req).reviewDir, commentId(req)));
+    const { reviewDir } = entryOf(req);
+    res.json((await withSourceTimes(reviewDir, [await readComment(reviewDir, commentId(req))]))[0]);
   }));
 
   app.post("/api/reviews/:rid/comments", json, route(async (req, res) => {

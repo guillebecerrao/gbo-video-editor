@@ -20,6 +20,7 @@ import {
   isStale,
   lastSeq,
   listComments,
+  withSourceTimes,
   readComment,
   readEvents,
   readReview,
@@ -220,7 +221,7 @@ export function createMcpServer(opts: McpServerOptions = {}): McpServer {
     async ({ review }) => {
       const dir = await reviewDirOf(review);
       const [r, counts, comments, seq, timeline] = await Promise.all([
-        readReview(dir), countComments(dir), listComments(dir), lastSeq(dir), readTimeline(dir),
+        readReview(dir), countComments(dir), listComments(dir).then((list) => withSourceTimes(dir, list)), lastSeq(dir), readTimeline(dir),
       ]);
       await noteDelivered(dir, comments.map((c) => ({ id: c.id, revision: c.human.revision }))); // the text in full, not the thread
       return text({
@@ -252,7 +253,7 @@ export function createMcpServer(opts: McpServerOptions = {}): McpServer {
     { review: reviewArg, id: z.string().regex(/^c-\d{4,}$/).describe("Comment id, e.g. c-0007") },
     async ({ review, id }) => {
       const dir = await reviewDirOf(review);
-      const comment = await readComment(dir, id);
+      const [comment] = await withSourceTimes(dir, [await readComment(dir, id)]);
       await noteDelivered(dir, [givenOf(comment)]);
       // BL-089: attachment paths (and a human `about.path`) are relative to `attachmentsRoot`
       const hasFiles = comment.thread.some((m) => m.attachments?.length || m.about);

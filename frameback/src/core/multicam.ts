@@ -4,7 +4,7 @@
  *
  * A media ref is placed either by `at` (its file time 0 sits at `at` on the recording clock: mapped through the primary
  * cuts, the same ones the carry-over remap uses) or by explicit `segments`. A segment says: deliverable time
- * `[outStart, outEnd)` shows file time `srcStart + (t − outStart)`.
+ * `[outStart, outEnd)` shows file time `srcStart + (t − outStart) × rate` (`rate` absent = 1; a sped-up cut has its own).
  */
 import type { Waveform } from "./api.js";
 import type { MulticamAudioRef, MulticamVideoRef } from "./multicam-schema.js";
@@ -15,6 +15,7 @@ export interface MapSegment {
   outStart: number;
   outEnd: number;
   srcStart: number;
+  rate?: number;
 }
 
 type Cuts = NonNullable<ReturnType<typeof primaryCuts>>;
@@ -40,12 +41,13 @@ export function mapThroughCuts(cuts: Cuts | null, clock: string | null, at: numb
   for (const c of cuts) {
     if (clock != null && c.name !== clock) continue;
     const lo = Math.max(c.srcStart, at);
-    const hi = Math.min(c.srcEnd, fileEnd, c.srcStart + (c.end - c.start));
+    const hi = Math.min(c.srcEnd, fileEnd, c.srcStart + (c.end - c.start) * c.rate);
     if (hi - lo <= EPS) continue;
-    const seg = { outStart: r3(c.start + (lo - c.srcStart)), outEnd: r3(c.start + (hi - c.srcStart)), srcStart: r3(lo - at) };
+    const seg: MapSegment = { outStart: r3(c.start + (lo - c.srcStart) / c.rate), outEnd: r3(c.start + (hi - c.srcStart) / c.rate), srcStart: r3(lo - at), ...(c.rate !== 1 ? { rate: Math.round(c.rate * 1e4) / 1e4 } : {}) };
     // adjacent cuts that continue the same file are one segment (fewer boxes to draw)
     const prev = out[out.length - 1];
-    if (prev && Math.abs(prev.outEnd - seg.outStart) < 1e-3 && Math.abs(prev.srcStart + (prev.outEnd - prev.outStart) - seg.srcStart) < 1e-3) prev.outEnd = seg.outEnd;
+    const rate = prev?.rate ?? 1;
+    if (prev && Math.abs(rate - (seg.rate ?? 1)) < 0.002 && Math.abs(prev.outEnd - seg.outStart) < 2e-3 && Math.abs(prev.srcStart + (prev.outEnd - prev.outStart) * rate - seg.srcStart) < 5e-3) prev.outEnd = seg.outEnd;
     else out.push(seg);
   }
   return out;
@@ -119,8 +121,9 @@ export function peaksToOutput(parts: PeakPart[], duration: number, buckets: numb
           const lo = Math.max(b * w, s.outStart);
           const hi = Math.min((b + 1) * w, s.outEnd);
           if (hi <= lo) continue;
-          const i0 = Math.max(0, Math.floor((s.srcStart + lo - s.outStart) * part.rate));
-          const i1 = Math.min(n, Math.max(i0 + 1, Math.ceil((s.srcStart + hi - s.outStart) * part.rate)));
+          const speed = s.rate ?? 1;
+          const i0 = Math.max(0, Math.floor((s.srcStart + (lo - s.outStart) * speed) * part.rate));
+          const i1 = Math.min(n, Math.max(i0 + 1, Math.ceil((s.srcStart + (hi - s.outStart) * speed) * part.rate)));
           let peak = peaks[b];
           for (let i = i0; i < i1; i++) {
             const v = part.windows[i] / scale;
