@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Aprobar una versión marcada como borrador pide al agente el render en alta con el mismo montaje; a final/ solo llega el archivo en alta, comprobado contra lo aprobado; nada en baja termina como final"
 padre: null
-estado: en-curso
+estado: en-validacion
 creado: 2026-12-24
 actualizado: 2026-12-24
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,8 @@ historial:
   - {estado: propuesto, fecha: 2026-12-24T01:47}
   - {estado: aprobado, fecha: 2026-12-24T02:01, por: "Guillermo, 2026-12-24: «apruebo silenciar micrófonos y revisar en baja»"}
   - {estado: en-curso, fecha: 2026-12-24T02:02}
+  - {estado: en-revision, fecha: 2026-12-24T09:52, por: "orquestador: verificado; cuatro rondas de ataques"}
+  - {estado: en-validacion, fecha: 2026-12-24T09:52, por: "orquestador: integrado en 2077505 (2611 tests, smoke; opción B de Guillermo)"}
 ---
 
 ## Problema / intención
