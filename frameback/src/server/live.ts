@@ -475,6 +475,12 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
     if (max > LIVE_LIMITS.animated) problems.push(`at most ${LIVE_LIMITS.animated} layers moving at the same moment`);
   }
   if (layers.some((l) => l.kind !== "video" && l.radius)) warnings.push("round corners are drawn on video layers only");
+  // times come rounded to the millisecond: a layer that long of one frame is a whole frame
+  const short = layers.filter((l) => l.end - l.start < 1 / fps - 0.001).map((l) => indexOf.get(l)!).sort((a, b) => a - b);
+  if (short.length) {
+    const named = short.slice(0, 5).join(", ") + (short.length > 5 ? ` and ${short.length - 5} more` : "");
+    warnings.push(`${short.length} ${short.length === 1 ? "layer is" : "layers are"} shorter than one frame and may never show: ${short.length === 1 ? "layer" : "layers"} ${named}`);
+  }
   if (new Set(identities).size > LIVE_LIMITS.files) problems.push(`at most ${LIVE_LIMITS.files} distinct files`);
   if (problems.length) throw new ManifestError(problems.slice(0, 50));
   // stable order: lower z first; equal z keeps the manifest order (later on top)

@@ -1312,3 +1312,16 @@ describe.skipIf(!ffmpeg)("a box that leaves the canvas (a zoom) shows the part i
     await expect(parseManifest(manifest({ sources: { q: { path: "cams/quad.mp4" } }, layers: [{ kind: "video", source: "q", start: 0, end: 1, srcStart: 0, box: [-3000, -3000, 8000, 8000] }] }), round)).rejects.toThrow(/scaled to 8000×8000/);
   });
 });
+
+describe.skipIf(!ffmpeg)("layers shorter than one frame", () => {
+  it("are accepted with a warning that names them (the first ones, then a count)", async () => {
+    // 10 fps: a frame lasts 0.1 s
+    const short = Array.from({ length: 8 }, (_, i) => ({ kind: "image", id: `s${i}`, path: "g/pill.png", start: i + 0.01, end: i + 0.05, box: [0, 0, 20, 20] }));
+    const whole = { kind: "image", id: "one", path: "g/pill.png", start: 2.333, end: 2.433, box: [0, 0, 20, 20] };
+    const r = await parseManifest(manifest({ layers: [whole, ...short] }), round);
+    const said = r.warnings.filter((w) => w.includes("shorter than one frame"));
+    expect(said).toEqual(["8 layers are shorter than one frame and may never show: layers 1, 2, 3, 4, 5 and 3 more"]);
+    const one = await parseManifest(manifest({ layers: [whole, short[0]] }), round);
+    expect(one.warnings).toContain("1 layer is shorter than one frame and may never show: layer 1");
+  });
+});
