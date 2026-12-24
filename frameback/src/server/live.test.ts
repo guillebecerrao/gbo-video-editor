@@ -183,6 +183,8 @@ describe.skipIf(!ffmpeg)("buildArgs — nothing from the manifest enters the com
   it("playlist: fixed segments for the whole round", async () => {
     const r = { duration: 7 } as LiveRound;
     expect(segmentsOf(r, 2)).toEqual([2, 2, 2, 1]);
+    // Safari otherwise starts some seconds before a jump and composes them first
+    expect(playlist(r as LiveRound, 2)).toContain("#EXT-X-INDEPENDENT-SEGMENTS");
     expect(playlist({ ...r, fp: "x" } as LiveRound, 2)).toMatch(/#EXT-X-PLAYLIST-TYPE:VOD[\s\S]*#EXTINF:1.000,\n3.ts\n#EXT-X-ENDLIST/);
   });
 });

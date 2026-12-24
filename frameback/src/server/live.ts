@@ -981,7 +981,7 @@ export function readAheadToPause(sessions: { viewer: string; lastN: number; run?
 }
 
 export function playlist(round: LiveRound, seg: number = LIVE_LIMITS.segment): string {
-  const lines = ["#EXTM3U", "#EXT-X-VERSION:3", `#EXT-X-TARGETDURATION:${Math.ceil(seg)}`, "#EXT-X-MEDIA-SEQUENCE:0", "#EXT-X-PLAYLIST-TYPE:VOD"];
+  const lines = ["#EXTM3U", "#EXT-X-VERSION:3", `#EXT-X-TARGETDURATION:${Math.ceil(seg)}`, "#EXT-X-MEDIA-SEQUENCE:0", "#EXT-X-PLAYLIST-TYPE:VOD", "#EXT-X-INDEPENDENT-SEGMENTS"];
   segmentsOf(round, seg).forEach((d, i) => lines.push(`#EXTINF:${d.toFixed(3)},`, `${i}.ts`));
   lines.push("#EXT-X-ENDLIST", "");
   return lines.join("\n");

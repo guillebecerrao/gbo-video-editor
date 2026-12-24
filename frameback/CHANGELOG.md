@@ -7,6 +7,8 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Fixed
 
+- Live versions (BL-169): a jump on an iPhone or in Safari is about twice as fast. The player was asked to start a few
+  seconds before the moment; the playlist now says each segment stands on its own.
 - Live versions (BL-172): no line of video left outside a rounded camera. Odd positions, sizes and corner radii were
   moved by a pixel while composing; the mask and the video now land on the pixel asked for.
 - A piece delivered faster or slower than its recording (BL-171): the source time of a comment, its carry-over to the next
