@@ -1477,6 +1477,21 @@ their `label`), and duration, fps and size come from the manifest. The review bu
 answers 404. The page plays the playlist natively (Safari) or through Media Source Extensions with the same segments as
 fragmented MP4 (`/media/live/<fp>/<viewer>/<n>.mp4`, a stream copy of `<n>.ts`). Comments and approval are unchanged.
 
+A video and a round share one version counter. `piece_v02.mp4` and `piece_v02.round` cannot both have a review: the
+second one is refused with 409, whichever comes first; use the next number. The folder's real name (not a link's) must
+be `<name>_vNN.round`, and its review folder must not lead out of the root (403).
+
+**Picture.** Each output frame shows the source frame on screen at its moment (the last one that started by then, as a
+final render does). A `box` may leave the canvas (a zoom): only the part inside is drawn, at the box's own scale.
+
+**Refused when validated (422).** A second of the round that one ffmpeg run cannot hold (more than 40 inputs, or
+pictures weighing more than 8: a moving 1920×1080 input weighs 1, a still one 0.5, plus the pixels scaled past 1080p),
+and a layer whose picture would be scaled past 3840×2160 pixels or 8192 per side. A layer shorter than one frame is a
+warning.
+
+**Running it.** A time-out answers 503 with `Retry-After`, like a busy computer. The segment cache is kept under 4 GiB,
+least recently used first, never what a viewer is on.
+
 **Drawing (BL-169).** Each layer is cut into still stretches and moving stretches at its keys. A still stretch is
 scaled once. A moving stretch is scaled every frame on a fixed canvas: the union of its two boxes. `fit` (`cover`,
 `contain` with `focus`), round corners (`radius`) and opacity on video go through a mask: a white rectangle with the

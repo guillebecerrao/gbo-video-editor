@@ -5,6 +5,17 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Live rounds (BL-169): each frame shows the source frame on screen at that moment, not the next one (the preview ran one
+  frame ahead of the final render). A box that leaves the canvas (a zoom) is drawn at its own scale and cut at the edge,
+  no longer squeezed into the canvas. A layer shorter than one frame is named in a warning.
+- Live rounds (BL-169): a video and a round with the same version number can no longer share a review, in either order
+  (409). A round with a second too dense to compose, or a picture scaled past 3840×2160, is refused when opened. A segment
+  cut short by a killed ffmpeg is never served; an ffmpeg that cannot start no longer stops the server, and none is left
+  running when it stops. Opacity curves that overshoot no longer wrap around. Time-outs answer 503 and the segment cache
+  is kept under 4 GiB.
+
 ### Security
 
 - Live rounds (BL-169 review): opening a round folder only takes folders named `<name>_vNN.round` and refuses (409) when a video
