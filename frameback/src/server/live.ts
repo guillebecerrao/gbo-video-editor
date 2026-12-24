@@ -33,14 +33,34 @@ export const LIVE_LIMITS = {
   keysPerLayer: 8, keys: 20_000, animated: 4, transition: 0.2, radius: 2000,
 } as const;
 
+/** The files a validated round depends on, with their identity (path, size, mtime) when it was checked. */
+const filesOf = new WeakMap<LiveRound, [string, string][]>();
+/** Counters for tests and the log: ffprobe runs and manifest validations. */
+export const liveStats = { probes: 0, parses: 0 };
+
 /** Display size of a file, read without trusting its name: the PNG header, or ffprobe with the demuxer forced. */
 const sizes = new Map<string, Promise<[number, number] | null>>();
+const SIZES_MAX = 2 * LIVE_LIMITS.files + 1000;
+// one cap for every ffprobe of every request (a manifest names up to 4000 files)
+const PROBE_SLOTS = 4;
+let probing = 0;
+const probeQueue: (() => void)[] = [];
+async function probeSlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (probing >= PROBE_SLOTS) await new Promise<void>((r) => probeQueue.push(r));
+  probing++;
+  try {
+    return await fn();
+  } finally {
+    probing--;
+    probeQueue.shift()?.();
+  }
+}
 async function mediaSize(abs: string, demux: string, identity: string): Promise<[number, number] | null> {
   let hit = sizes.get(identity);
   if (!hit) {
-    hit = demux === "image2" ? pngSize(abs) : probeSize(abs, demux);
+    hit = demux === "image2" ? pngSize(abs) : probeSlot(() => probeSize(abs, demux));
     sizes.set(identity, hit);
-    while (sizes.size > 2000) sizes.delete(sizes.keys().next().value as string);
+    while (sizes.size > SIZES_MAX) sizes.delete(sizes.keys().next().value as string);
   }
   return hit;
 }
@@ -58,6 +78,7 @@ async function pngSize(abs: string): Promise<[number, number] | null> {
 async function probeSize(abs: string, demux: string): Promise<[number, number] | null> {
   const ffprobe = await findBinary("ffprobe");
   if (!ffprobe) return null;
+  liveStats.probes++;
   const args = ["-v", "error", "-protocol_whitelist", "file", "-f", demux, "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", `file:${abs}`];
   return new Promise((resolve) => execFile(ffprobe, args, { timeout: 15_000, maxBuffer: 1 << 16, env: childEnv() }, (err, out) => {
     const m = /^(\d+),(\d+)/.exec(String(out ?? "").trim());
@@ -209,6 +230,35 @@ function box(v: unknown, what: string, problems: string[], min = -10_000): Box |
  * Validates a manifest and resolves its files inside `dir` (the manifest's real folder). Throws ManifestError with every
  * problem found; unknown keys are warnings.
  */
+/**
+ * The limits that need no file, checked before any lookup or probe: layer count, distinct files, layers and video
+ * layers on screen at once (from the raw start and end).
+ */
+function structure(m: Record<string, unknown>, duration: number, problems: string[]): void {
+  const layers = Array.isArray(m.layers) ? m.layers : [];
+  if (layers.length > LIVE_LIMITS.layers) return void problems.push(`at most ${LIVE_LIMITS.layers} layers`);
+  const paths = new Set<string>();
+  const all: { start: number; end: number }[] = [];
+  const video: { start: number; end: number }[] = [];
+  for (const l of layers) {
+    const L = (l && typeof l === "object" ? l : {}) as Record<string, unknown>;
+    if (typeof L.path === "string") paths.add(L.path);
+    if (!num(L.start) || !num(L.end) || L.end <= L.start || L.end <= 0 || L.start >= duration) continue;
+    const x = { start: Math.max(0, L.start), end: Math.min(duration, L.end) };
+    all.push(x);
+    if (L.kind === "video") video.push(x);
+  }
+  if (paths.size > LIVE_LIMITS.files) problems.push(`at most ${LIVE_LIMITS.files} distinct files`);
+  const peak = (xs: { start: number; end: number }[]) => {
+    const edges = xs.flatMap((x) => [[x.start, 1], [x.end, -1]] as const).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    let on = 0, max = 0;
+    for (const [, d] of edges) max = Math.max(max, (on += d));
+    return max;
+  };
+  if (peak(video) > LIVE_LIMITS.simultaneous) problems.push(`at most ${LIVE_LIMITS.simultaneous} video layers at the same time`);
+  if (peak(all) > LIVE_LIMITS.onScreen) problems.push(`at most ${LIVE_LIMITS.onScreen} layers on screen at the same time`);
+}
+
 export async function parseManifest(raw: unknown, dir: string): Promise<LiveRound> {
   const problems: string[] = [];
   const warnings: string[] = [];
@@ -224,6 +274,9 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
   if (Array.isArray(m.size) && m.size.length === 2 && m.size.every((n) => Number.isInteger(n) && n >= 16 && n % 2 === 0) && (m.size[0] as number) <= LIVE_LIMITS.width && (m.size[1] as number) <= LIVE_LIMITS.height) {
     size = [m.size[0] as number, m.size[1] as number];
   } else problems.push(`size must be [w, h], even integers up to ${LIVE_LIMITS.width}×${LIVE_LIMITS.height}`);
+  structure(m, duration, problems);
+  if (problems.length) throw new ManifestError(problems.slice(0, 50));
+  liveStats.parses++;
 
   // every distinct path is checked once, 32 at a time (an episode names ~1000 files)
   type Looked = { abs: string; identity: string } | { reason: string };
@@ -267,6 +320,7 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
   const idOf = new Map<string, string>();
   /** the size of an input, refused when unreadable or larger than LIVE_LIMITS.inputPixels */
   const sized = async (abs: string, demux: string, what: string): Promise<[number, number] | null> => {
+    if (problems.length) return null; // already refused: no more probes
     const wh = await mediaSize(abs, demux, `${demux}\u0000${abs}\u0000${idOf.get(abs)}`);
     if (!wh || wh[0] < 1 || wh[1] < 1) problems.push(`${what}: can't read its size`);
     else if (wh[0] * wh[1] > LIVE_LIMITS.inputPixels) problems.push(`${what}: too large (${wh[0]}×${wh[1]}; at most 3840×2160 pixels)`);
@@ -340,7 +394,7 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
       else if (L.srcStart < at) problems.push(`${where}: srcStart is before its source's proxy starts (at ${at})`);
       const b = L.box === undefined && mo.keys?.length ? mo.keys[0].box : box(L.box, `${where} box`, problems);
       const crop = L.crop === undefined ? undefined : box(L.crop, `${where} crop`, problems, 0) ?? undefined;
-      const wh = src ? await mediaSize(src, VIDEO_EXT[ext(src)], `${VIDEO_EXT[ext(src)]}\u0000${src}\u0000${idOf.get(src)}`) : null;
+      const wh = src && !problems.length ? await mediaSize(src, VIDEO_EXT[ext(src)], `${VIDEO_EXT[ext(src)]}\u0000${src}\u0000${idOf.get(src)}`) : null;
       if (problems.length === before && src && b && wh) {
         layers.push({ kind, start: L.start as number, end: L.end as number, z, box: clampBox(b, size[0], size[1]), file: src, ref: L.source as string, identity: idOf.get(src) ?? "", srcStart: L.srcStart as number, ...(at ? { at } : {}), crop: crop && clampCrop(crop, wh[0], wh[1]), demux: VIDEO_EXT[ext(src)], ...mo });
       }
@@ -384,7 +438,9 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
   const ordered = layers.map((l, i) => ({ l, i })).sort((a, b) => a.l.z - b.l.z || a.i - b.i).map((x) => x.l);
   const round = { dir, duration, fps, size, speed, audio, layers: ordered, warnings };
   const fp = createHash("sha256").update(JSON.stringify({ round, files: identities.sort() })).digest("hex").slice(0, 24);
-  return { ...round, fp };
+  const out = { ...round, fp };
+  filesOf.set(out, [...idOf.entries()]);
+  return out;
 }
 
 // ------------------------------------------------------------ what changed --
@@ -845,20 +901,46 @@ export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngin
 
   type Loaded = { round: LiveRound } | { status: number; error: string; problems?: string[] };
   /** The round of a folder under the root: its manifest checked like an attachment, then validated. */
+  // validated rounds by manifest file stamp; a hit is used while none of the round's files changed either
+  const loaded = new Map<string, { stamp: string; got: Promise<Loaded> }>();
+  const stampOf = (st: { size: number; mtimeMs: number; ino: number; ctimeMs: number }) => [st.size, st.mtimeMs, st.ino, st.ctimeMs].join("\u0000");
+  const filesSame = async (round: LiveRound): Promise<boolean> => {
+    const files = filesOf.get(round) ?? [];
+    for (let i = 0; i < files.length; i += 64) {
+      const ok = await Promise.all(files.slice(i, i + 64).map(async ([abs, id]) => fs.stat(abs).then((st) => id.endsWith(`\u0000${st.size}\u0000${Math.floor(st.mtimeMs)}`), () => false)));
+      if (!ok.every(Boolean)) return false;
+    }
+    return true;
+  };
   const load = async (rel: string): Promise<Loaded> => {
     const where = await safeResolve(opts.root, rel);
     if (!rel || !where.ok) return { status: where.ok ? 400 : where.status, error: where.ok ? "dir is required" : where.reason };
     const c = await checkAttachment(where.abs, "manifest.json");
     if (!c.ok) return { status: c.status, error: `manifest.json: ${c.reason}` };
-    if ((await fs.stat(c.abs)).size > LIVE_LIMITS.manifestBytes) return { status: 422, error: "manifest.json is too large" };
+    const st = await fs.stat(c.abs);
+    const stamp = stampOf(st);
+    const hit = loaded.get(c.abs);
+    if (hit && hit.stamp === stamp) {
+      const got = await hit.got;
+      if (!("round" in got) || (await filesSame(got.round))) return got;
+    }
+    const got = read(c.abs, where.abs, st.size);
+    loaded.set(c.abs, { stamp, got });
+    while (loaded.size > 16) loaded.delete(loaded.keys().next().value as string);
+    const out = await got;
+    if (!("round" in out) && loaded.get(c.abs)?.got === got) loaded.delete(c.abs); // a refusal is shared while in flight, then read again (a missing file may appear)
+    return out;
+  };
+  const read = async (manifestAbs: string, dirAbs: string, size: number): Promise<Loaded> => {
+    if (size > LIVE_LIMITS.manifestBytes) return { status: 422, error: "manifest.json is too large" };
     let raw: unknown;
     try {
-      raw = JSON.parse(await fs.readFile(c.abs, "utf8"));
+      raw = JSON.parse(await fs.readFile(manifestAbs, "utf8"));
     } catch {
       return { status: 422, error: "manifest.json is not valid JSON" };
     }
     try {
-      return { round: await parseManifest(raw, where.abs) };
+      return { round: await parseManifest(raw, dirAbs) };
     } catch (e) {
       if (e instanceof ManifestError) return { status: 422, error: "invalid manifest", problems: e.problems };
       throw e;

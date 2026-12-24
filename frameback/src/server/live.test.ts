@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { findBinary } from "../core/probe.js";
 import { mayCall } from "./capabilities.js";
 import { startServer, type RunningServer } from "./index.js";
-import { BusyError, LIVE_LIMITS, LiveEngine, ManifestError, buildArgs, parseManifest, playlist, previousRoundDir, segmentsOf, shapeOfRound, timelineOfRound, type LiveRound } from "./live.js";
+import { BusyError, LIVE_LIMITS, LiveEngine, ManifestError, buildArgs, liveStats, parseManifest, playlist, previousRoundDir, segmentsOf, shapeOfRound, timelineOfRound, type LiveRound } from "./live.js";
 
 const ffmpeg = await findBinary("ffmpeg");
 let tmp: string;
@@ -520,4 +520,49 @@ describe.skipIf(!ffmpeg)("animated boxes: the manifest contract (BL-169 C2)", ()
     expect(spans[0].start).toBeGreaterThanOrEqual(3.4);
     expect(spans[spans.length - 1].end).toBeLessThanOrEqual(12);
   });
+});
+
+describe("large manifests stay cheap (security re-check)", () => {
+  const fakeClips = async (n: number) => {
+    const d = path.join(round, "fake");
+    await fs.mkdir(d, { recursive: true });
+    for (let i = 0; i < n; i++) await fs.writeFile(path.join(d, `c${i}.mov`), "not a movie");
+    return Array.from({ length: n }, (_, i) => ({ kind: "clip", id: `c${i}`, path: `fake/c${i}.mov`, start: 0, end: 6, z: 2 }));
+  };
+
+  it("structural limits are checked before any file is probed", async () => {
+    const clips = await fakeClips(LIVE_LIMITS.onScreen + 2);
+    const before = liveStats.probes;
+    const err = await parseManifest(manifest({ layers: clips }), round).catch((e) => e as ManifestError);
+    expect(err).toBeInstanceOf(ManifestError);
+    expect(err.problems.join("\n")).toMatch(/at most 16 layers on screen/);
+    expect(liveStats.probes - before).toBe(0);
+  });
+
+  it("probing stops at the first problem", async () => {
+    const clips = await fakeClips(5);
+    const err = await parseManifest(manifest({ layers: clips }), round).catch((e) => e as ManifestError);
+    expect(err).toBeInstanceOf(ManifestError);
+    expect(err.problems.filter((p) => /can't read its size/.test(p))).toHaveLength(1);
+  });
+
+  it.skipIf(!ffmpeg)("a manifest whose file did not change is not read or validated again", async () => {
+    const s = await startServer({ port: 0, serveWeb: false, root, liveTrial: true });
+    try {
+      const n0 = liveStats.parses;
+      expect((await fetch(`${s.url}/api/live?dir=trial/v1`)).status).toBe(200);
+      const n1 = liveStats.parses;
+      expect(n1 - n0).toBe(1);
+      expect((await fetch(`${s.url}/api/live?dir=trial/v1`)).status).toBe(200);
+      expect((await fetch(`${s.url}/api/live/changes?dir=trial/v1`)).status).toBe(200);
+      expect(liveStats.parses).toBe(n1);
+      const mf = path.join(round, "manifest.json");
+      await fs.writeFile(mf, JSON.stringify(manifest({ duration: 11 })));
+      expect((await (await fetch(`${s.url}/api/live?dir=trial/v1`)).json()).duration).toBe(11);
+      expect(liveStats.parses).toBe(n1 + 1);
+      await fs.writeFile(mf, JSON.stringify(manifest()));
+    } finally {
+      await s.close();
+    }
+  }, 30_000);
 });
