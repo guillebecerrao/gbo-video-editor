@@ -104,4 +104,27 @@ describe("late sidecars over HTTP (BL-119)", () => {
     const ok = await post();
     expect(ok.status, ok.body).toBe(201);
   });
+
+  it("BL-161: a review frozen before the lanes were kept shows them on opening, without Load it", async () => {
+    const dir = path.join(tmp, `p${++n}`);
+    await fs.mkdir(dir);
+    const video = path.join(dir, "talk_v1.mp4");
+    await fs.writeFile(video, Buffer.alloc(3000, 5));
+    const sidecar = { ...conversationTimeline({ seconds: 60 }), multicam: { speakers: [{ id: "host", label: "Host", video: [{ file: "raw/host.mp4", at: 0 }] }] } };
+    await fs.writeFile(path.join(dir, "talk_v1.timeline.json"), JSON.stringify(sidecar));
+    const { entry } = await s.registry.register(video, {});
+    // what an older freezer left: no level, no multicam in the frozen copy
+    const reviewFile = path.join(entry.reviewDir, "review.json");
+    const review = JSON.parse(await fs.readFile(reviewFile, "utf8"));
+    delete review.timeline.level;
+    await fs.writeFile(reviewFile, JSON.stringify(review));
+    const frozenFile = path.join(entry.reviewDir, "timeline.json");
+    const frozen = JSON.parse(await fs.readFile(frozenFile, "utf8"));
+    delete frozen.multicam;
+    await fs.writeFile(frozenFile, JSON.stringify(frozen));
+
+    const b = JSON.parse((await owner(`/api/reviews/${entry.rid}`)).body) as ReviewBundle;
+    expect(b.timeline?.multicam?.speakers[0].id).toBe("host");
+    expect(JSON.parse((await owner(`/api/reviews/${entry.rid}/sidecars`)).body)).toMatchObject({ available: false, timeline: { state: "same" } });
+  });
 });

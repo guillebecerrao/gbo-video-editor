@@ -58,6 +58,7 @@ import {
   checkAspect,
   stripRatio,
   sidecarsStatus,
+  syncSidecarDisplay,
   reloadSidecars,
   type SidecarsStatus,
   type ReloadSidecarsResult,
@@ -443,7 +444,13 @@ export function createApp(opts: AppOptions): express.Express {
 
   app.get("/api/reviews", route(async (_req, res) => {
     const scope = scopeOf(res);
-    const list = await Promise.all(registry.list().filter((e) => !scope || scope.has(e.rid)).map(summary));
+    // BL-162: a review that cannot be read (lost review.json, broken JSON) is skipped and reported, not a 500 for all
+    const entries = registry.list().filter((e) => !scope || scope.has(e.rid));
+    const settled = await Promise.all(entries.map((e) => summary(e).then((s) => s, (err: unknown) => ({ skipped: e.rid, err }))));
+    const list = settled.filter((s): s is ReviewSummary => !("skipped" in s));
+    const skipped = settled.flatMap((s) => ("skipped" in s ? [s] : []));
+    for (const s of skipped) process.stderr.write(`frameback: review '${s.skipped}' left out of the list, it cannot be read: ${s.err instanceof Error ? s.err.message : String(s.err)}\n`);
+    if (skipped.length) res.setHeader("X-Frameback-Skipped", skipped.map((s) => s.skipped).join(","));
     // remote peers never see absolute paths of this machine
     res.json(res.locals.remote ? list.map(({ reviewDir: _dir, ...rest }) => rest) : list);
   }));
@@ -460,6 +467,7 @@ export function createApp(opts: AppOptions): express.Express {
     const scope = scopeOf(res);
     // BL-141: the agent may have given the review back from its own process: a cover change queued meanwhile goes in now
     if (res.locals.principal !== "reviewer") await applyQueuedFor(entry);
+    await syncSidecarDisplay(entry.reviewDir); // BL-161: lanes and speakers of the sidecar, without "Load it"
     const seq = await lastSeq(entry.reviewDir); // before the data: the bundle holds at least every change up to `lastSeq`
     const [review, timeline, script, comments] = await Promise.all([
       readReview(entry.reviewDir),
@@ -786,9 +794,13 @@ export function createApp(opts: AppOptions): express.Express {
   app.use("/media", (_req, _res, next) => next(new HttpError(404, "not found")));
   if (opts.webDir) {
     const webDir = opts.webDir;
-    // in share mode, keep the no-store set for remote peers
-    app.use(express.static(webDir, { index: false, cacheControl: !share }));
-    app.get("*", (_req, res) => res.sendFile(path.join(webDir, "index.html")));
+    // BL-161: after an update the browser must take the new page. index.html is revalidated every time; the files
+    // under assets/ carry a content hash in their name, so they never change. In share mode remote peers keep no-store.
+    const assetsDir = path.join(webDir, "assets") + path.sep;
+    const cacheOf = (res: Response, file: string) =>
+      String(res.getHeader("Cache-Control") ?? (file.startsWith(assetsDir) ? "public, max-age=31536000, immutable" : "no-cache"));
+    app.use(express.static(webDir, { index: false, cacheControl: false, setHeaders: (res, file) => res.setHeader("Cache-Control", cacheOf(res as unknown as Response, file)) }));
+    app.get("*", (_req, res) => res.sendFile(path.join(webDir, "index.html"), { headers: { "Cache-Control": cacheOf(res, "") } }));
   } else {
     app.get("*", (_req, res) => {
       res

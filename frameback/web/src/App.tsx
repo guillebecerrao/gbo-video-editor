@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { holdReload } from "./lib/freshness";
 import { FREED_LOCKED } from "./lib/space";
 import type { ReviewBundle, ReviewSummary, Waveform } from "@core/api";
 import type { Comment, CommentPatch, HumanStatus, Review, ScriptTarget, TimeSpan, TimelineItem } from "@core/schema";
@@ -196,6 +197,9 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const [draft, setDraft] = useState<Draft | null>(null);
+  // BL-161: an open comment (a drawn region, a range, even without text) holds back the reload of an older page
+  const composing = draft != null;
+  useEffect(() => (composing ? holdReload("comment") : undefined), [composing]);
   const [marks, setMarks] = useState<Marks>(NO_MARKS);
   const [regionTool, setRegionTool] = useState(false);
   const [focusId, setFocusId] = useState<string | null>(null);

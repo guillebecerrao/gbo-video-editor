@@ -317,7 +317,11 @@ export interface OpenReviewOptions {
  * to keep more.
  */
 export const TIMELINE_LEVEL = 2;
-export const TIMELINE_KEYS_BY_LEVEL: Record<number, string[]> = { 2: ["multicam", "speakers"] };
+/**
+ * BL-161: keys of the timeline that only show things (lanes, names, colours) and move no comment. They follow the
+ * review's own sidecar without "Load it" (core/sidecars.ts `syncSidecarDisplay`).
+ */
+export const TIMELINE_DISPLAY_KEYS = ["multicam", "speakers"] as const;
 
 /** Write the frozen timeline into the review dir; returns the `review.timeline` reference. MUST hold the lock. */
 async function freezeTimelineInto(dir: string, tl: FrozenTimeline): Promise<NonNullable<Review["timeline"]>> {
@@ -393,6 +397,38 @@ export async function refreezeSidecars(
       },
     });
     return { review, kept, moved, detached };
+  });
+}
+
+/**
+ * BL-161: put the display keys of the review's timeline sidecar into the frozen copy (no comment is touched, no event).
+ * `expect` is the `review.timeline` the caller compared with: if it changed meanwhile (a "Load it"), nothing is written.
+ * `source` (the sidecar's mtime and hash) is recorded only when everything but the display keys is the same, so the
+ * sidecar then counts as `same`. Returns whether anything was written.
+ */
+export async function refreezeTimelineDisplay(
+  reviewDir: string,
+  input: { expect: Review["timeline"]; display: Partial<Pick<Timeline, (typeof TIMELINE_DISPLAY_KEYS)[number]>>; source: { sourceMtime: string | null; sourceHash: string | null } | null },
+): Promise<boolean> {
+  return withLock(reviewDir, async () => {
+    const review = Review.parse(await readJson(p.review(reviewDir)));
+    const ref = review.timeline;
+    if (!ref || JSON.stringify(ref) !== JSON.stringify(input.expect)) return false;
+    const file = insideReview(reviewDir, ref.file);
+    if (!file) return false;
+    const frozen = await readJson<Record<string, unknown>>(file);
+    const next: Record<string, unknown> = { ...frozen };
+    for (const k of TIMELINE_DISPLAY_KEYS) {
+      if (input.display[k] == null) delete next[k];
+      else next[k] = input.display[k];
+    }
+    const shown = TIMELINE_DISPLAY_KEYS.map((k) => next[k] ?? null);
+    const displayHash = createHash("sha1").update(JSON.stringify(shown)).digest("hex");
+    const nextRef = { ...ref, level: TIMELINE_LEVEL, displayHash, ...(input.source ?? {}) };
+    if (JSON.stringify(next) === JSON.stringify(frozen) && JSON.stringify(nextRef) === JSON.stringify(ref)) return false;
+    await atomicWriteJson(file, next); // the display values come parsed from the sidecar; the rest is the frozen copy
+    await atomicWriteJson(p.review(reviewDir), Review.parse({ ...review, timeline: nextRef }));
+    return true;
   });
 }
 

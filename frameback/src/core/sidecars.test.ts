@@ -6,7 +6,7 @@ import path from "node:path";
 import { conversationTimeline } from "./__fixtures__/transcript.js";
 import type { Anchor, Script, ScriptTarget, Timeline } from "./schema.js";
 import { deriveAutoScript, timelineWords } from "./script.js";
-import { normalizeWords, reanchorTarget, reloadSidecars, sidecarsStatus } from "./sidecars.js";
+import { normalizeWords, reanchorTarget, reloadSidecars, sidecarsStatus, syncSidecarDisplay } from "./sidecars.js";
 import * as S from "./store.js";
 import { resolveTimeline } from "./timeline.js";
 
@@ -120,36 +120,74 @@ describe("sidecarsStatus + reloadSidecars", () => {
     expect((await sidecarsStatus(dir)).timeline.state).toBe("changed");
   });
 
-  it("a review frozen by an older freezer (no `level`) that dropped `multicam`: the same sidecar counts as changed", async () => {
+  // BL-161: lanes, names and colours move no comment: they are shown from the sidecar without "Load it"
+  const withLanes = (tl: Timeline, label = "Host") => ({ ...tl, speakers: { host: { label, color: "teal" } }, multicam: { speakers: [{ id: "host", label, video: [{ file: "raw/host.mp4", at: 0 }] }] } });
+  const ageFrozen = async (dir: string, opts: { level?: boolean; hash?: boolean; lanes?: boolean }) => {
+    const review = JSON.parse(await fs.readFile(path.join(dir, S.REVIEW_FILE), "utf8"));
+    if (opts.level === false) delete review.timeline.level;
+    if (opts.hash === false) delete review.timeline.sourceHash;
+    await fs.writeFile(path.join(dir, S.REVIEW_FILE), JSON.stringify(review));
+    if (opts.lanes === false) {
+      const frozen = JSON.parse(await fs.readFile(path.join(dir, S.TIMELINE_FILE), "utf8"));
+      delete frozen.multicam;
+      delete frozen.speakers;
+      await fs.writeFile(path.join(dir, S.TIMELINE_FILE), JSON.stringify(frozen));
+    }
+  };
+
+  it("a review frozen by an older freezer (no `level`) that dropped `multicam`: lanes come in without Load it", async () => {
     const v = await videoDir();
-    const sidecar = { ...conversationTimeline({ seconds: 60 }), multicam: { speakers: [{ id: "host", label: "Host", video: [{ file: "raw/host.mp4", at: 0 }] }] } };
-    await fs.writeFile(v.tl, JSON.stringify(sidecar));
+    await fs.writeFile(v.tl, JSON.stringify(withLanes(conversationTimeline({ seconds: 60 }))));
     const { dir } = await S.openReview(v.video, { timeline: await resolveTimeline(v.video) });
     expect((await S.readReview(dir)).timeline).toMatchObject({ level: S.TIMELINE_LEVEL });
     expect((await sidecarsStatus(dir)).timeline.state).toBe("same"); // frozen now: multicam kept
 
-    // what 0.2.0 left behind: no level, and a frozen copy without multicam (same sidecar bytes, same hash)
-    const review = JSON.parse(await fs.readFile(path.join(dir, S.REVIEW_FILE), "utf8"));
-    delete review.timeline.level;
-    await fs.writeFile(path.join(dir, S.REVIEW_FILE), JSON.stringify(review));
-    const frozen = JSON.parse(await fs.readFile(path.join(dir, S.TIMELINE_FILE), "utf8"));
-    delete frozen.multicam;
-    await fs.writeFile(path.join(dir, S.TIMELINE_FILE), JSON.stringify(frozen));
+    await ageFrozen(dir, { level: false, lanes: false }); // what 0.2.0 left behind
+    const seq = (await S.readEvents(dir)).length;
+    expect(await syncSidecarDisplay(dir)).toBe(true);
+    const tl = (await S.readTimeline(dir)) as Timeline;
+    expect(tl.multicam?.speakers[0].id).toBe("host");
+    expect(tl.speakers).toEqual({ host: { label: "Host", color: "teal" } });
+    expect((await S.readReview(dir)).timeline).toMatchObject({ level: S.TIMELINE_LEVEL });
+    expect(await sidecarsStatus(dir)).toMatchObject({ available: false, timeline: { state: "same" } });
+    expect((await S.readEvents(dir)).length).toBe(seq); // no comment moved, nothing for the agent
+    expect(await syncSidecarDisplay(dir)).toBe(false); // nothing left to do
+  });
+
+  it("frozen before BL-119 and BL-118 (no hash, no level), the sidecar rewritten later only with lanes: no Load it", async () => {
+    const v = await videoDir();
+    const words = conversationTimeline({ seconds: 60 });
+    await fs.writeFile(v.tl, JSON.stringify(words));
+    const { dir } = await S.openReview(v.video, { timeline: await resolveTimeline(v.video) });
+    const c = await S.createComment(dir, { anchor: transcriptAnchor(words, 3, 5, deriveAutoScript(words)!.sections[0].id), body: "slower", category: "other" });
+    await ageFrozen(dir, { level: false, hash: false });
+    await fs.writeFile(v.tl, JSON.stringify(withLanes(words), null, 2)); // other bytes, other mtime, same words
+    const later = new Date(Date.now() + 5000);
+    await fs.utimes(v.tl, later, later);
+
+    expect(await sidecarsStatus(dir)).toMatchObject({ available: false, timeline: { state: "same" } });
+    expect(((await S.readTimeline(dir)) as Timeline).multicam?.speakers[0].label).toBe("Host");
+    expect((await S.readComment(dir, c.id)).anchor).toEqual(c.anchor);
+  });
+
+  it("words changed and lanes added: the lanes are shown now, Load it stays for the words, and no comment moves", async () => {
+    const v = await videoDir();
+    const words = conversationTimeline({ seconds: 60 });
+    await fs.writeFile(v.tl, JSON.stringify(words));
+    const { dir } = await S.openReview(v.video, { timeline: await resolveTimeline(v.video) });
+    const c = await S.createComment(dir, { anchor: transcriptAnchor(words, 3, 5, deriveAutoScript(words)!.sections[0].id), body: "slower", category: "other" });
+    await ageFrozen(dir, { level: false });
+    await fs.writeFile(v.tl, JSON.stringify(withLanes(conversationTimeline({ seconds: 60, turnWords: 7 }))));
+
     expect(await sidecarsStatus(dir)).toMatchObject({ available: true, timeline: { state: "changed" } });
-
-    const r = await reloadSidecars(dir);
-    expect(r.reloaded.timeline).toBe(true);
-    expect((await S.readTimeline(dir) as Timeline).multicam?.speakers[0].id).toBe("host");
-    expect((await sidecarsStatus(dir)).timeline.state).toBe("same");
-
-    // an old review whose sidecar has no newer keys is left alone
-    const w = await videoDir();
-    await fs.writeFile(w.tl, JSON.stringify(conversationTimeline({ seconds: 60 })));
-    const old = (await S.openReview(w.video, { timeline: await resolveTimeline(w.video) })).dir;
-    const r2 = JSON.parse(await fs.readFile(path.join(old, S.REVIEW_FILE), "utf8"));
-    delete r2.timeline.level;
-    await fs.writeFile(path.join(old, S.REVIEW_FILE), JSON.stringify(r2));
-    expect((await sidecarsStatus(old)).timeline.state).toBe("same");
+    const tl = (await S.readTimeline(dir)) as Timeline;
+    expect(tl.multicam?.speakers[0].id).toBe("host");
+    expect(timelineWords(tl).map((w) => w.label)).toEqual(timelineWords(words).map((w) => w.label)); // words still the frozen ones
+    expect((await S.readComment(dir, c.id)).anchor).toEqual(c.anchor);
+    // the names change again: shown, still only the words ask for Load it
+    await fs.writeFile(v.tl, JSON.stringify(withLanes(conversationTimeline({ seconds: 60, turnWords: 7 }), "Guest host")));
+    expect((await sidecarsStatus(dir)).available).toBe(true);
+    expect(((await S.readTimeline(dir)) as Timeline).speakers?.host.label).toBe("Guest host");
   });
 
   it("an invalid late sidecar is reported and nothing changes", async () => {

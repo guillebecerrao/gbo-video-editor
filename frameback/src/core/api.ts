@@ -7,6 +7,8 @@
  *
  *  GET    /api/health                              -> Health
  *  GET    /api/reviews                             -> ReviewSummary[]            (registered reviews; a reviewer key sees only the review(s) it was issued for)
+ *                                                     (BL-162: a review that cannot be read is left out and logged; header
+ *                                                     `X-Frameback-Skipped`: the rids left out, comma separated)
  *  POST   /api/reviews        RegisterReviewRequest -> RegisterReviewResponse            (register another video; used by a 2nd `frameback open`)
  *  GET    /api/reviews/:rid                        -> ReviewBundle
  *  GET    /api/reviews/:rid/video-status           -> VideoStatus                (has the file changed since it was opened?)

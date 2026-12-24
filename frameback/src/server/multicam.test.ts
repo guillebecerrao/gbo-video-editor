@@ -229,8 +229,8 @@ describe.skipIf(!ffmpeg)("takes that cannot be placed", () => {
   });
 });
 
-describe.skipIf(!ffmpeg)("re-freeze (BL-119 \"Load it\") brings multicam in", () => {
-  it("a sidecar that gains multicam after the review was frozen shows the lanes once reloaded", async () => {
+describe.skipIf(!ffmpeg)("multicam that appears later", () => {
+  it("a sidecar that gains multicam after the review was frozen shows the lanes without reloading (BL-161)", async () => {
     const late = path.join(tmp, "late_v1.mp4");
     await fs.copyFile(path.join(tmp, "talk_v1.mp4"), late);
     await fs.writeFile(path.join(tmp, "late_v1.timeline.json"), JSON.stringify({ schemaVersion: 1, duration: 12, tracks: [cutsTrack] }));
@@ -243,10 +243,9 @@ describe.skipIf(!ffmpeg)("re-freeze (BL-119 \"Load it\") brings multicam in", ()
       schemaVersion: 1, duration: 12, tracks: [cutsTrack],
       multicam: { speakers: [{ id: "host", label: "Host", video: [{ file: "raw/host_take-1.mp4", at: 0, duration: 6 }] }] },
     }));
+    // BL-161: the lanes move no comment, so they come in without "Load it"
     const status = await json<{ timeline: { state: string } }>("/api/reviews/late_v1/sidecars");
-    expect(status.timeline.state).toBe("changed");
-    const reload = await api("/api/reviews/late_v1/sidecars/reload", { method: "POST" });
-    expect(reload.status).toBe(200);
+    expect(status.timeline.state).toBe("same");
     const view = await json<MulticamView>("/api/reviews/late_v1/multicam");
     expect(view.speakers.map((s) => s.id)).toEqual(["host"]);
     expect(view.speakers[0].sources[0].segments).toEqual([{ outStart: 0, outEnd: 4, srcStart: 0 }]);

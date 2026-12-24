@@ -601,6 +601,7 @@ export const Review = z.object({
     sourceMtime: Iso.nullable().optional(),
     sourceHash: Sha1.nullable().optional(),       // BL-119: sha1 of the source file's bytes when frozen
     level: z.number().int().min(0).optional(),    // BL-118: what the freezer kept (TIMELINE_LEVEL); absent = before 2
+    displayHash: Sha1.optional(),                  // BL-161: sha1 of the display keys (multicam, speakers) last taken from the sidecar
     approximate: z.boolean().optional(),          // true when derived from EDL durations
     warnings: z.array(z.string()).optional(),
   }).nullable().optional(),

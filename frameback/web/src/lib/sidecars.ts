@@ -28,3 +28,20 @@ export function reloadSummary(r: ReloadSidecarsResult): { text: string; tone: "i
   }
   return { text: parts.join(" "), tone: r.comments.detached.length ? "warn" : "info" };
 }
+
+// ------------------------------------------------------------------ "Later" (BL-161) ----
+
+type Store = Pick<Storage, "getItem" | "setItem">;
+const LATER_KEY = (rid: string) => `frameback:sidecars-later:${rid}`;
+
+/** What the notice is about: the files' dates. A file written again is a new notice. */
+export const sidecarsFingerprint = (st: SidecarsStatus) => `${st.timeline.mtime ?? ""}|${st.script.mtime ?? ""}`;
+
+/** "Later" on this review, remembered on this device until a sidecar changes again. */
+export function rememberLater(store: Store | null, rid: string, st: SidecarsStatus): void {
+  try { store?.setItem(LATER_KEY(rid), sidecarsFingerprint(st)); } catch { /* no storage: it lasts as long as the page */ }
+}
+
+export function laterHides(store: Store | null, rid: string, st: SidecarsStatus): boolean {
+  try { return store?.getItem(LATER_KEY(rid)) === sidecarsFingerprint(st); } catch { return false; }
+}

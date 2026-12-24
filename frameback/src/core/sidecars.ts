@@ -17,7 +17,7 @@ import type { Anchor, Review, Script, ScriptTarget, Timeline } from "./schema.js
 import { deriveAutoScript, findTarget, sectionAt, timelineWords } from "./script.js";
 import { resolveScript } from "./script-source.js";
 import { resolveTimeline } from "./timeline.js";
-import { fromReview, readReview, readTimeline, refreezeSidecars, TIMELINE_KEYS_BY_LEVEL, type ReanchorOutcome, type FrozenScript, type FrozenTimeline } from "./store.js";
+import { fromReview, readReview, readTimeline, refreezeSidecars, refreezeTimelineDisplay, TIMELINE_DISPLAY_KEYS, TIMELINE_LEVEL, type ReanchorOutcome, type FrozenScript, type FrozenTimeline } from "./store.js";
 
 const pending = (s: SidecarState) => s === "new" || s === "changed";
 
@@ -33,26 +33,6 @@ async function regularFile(file: string): Promise<Stats | null> {
 }
 
 interface Frozen { sourceFile?: string | null; sourceMtime?: string | null; sourceHash?: string | null; origin?: string; level?: number }
-
-/**
- * BL-118: a timeline frozen by an older freezer (`level` below the current one) may lack keys its sidecar has (0.2.0
- * dropped `multicam` and `speakers`). The sidecar then counts as changed even when its bytes are the same, so the owner
- * gets "Load it". Keys the frozen copy already has, or the sidecar lacks, change nothing.
- */
-async function olderFreezerMissed(reviewDir: string, file: string, level: number | undefined): Promise<boolean> {
-  const missing = Object.entries(TIMELINE_KEYS_BY_LEVEL).filter(([l]) => (level ?? 1) < Number(l)).flatMap(([, keys]) => keys);
-  if (!missing.length) return false;
-  let raw: Record<string, unknown>;
-  try {
-    raw = JSON.parse(await fs.readFile(file, "utf8")) as Record<string, unknown>;
-  } catch {
-    return false;
-  }
-  const inSidecar = missing.filter((k) => raw?.[k] != null);
-  if (!inSidecar.length) return false;
-  const frozen = (await readTimeline(reviewDir).catch(() => null)) as Record<string, unknown> | null;
-  return inSidecar.some((k) => frozen?.[k] == null);
-}
 
 /** Compare one sidecar on disk with the reference the review froze. */
 async function compare(reviewDir: string, file: string, frozen: Frozen | null | undefined, kind: "timeline" | "script"): Promise<SidecarInfo> {
@@ -70,7 +50,6 @@ async function compare(reviewDir: string, file: string, frozen: Frozen | null | 
   let same: boolean;
   if (frozen.sourceHash) same = frozen.sourceMtime === mtime || (await sha1File(file)) === frozen.sourceHash;
   else same = frozen.sourceMtime === mtime; // frozen before BL-119 (no hash): the mtime is all there is
-  if (same && kind === "timeline" && (await olderFreezerMissed(reviewDir, file, frozen.level))) same = false;
   return { state: same ? "same" : "changed", file: name, mtime };
 }
 
@@ -81,7 +60,62 @@ function sidecarPaths(reviewDir: string, review: Review) {
   return { video, timeline: path.join(dir, `${stem}.timeline.json`), script: path.join(dir, `${stem}.script.json`) };
 }
 
+// ------------------------------------------------------------------ display keys (BL-161) ----
+
+/** JSON with sorted keys, so two copies written by different versions compare by content. */
+function stable(v: unknown): string {
+  return JSON.stringify(v, (_k, x: unknown) =>
+    x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x);
+}
+
+function withoutDisplay(tl: object): Record<string, unknown> {
+  const rest: Record<string, unknown> = { ...(tl as Record<string, unknown>) };
+  for (const k of TIMELINE_DISPLAY_KEYS) delete rest[k];
+  return rest;
+}
+
+/** Last sidecar looked at per review (mtime, size, frozen reference): a poll does not parse it again for nothing. */
+const looked = new Map<string, string>();
+
+/**
+ * BL-161 (PROTOCOL §8.10): lanes, speaker names and colours move no comment, so they follow the review's own timeline
+ * sidecar without "Load it": the display keys of the sidecar go into the frozen copy, and when nothing else differs the
+ * sidecar is recorded as the frozen one (it then counts as `same`). Words, cuts and the script stay frozen until the
+ * owner loads them. Only the sidecar the review was frozen from (`<stem>.timeline.json` next to the video). Returns
+ * whether anything was written; never throws.
+ */
+export async function syncSidecarDisplay(reviewDir: string): Promise<boolean> {
+  try {
+    const review = await readReview(reviewDir);
+    const ref = review.timeline;
+    if (!ref || (review.subject && review.subject.kind !== "video")) return false;
+    const paths = sidecarPaths(reviewDir, review);
+    if (!ref.sourceFile || path.resolve(fromReview(reviewDir, ref.sourceFile)) !== path.resolve(paths.timeline)) return false;
+    const st = await regularFile(paths.timeline);
+    if (!st) return false;
+    if (ref.sourceMtime === st.mtime.toISOString() && (ref.level ?? 1) >= TIMELINE_LEVEL) return false;
+    const seen = `${st.mtime.toISOString()}\u0000${st.size}\u0000${stable(ref)}`;
+    if (looked.get(reviewDir) === seen) return false;
+    looked.set(reviewDir, seen);
+    const tl = await resolveTimeline(paths.video, { timelinePath: paths.timeline, videoDuration: review.video.duration ?? null }).catch(() => null);
+    if (!tl || tl.origin !== "sidecar") return false;
+    const frozen = await readTimeline(reviewDir);
+    const same = !!frozen && stable(withoutDisplay(frozen)) === stable(withoutDisplay(tl.timeline));
+    const display = Object.fromEntries(TIMELINE_DISPLAY_KEYS.map((k) => [k, tl.timeline[k]]));
+    const wrote = await refreezeTimelineDisplay(reviewDir, {
+      expect: ref,
+      display,
+      source: same ? { sourceMtime: tl.sourceMtime ?? null, sourceHash: tl.sourceHash ?? null } : null,
+    });
+    if (wrote) looked.delete(reviewDir);
+    return wrote;
+  } catch {
+    return false;
+  }
+}
+
 export async function sidecarsStatus(reviewDir: string): Promise<SidecarsStatus> {
+  await syncSidecarDisplay(reviewDir);
   const review = await readReview(reviewDir);
   if (review.subject && review.subject.kind !== "video") {
     return { timeline: { state: "none", file: "" }, script: { state: "none", file: "" }, available: false };

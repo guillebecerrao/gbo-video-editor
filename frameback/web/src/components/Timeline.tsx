@@ -88,7 +88,7 @@ export function Timeline(p: TimelineProps) {
   viewRef.current = view;
   const contentW = GUTTER + Math.max(duration, 1) * pps;
 
-  const multicam = useMulticam(p.rid, !!p.timeline?.multicam);
+  const multicam = useMulticam(p.rid, p.timeline?.multicam);
   const reels = useReelUsage(p.rid, p.timeline);
   const indexed = useMemo<IndexedTrack[]>(() => (p.timeline?.tracks ?? []).map(indexTrack), [p.timeline]);
 

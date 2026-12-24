@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReloadSidecarsResult, SidecarsStatus } from "@core/api";
 import { api } from "../api/client";
-import { sidecarNoticeText, reloadSummary } from "../lib/sidecars";
+import { laterHides, rememberLater, sidecarNoticeText, sidecarsFingerprint, reloadSummary } from "../lib/sidecars";
+
+const storage = (): Storage | null => { try { return window.localStorage; } catch { return null; } };
 
 /** How often the pane asks whether the producer wrote new sidecars (also on focus / when the tab becomes visible). */
 const POLL_MS = 15_000;
@@ -71,14 +73,15 @@ export function SidecarNotice({ rid }: { rid: string }) {
       </div>
     );
   }
-  const fp = status ? `${status.timeline.mtime ?? ""}|${status.script.mtime ?? ""}` : "";
-  if (!status?.available || dismissed === fp) return null;
+  // BL-161: "Later" holds on this device until a sidecar is written again, not only while the page is open
+  if (!status?.available || dismissed === sidecarsFingerprint(status) || laterHides(storage(), rid, status)) return null;
+  const later = () => { rememberLater(storage(), rid, status); setDismissed(sidecarsFingerprint(status)); };
   return (
     <div className="sp-banner new" role="status" data-sidecar-notice>
       <span><strong>{sidecarNoticeText(status)}</strong> Comments on the script keep their place, or are marked detached.</span>
       <span className="sp-banner-actions">
         <button type="button" className="btn small primary" disabled={busy} onClick={() => void load()} data-load-sidecars>{busy ? "Loading…" : "Load it"}</button>
-        <button type="button" className="btn small" disabled={busy} onClick={() => setDismissed(fp)}>Later</button>
+        <button type="button" className="btn small" disabled={busy} onClick={later}>Later</button>
       </span>
       {error && <span className="sp-banner-error" role="alert">{error}</span>}
     </div>
