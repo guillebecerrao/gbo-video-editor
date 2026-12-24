@@ -52,3 +52,4 @@ historial:
 - `--seen-revision` acepta un número mayor que la revisión actual y taparía ediciones futuras.
 - Un agente que solo usa `watch`, o `list` sin `--json`, no recibe aviso de una edición del dueño.
 - La foto de características deja la duración vacía, también en piezas publicadas desde Frameback con su sha256 conocido.
+- La página vieja puede recargarse sola durante una subida o con campos sin guardar (revisión de BL-161, 2026-12-24): se corrige antes de instalar. Bajos aceptados: un revisor con enlace ve nombres de carriles que el dueño no había cargado; se siguen enlaces simbólicos al leer carriles (como al abrir); un archivo de edición enorme cuesta memoria una vez por cambio.
