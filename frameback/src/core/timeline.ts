@@ -284,6 +284,11 @@ export async function edlToTimeline(edlPath: string): Promise<{ timeline: Timeli
 async function loadTranscripts(edlDir: string, sources: string[], warnings: string[]): Promise<Map<string, Word[]>> {
   const out = new Map<string, Word[]>();
   for (const name of sources) {
+    // a source name is a plain name: never a path out of transcripts/ (security review)
+    if (!name || name.includes("/") || name.includes("\\") || name.includes("..") || name.includes("\0")) {
+      warnings.push(`source name ${JSON.stringify(name.slice(0, 80))} is not a plain name: its transcript is not read`);
+      continue;
+    }
     const file = path.join(edlDir, "transcripts", `${name}.json`);
     try {
       const t = parseJson(Transcript, await fs.readFile(file, "utf8"), file);
