@@ -1,0 +1,47 @@
+---
+id: BL-164
+titulo: "Revisar en baja resolución y aprobar en alta"
+tipo: historia
+via: evidencia
+acepta: "Aprobar una versión marcada como borrador pide al agente el render en alta con el mismo montaje; a final/ solo llega el archivo en alta, comprobado contra lo aprobado; nada en baja termina como final"
+padre: null
+estado: propuesto
+creado: 2026-12-24
+actualizado: 2026-12-24
+valor: {estrategico: null, urgencia: null, habilita: null}
+tamano: null          # XS | S | M | L
+riesgo: null          # bajo | medio | alto
+puntaje: null
+toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+depende_de: []
+asignacion: {carril: null, agente: null, worktree: null, rama: null}
+lote: null
+trazabilidad: {objetivo: null, origen: "Pedido de video-method (BL-023 de gbo-video), 2026-12-24; falta confirmarlo con Guillermo", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
+retrabajos: 0
+prs: []
+release: null
+resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+historial:
+  - {estado: propuesto, fecha: 2026-12-24T01:47}
+---
+
+## Problema / intención
+
+## Resultado esperado
+
+## Criterios de aceptación
+
+- [ ]
+
+## Fuera de alcance
+
+## Preguntas abiertas
+
+## Registro
+
+- 2026-12-24 — creado (Pedido de video-method (BL-023 de gbo-video), 2026-12-24; falta confirmarlo con Guillermo).
+
+## Propuesta del lado de la skill
+
+- El archivo de edición marca `quality: "draft"`. Al aprobar un borrador, Frameback emite `review.final_requested`; el agente renderiza en alta con el mismo EDL y Frameback lo copia a `final/` al llegar, comprobando que el timeline es el mismo.
+- Toca la aprobación de finales y lo que se publica: requiere revisión con ataques.
