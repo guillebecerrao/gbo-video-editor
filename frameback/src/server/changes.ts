@@ -9,7 +9,7 @@ import path from "node:path";
 import type { Express, Request } from "express";
 import { changesView, shapeOfTimeline, type RoundChangesView } from "../core/changes.js";
 import {
-  chainContext, insideReview, readReview, readTimeline, resolveChainVideo, resolvePreviousReviewDir, resolveTimeline, safeResolve, type Timeline,
+  chainContext, fromReview, insideReview, readReview, readTimeline, resolveChainVideo, resolvePreviousReviewDir, resolveTimeline, safeResolve, type Timeline,
 } from "../core/index.js";
 import { can } from "./capabilities.js";
 import { principalOf, sendError } from "./projects.js";
@@ -19,6 +19,7 @@ const cache = new Map<string, RoundChangesView>();
 const CACHE_MAX = 64;
 // size, mtime, inode and ctime: a rewrite with the mtime put back (cp -p, rsync -t) still changes the inode or ctime
 const stamp = async (f: string | null) => (f ? await fs.stat(f).then((s) => [f, s.size, s.mtimeMs, s.ino, s.ctimeMs].join("\u0000"), () => `${f}\u0000-`) : "-");
+const isInside = (root: string, abs: string) => abs === root || abs.startsWith(root + path.sep);
 
 /** The frozen timeline file of a review, or null. */
 async function frozenFile(reviewDir: string): Promise<string | null> {
@@ -36,7 +37,14 @@ async function confined(root: string, file: string): Promise<string | null> {
 interface Input { name: string; file: string | null; read: () => Promise<Timeline | null> }
 
 async function previousInput(reviewDir: string): Promise<Input | null> {
-  const prevDir = await resolvePreviousReviewDir(reviewDir).catch(() => null);
+  let prevDir = await resolvePreviousReviewDir(reviewDir).catch(() => null);
+  if (prevDir) {
+    // a previous review folder is read only when it really lies inside this project (no symlink out)
+    const own = await readReview(reviewDir).catch(() => null);
+    const root = own ? (await chainContext(fromReview(reviewDir, own.video.file)).catch(() => null))?.root : null;
+    const real = await fs.realpath(prevDir).catch(() => "");
+    if (!root || !real || !isInside(root, real)) prevDir = null;
+  }
   const frozen = prevDir ? await frozenFile(prevDir) : null;
   if (prevDir && frozen) {
     const name = await readReview(prevDir).then((r) => path.basename(r.video.file), () => path.basename(prevDir));

@@ -118,6 +118,21 @@ describe("reviewChanges: bounds and guards (security review)", () => {
     expect(b).not.toBe(a);
   });
 
+  it("a previous review folder that is a symlink out of the project is not read", async () => {
+    const elsewhere = path.join(tmp, "elsewhere");
+    const outV1 = path.join(elsewhere, "demo_charla_yt_v01.mp4");
+    await fs.mkdir(elsewhere, { recursive: true });
+    await fs.writeFile(outV1, "video");
+    await fs.writeFile(outV1.replace(/\.mp4$/, ".timeline.json"), JSON.stringify({ schemaVersion: 1, duration: 10, tracks: [{ id: "cuts", label: "Cuts", kind: "segments", items: [{ id: "r", type: "range", start: 0, end: 10, source: { name: "cam", start: 0, end: 10 } }] }] }));
+    const outside = await S.openReview(outV1, { timeline: await resolveTimeline(outV1) });
+    await video(V1, null);
+    await fs.mkdir(path.join(path.dirname(P(V1)), "review"), { recursive: true });
+    await fs.symlink(outside.dir, path.join(path.dirname(P(V1)), "review", "demo_charla_yt_v01"));
+    await video(V2, [[0, 10], [30, 35]]);
+    const cur = await open(V2);
+    expect(await reviewChanges(cur.dir)).toMatchObject({ reason: "no_timeline", spans: [] });
+  });
+
   it("timelines past the bound answer too_large without comparing", async () => {
     const many = Array.from({ length: 6000 }, (_, i) => [i * 2, i * 2 + 1] as [number, number]);
     await video(V1, many);
