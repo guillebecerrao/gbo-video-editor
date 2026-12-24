@@ -21,6 +21,7 @@ import path from "node:path";
 import type { Express, Request, RequestHandler, Response } from "express";
 import { checkAttachment, childEnv, findBinary, safeResolve } from "../core/index.js";
 import { changesView, type RoundChangesView, type RoundShape } from "../core/changes.js";
+import { SCHEMA_VERSION, type Timeline } from "../core/schema.js";
 import { LIVE_PAGE, LIVE_SCRIPT } from "./live-page.js";
 
 export const LIVE_LIMITS = {
@@ -87,6 +88,8 @@ export interface LiveLayer {
   /** BL-168: the source id (video) or the graphic id (clip, image), and the file's identity (path, size, mtime) */
   ref: string;
   identity: string;
+  /** clip and image: the text it shows, for people (never part of the command) */
+  label?: string;
   /** video only; `srcStart` is in the recording's clock, `at` the clock second of the proxy's first frame */
   srcStart?: number;
   at?: number;
@@ -284,7 +287,7 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
       if (abs && kind === "image" && e !== ".png") problems.push(`${where}: an image is a .png`);
       const demux = kind === "image" ? "image2" : e === ".webm" ? "matroska" : "mov";
       if (problems.length === before && abs && b && (await sized(abs, demux, where))) {
-        layers.push({ kind, start: L.start as number, end: L.end as number, z, box: clampBox(b, size[0], size[1]), file: abs, ref: L.id as string, identity: idOf.get(abs) ?? "", demux, vp9: e === ".webm" });
+        layers.push({ kind, start: L.start as number, end: L.end as number, z, box: clampBox(b, size[0], size[1]), file: abs, ref: L.id as string, identity: idOf.get(abs) ?? "", ...(typeof L.label === "string" && L.label ? { label: L.label } : {}), demux, vp9: e === ".webm" });
       }
     } else problems.push(`${where}: kind must be video, clip or image`);
   }
@@ -318,6 +321,23 @@ export function shapeOfRound(round: LiveRound): RoundShape {
   });
   const graphics = round.layers.filter((l) => l.kind !== "video").map((l) => ({ id: l.ref, type: l.kind, label: l.ref, ...inside(l), sig: JSON.stringify([l.identity, l.box, l.z]) }));
   return { duration: round.duration, pieces, graphics };
+}
+
+/**
+ * BL-169 C1: the timeline a round's review freezes: `cuts` = its video layers (source clock), `graphics` = its clips and
+ * images by id. Lanes, "what changed" and carry-over then work as for any version.
+ */
+export function timelineOfRound(round: LiveRound): Timeline {
+  const shape = shapeOfRound(round);
+  const r3 = (n: number) => Math.round(n * 1000) / 1000;
+  const cuts = shape.pieces.map((p, i) => ({ id: `layer:${i}`, type: "cut", start: r3(p.start), end: r3(p.end), source: { name: p.name, start: r3(p.srcStart), end: r3(p.srcEnd) } }));
+  const graphics = round.layers.filter((l) => l.kind !== "video").map((l, i) => ({
+    id: l.ref, type: l.kind, start: r3(shape.graphics[i].start), end: r3(shape.graphics[i].end), ...(l.label ? { label: l.label } : {}),
+  }));
+  return {
+    schemaVersion: SCHEMA_VERSION, duration: round.duration, origin: "round",
+    tracks: [{ id: "cuts", label: "Cuts", kind: "segments", items: cuts }, { id: "graphics", label: "Graphics", kind: "segments", items: graphics }],
+  };
 }
 
 const ROUND_NAME = /^(.*?)v(\d{1,4})(\.round)?$/;

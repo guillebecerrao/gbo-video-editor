@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { findBinary } from "../core/probe.js";
 import { mayCall } from "./capabilities.js";
 import { startServer, type RunningServer } from "./index.js";
-import { BusyError, LIVE_LIMITS, LiveEngine, ManifestError, buildArgs, parseManifest, playlist, previousRoundDir, segmentsOf, shapeOfRound, type LiveRound } from "./live.js";
+import { BusyError, LIVE_LIMITS, LiveEngine, ManifestError, buildArgs, parseManifest, playlist, previousRoundDir, segmentsOf, shapeOfRound, timelineOfRound, type LiveRound } from "./live.js";
 
 const ffmpeg = await findBinary("ffmpeg");
 let tmp: string;
@@ -451,5 +451,19 @@ describe.skipIf(!ffmpeg)("episode caps (BL-169 C2)", () => {
     const v = "b".repeat(16);
     expect(mayCall("owner", "GET", `/media/live/${fp}/${v}/10799.ts`)).toBe(true);
     expect(mayCall("owner", "GET", `/media/live/${fp}/${v}/100000.ts`)).toBe(false);
+  });
+});
+
+describe.skipIf(!ffmpeg)("a round's derived timeline (BL-169 C1)", () => {
+  it("cuts from the video layers (source clock), graphics from clips and images by id; diffs like the round itself", async () => {
+    const m = manifest();
+    (m.layers as Record<string, unknown>[])[3].label = "Pill";
+    const r = await parseManifest(m, round);
+    const tl = timelineOfRound(r);
+    expect(tl.duration).toBe(12);
+    const cuts = tl.tracks.find((t) => t.id === "cuts")!.items;
+    expect(cuts.map((i) => [i.start, i.end, i.source])).toEqual([[0, 6, { name: "a", start: 1, end: 7 }], [6, 12, { name: "a", start: 9, end: 15 }], [6, 12, { name: "b", start: 0, end: 6 }]]);
+    const g = tl.tracks.find((t) => t.id === "graphics")!.items;
+    expect(g.map((i) => [i.id, i.type, i.start, i.end, i.label])).toEqual([["pill", "image", 1, 9, "Pill"], ["card", "clip", 2, 4, undefined]]);
   });
 });
