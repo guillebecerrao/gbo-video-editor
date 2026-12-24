@@ -24,7 +24,7 @@ BL-099 servicio · BL-100 Process review tras aprobar la final · BL-101 pedir a
 Desde el MacBook la subida es muy rápida: unos 500 MB en menos de un minuto (Guillermo, 2026-12-18). Ni Frameback ni la red de casa son el límite; queda el camino del iPhone. Próximo paso: Guillermo repite desde el teléfono con 0.2.0, tras recargar. Si sigue lento, revisar Tailscale en el iPhone: Modo de datos reducidos, VPN a demanda y si la conexión va directa o por relay.
 
 ## Esperando a Guillermo (sin urgencia, salvo el 1)
-1. **Renovar el vínculo de los dispositivos antes del 2027-01-07** (vencen el 2027-01-08 cerca de las 01:00 UTC), con `devices pair --days 15 --port 4749`, un enlace de un solo uso por dispositivo, que la persona responsable abre en él. Renovados el 2026-12-23: iPhone 18 Pro (nuevo) y MacBook. El iPhone anterior vence el 2026-12-25; falta saber si se renueva o se quita.
+1. **Renovar el vínculo de los dispositivos antes del 2027-01-07** (vencen el 2027-01-08 cerca de las 01:00 UTC), con `devices pair --days 15 --port 4749`, un enlace de un solo uso por dispositivo, que la persona responsable abre en él. Renovados el 2026-12-23: iPhone 18 Pro (nuevo) y MacBook. El iPhone anterior vence solo el 2026-12-25; la persona responsable decidió no renovarlo ni quitarlo antes.
 2. (Hecha desde el MacBook: rápida.) Repetir desde el iPhone con 0.2.0.
 3. (Resuelto) backlog/ y p60/ siguen públicos: son notas de cómo se construye Frameback, sin datos de los videos.
 4. Pasada de validación (en Validar), en lenguaje simple.
