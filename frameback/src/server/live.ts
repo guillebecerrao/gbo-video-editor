@@ -705,19 +705,24 @@ export function buildArgs(round: LiveRound, first: number, last: number, outDir:
       const ops = [...head];
       if (A.moving) ops.push(`fps=${fps}`);
       if (l.crop) ops.push(`crop=${l.crop[2]}:${l.crop[3]}:${l.crop[0]}:${l.crop[1]}`);
-      ops.push(A.moving ? `scale=w='${even(bw)}':h='${even(bh)}':eval=frame` : `scale=${bw}:${bh}`);
-      if (l.kind !== "video") ops.push("format=yuva420p");
+      const scaled = A.moving ? `scale=w='${even(bw)}':h='${even(bh)}':eval=frame` : `scale=${bw}:${bh}`;
       const fading = l.kind !== "video" && A.op !== "1";
-      if (fading && !A.moving) ops.push(`colorchannelmixer=aa=${A.op}`);
       if (fading && A.moving) {
-        // graphics whose opacity changes: their own alpha times a 16×16 gray of the opacity (computed per frame, never per pixel)
+        // a graphic that moves and fades: the alpha is applied at the file's own (fixed) size, before the per-frame scale.
+        // `blend` refuses frames whose size changes from one frame to the next.
+        ops.push("format=yuva420p");
         chains.push(`[${labelOf.get(p)}]${ops.join(",")},split[o${j}][a${j}0]`);
         chains.push(`[a${j}0]alphaextract[a${j}]`);
         chains.push(`color=c=white:s=16x16:r=${fps}:d=${f(len)},format=yuv420p,setpts=PTS-STARTPTS+${f(off)}/TB,geq=lum='255*(${animate(p, t0, "T").op})':cb=128:cr=128,format=gray[f${j}0]`);
         chains.push(`[f${j}0][a${j}]scale2ref=w=iw:h=ih:flags=neighbor[f${j}][a${j}r]`);
         chains.push(`[a${j}r][f${j}]blend=all_mode=multiply[ma${j}]`);
-        chains.push(`[o${j}][ma${j}]alphamerge[l${j}]`);
-      } else chains.push(`[${labelOf.get(p)}]${ops.join(",")}[l${j}]`);
+        chains.push(`[o${j}][ma${j}]alphamerge,${scaled}[l${j}]`);
+      } else {
+        ops.push(scaled);
+        if (l.kind !== "video") ops.push("format=yuva420p");
+        if (fading) ops.push(`colorchannelmixer=aa=${A.op}`);
+        chains.push(`[${labelOf.get(p)}]${ops.join(",")}[l${j}]`);
+      }
       chains.push(`[${base}][l${j}]overlay=x='${bx}':y='${by}'${ev}:eof_action=pass:${enable}[${next}]`);
       base = next;
       return;

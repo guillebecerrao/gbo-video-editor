@@ -719,6 +719,17 @@ describe.skipIf(!ffmpeg)("drawing animated boxes, one decoder per source (BL-169
     expect(pixel(2.5, 120, 80)[0]).toBeLessThan(40);
   }, 60_000);
 
+  it("a graphic that moves and fades at once (image and clip) composes: the alpha is applied at its own size", async () => {
+    const pill = { kind: "image", id: "pill", path: "g/pill.png", start: 0, end: 3, box: [20, 60, 40, 40], keys: [{ t: 0, box: [20, 60, 40, 40] }, { t: 1, box: [20, 60, 40, 40] }, { t: 2.5, box: [220, 40, 80, 80], opacity: 0.4 }] };
+    const card = { kind: "clip", id: "card", path: "g/card.mov", start: 0, end: 2, z: 6, keys: [{ t: 0, box: [10, 10, 100, 50] }, { t: 1.8, box: [150, 100, 160, 80], opacity: 0.2 }] };
+    const r = await parseManifest(manifest({ audio: undefined, layers: [pill, card] }), round);
+    const { pixel } = await compose(r, 3); // ffmpeg exits non-zero (EINVAL) when blend sees a size that changes per frame
+    const yellow = (p: number[]) => p[0] > 150 && p[1] > 150 && p[2] < 120;
+    expect(yellow(pixel(0.5, 30, 70))).toBe(true); // still, opaque
+    expect(yellow(pixel(2.9, 260, 80))).toBe(false); // arrived, mostly faded: not full yellow
+    expect(pixel(2.9, 260, 80)[0]).toBeGreaterThan(30); // but still visible
+  }, 60_000);
+
   it("a viewer who seeks goes first: other viewers' read-ahead pauses", () => {
     const sessions = [
       { viewer: "a", lastN: 10, run: { next: 18 } }, // composing ahead of what it watches
