@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Los tramos silenciados que declara el archivo de edición se ven en el carril de cada hablante; desde la interfaz se pide no silenciar una pieza o un tramo y el agente lo recibe como pedido estructurado"
 padre: null
-estado: propuesto
+estado: aprobado
 creado: 2026-12-24
 actualizado: 2026-12-24
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -23,6 +23,7 @@ release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: propuesto, fecha: 2026-12-24T01:47}
+  - {estado: aprobado, fecha: 2026-12-24T02:01, por: "Guillermo, 2026-12-24: «apruebo silenciar micrófonos y revisar en baja»"}
 ---
 
 ## Problema / intención

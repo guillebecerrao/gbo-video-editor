@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Aprobar una versión marcada como borrador pide al agente el render en alta con el mismo montaje; a final/ solo llega el archivo en alta, comprobado contra lo aprobado; nada en baja termina como final"
 padre: null
-estado: propuesto
+estado: aprobado
 creado: 2026-12-24
 actualizado: 2026-12-24
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -23,6 +23,7 @@ release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: propuesto, fecha: 2026-12-24T01:47}
+  - {estado: aprobado, fecha: 2026-12-24T02:01, por: "Guillermo, 2026-12-24: «apruebo silenciar micrófonos y revisar en baja»"}
 ---
 
 ## Problema / intención

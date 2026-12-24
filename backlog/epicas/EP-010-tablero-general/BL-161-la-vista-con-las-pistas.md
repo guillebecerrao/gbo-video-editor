@@ -5,7 +5,7 @@ tipo: fix
 via: evidencia
 acepta: "Al abrir una revisión como dueño, los datos de edición nuevos se cargan solos si ningún comentario queda suelto; si alguno quedaría suelto, sigue el aviso y «Later» se recuerda hasta que el archivo vuelva a cambiar. Un revisor con enlace no ve cambios. Los comentarios conservan su lugar o quedan marcados como sueltos, igual que con el botón"
 padre: EP-010
-estado: propuesto
+estado: aprobado
 creado: 2026-12-24
 actualizado: 2026-12-24
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -23,6 +23,7 @@ release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: propuesto, fecha: 2026-12-24T01:35}
+  - {estado: aprobado, fecha: 2026-12-24T02:01, por: "Guillermo, 2026-12-24: los carriles deben estar sin pedirlo; causa confirmada"}
 ---
 
 ## Problema / intención
@@ -59,3 +60,14 @@ Criterio que manda sobre el anterior: los carriles por hablante y los nombres y 
 - En disco, las 20 revisiones donde se tocó «Load it» guardaron los carriles (`multicam` en la copia, nivel 2), y el servidor en servicio (rc33) los entrega en `/api/reviews/:rid` y `/multicam`. No se reprodujo la pérdida desde los datos: falta ver la pantalla (Mac o iPhone) en un video concreto.
 - Las revisiones creadas el 19 y 20 de diciembre las congeló un servicio anterior a BL-118: sin nivel ni `multicam`, aunque el archivo de edición sí los tenía. El congelador actual sí los guarda (comprobado con dos videos).
 - Sospechas para el arreglo: en el teléfono apaisado la franja de la línea de tiempo empieza siempre cerrada (`timelineOpenFor`), y con ella los carriles; y la revisión de un proyecto nuevo del 2026-12-24 pidió «Load it» aunque la creó rc33 con el archivo ya escrito.
+
+## Causa confirmada (2026-12-24)
+
+- En el MacBook (dispositivo vinculado) los carriles aparecieron al recargar a fondo: el navegador mostraba una versión anterior de la página. La página se sirve con `Cache-Control: public, max-age=0` y ETag; Safari puede seguir mostrando la copia vieja (caché de navegación o pestaña restaurada).
+- Desde este Mac, una carga limpia de la revisión de Doble Contexto muestra los carriles sin tocar nada.
+
+## Alcance del arreglo
+
+1. Tras actualizar Frameback, el navegador usa la versión nueva sin recarga manual: `index.html` con `no-cache`, archivos con hash como inmutables y, si la página abierta es de una versión anterior, un aviso para recargar o la recarga sola en un momento seguro (sin perder un comentario a medio escribir).
+2. Revisiones congeladas antes de BL-118: los carriles y los hablantes del archivo de edición se muestran sin «Load it», porque no mueven comentarios. «Load it» queda solo para palabras, cortes o guion.
+3. «Later» se recuerda hasta que el archivo vuelva a cambiar.
