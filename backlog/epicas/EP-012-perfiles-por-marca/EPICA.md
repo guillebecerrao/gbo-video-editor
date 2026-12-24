@@ -53,3 +53,10 @@ Hay que trabajar el branding para que las marcas no choquen y el conjunto sea ar
 - Skill de edición (gbo-video, la lleva video-method): perfiles de marca, reglas de combinación por formato y su aplicación al editar. Hoy la skill tiene una sola marca por perfil de creador (`references/marca.md`).
 - Frameback: el manifiesto del proyecto declara las marcas y su papel (principal o apoyo); se muestran en el proyecto y en la revisión; publicar ofrece las cuentas de esas marcas.
 - Diseño de la convivencia entre marcas: con Guillermo y un experto de diseño de producto, antes de fijar reglas.
+
+## Decisiones (Guillermo, 2026-12-24)
+
+- Episodio largo de Doble Contexto: manda Doble Contexto; Builderia como «presentado por»; las personales como apoyo.
+- No hay manuales de marca, solo algunos formatos. Referencias de Doble Contexto en la carpeta de marca del proyecto (logo en dos colores y un fondo).
+- Repo abierto: los perfiles concretos no quedan en Frameback ni en gbo-video. La skill sabe que puede haber varios perfiles y reglas, y los crea, mantiene y maneja excepciones (regla en PERFIL).
+- Pedido pasado a video-method para la skill, empezando por Doble Contexto.
