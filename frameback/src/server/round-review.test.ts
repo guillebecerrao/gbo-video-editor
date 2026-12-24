@@ -260,8 +260,8 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("a live version in the 
       const after = (await get(s, "/api/project?path=proj")).body;
       expect(after.reviewables.find((r: { file: string }) => r.file === file)).toMatchObject({ rid: opened.body.rid, missing: false });
       const final = await get(s, "/api/project/final", { path: "proj", file, dryRun: true });
-      expect(final.status).toBeGreaterThanOrEqual(400);
-      expect(final.body.error).toMatch(/live version cannot be approved/);
+      // BL-169 C4: it can be approved (as a draft: live-approve.test.ts has the whole way)
+      expect(final.body, JSON.stringify(final.body)).toMatchObject({ draft: true, from: file });
     } finally {
       await s.close();
     }

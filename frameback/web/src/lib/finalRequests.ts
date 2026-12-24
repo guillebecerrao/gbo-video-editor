@@ -1,7 +1,7 @@
 /** BL-164: how the request for a draft's full-quality render reads on the piece. Pure (finalRequests.test.ts). */
 import type { FinalRequestView } from "@core/api";
 
-const name = (rel: string) => rel.slice(rel.lastIndexOf("/") + 1);
+const name = (rel: string) => rel.slice(rel.lastIndexOf("/") + 1).replace(/\.round$/, " (live version)");
 
 export function finalRequestText(r: FinalRequestView): string {
   switch (r.state) {
@@ -14,6 +14,6 @@ export function finalRequestText(r: FinalRequestView): string {
 
 /** The `_vNN` number of a versioned file name, or null. */
 export function versionOf(rel: string): number | null {
-  const m = /_v(\d+)(?:\.[^./]+)?$/.exec(name(rel));
+  const m = /_v(\d+)(?:\.[^./]+)?$/.exec(rel);
   return m ? Number(m[1]) : null;
 }

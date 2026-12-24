@@ -298,7 +298,7 @@ devices
 const finalCmd = program.command("final").description("finals of a project (BL-164: the full-quality render of an approved draft)");
 finalCmd
   .command("deliver")
-  .argument("<file>", "the full-quality render: a newer version whose timeline sidecar names the approved draft in renderOf")
+  .argument("<file>", "the full-quality render: a newer version whose timeline sidecar names the approved draft (or live version folder) in renderOf")
   .description("check it against the approved draft (same montage, as long, larger) and copy it to final/; nothing is written when a check fails")
   .option("--json", "print the result as JSON")
   .action(

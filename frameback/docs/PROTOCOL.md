@@ -1356,6 +1356,41 @@ The agent may deliver review rounds in low resolution and render in full quality
   thisHeight}` when the version has fewer pixels than the newest earlier version of the piece or than its current final
   (multicam sources are not compared).
 
+### 9.9.3 Approve a live version, render it once (BL-169)
+
+A live version (`<base>_vNN.round/`, only with `--live-trial`) is a draft by nature: it never goes to `final/`. The owner
+approves it from its page (reviewers cannot see it), and from there on it is §9.9.2 with the differences below.
+
+**One version counter.** Videos and live versions share `_vNN`. `…_v04.round` is reviewed in `review/…_v04/`, so no
+video may be named `…_v04.mp4`: its full-quality render takes the next free number (`…_v05.mp4`), else `not_newer`.
+
+**What the rendering session does.**
+
+1. It receives `review.final_requested` `{file, montage, at}` on the live version's review (`frameback wait` /
+   `frameback_wait_for_events`). `file` is the `…_vNN.round` folder, relative to the project.
+2. It renders that montage, unchanged, in full quality as the next `_vNN`.
+3. Beside the render it writes `<stem>.timeline.json` with `"renderOf": "<…_vNN.round>"` (the folder's name, no path),
+   without `quality: "draft"`, and with the same `cuts` track (source names and times) as the sidecar of the live version.
+4. `frameback final deliver <render>.mp4` (MCP `frameback_deliver_final`).
+
+The session computes and copies **no hash**: `montage` in the event is informative. Frameback computes it from the
+manifest (`duration`, `speed` and each layer's kind, source or graphic id, start, end and `srcStart`; boxes, crops,
+keys, files, proxies and audio are not part of it), when the owner approves and again on delivery.
+
+**Checks on delivery** (the codes of §9.9.2; nothing is written and the request stays open):
+
+| Code | Live version |
+|------|--------------|
+| `montage_differs` | the folder's manifest changed (or is gone) since it was approved; or, when the live version had its own sidecar, the render's cuts differ from it by more than 0.1 s |
+| `duration_differs` | more than 0.1 s from the manifest's `duration` |
+| `not_higher` | no more pixels than the manifest's `size` |
+
+A render that passes opens as the next review with the comments in the state they had; the owner opens it and approves
+it as final. Graphics, boxes and grading cannot be compared: that is what watching the render is for.
+
+**A newer version** while the owner looks at one: `frameback state <video or folder> --state delivered --next-video
+<…_vNN.round>` shows "New version ready" on that page; the owner taps to go.
+
 ### 9.10 Adopt the template (N10/N11)
 
 `frameback adopt <dir> [--json]` prints the plan (dry-run, nothing written); `--apply <planHash>` applies it, `--undo

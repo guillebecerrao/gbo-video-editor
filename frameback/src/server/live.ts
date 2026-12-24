@@ -495,6 +495,29 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
   return out;
 }
 
+// ------------------------------------------------------------ approval (C4) --
+
+/** The validated round of a folder, or null: the same guard on the manifest as when it is played. */
+export async function loadRound(dirAbs: string): Promise<LiveRound | null> {
+  const c = await checkAttachment(dirAbs, "manifest.json");
+  if (!c.ok || (await fs.stat(c.abs)).size > LIVE_LIMITS.manifestBytes) return null;
+  try {
+    return await parseManifest(JSON.parse(await fs.readFile(c.abs, "utf8")), dirAbs);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The montage of a live version: what is shown and when. Boxes, crops, keys, files, proxies and audio are not part of it,
+ * so changing one of those is not another montage.
+ */
+export function montageOfRound(round: LiveRound): string {
+  const r3 = (n: number) => Math.round(n * 1000) / 1000;
+  const layers = round.layers.map((l) => [l.kind, l.ref, r3(l.start), r3(l.end), l.srcStart === undefined ? null : r3(l.srcStart)]);
+  return createHash("sha256").update(JSON.stringify({ duration: round.duration, speed: round.speed, layers })).digest("hex");
+}
+
 // ------------------------------------------------------------ what changed --
 
 /** BL-168: a round as pieces (video layers: their source, in their box) and graphics (clips and images, by id). */

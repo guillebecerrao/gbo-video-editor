@@ -5,6 +5,13 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Live versions (BL-169): the owner can approve one. It asks the agent for the full-quality render of the same edit
+  (`review.final_requested`, then `frameback final deliver`); the render is checked (same montage, same length, larger)
+  and opened with the comments, and becomes final only when the owner approves it. A newer live version can be announced
+  on the page of the previous one.
+
 ### Fixed
 
 - Carried comments (BL-171): a comment on a stretch with no recording (a title card) stays on the card, at its distance

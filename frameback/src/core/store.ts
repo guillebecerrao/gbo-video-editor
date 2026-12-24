@@ -684,6 +684,11 @@ async function backToReviewingLocked(reviewDir: string, r: Review): Promise<Revi
   return next;
 }
 
+/** BL-169: a live version is a next version too: a `<name>_vNN.round` folder with its manifest. */
+export async function isLiveFolder(abs: string): Promise<boolean> {
+  return /_v\d{2,4}\.round$/.test(path.basename(abs)) && (await fs.stat(path.join(abs, "manifest.json")).then((s) => s.isFile(), () => false));
+}
+
 /** Agent/system review state transitions: processing | delivered | closed. */
 export async function setReviewState(
   reviewDir: string,
@@ -707,7 +712,7 @@ export async function setReviewState(
         const target = opts.nextVideo ?? (r.nextVideo ? fromReview(reviewDir, r.nextVideo) : null);
         if (!target) throw new StoreError("invalid", "delivered needs the next version's file (--next-video)");
         const st = await fs.stat(target).catch(() => null);
-        if (!st?.isFile()) throw new StoreError("invalid", `next video not found: ${target}`);
+        if (!(st?.isFile() || (await isLiveFolder(target)))) throw new StoreError("invalid", `next video not found: ${target}`);
       }
     }
     const next: Review = {

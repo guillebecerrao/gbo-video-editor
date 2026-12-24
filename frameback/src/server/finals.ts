@@ -86,11 +86,14 @@ import {
   projectAt,
   pieceSearchDirs,
 } from "../core/index.js";
+import { primaryCuts } from "../core/remap.js";
+import type { Timeline } from "../core/schema.js";
 import { newestVersion, readFinalState, reviewDirOf } from "./final-state.js";
 import { baseOf, pieceBaseOf } from "./piece-base.js";
 import { HashCache } from "./publish/approved.js";
 import { SEEN_HASH_MAX, seenToken, statToken } from "./seen-file.js";
 import { can, type Principal } from "./capabilities.js";
+import { ROUND_FOLDER, loadRound, montageOfRound } from "./live.js";
 import { draftStateOf, isOpenRequest, readDraftsState, writeDraftsState, type DraftRequest } from "./drafts.js";
 import { resolveProject, type ProjectIndex } from "./projects.js";
 
@@ -114,6 +117,8 @@ export interface FinalOptions {
   /** free bytes of the file system holding `dir` (tests inject; default statfs) */
   freeBytes?: (dir: string) => Promise<number>;
   now?: () => Date;
+  /** BL-169 C4: live versions are played here, so one can be approved */
+  live?: boolean;
   /** hard-link support (tests can force the rename fallback) */
   link?: (from: string, to: string) => Promise<void>;
   /** BL-164: how a video is measured when its full-quality render is delivered (tests inject; default ffprobe) */
@@ -209,10 +214,12 @@ interface Plan {
   /** of a set of covers: the letter of `file`, and the one the owner chose in its review */
   variant: string | null;
   choice: string | null;
+  /** BL-169 C4: the file is a live version (a `…_vNN.round` folder): a draft by nature, never copied */
+  round?: true;
 }
 
 /** Validates the request against the disk. Writes nothing. */
-async function makePlan(projectAbs: string, dp: DiscoveredProject, file: string): Promise<Plan> {
+async function makePlan(projectAbs: string, dp: DiscoveredProject, file: string, live = false): Promise<Plan> {
   if (dp.manifestError) throw new FinalError(409, "invalid_manifest", `the project manifest is invalid, fix it first (${dp.manifestError})`);
   if (dp.template !== "v1" || !dp.manifestFile)
     throw new FinalError(409, "template_required", "Adopt the template first: this project has no proyecto.json (run `frameback adopt <dir>`)");
@@ -222,7 +229,7 @@ async function makePlan(projectAbs: string, dp: DiscoveredProject, file: string)
   const lex = checkRelPath(file);
   if (!lex.ok || lex.rel === "") throw new FinalError(400, "invalid_path", lex.ok ? "file is required" : lex.reason);
   const cls = classify(lex.rel, { layout, template: dp.template });
-  const asset = cls.asset;
+  let asset = cls.asset;
   if ((cls.class !== "current" && cls.class !== "previous") || !asset || asset.final || asset.version == null || asset.sidecar)
     throw new FinalError(400, "not_versioned", "only a current or previous versioned file (`…_vNN`) can be approved as final");
   const base = await pieceBaseOf(projectReal, dp, asset.piece);
@@ -235,12 +242,15 @@ async function makePlan(projectAbs: string, dp: DiscoveredProject, file: string)
   const st = await lstatOrNull(srcAbs);
   if (!st) throw new FinalError(404, "not_found", "not found");
   if (st.isSymbolicLink()) throw new FinalError(403, "outside_root", "the file must not be a symlink");
-  if (st.isDirectory() && lex.rel.endsWith(".round")) throw new FinalError(400, "not_versioned", "a live version cannot be approved as final yet");
-  if (!st.isFile()) throw new FinalError(400, "not_versioned", "not a file");
+  const round = st.isDirectory() && ROUND_FOLDER.test(path.posix.basename(lex.rel));
+  if (round && !live) throw new FinalError(400, "not_versioned", "a live version is approved only where live versions are played (--live-trial)");
+  if (!round && !st.isFile()) throw new FinalError(400, "not_versioned", "not a file");
+  // what would reach final/ is its render, an MP4
+  if (round) asset = { ...asset, artifact: "video", mediaKind: "video", ext: "mp4" };
 
   const srcDir = path.dirname(srcAbs);
   const srtCandidate = path.join(srcDir, `${asset.stem}.srt`);
-  const srtSt = asset.artifact === "video" ? await lstatOrNull(srtCandidate) : null;
+  const srtSt = asset.artifact === "video" && !round ? await lstatOrNull(srtCandidate) : null;
   const hasSrt = !!srtSt && srtSt.isFile() && !srtSt.isSymbolicLink();
 
   const finalName = finalNameOf(asset);
@@ -322,6 +332,7 @@ async function makePlan(projectAbs: string, dp: DiscoveredProject, file: string)
     replaces,
     openComments,
     reviewAbs,
+    ...(round ? { round: true as const } : {}),
   };
 }
 
@@ -507,8 +518,9 @@ const noopApprovals = new WeakSet<object>();
 
 /** Approve `file` of the project `dp` (real dir `projectAbs`). Throws FinalError. */
 export async function approveFinal(projectAbs: string, dp: DiscoveredProject, input: ApproveInput, opts: FinalOptions = {}): Promise<ApproveFinalResponse | ApproveFinalPreview | ApproveDraftResponse> {
-  const plan0 = await makePlan(projectAbs, dp, input.file);
-  const seen = input.dryRun || input.seen ? await seenNow(plan0.srcAbs) : undefined;
+  const plan0 = await makePlan(projectAbs, dp, input.file, opts.live);
+  // a live version is a folder: what was looked at is its manifest
+  const seen = input.dryRun || input.seen ? await seenNow(plan0.round ? path.join(plan0.srcAbs, "manifest.json") : plan0.srcAbs) : undefined;
   if (!input.dryRun) {
     if (input.seen && input.seen !== seen) throw fileChanged();
     checkChoice(plan0, input.choice);
@@ -517,6 +529,7 @@ export async function approveFinal(projectAbs: string, dp: DiscoveredProject, in
   let smaller: ApproveFinalPreview["smallerThan"] = null;
   let qualityNote: string | null = null;
   let renderReady: ApproveFinalPreview["renderReady"] = null;
+  if (plan0.round) return approveDraft(plan0, await draftStateOf(plan0.srcAbs, plan0.projectReal, plan0.fromRel), input, seen, opts);
   if (plan0.artifact === "video") {
     const ds = await draftStateOf(plan0.srcAbs, plan0.projectReal, plan0.fromRel);
     if (ds.unrecorded) await recordDraft(plan0, ds.reviewAbs);
@@ -828,17 +841,26 @@ async function smallerThanBefore(plan: Plan, opts: FinalOptions): Promise<Approv
 /** BL-164: the owner approved a draft: record the request (project state + log + the draft's events). Nothing in final/. */
 async function approveDraft(plan: Plan, ds: Awaited<ReturnType<typeof draftStateOf>>, input: ApproveInput, seen: string | undefined, opts: FinalOptions): Promise<ApproveFinalPreview | ApproveDraftResponse> {
   if (!ds.reviewAbs) throw new FinalError(409, "draft_not_reviewed", "this draft has no review: open it in Frameback first");
-  if (!ds.live || !ds.frozenHash || ds.live.sourceHash !== ds.frozenHash)
+  const review = plan.round ? await readReview(ds.reviewAbs) : null;
+  // `piece_v04.mp4` and `piece_v04.round` share a review folder name: it must be this one's
+  if (review && path.basename(review.video.file) !== path.basename(plan.srcAbs)) throw new FinalError(409, "draft_not_reviewed", "this live version has no review: open it in Frameback first");
+  // a live version may be reviewed without a sidecar (its timeline then comes from the manifest)
+  const sidecar = !review || (!!review.timeline && review.timeline.origin !== "round");
+  if (sidecar && (!ds.live || !ds.frozenHash || ds.live.sourceHash !== ds.frozenHash))
     throw new FinalError(409, "sidecar_changed", "the timeline of this draft changed after it was reviewed: load the changes and look at it again");
   if (plan.openComments > 0 && !input.acknowledgeOpen && !input.dryRun)
     throw new FinalError(409, "open_comments", `this version still has ${plan.openComments} open comment${plan.openComments === 1 ? "" : "s"}`, { open: plan.openComments });
   if (input.dryRun)
     return { dryRun: true, draft: true, piece: plan.piece, artifact: plan.artifact, from: plan.fromRel, to: plan.toRel, srt: plan.srtRel, replaces: null, openComments: plan.openComments, seen: seen!, variant: null, choice: null };
-  const m = await (opts.probe ?? probeVideo)(plan.srcAbs).catch(() => null);
+  // a live version says its size and length in its manifest; a draft is measured
+  const round = plan.round ? await loadRound(plan.srcAbs) : null;
+  if (plan.round && !round) throw new FinalError(409, "cannot_check", "the manifest of this live version does not validate: nothing was approved");
+  const m = round ? { width: round.size[0], height: round.size[1], duration: round.duration } : await (opts.probe ?? probeVideo)(plan.srcAbs).catch(() => null);
   if (!m?.width || !m.height || !m.duration) throw new FinalError(409, "cannot_check", "cannot measure this draft (is ffprobe installed?): nothing was approved");
   const at = (opts.now ?? (() => new Date()))().toISOString();
-  const montage = montageOf(ds.live.timeline);
-  const req: DraftRequest = { piece: plan.piece, file: plan.fromRel, at, montage, principal: input.principal, draft: { width: m.width, height: m.height, duration: m.duration }, state: "requested" };
+  const montage = round ? montageOfRound(round) : montageOf(ds.live!.timeline);
+  const cuts = round && sidecar ? cutList(ds.live!.timeline) : null;
+  const req: DraftRequest = { piece: plan.piece, file: plan.fromRel, at, montage, ...(cuts ? { cuts } : {}), principal: input.principal, draft: { width: m.width, height: m.height, duration: m.duration }, state: "requested" };
   const replaced = await withProjectLock(plan.projectReal, async (fbDir) => {
     const state = await readDraftsState(plan.projectReal);
     const prev = state.requests[plan.piece];
@@ -890,7 +912,15 @@ export async function deliverFullRender(projectAbs: string, dp: DiscoveredProjec
   const parsed = parseAssetName(path.posix.basename(req.file));
   const draftVersion = parsed.ok ? parsed.asset.version ?? Infinity : Infinity;
   if ((plan.asset.version ?? 0) <= draftVersion) throw new FinalError(409, "not_newer", "the full-quality render must be a newer version than the draft");
-  if (montageOf(ds.live!.timeline) !== req.montage) throw new FinalError(409, "montage_differs", "its timeline is not the montage that was approved: nothing was made final");
+  // the approved file, wherever it is now (a live version may have moved to anteriores/ too)
+  let approvedRel = req.file;
+  if (ROUND_FOLDER.test(path.posix.basename(req.file))) {
+    approvedRel = await whereRound(plan, req.file);
+    const round = await loadRound(path.join(plan.projectReal, ...approvedRel.split("/")));
+    if (!round || montageOfRound(round) !== req.montage) throw new FinalError(409, "montage_differs", "the live version changed (or is gone) since it was approved: approve it again; nothing was made final");
+    const differs = req.cuts ? cutsDiffer(req.cuts, cutList(ds.live!.timeline)) : null;
+    if (differs) throw new FinalError(409, "montage_differs", `its cuts are not the approved ones (${differs}): nothing was made final`);
+  } else if (montageOf(ds.live!.timeline) !== req.montage) throw new FinalError(409, "montage_differs", "its timeline is not the montage that was approved: nothing was made final");
   const seen = await seenNow(plan.srcAbs);
   const full = await (opts.probe ?? probeVideo)(plan.srcAbs).catch(() => null);
   if (!full?.duration || !full.width || !full.height) throw new FinalError(409, "cannot_check", "cannot measure the render (is ffprobe installed?): nothing was made final");
@@ -909,7 +939,7 @@ export async function deliverFullRender(projectAbs: string, dp: DiscoveredProjec
     await appendLog(fbDir, { at: new Date().toISOString(), actor: "agent", action: "final_ready", from: req.file, file: plan.fromRel });
   });
   // it opens as the next review of the draft: the owner watches it there before approving it
-  const draftReview = await reviewOfRel(plan.projectReal, req.file);
+  const draftReview = await reviewOfRel(plan.projectReal, approvedRel);
   const { prepareReview } = await import("./prepare.js");
   const prepared = await prepareReview(plan.srcAbs, { carry: false });
   if (draftReview) {
@@ -919,6 +949,41 @@ export async function deliverFullRender(projectAbs: string, dp: DiscoveredProjec
     if (d.state !== "delivered" || !d.nextVideo) await setReviewState(draftReview, "delivered", { nextVideo: plan.srcAbs, force: true, actor: "agent" });
   }
   return { piece: plan.piece, draft: req.file, ready: true, file: plan.fromRel, review: prepared.review.id };
+}
+
+type CutList = NonNullable<DraftRequest["cuts"]>;
+
+/** The cuts of a sidecar, contiguous pieces of one source joined; null when it has none. */
+function cutList(tl: Timeline): CutList | null {
+  const out: CutList = [];
+  for (const c of primaryCuts(tl) ?? []) {
+    const last = out[out.length - 1];
+    if (last && last[0] === c.name && Math.abs(last[2] - c.start) < 0.05 && Math.abs(last[4] - c.srcStart) < 0.05) {
+      last[2] = c.end;
+      last[4] = c.srcEnd;
+    } else out.push([c.name, c.start, c.end, c.srcStart, c.srcEnd]);
+  }
+  return out.length ? out : null;
+}
+
+/** Where two cut lists differ (0.1 s of tolerance), in words; null when they are the same montage. */
+function cutsDiffer(approved: CutList, render: CutList | null): string | null {
+  if (!render) return "its sidecar has no cuts";
+  for (let i = 0; i < Math.max(approved.length, render.length); i++) {
+    const a = approved[i], b = render[i];
+    if (!a || !b || a[0] !== b[0] || [1, 2, 3, 4].some((k) => Math.abs((a[k] as number) - (b[k] as number)) > 0.1)) return `first difference at ${((a ?? b)![1]).toFixed(1)} s`;
+  }
+  return null;
+}
+
+/** The approved live version by its path, else by its name in the folders of the piece (e.g. anteriores/). */
+async function whereRound(plan: Plan, rel: string): Promise<string> {
+  const name = path.posix.basename(rel);
+  for (const r of [rel, ...pieceSearchDirs(plan.dp.layout, plan.piece, "video").map((d) => `${d}/${name}`)]) {
+    const real = await safeResolve(plan.projectReal, r);
+    if (real.ok && (await lstatOrNull(path.join(plan.projectReal, ...r.split("/"))))?.isDirectory()) return r;
+  }
+  return rel;
 }
 
 async function findFresh(projectAbs: string, dp: DiscoveredProject, file: string): Promise<Plan> {

@@ -28,7 +28,7 @@ import {
   type AssetName,
   type ProjectLayout,
 } from "./project.js";
-import { fromReview, readReview, repairNextVideo, reviewDirForVideo, reviewExists, REVIEW_DIR_NAME } from "./store.js";
+import { fromReview, readReview, repairNextVideo, reviewDirForVideo, reviewExists, REVIEW_DIR_NAME, isLiveFolder } from "./store.js";
 import { artifactBaseOf, reviewableAssetName } from "./assets.js";
 import { readFreed } from "./space.js";
 
@@ -280,7 +280,7 @@ export async function resolveChainVideo(reviewDir: string, direction: ChainDirec
     if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) throw new ChainOutsideError("stored path leaves the project");
     const r = await safeResolve(ctx.root, rel);
     if (!r.ok && r.status !== 404) throw new ChainOutsideError("stored path leaves the project");
-    if (r.ok && (await fs.stat(r.abs).catch(() => null))?.isFile()) return { abs: r.abs, rel: r.rel, repaired: false };
+    if (r.ok && ((await fs.stat(r.abs).catch(() => null))?.isFile() || (await isLiveFolder(r.abs)))) return { abs: r.abs, rel: r.rel, repaired: false };
     storedName = path.basename(abs);
   }
   // `storedOnly` (the reviewer principal, L1): only a live `nextVideo` the agent wrote; no name-based search, no repair

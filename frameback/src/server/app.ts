@@ -797,7 +797,13 @@ export function createApp(opts: AppOptions): express.Express {
       // client and the owner. A reviewer only follows the `nextVideo` the agent stored (L1): never a name-based guess.
       const found = await resolveChainVideo(entry.reviewDir, direction, { storedOnly: reviewer });
       if (!found) throw new HttpError(404, `no ${direction} version yet`);
-      const { entry: other } = await registry.register(found.abs, { carryFrom: direction === "next" ? entry.reviewDir : undefined });
+      let other: RegistryEntry;
+      if (found.abs.endsWith(".round")) {
+        // BL-169: a live version is the owner's and is opened by its own route (its comments are carried there)
+        const got = reviewer || !rounds ? null : await openRound(found.abs);
+        if (!got || !("entry" in got)) throw new HttpError(got ? got.status : 404, got ? got.error : `no ${direction} version yet`);
+        other = got.entry;
+      } else other = (await registry.register(found.abs, { carryFrom: direction === "next" ? entry.reviewDir : undefined })).entry;
       // M1: the delivered next version joins the scope of the reviewer keys that reached this review, nothing else
       if (reviewer) share!.grants!.extend(res.locals.reviewerGrants ?? [], entry.rid, other.rid);
       res.redirect(302, `/?r=${encodeURIComponent(other.rid)}`);
@@ -819,6 +825,7 @@ export function createApp(opts: AppOptions): express.Express {
   const publisher = new Publisher({ connections: new ConnectionStore(), providers: builtinProviders(), ...opts.publish });
   mountFinalRoutes(app, {
     ...opts.finals,
+    live: !!opts.live,
     index,
     // BL-105: approving a cover / thumb as final is a pending change of the piece's video too (best effort)
     afterApprove: async ({ abs, dp, piece, artifact, from }) => {
@@ -1000,7 +1007,8 @@ async function freedInfo(entry: RegistryEntry): Promise<ReviewBundle["freed"]> {
 async function chainLink(entry: RegistryEntry, direction: "next" | "previous", storedOnly = false): Promise<{ name: string; url: string } | null> {
   try {
     const found = await resolveChainVideo(entry.reviewDir, direction, { storedOnly });
-    return found ? { name: path.basename(found.abs), url: `/media/${entry.rid}/${direction}` } : null;
+    // a reviewer never learns of a live version
+    return found && !(storedOnly && found.abs.endsWith(".round")) ? { name: path.basename(found.abs), url: `/media/${entry.rid}/${direction}` } : null;
   } catch {
     return null; // ambiguous or outside the project: the media route answers with the reason
   }

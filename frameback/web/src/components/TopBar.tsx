@@ -288,8 +288,7 @@ function useApproveFinal(bundle: ReviewBundle) {
   const [open, setOpen] = useState(false);
   const project = frame?.project;
   const { file, needsChoice } = approvalFileOf(frame?.reviewFile ?? null, bundle);
-  // BL-169: a live round cannot be approved yet (approving asks for its render: not built)
-  const available = !!project && !!file && !bundle.live;
+  const available = !!project && !!file;
   const enabled = available && project!.template === "v1" && !needsChoice;
   const hint = needsChoice ? CHOOSE_FIRST : TEMPLATE_REQUIRED;
   const seen = useSeen(project?.path, file, enabled && !bundle.asset);
