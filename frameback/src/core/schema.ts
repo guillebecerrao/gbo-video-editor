@@ -45,6 +45,10 @@ export const EVENT_TYPES = [
   "choice.set",
   /** BL-119: the owner loaded sidecars that appeared or changed after the review was created (PROTOCOL §8.10) */
   "review.sidecars_reloaded",
+  /** BL-164: the owner approved a draft: the agent renders the same montage in full quality (PROTOCOL §9.9.2) */
+  "review.final_requested",
+  /** BL-164: the full-quality render of that draft was checked and copied to final/ */
+  "review.final_delivered",
 ] as const;
 
 export const Category = z.enum(CATEGORIES);
@@ -705,6 +709,10 @@ export const Timeline = z.object({
   multicam: Multicam.optional(),
   /** BL-163: stretches where a speaker's microphone is muted (PROTOCOL §6.2); invalid entries are dropped with a warning */
   muted: z.array(MutedRange).max(MUTED_LIMIT).optional(),
+  /** BL-164: `draft` = a low-resolution render for review; it never becomes final (PROTOCOL §9.9.2) */
+  quality: z.enum(["draft", "full"]).optional(),
+  /** BL-164: the file name of the draft (same folder) this file is the full-quality render of */
+  renderOf: z.string().min(1).max(255).optional(),
 });
 
 // --------------------------------------------------------------- script ----

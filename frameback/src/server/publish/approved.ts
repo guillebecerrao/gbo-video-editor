@@ -15,6 +15,7 @@ import { currentSource } from "../final-state.js";
 import { openedInside } from "../files.js";
 import { lstatOrNull, plainDir, readManifestRaw } from "../finals.js";
 import type { MediaFile } from "./provider.js";
+import { draftStateOf } from "../drafts.js";
 
 export class PublishError extends Error {
   constructor(public status: number, public code: string, message: string, public extra: Record<string, unknown> = {}) {
@@ -173,6 +174,10 @@ export async function openApproved(projectAbs: string, dp: DiscoveredProject, pi
   if (!lex.ok || cls?.class !== "final" || cls.asset?.piece !== piece || cls.asset.artifact !== artifact || cls.asset.sidecar)
     throw new PublishError(409, "no_final", `the manifest does not point to a final ${what} of this piece`);
   if (artifact === "video") await assertNotReopened(projectReal, dp, piece, pointer);
+  // BL-164: a final copied from a draft (forged, or approved before drafts existed) is never published
+  const from = artifact === "video" ? checkRelPath(pointer.from) : null;
+  if (from?.ok && from.rel && (await draftStateOf(path.join(projectReal, ...from.segments))).draft)
+    throw new PublishError(409, "draft_final", "this final comes from a draft (low resolution): approve its full-quality render");
 
   const opened = await openPlain(projectReal, lex.rel);
   if (!opened) throw new PublishError(409, "no_final", `the approved ${what} is missing from the final folder`);

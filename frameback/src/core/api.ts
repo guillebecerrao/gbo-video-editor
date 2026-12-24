@@ -1066,6 +1066,19 @@ export interface ApproveFinalPreview {
   /** covers: the variant of `from`, and the one chosen in its review */
   variant: string | null;
   choice: string | null;
+  /** BL-164: `from` is a draft: approving asks for its full-quality render, nothing is copied now */
+  draft?: boolean;
+}
+
+/** BL-164: a draft was approved: nothing is in final/ yet; the agent renders the same montage in full quality (PROTOCOL §9.9.2) */
+export interface ApproveDraftResponse {
+  requested: true;
+  piece: string;
+  artifact: AssetName["artifact"];
+  from: string;
+  /** SHA-256 of the approved montage (`montageOf`) */
+  montage: string;
+  at: string;
 }
 
 export interface ApproveFinalResponse {

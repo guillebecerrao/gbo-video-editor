@@ -844,6 +844,59 @@ export async function clearFinalReopened(reviewDir: string, final: { file: strin
   });
 }
 
+// ---- BL-164: a draft approved, waiting for its full-quality render (PROTOCOL §9.9.2) ----
+
+/** In its own file, like the reopening mark: an older Frameback that rewrites review.json would drop it. */
+export const FINAL_REQUESTED_FILE = ".final-requested.json";
+
+export interface FinalRequestedMark {
+  at: string;
+  /** the draft, relative to the project */
+  file: string;
+  /** `montageOf` the draft's timeline when it was approved */
+  montage: string;
+  principal: string;
+  /** set when the full-quality render was checked and copied to final/ */
+  deliveredAt?: string;
+  deliveredFile?: string;
+}
+
+/** The request, or null (missing, not a regular file, too big, invalid). Never follows a symlink. */
+export async function readFinalRequested(reviewDir: string): Promise<FinalRequestedMark | null> {
+  const f = path.join(reviewDir, FINAL_REQUESTED_FILE);
+  try {
+    const st = await fs.lstat(f);
+    if (!st.isFile() || st.size > 4096) return null;
+    const m = (await readJson(f)) as FinalRequestedMark;
+    return typeof m?.at === "string" && typeof m.file === "string" && /^[0-9a-f]{64}$/.test(String(m.montage)) && typeof m.principal === "string" ? m : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The owner approved the draft: a new request replaces any earlier one. */
+export async function markFinalRequested(reviewDir: string, req: Omit<FinalRequestedMark, "at" | "deliveredAt" | "deliveredFile"> & { at: string }): Promise<FinalRequestedMark> {
+  return withLock(reviewDir, async () => {
+    const r = Review.parse(await readJson(p.review(reviewDir)));
+    const mark: FinalRequestedMark = { at: req.at, file: req.file, montage: req.montage, principal: req.principal };
+    await atomicWriteJson(path.join(reviewDir, FINAL_REQUESTED_FILE), mark);
+    await appendEventLocked(reviewDir, { type: "review.final_requested", review: r.id, actor: "human", data: { file: req.file, montage: req.montage, at: req.at } });
+    return mark;
+  });
+}
+
+/** The full-quality render reached final/: only when the request is still the one checked (same `at`). */
+export async function markFinalDelivered(reviewDir: string, expectAt: string, delivered: { at: string; file: string; final: string }): Promise<boolean> {
+  return withLock(reviewDir, async () => {
+    const known = await readFinalRequested(reviewDir);
+    if (!known || known.at !== expectAt || known.deliveredAt) return false;
+    const r = Review.parse(await readJson(p.review(reviewDir)));
+    await atomicWriteJson(path.join(reviewDir, FINAL_REQUESTED_FILE), { ...known, deliveredAt: delivered.at, deliveredFile: delivered.file });
+    await appendEventLocked(reviewDir, { type: "review.final_delivered", review: r.id, actor: "agent", data: { draft: known.file, file: delivered.file, final: delivered.final, at: delivered.at } });
+    return true;
+  });
+}
+
 /**
  * BL-074: re-point `nextVideo` at `target` (the file the chain resolver found after the producer moved it, e.g. into
  * `entregas/<piece>/anteriores/`). Only when the stored value is still `expectedRel` (a concurrent change wins); records

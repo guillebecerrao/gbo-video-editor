@@ -9,7 +9,7 @@
  * once the file changed, it is shown here.
  */
 import { useEffect, useRef, useState } from "react";
-import type { ApproveFinalPreview, ApproveFinalResponse } from "@core/api";
+import type { ApproveDraftResponse, ApproveFinalPreview, ApproveFinalResponse } from "@core/api";
 import { parsePost } from "@core/post";
 import { api, ApiError } from "../api/client";
 import { fileUrl } from "../lib/files";
@@ -77,12 +77,12 @@ export function ApproveFinalDialog({ projectPath, file, seen = null, onClose, on
   /** a video: what the page opened (`useSeen`) */
   seen?: string | null;
   onClose: () => void;
-  onApproved?: (res: ApproveFinalResponse) => void;
+  onApproved?: (res: ApproveFinalResponse | ApproveDraftResponse) => void;
 }) {
   const [preview, setPreview] = useState<ApproveFinalPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<ApproveFinalResponse | null>(null);
+  const [done, setDone] = useState<ApproveFinalResponse | ApproveDraftResponse | null>(null);
   /** the token of what is on screen here */
   const [shown, setShown] = useState<string | null>(null);
   const [changed, setChanged] = useState(false);
@@ -137,7 +137,11 @@ export function ApproveFinalDialog({ projectPath, file, seen = null, onClose, on
   return (
     <Modal title="Approve as final" onClose={onClose}>
       <div className="modal-body final-dialog">
-        {done ? (
+        {done && "requested" in done ? (
+          <p className="ok-box" role="status" data-final-requested>
+            Approved ✓ The agent now renders this draft in full quality. Frameback copies that render to the final folder once it checks it is the same edit.
+          </p>
+        ) : done ? (
           <p className="ok-box" role="status">
             {preview?.alreadyFinal ? <>Approved ✓ <strong>{done.final.file}</strong> stays the final.</> : <>Approved ✓ Copied to <strong>{done.final.file}</strong>{done.final.srt ? " with its subtitles" : ""}.</>}
             {done.replaced ? ` The previous final was kept in ${dirOf(done.replaced)}/.` : ""}
@@ -149,11 +153,13 @@ export function ApproveFinalDialog({ projectPath, file, seen = null, onClose, on
             {otherChosen && <p className="warn-box" data-other-chosen>You chose cover <strong>{preview!.choice!.toUpperCase()}</strong>, and this is <strong>{preview!.variant?.toUpperCase()}</strong>.</p>}
             {changed && preview?.seen.startsWith("stat:") && <p className="muted small">Large video: compared by its size, date and file, without reading it whole.</p>}
             {preview?.changedSinceFinal && <p className="warn-box" data-changed-since-final>The file of this version changed after it was approved. The final still is the earlier one. Approve to make this one the final.</p>}
-            <p>{preview?.alreadyFinal
+            <p>{preview?.draft
+              ? "This version is a low-resolution draft. Approving it asks the agent for the full-quality render of the same edit; only that render goes to the final folder, after Frameback checks it."
+              : preview?.alreadyFinal
               ? "This version already is the final. Approving it again closes the reopening; the final file does not change."
               : "Frameback copies this version to the project’s final folder. The original stays where it is; nothing is deleted."}</p>
             {!preview && !error && <p className="muted">Checking…</p>}
-            {preview && (
+            {preview && !preview.draft && (
               <dl className="final-names">
                 <div><dt>Source</dt><dd>{baseName(preview.from)}</dd></div>
                 <span className="final-arrow" aria-hidden>↓</span>
@@ -178,7 +184,7 @@ export function ApproveFinalDialog({ projectPath, file, seen = null, onClose, on
           <>
             <button className="btn" onClick={onClose}>Cancel</button>
             <button className="btn primary" onClick={() => void confirm()} disabled={!preview || !ready || busy} autoFocus>
-              {busy ? "Copying…" : open > 0 || otherChosen ? "Approve anyway" : "Approve as final"}
+              {busy ? (preview?.draft ? "Approving…" : "Copying…") : open > 0 || otherChosen ? "Approve anyway" : preview?.draft ? "Approve draft" : "Approve as final"}
             </button>
           </>
         )}

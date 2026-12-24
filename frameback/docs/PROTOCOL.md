@@ -1281,6 +1281,44 @@ Videos only.
 **Agent:** on `review.final_reopened`, go back to triage as with `review.state` `reopened: true`; the next delivery is a new
 `_vNN`, never a write in `final/`. On `review.final_kept`, drop the staged work of this version and do not render it.
 
+### 9.9.2 Review a draft, approve its full-quality render (BL-164)
+
+The agent may deliver review rounds in low resolution and render in full quality once, when the owner approves.
+
+- **Declaring a draft.** The version's timeline sidecar `<stem>.timeline.json` says `"quality": "draft"`. A draft needs its
+  sidecar and its review (it is frozen with the review timeline, like `renderOf`; they are not display keys, so a change
+  asks for "Load it").
+- **The montage** is the SHA-256 of `duration`, `cover`, `coverFrames`, `tracks` and `muted` of the resolved sidecar (keys in
+  a stable order). `quality`, `renderOf`, `video`, `multicam` and `speakers` are not part of it.
+- **Approving a draft** (`POST /api/project/final`, same capability and checks: open comments, `seen`, `choice`) writes
+  nothing in `final/` or in the manifest. The sidecar must still be the reviewed one (its sha1 = `review.timeline.sourceHash`,
+  else 409 `sidecar_changed`). Frameback writes `<review>/.final-requested.json` `{at, file, montage, principal}`, the event
+  `review.final_requested` `{file, montage, at}` and a `final_requested` line in the project log, and answers
+  `ApproveDraftResponse` `{requested: true, piece, artifact, from, montage, at}`. The dryRun says `draft: true`. Approving
+  again replaces the request.
+- **Delivering the full-quality render.** The agent renders a newer `_vNN` of the same piece, its sidecar with the same
+  montage, without `quality: "draft"` and with `"renderOf": "<draft file name>"` (same folder), and runs
+  `frameback final deliver <file>` (MCP `frameback_deliver_final`). Frameback checks, and writes nothing when a check fails
+  (the request stays open):
+
+  | Code | Why |
+  |------|-----|
+  | `is_draft` | the delivered file is a draft itself |
+  | `no_render_of` | its sidecar does not name the draft |
+  | `no_request` | that draft has no open request (none, delivered already, another file) |
+  | `not_newer` | not a newer version than the draft |
+  | `montage_differs` | its montage is not the approved one |
+  | `cannot_check` | ffprobe cannot measure both videos |
+  | `duration_differs` | the durations differ by more than 0.1 s |
+  | `not_higher` | it has no more pixels than the draft |
+
+  Then it is copied exactly like "Approve as final" (§9.9), under the owner's approval, with the `seen` token of the bytes
+  that were measured. The request gets `deliveredAt` / `deliveredFile` and the event `review.final_delivered`
+  `{draft, file, final, at}`.
+- **Never final, never published.** A file whose sidecar (now, or as its review froze it) says draft is never copied to
+  `final/`, also when checked again under the project lock (409 `is_draft`). Publishing refuses a final whose `from` is a
+  draft (409 `draft_final`). Frameback trusts the declaration: a low-resolution file not declared a draft is not detected.
+
 ### 9.10 Adopt the template (N10/N11)
 
 `frameback adopt <dir> [--json]` prints the plan (dry-run, nothing written); `--apply <planHash>` applies it, `--undo

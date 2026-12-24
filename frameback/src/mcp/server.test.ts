@@ -45,7 +45,7 @@ describe("frameback MCP server", () => {
     expect(client.getInstructions()).toContain("frameback_wait_for_events");
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
-      "frameback_export", "frameback_get_comment", "frameback_get_review", "frameback_get_script", "frameback_list_reviews", "frameback_open_asset",
+      "frameback_deliver_final", "frameback_export", "frameback_get_comment", "frameback_get_review", "frameback_get_script", "frameback_list_reviews", "frameback_open_asset",
       "frameback_reply", "frameback_set_review_state", "frameback_update_comment", "frameback_wait_for_events",
     ]);
   });

@@ -16,6 +16,10 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- Review a draft, approve in full quality (BL-164): a version whose timeline sidecar says `quality: "draft"` is approved without
+  copying it; the agent renders the same montage in full quality and delivers it with `frameback final deliver` (MCP
+  `frameback_deliver_final`). Frameback checks montage, duration and size before copying it to `final/`. A draft never
+  reaches `final/` and a final made from one is not published. PROTOCOL §9.9.2.
 - The brands of a project (BL-165): `proyecto.json` may carry `marcas: [{id, papel: principal|presenta|apoyo, persona?}]`. The project and the
   review show them with their role, and a brand with `persona` shows on that speaker's lane. Warnings, never refusals: not exactly one
   principal, an entry that does not parse, a persona that is no speaker of the video. PROTOCOL §9.1.

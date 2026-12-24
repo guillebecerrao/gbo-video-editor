@@ -101,6 +101,7 @@ Other events:
 | `review.state` with `reopened: true` | The reviewer added more feedback after submitting: go back to triage, render later. |
 | `review.final_reopened` | The owner reopened the approved final to improve it: go back to triage and deliver a new `_vNN` when they press Process review. Never touch `final/`. |
 | `review.final_kept` | They keep that final after all: stop, drop the staged work of this version and do not render it. |
+| `review.final_requested` | They approved a **draft** (sidecar `quality: "draft"`). Render the same montage in full quality as the next `_vNN`: its sidecar keeps duration, cover, tracks and muted, drops `quality: "draft"` and adds `renderOf: "<draft file>"`. Then `frameback final deliver <file>`. It refuses with a code if anything differs. Never put a draft in `final/`. |
 | `thread.message` (author `human`) with `data.about` | The reviewer answered about one file you attached (`data.about.path`, relative to `attachmentsRoot` of `show --json`): e.g. "I'll keep B". Continue from that file. |
 
 ## 2b. Deliver files in the thread (prototypes, variations, drafts)
