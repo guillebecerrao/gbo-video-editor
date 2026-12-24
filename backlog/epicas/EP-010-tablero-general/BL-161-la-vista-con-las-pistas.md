@@ -52,3 +52,10 @@ historial:
 Lo que molesta no es el aviso por los comentarios: los carriles por hablante (imagen y audio de cada uno) no aparecen hasta tocar «Load it». La interfaz debe mostrar sus funciones sin esa interacción.
 
 Criterio que manda sobre el anterior: los carriles por hablante y los nombres y colores de los hablantes se muestran siempre que el archivo de edición del video los tenga, sin tocar nada, porque no mueven comentarios. «Load it» queda solo para cambios de palabras, cortes o guion, que sí pueden mover comentarios.
+
+## Más diagnóstico (2026-12-24, solo lectura)
+
+- Guillermo: después de «Load it», al salir y volver a entrar, los carriles por hablante desaparecen otra vez.
+- En disco, las 20 revisiones donde se tocó «Load it» guardaron los carriles (`multicam` en la copia, nivel 2), y el servidor en servicio (rc33) los entrega en `/api/reviews/:rid` y `/multicam`. No se reprodujo la pérdida desde los datos: falta ver la pantalla (Mac o iPhone) en un video concreto.
+- Las revisiones creadas el 19 y 20 de diciembre las congeló un servicio anterior a BL-118: sin nivel ni `multicam`, aunque el archivo de edición sí los tenía. El congelador actual sí los guarda (comprobado con dos videos).
+- Sospechas para el arreglo: en el teléfono apaisado la franja de la línea de tiempo empieza siempre cerrada (`timelineOpenFor`), y con ella los carriles; y la revisión de un proyecto nuevo del 2026-12-24 pidió «Load it» aunque la creó rc33 con el archivo ya escrito.
