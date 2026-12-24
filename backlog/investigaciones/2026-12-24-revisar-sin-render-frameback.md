@@ -3,6 +3,10 @@
 Fecha: 2026-12-24. Solo investigación: no se construyó nada en Frameback. Complementa la propuesta general de la otra
 sesión (práctica de los NLE, Frame.io, Descript, Remotion Player, lado de la skill), que este documento no repite.
 
+> **Actualización del mismo día:** el dueño cambió el enfoque: el cómputo va en el Mac y el teléfono solo reproduce.
+> La sección «Actualización: el Mac compone, el teléfono solo reproduce», al final, reemplaza a F2 y F3 de este
+> documento. Lo demás (ancla, BL-164, rechazo del reproductor del productor, F1) sigue valiendo.
+
 ## Resumen en cinco líneas
 
 1. **La fase 1 de la skill (trozos anclados a capítulos) no le cuesta nada a Frameback** y ya funciona con lo que hay:
@@ -233,6 +237,135 @@ teléfono y las rondas de solo corte son frecuentes. F4 solo si después de usar
    esté probada.
 7. **¿Cuánto tarda hoy la preparación de cada ronda (~30 min) con la fase 1?** Si no baja, conviene atacarla también,
    porque marca el piso de cada ronda.
+
+## Actualización: el Mac compone, el teléfono solo reproduce
+
+El dueño: «¿por qué tiene que hacerlo mi teléfono? Frameback es la interfaz, el cómputo es del Mac local». Nuevo
+camino principal: el Mac arma la ronda en el momento, con ffmpeg y aceleración de hardware, desde la línea de tiempo
+(cortes, distribución de 2–3 fuentes en el cuadro, clips de gráficos con id estable, mezcla de audio). Arma solo lo que
+se está mirando, unos segundos por delante, y lo transmite como video común (HLS). El teléfono solo reproduce.
+
+### Lo que medí en este Mac (prueba sintética, carpeta temporal, sin proyectos reales ni el servicio)
+
+Mac con M1 Pro (8 núcleos). Tres proxies sintéticos de 960×540, H.264, 30 fps, un keyframe por segundo, ~1,5 Mbit/s;
+un clip de gráfico con transparencia (ProRes 4444); una mezcla de audio. El armado: las tres fuentes escaladas y
+ubicadas en un cuadro de 1440×810 (dos arriba, una abajo), el gráfico encima durante 8 s y el audio; salida H.264 por
+VideoToolbox a 3 Mbit/s en segmentos HLS.
+
+| Medición | Resultado |
+|---|---|
+| Armar 60 s con el Mac libre | 15,5 s → **~3,9 veces más rápido que el tiempo real**, ~1 núcleo de CPU |
+| Lo mismo, decodificando por software en vez de hardware | 14,6 s (casi igual: el cuello está en ubicar las capas, no en decodificar) |
+| Primer segmento listo después de saltar (segmentos de 2 s) | **1,2–1,6 s** |
+| Primer segmento listo después de saltar (segmentos de 1 s) | **1,0–1,6 s** |
+| Armar 60 s con otro render pesado corriendo (~4 núcleos ocupados) | 18,9 s → **~3,2 veces** el tiempo real; salto en 1,3–2,0 s |
+| Dos armados a la vez (dos espectadores) más ese render | 20,7 s cada uno → **~2,9 veces** cada uno |
+| Armar 60 s con la CPU al ~90 % (tres renders por software) | 23,7 s → **~2,5 veces** el tiempo real; salto en 1,9–2,2 s |
+
+Cómo leerlo:
+
+- **Alcanza con holgura**, también con un render corriendo: el peor caso medido sigue siendo 2,5 veces más rápido que
+  la reproducción. Con dos espectadores a la vez también.
+- **La espera al saltar es de ~1–2 s.** La mayor parte es arrancar ffmpeg (abrir cada fuente). La estimación de la
+  otra sesión se confirma.
+- **No medí la GPU** (requiere permisos de administrador). Lo indirecto es que dos armados a la vez no se frenaron entre
+  sí más de un 10 %.
+- **Límites de la prueba:** contenido sintético (el costo de decodificar depende sobre todo del bitrate, que sí es
+  realista), sin cortes entre fuentes (que se arman igual), y sin mirar desde el teléfono real. Eso queda para F2.
+
+### Reestimación de F2 y F3 para este enfoque
+
+| Fase | Qué hace Frameback | Frameback (días-agente) | Riesgo | Lado de la skill |
+|---|---|---|---|---|
+| F2 Prueba con un capítulo | Prototipo descartable fuera del producto: arma desde un manifiesto de prueba, sirve HLS y se mira en el teléfono por la red de casa y desde fuera | 0,5–1 | bajo | ____ (manifiesto, proxies, clips y mezcla de un capítulo) |
+| F3 Ronda en vivo armada en el Mac | Ver el desglose abajo | **7–10** | medio | ____ |
+
+Desglose de F3:
+
+- formato del manifiesto, su validación y la guarda de rutas: ~1;
+- motor de armado (traducir capas, cajas, clips de gráficos, velocidad y audio a un comando de ffmpeg seguro): ~1,5–2;
+- sesiones de transmisión: lista de segmentos fija para toda la ronda (así el reproductor salta solo y el tiempo del
+  video es el tiempo de la ronda), arrancar desde el punto pedido, ir unos segundos por delante, cortar cuando nadie
+  mira, límites y caché: ~2;
+- web: HLS en Chrome de escritorio (Safari lo trae, Chrome necesita una librería) y captura del cuadro para el agente: ~1–1,5;
+- versión, huella, cadena, traslado de comentarios con fuente siempre y gráficos por id: ~1;
+- ajustes de BL-164 (ver abajo): ~0,5–1;
+- pruebas, protocolo y documentación: ~1–1,5.
+
+Comparado con el enfoque anterior (5–8 días con el reproductor en el teléfono): cuesta algo más en Frameback, pero
+desaparece el riesgo del teléfono (decodificar varias cámaras, sincronía, reglas de iOS). Se reproduce un solo video.
+
+### ¿Quién arma? Motor genérico en Frameback vs. motor de la skill
+
+**Preferencia de la otra sesión:** un motor genérico en Frameback, alimentado por un manifiesto (cortes, cajas,
+gráficos) más proxies y clips que escribe la skill. **Es correcto para Frameback, con condiciones.** El manifiesto es
+declarativo (datos, no código), sirve a cualquier productor, y Frameback controla la seguridad y los recursos.
+
+Condiciones para que sea seguro y siga siendo genérico:
+
+- **Solo lee dentro del proyecto.** Cada archivo pasa por la misma guarda que los archivos de `multicam` (ruta
+  relativa al proyecto, sin `..`, sin ocultos, sin enlaces que salgan). ffmpeg recibe solo rutas ya resueltas, con el
+  protocolo de archivos y nada más: ni URLs, ni dispositivos, ni generadores internos.
+- **Nada del manifiesto llega como texto al comando.** Frameback arma el filtro de ffmpeg solo con números validados
+  (tiempos, cajas, recortes, velocidad) y con plantillas propias. Ningún nombre, expresión ni filtro escrito por el
+  productor. Esto evita que alguien inyecte filtros que lean otros archivos.
+- **El vocabulario es chico y cerrado:** por tramo, capas (fuente, entrada, caja, recorte, orden); clips de gráfico
+  con transparencia (id, momento, caja); un audio ya mezclado; velocidad por tramo. Frameback no dibuja texto ni hace
+  transiciones: lo que no esté en ese vocabulario lo entrega el productor como clip, o no se ve en la ronda. Sin esta
+  regla, Frameback termina persiguiendo las composiciones de una skill.
+- **Límites:** un número máximo de sesiones a la vez (2 por defecto), prioridad baja frente a los renders, corte
+  cuando nadie pide segmentos por ~30 s, tope de duración y de tamaño de la ronda, y una sola sesión compartida cuando
+  dos pantallas miran la misma ronda cerca del mismo punto.
+- **Caché por huella de la ronda:** los segmentos ya armados se guardan en la carpeta de caché de Frameback (fuera del
+  proyecto, como las miniaturas), por huella de ronda y número de segmento. Se borran por antigüedad y tamaño. Volver
+  atrás o un segundo espectador no recalculan nada. (La otra sesión dice «no guarda nada»: conviene guardar, es barato.)
+- **Enlaces de revisor remotos:** cada salto de un revisor gasta CPU del Mac del dueño. Recomendación: al principio
+  solo el dueño y sus dispositivos. Los revisores ven el MP4 borrador o el final. Si se abre más adelante, con su
+  propio límite de sesiones.
+- **Fidelidad:** las cajas las calcula el productor desde su composición. Si no coinciden con el render final, es un
+  error del productor, no de Frameback. Frameback solo las dibuja.
+
+**Alternativa: la skill trae el motor y Frameback solo transmite.** Hay dos variantes:
+
+- **Frameback ejecuta un comando que declara el proyecto.** No: abrir un proyecto ajeno ejecutaría lo que diga un
+  archivo. Solo sería aceptable si el comando se configura en Frameback (no en el proyecto) y el dueño lo habilita.
+- **La skill corre su propio proceso, que escribe los segmentos en una carpeta, y Frameback los sirve.** Es seguro y
+  respeta «los archivos son el bus». Pero armar a pedido necesita que Frameback le avise a la skill dónde mira el
+  espectador. Eso agrega latencia, depende de que la sesión del agente esté viva, y cada productor tendría que
+  reinventar el motor.
+
+**Recomendación:** motor en Frameback con un manifiesto chico y cerrado. La alternativa de la carpeta queda como
+salida si el vocabulario no alcanza para algún productor.
+
+### Revisión de la propuesta reescrita (partes de Frameback)
+
+- **Ancla: OK.** Momento visto + punto de la grabación + nombre del gráfico. Precisión: ese nombre es un id estable y
+  único dentro de la ronda (`capitulo-3`), no el texto que muestra el gráfico.
+- **BL-164: corregir «esto ya existe desde hoy».** Existe para borradores MP4. Para una ronda que es un manifiesto falta:
+  (1) aprobar sin ffprobe, con la duración y la resolución que declara el manifiesto; (2) que la huella del montaje se
+  calcule sobre lo que comparten la ronda y el render final (cortes, duración, silencios, portada), no sobre proxies,
+  cajas ni clips; si no, el render final nunca coincide y la entrega falla con `montage_differs`; (3) la comparación
+  de píxeles contra el borrador usa la resolución declarada. ~0,5–1 día, dentro de F3.
+- **«No guarda nada»: corregir.** Frameback guarda segmentos en su caché, fuera del proyecto, por huella de ronda,
+  y los borra solo.
+- **Espera al saltar ~1–2 s: OK**, medido (1,0–1,6 s con el Mac libre, 1,3–2,2 s con renders corriendo).
+- **Costos de Frameback, completar:** A (prueba) 0,5–1; B («qué cambió») 1–1,5, OK; C (ronda en vivo) 7–10; respaldo 0, OK.
+- **Seguridad: OK lo de Remotion y lo de no ejecutar código de la skill dentro de Frameback. Falta agregar:** el
+  manifiesto solo lee dentro del proyecto, nada del manifiesto entra como texto al comando de ffmpeg, y hay límites
+  de sesiones y de caché.
+- **Subtítulos y rótulos: precisar.** No es que se vean «simplificados»: el motor genérico no dibuja texto. Si se
+  quieren ver en la ronda, la skill los entrega como clips. Si no, no aparecen hasta el final.
+- **Revisores externos solo con el video final (decisión 3): OK**, y es coherente con lo de arriba.
+- **«El teléfono solo reproduce»: OK.** Detalle: en Chrome de escritorio hace falta una librería para HLS (Safari lo
+  trae de serie). Ya está en el costo.
+
+### Decisiones nuevas para el dueño
+
+1. **¿Frameback arma la ronda en el Mac con un vocabulario chico** (cámaras en cajas, clips de gráficos, un audio,
+   velocidad), y todo lo demás llega como clip de la skill? Recomendación: sí.
+2. **¿Al principio la ronda en vivo es solo para ti y tus dispositivos?** Recomendación: sí; los revisores siguen con
+   el MP4.
+3. **¿Cuántas pantallas a la vez como máximo?** Recomendación: 2.
 
 ## Fuera de alcance
 
