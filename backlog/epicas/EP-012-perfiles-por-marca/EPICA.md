@@ -64,3 +64,7 @@ Hay que trabajar el branding para que las marcas no choquen y el conjunto sea ar
 ## Forma tentativa del manifiesto (video-method, BL-028 de gbo-video; sin aprobar)
 
 `proyecto.json` → `marcas: [{id, papel: principal|presenta|apoyo, persona?}]`; datos de cada marca en el perfil local de la skill, fuera de los repos; excepciones por pieza en `edit/reglas.md`. Respuesta de Frameback: no lee el perfil de la skill ni pide handles en el manifiesto; asocia cada `id` de marca con sus cuentas de publicación en su propia configuración local (`~/.frameback/publish.json`), elegidas una vez por el dueño. Se fija cuando Guillermo apruebe la forma.
+
+## 2026-12-24 — Forma aprobada del lado de la skill
+
+video-method informa que Guillermo aprobó `marcas: [{id, papel: principal|presenta|apoyo, persona?}]` (gbo-video 0.12.0), sin cuentas en el manifiesto; `persona` = `multicam.speakers[].id`; la valida la skill, Frameback solo avisa. Pendiente: confirmación directa de Guillermo para construir el lado de Frameback. Detectado: en el proyecto del episodio, `persona` de una marca no coincide con el id de hablante del timeline; avisado a video-method.
