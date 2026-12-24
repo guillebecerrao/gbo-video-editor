@@ -4,6 +4,7 @@
  * The engine lives in lib/uploads.ts (one queue per project for the life of the page); this is only its view.
  * Owner / local only: FilesView never mounts it for reviewers, and it renders nothing for them either.
  */
+import { holdReload } from "../lib/freshness";
 import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import type { Principal } from "@core/api";
 import { formatBytes, formatRate, queueFor, type UploadItem } from "../lib/uploads";
@@ -51,6 +52,9 @@ export function UploadQueue({ projectPath, principal, onUploaded, actions, lead 
   const active = items.some((i) => i.state === "uploading" || i.state === "waiting" || i.state === "queued");
 
   useEffect(() => q.onDone((i) => cb.current?.(i.finalName)), [q]);
+  // BL-161: a page from an older build never reloads by itself while files are on their way (or paused half way)
+  const holding = items.some((i) => i.state === "uploading" || i.state === "waiting" || i.state === "queued" || i.state === "paused");
+  useEffect(() => (holding ? holdReload("upload") : undefined), [holding]);
 
   // warn before closing the tab while bytes are still moving; wake the retries when the network or the tab is back
   useEffect(() => {

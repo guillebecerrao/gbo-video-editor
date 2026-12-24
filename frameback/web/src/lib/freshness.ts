@@ -38,12 +38,30 @@ export function nextStep(i: FreshInput): FreshStep {
   return i.hidden || i.justShown ? "reload" : "offer";
 }
 
-/** Is something being written on the page? Any non-empty text box, or the focus in an editable field. */
+/** Text-like inputs: a search box (`type="search"`), dates, sliders or checkboxes never hold a reload. */
+const TEXT_INPUT = /^(text|url|email|number|tel|)$/;
+
+/**
+ * Is something being written on the page? Any comment, request or post text box with content, focused or not (every
+ * textarea, editable block and text input; search boxes excepted), or the focus in an editable field.
+ */
 export function isWriting(doc: Document): boolean {
   for (const t of Array.from(doc.querySelectorAll("textarea"))) if (t.value.trim()) return true;
+  for (const i of Array.from(doc.querySelectorAll("input"))) if (TEXT_INPUT.test(i.type ?? "") && i.value.trim()) return true;
   for (const e of Array.from(doc.querySelectorAll<HTMLElement>("[contenteditable]:not([contenteditable=false])"))) if ((e.textContent ?? "").trim()) return true;
   const a = doc.activeElement as HTMLElement | null;
   if (!a) return false;
-  if (a.isContentEditable || a.tagName === "TEXTAREA") return true;
-  return a.tagName === "INPUT" && !!(a as HTMLInputElement).value && /^(text|search|url|email|number|)$/.test((a as HTMLInputElement).type);
+  return !!a.isContentEditable || a.tagName === "TEXTAREA" || (a.tagName === "INPUT" && TEXT_INPUT.test((a as HTMLInputElement).type ?? ""));
 }
+
+/**
+ * Work on the page that a reload would lose and that no text box shows: an upload in progress (iOS has no
+ * `beforeunload` to stop it) or an open comment (a drawn region, a range) even without text. Each holder releases.
+ */
+const holds = new Set<symbol>();
+export function holdReload(reason: string): () => void {
+  const key = Symbol(reason);
+  holds.add(key);
+  return () => { holds.delete(key); };
+}
+export const reloadHeld = (): boolean => holds.size > 0;

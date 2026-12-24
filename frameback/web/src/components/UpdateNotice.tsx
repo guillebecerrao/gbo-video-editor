@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { entryOf, isWriting, nextStep } from "../lib/freshness";
+import { entryOf, isWriting, nextStep, reloadHeld } from "../lib/freshness";
+
+/** Something a reload would lose: text being written, an upload, an open comment (BL-161). */
+const unsaved = () => isWriting(document) || reloadHeld();
 
 /** How often an open page asks whether Frameback was updated (also when it is shown again or gets the focus). */
 const CHECK_MS = 5 * 60_000;
@@ -13,7 +16,7 @@ const markTried = (build: string) => { try { sessionStorage.setItem(TRIED_KEY, b
 /**
  * BL-161: after a Frameback update, a page from the older build (a restored tab, the browser's back cache, a tab left
  * open) notices it and reloads by itself when that is safe: just shown again or out of sight, with nothing being
- * written. Otherwise it offers "Reload". It never reloads over a half-written comment.
+ * written, uploaded or drawn. Otherwise it offers "Reload". It never reloads over a half-written comment.
  */
 export function UpdateNotice() {
   const [offer, setOffer] = useState(false);
@@ -32,7 +35,7 @@ export function UpdateNotice() {
         const res = await fetch("/", { cache: "no-store", credentials: "same-origin" });
         const served = res.ok ? entryOf(await res.text()) : null;
         const step = nextStep({
-          mine: mine.current, served, writing: isWriting(document), hidden: document.visibilityState === "hidden",
+          mine: mine.current, served, writing: unsaved(), hidden: document.visibilityState === "hidden",
           justShown: Date.now() - shownAt.current < JUST_SHOWN_MS, triedFor: tried(),
         });
         if (step === "reload" && served) {
@@ -61,7 +64,7 @@ export function UpdateNotice() {
 
   if (!offer) return null;
   const reload = () => {
-    if (isWriting(document) && !window.confirm("Reloading loses what you are writing. Reload anyway?")) return;
+    if (unsaved() && !window.confirm("Reloading loses what you are writing or uploading. Reload anyway?")) return;
     window.location.reload();
   };
   return (
