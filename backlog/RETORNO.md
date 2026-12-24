@@ -4,7 +4,8 @@ Regla del perfil: a Guillermo se le explica con contexto, no en clave. Regla nue
 
 ## Al retomar (en este orden)
 1. **El agente Sonnet de seguridad se detuvo para reiniciar, con los 4 hallazgos ya commiteados** en paso-bc: e484f91 (ronda no pisa otra revisión), bb08c48 (gráfico que se mueve y se desvanece), 576e36b (no reparte un decodificador en el tiempo: memoria), c059978 (tiempo máximo, srcStart acotado, remux dentro del tope). Árbol limpio. Le faltó: la suite completa, medir la memoria pico antes/después y su informe. Al retomar: verificar en copia limpia de c059978 (suite con el lock, smoke), medir memoria y saltos con 4 capas animadas, y re-revisión de seguridad (Opus) sobre esos 4 commits.
-2. **Respuestas de Guillermo:** BL-168 «qué cambió» se mantiene, sin ampliarla. Las 8 decisiones de BL-169 están cerradas como se recomendaron (`backlog/decisiones/2026-12-25-revision-en-vivo.md`). **Falta solo** su sí a BL-170, casillas con grupos en rondas en vivo (píldora, subtítulos): 3–4 días-agente, diseño en el ítem.
+2. **Respuestas de Guillermo:** BL-168 «qué cambió» se mantiene, sin ampliarla. Las 8 decisiones de BL-169 están cerradas como se recomendaron (`backlog/decisiones/2026-12-25-revision-en-vivo.md`). BL-170, casillas con grupos (píldora, subtítulos), **aprobada**: se construye con Sonnet después de C4; diseño en el ítem. No queda ninguna respuesta pendiente de este tema: no volver a preguntar.
+   - En curso: un agente Sonnet arregla en paso-bc los hallazgos de la re-revisión de seguridad (N1–N9) y las correcciones aprobadas de C; un agente Opus verifica c059978 en ../frameback-v168. Después: otra pasada de seguridad y la prueba en el teléfono.
 3. Avisar a video-method (sesión par «video-method») cuando haya novedades; ellos esperan: aviso para implementar opciones (BL-170), y las correcciones de floor y cajas fuera del lienzo.
 
 ## Revisión sin render (BL-166 → BL-167, BL-168, BL-169)

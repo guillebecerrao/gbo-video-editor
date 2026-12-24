@@ -16,7 +16,7 @@ depende_de: []
 asignacion: {carril: null, agente: "product-builder", worktree: "../frameback-bc", rama: "paso-bc"}
 lote: null
 trazabilidad: {objetivo: null, origen: "Propuesta de revisión sin render, paso C; Guillermo 2026-12-25: «sigue con los dos pasos»", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
-retrabajos: 0
+retrabajos: 1
 prs: []
 release: null
 resultado: {senal: "tiempo entre pedir un cambio y verlo en la revisión (hoy ~2 h por ronda)", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
@@ -41,3 +41,4 @@ historial:
 
 - 2026-12-24 — creado (Propuesta de revisión sin render, paso C; Guillermo 2026-12-25: «sigue con los dos pasos»).
 - Al retomar tras el reinicio — Las ocho decisiones quedan cerradas como se recomendaron (DEC-2026-12-25). Se puede construir C4 (aprobar ronda → pedir render en alta) después de cerrar la seguridad. C5 (revisores) no se construye: las rondas en vivo son solo para el dueño. En curso: verificación y re-revisión de seguridad de c059978.
+- 2026-12-24 — retrabajo 1: Re-revisión de seguridad de c059978: puede integrarse apagado, pero quedan parciales la colisión ronda/MP4 y los topes por ejecución; nuevos: segmentos truncados en caché y caída si ffmpeg no arranca
