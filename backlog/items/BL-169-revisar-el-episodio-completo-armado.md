@@ -40,3 +40,4 @@ historial:
 ## Registro
 
 - 2026-12-24 — creado (Propuesta de revisión sin render, paso C; Guillermo 2026-12-25: «sigue con los dos pasos»).
+- Al retomar tras el reinicio — Las ocho decisiones quedan cerradas como se recomendaron (DEC-2026-12-25). Se puede construir C4 (aprobar ronda → pedir render en alta) después de cerrar la seguridad. C5 (revisores) no se construye: las rondas en vivo son solo para el dueño. En curso: verificación y re-revisión de seguridad de c059978.
