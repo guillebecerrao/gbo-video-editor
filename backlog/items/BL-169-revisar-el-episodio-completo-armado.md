@@ -217,3 +217,21 @@ skill, ajustada a la plantilla (§9.2) y los nombres (§9.3) para que la ronda s
 - Falta de C1: registrar `.round` como versión (registro, huella, lista de versiones, estado del video), la ruta HLS
   dentro de la revisión (solo el dueño), hls.js en Chrome y el punto de fuente que se completa al comentar. Falta de C2:
   dibujar las cajas animadas con esa cadena.
+- 2026-12-24 — más construcción en `paso-bc` (nada de C4 ni C5; el código nuevo no depende de BL-168):
+  - `0ae6f32`: la línea de tiempo de una ronda deja de depender de la forma de BL-168.
+  - `24e7348` (C1): una carpeta `.round` se abre como versión en la página de revisión normal. Safari usa HLS nativo;
+    Chrome usa MSE con los mismos segmentos remuxados a MP4 fragmentado. hls.js no se agregó porque esta pasada no
+    instala dependencias. Solo para el dueño; el revisor no recibe nada.
+  - `d010fe4` (C2): se dibujan las cajas animadas (cover/contain con foco, esquinas, opacidad y curva) con un
+    decodificador por fuente. Quien salta va primero. Se admiten hasta 4 capas de video a la vez y `opacity` por capa.
+- Medición con el episodio real (2901 s, 2104 capas; el equipo con carga de 5 a 10, no estaba en reposo):
+  - validar: 1,3 s la primera vez, 61 ms después;
+  - componer: 2,9–3,1× con un espectador y 2,2–2,6× con dos;
+  - primer segmento tras un salto: 0,8–1,1 s, también con otro espectador leyendo.
+- Duo↔pantalla sintético con 4 capas moviéndose a la vez: 2,4× con uno, 1,9–2,0× con dos, salto en 0,9–1,2 s.
+  **El tope de 4 se sostiene.**
+- Contra los cuadros del renderizador final (v05):
+  - coinciden la geometría, las esquinas, la opacidad y el avance de las transiciones;
+  - diferencias: los subtítulos están en la ronda y no en esos cuadros; el encuadre cover de las cámaras chicas no es
+    igual; el momento del video difiere unos cuadros (los proxies van a 25 fps).
+
