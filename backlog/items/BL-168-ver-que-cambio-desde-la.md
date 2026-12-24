@@ -16,7 +16,7 @@ depende_de: []
 asignacion: {carril: null, agente: "product-builder", worktree: "../frameback-bc", rama: "paso-bc"}
 lote: null
 trazabilidad: {objetivo: null, origen: "Propuesta de revisión sin render, paso B; Guillermo 2026-12-25: «sigue con los dos pasos»", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
-retrabajos: 0
+retrabajos: 1
 prs: []
 release: null
 resultado: {senal: "rondas revisadas sin buscar a mano qué cambió", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
@@ -40,3 +40,5 @@ historial:
 ## Registro
 
 - 2026-12-24 — creado (Propuesta de revisión sin render, paso B; Guillermo 2026-12-25: «sigue con los dos pasos»).
+- 2026-12-25 — Verificado bbf1dab en copia limpia: tsc, 2654 tests (169 archivos), smoke 59 PASS. Revisión de seguridad: BLOQUEAR por CPU (diff síncrono sin tope ni caché, 10k cortes = 10 s, 1000 apilados = 45 s) y lectura de sidecar enlazado (bajo). Devuelto al product-builder.
+- 2026-12-24 — retrabajo 1: Revisión de seguridad: diff de cambios sin tope ni caché bloquea el servidor; sidecar enlazado fuera del proyecto
