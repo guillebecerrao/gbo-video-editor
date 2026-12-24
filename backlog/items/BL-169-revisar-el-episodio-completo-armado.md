@@ -201,3 +201,19 @@ skill, ajustada a la plantilla (§9.2) y los nombres (§9.3) para que la ronda s
 ## Registro
 
 - 2026-12-24 — creado (Propuesta de revisión sin render, paso C; Guillermo 2026-12-25: «sigue con los dos pasos»).
+- 2026-12-24 — construido en `paso-bc` (sin tocar aprobación ni publicación):
+  - C2 topes de episodio (`67c8b56`): 5000 capas, 3 h, 4 MiB, 4000 archivos, `sources.<id>.at`, `label`. Validar 3000
+    capas con 900 imágenes tarda ~45 ms con los archivos ya conocidos.
+  - C3 traslado por id de gráfico (`d321874`).
+  - C1 línea de tiempo derivada de la ronda (`bc5df05`).
+  - C2 contrato de cajas animadas validado y en la huella (`86ce327`): `keys` con t desde el inicio de la capa,
+    `fit`/`focus`, `radius`, `opacity`, `ease` con cubic-bezier, transición ≥ 0,2 s, como máximo 4 capas moviéndose a
+    la vez. **Todavía no se dibujan:** el motor muestra la primera caja y avisa.
+- Medición de cajas animadas (ffmpeg 9, M1 Pro, ronda sintética con la forma de v01, una transición de 0,6 s con
+  cover, radio 24 y opacidad en cada cambio de distribución): armado de ~3× a ~1,4–1,8× tiempo real; salto
+  0,75 → hasta 1,1 s. Cadena: escalar por cuadro hasta el tamaño cover sobre un lienzo fijo (la unión de las cajas),
+  máscara de tamaño fijo con 4 esquinas hechas una vez y la opacidad adentro, y bezier por Newton con 8 iteraciones
+  (error de 0,01 px). El grafo se pasa por archivo (pesa hasta ~0,8 MB).
+- Falta de C1: registrar `.round` como versión (registro, huella, lista de versiones, estado del video), la ruta HLS
+  dentro de la revisión (solo el dueño), hls.js en Chrome y el punto de fuente que se completa al comentar. Falta de C2:
+  dibujar las cajas animadas con esa cadena.
