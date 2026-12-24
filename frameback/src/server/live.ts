@@ -1008,6 +1008,10 @@ export class LiveEngine {
   private waiters = new Map<string, { resolve: (f: string) => void; reject: (e: Error) => void }[]>();
   private choice: Promise<EncodeChoice | null> | null = null;
   private timer: NodeJS.Timeout;
+  private closed = false;
+  /** every encoder not gone yet (the superseded ones too) and every remux: close() ends them all */
+  private readonly encoders = new Set<Run>();
+  private readonly remuxers = new Set<ChildProcess>();
   readonly stats: LiveStats = { sessions: 0, runs: 0, peakRuns: 0, started: 0, segmentsMade: 0 };
   private readonly max: number;
   private readonly maxProcs: number;
@@ -1021,6 +1025,29 @@ export class LiveEngine {
     this.now = opts.now ?? Date.now;
     this.timer = setInterval(() => this.sweep(), Math.min(5_000, this.idle / 2));
     this.timer.unref();
+    void this.sweepRuns().catch(() => undefined);
+  }
+
+  /**
+   * Run folders left by a server that did not stop cleanly. The cache may be shared with another running server: a
+   * folder goes only when the process that made it (its name starts with the pid) is gone, or when it is older than any
+   * run can last.
+   */
+  private async sweepRuns(): Promise<void> {
+    const runs = path.join(this.opts.cacheDir, "runs");
+    const gone = (pid: number) => {
+      try {
+        process.kill(pid, 0);
+        return false;
+      } catch (e) {
+        return (e as NodeJS.ErrnoException).code === "ESRCH";
+      }
+    };
+    for (const name of await fs.readdir(runs).catch(() => [] as string[])) {
+      const st = await fs.stat(path.join(runs, name)).catch(() => null);
+      const owner = /^(\d+)-[a-f0-9]+$/.exec(name);
+      if (st && (Date.now() - st.mtimeMs > 3_600_000 || (owner && gone(Number(owner[1]))))) await fs.rm(path.join(runs, name), { recursive: true, force: true });
+    }
   }
 
   register(round: LiveRound): void {
@@ -1162,7 +1189,7 @@ export class LiveEngine {
     const ffmpeg = await this.binary();
     const choice = await this.encoder();
     if (!ffmpeg || !choice) throw new Error("ffmpeg is not available");
-    const dir = path.join(this.opts.cacheDir, "runs", randomBytes(6).toString("hex"));
+    const dir = path.join(this.opts.cacheDir, "runs", `${process.pid}-${randomBytes(6).toString("hex")}`);
     await fs.mkdir(dir, { recursive: true });
     await fs.mkdir(path.join(this.opts.cacheDir, round.fp), { recursive: true });
     if (this.stats.runs >= this.maxProcs) throw new BusyError("the Mac is composing enough already");
@@ -1173,6 +1200,8 @@ export class LiveEngine {
       await fs.writeFile(path.join(dir, "graph.txt"), args[gi + 1]);
       args.splice(gi, 2, "-/filter_complex", path.join(dir, "graph.txt"));
     }
+    // closed, or the viewer left, while we were getting ready: start nothing
+    if (this.closed || this.sessions.get(session.viewer) !== session) return void (await fs.rm(dir, { recursive: true, force: true }));
     let proc: ChildProcess;
     try {
       proc = spawn(ffmpeg, args, { env: childEnv(), stdio: ["ignore", "pipe", "pipe"] });
@@ -1196,6 +1225,7 @@ export class LiveEngine {
     }, limit);
     watchdog.unref();
     session.run = run;
+    this.encoders.add(run);
     this.stats.runs++;
     this.stats.peakRuns = Math.max(this.stats.peakRuns, this.stats.runs);
     this.stats.started++;
@@ -1246,6 +1276,7 @@ export class LiveEngine {
       await kept;
       this.stats.runs--;
       await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+      this.encoders.delete(run);
       if (run.killed) {
         // superseded by a seek: whoever still waits for its segments asks again (503, Retry-After)
         for (let n = run.next; n < run.last; n++) this.settle(round.fp, n, new BusyError("superseded"));
@@ -1317,7 +1348,12 @@ export class LiveEngine {
           try {
             // SIGKILL: a process that ignores SIGTERM would keep its place for ever
             await new Promise<void>((resolve, reject) => {
-              execFile(ffmpeg, args, { timeout: this.opts.remuxTimeout ?? 20_000, killSignal: "SIGKILL", env: childEnv() }, (err) => (err ? reject(new Error("remux failed")) : resolve()));
+              if (this.closed) return reject(new BusyError("closing"));
+              const proc = execFile(ffmpeg, args, { timeout: this.opts.remuxTimeout ?? 20_000, killSignal: "SIGKILL", env: childEnv() }, (err) => {
+                this.remuxers.delete(proc);
+                err ? reject(new Error("remux failed")) : resolve();
+              });
+              this.remuxers.add(proc);
             });
             await fs.rename(tmp, out);
           } finally {
@@ -1342,10 +1378,22 @@ export class LiveEngine {
     for (const d of dirs.sort((a, b) => b.t - a.t).slice(keep)) if (!this.rounds.has(d.n)) await fs.rm(path.join(this.opts.cacheDir, d.n), { recursive: true, force: true });
   }
 
-  close(): void {
+  /** Stops every ffmpeg this engine started and resolves once the encoders are gone and their folders removed. */
+  async close(): Promise<void> {
+    this.closed = true;
     clearInterval(this.timer);
-    for (const s of this.sessions.values()) void this.stop(s);
     this.sessions.clear();
+    for (const p of this.remuxers) p.kill("SIGKILL");
+    const runs = [...this.encoders];
+    for (const run of runs) {
+      run.killed = true;
+      run.proc.kill("SIGKILL");
+    }
+    await Promise.all(runs.map((r) => r.closed));
+    for (const key of [...this.waiters.keys()]) {
+      for (const w of this.waiters.get(key) ?? []) w.reject(new BusyError("closing"));
+      this.waiters.delete(key);
+    }
   }
 }
 

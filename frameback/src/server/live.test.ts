@@ -3,7 +3,7 @@
  * resolved paths, owner-only routes behind the opt-in, and the engine (segments on demand, seek, 2 viewers, idle stop,
  * cache by fingerprint outside the manifest folder). Synthetic media in temp folders only.
  */
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -1048,4 +1048,57 @@ describe.skipIf(!ffmpeg)("N6: an opacity curve that overshoots stays opaque", ()
       }
     }, 30_000);
   }
+});
+
+describe.skipIf(!ffmpeg || process.platform === "win32")("N7: nothing is left running or lying around", () => {
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  it("close() kills the encoder, waits for it and empties its run folder", async () => {
+    const pidFile = path.join(tmp, "n7.pid");
+    const bin = await fakeFfmpeg("forever", `echo $$ > '${pidFile}'; exec sleep 30`);
+    const r = await parseManifest(manifest(), round);
+    const engine = new LiveEngine({ cacheDir: path.join(tmp, "cache-close"), ffmpeg: bin });
+    engine.register(r);
+    const asked = engine.segment(r.fp, "a7".repeat(8), 0).catch((e: Error) => e);
+    await vi.waitFor(async () => expect((await fs.readFile(pidFile, "utf8")).trim()).toMatch(/^\d+$/), { timeout: 5_000 });
+    const pid = Number(await fs.readFile(pidFile, "utf8"));
+    await engine.close();
+    expect(alive(pid)).toBe(false);
+    expect(await asked).toBeInstanceOf(BusyError);
+    expect(await fs.readdir(path.join(tmp, "cache-close", "runs"))).toEqual([]);
+  });
+
+  it("closing the server closes the engine", async () => {
+    const closed = vi.spyOn(LiveEngine.prototype, "close");
+    try {
+      const server = await startServer({ port: 0, serveWeb: false, root, liveTrial: true });
+      await server.close();
+      expect(closed).toHaveBeenCalledTimes(1);
+    } finally {
+      closed.mockRestore();
+    }
+  });
+
+  it("at start, leftover run folders go; those another running server may be using stay", async () => {
+    const runs = path.join(tmp, "cache-left", "runs");
+    const dead = spawnSync("true").pid!;
+    const names = { dead: `${dead}-aaaaaaaaaaaa`, mine: `${process.pid}-bbbbbbbbbbbb`, old: "cccccccccccc", unnamed: "dddddddddddd" };
+    for (const n of Object.values(names)) await fs.mkdir(path.join(runs, n), { recursive: true });
+    const long = new Date(Date.now() - 2 * 3_600_000);
+    await fs.utimes(path.join(runs, names.old), long, long);
+    const engine = new LiveEngine({ cacheDir: path.join(tmp, "cache-left") });
+    try {
+      // a running owner, or a recent folder with no owner in its name (an older version still composing)
+      await vi.waitFor(async () => expect((await fs.readdir(runs)).sort()).toEqual([names.mine, names.unnamed].sort()), { timeout: 5_000 });
+    } finally {
+      await engine.close();
+    }
+  });
 });

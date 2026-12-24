@@ -839,7 +839,11 @@ export function createApp(opts: AppOptions): express.Express {
   mountAdoptRoutes(app, { index, registry });
   mountFolderRoutes(app, { index });
   mountRequestRoutes(app, { index, registry });
-  if (opts.live && opts.root) mountLiveRoutes(app, { registry, onBundle: (fn) => (liveOf = fn), root: opts.root, cacheDir: opts.live.cacheDir ?? path.join(opts.thumbCacheDir ? path.dirname(opts.thumbCacheDir) : path.join(framebackHome(), "cache"), "live") });
+  if (opts.live && opts.root) {
+    const engine = mountLiveRoutes(app, { registry, onBundle: (fn) => (liveOf = fn), root: opts.root, cacheDir: opts.live.cacheDir ?? path.join(opts.thumbCacheDir ? path.dirname(opts.thumbCacheDir) : path.join(framebackHome(), "cache"), "live") });
+    // the server calls it when it stops: no encoder outlives it
+    app.locals.closeLive = () => engine.close();
+  }
 
   // --------------------------------------------------------------- static UI --
 

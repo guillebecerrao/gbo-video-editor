@@ -156,15 +156,16 @@ export async function startServer(opts: StartServerOptions = {}): Promise<Runnin
 
   const servers: http.Server[] = [];
   const close = () =>
-    Promise.all(
-      servers.map(
+    Promise.all([
+      ...servers.map(
         (s) =>
           new Promise<void>((done) => {
             s.close(() => done());
             s.closeAllConnections();
           }),
       ),
-    ).then(() => undefined);
+      (app.locals.closeLive as (() => Promise<void>) | undefined)?.(),
+    ]).then(() => undefined);
 
   const main = http.createServer(app);
   servers.push(main);
