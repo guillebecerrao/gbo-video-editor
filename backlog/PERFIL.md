@@ -67,6 +67,7 @@ revisado: 2026-11-22
 
 | Fecha | Regla | Por qué |
 |---|---|---|
+| 2026-12-24 | **Primero lo que necesita el criterio de Guillermo; la seguridad, de noche.** Las funciones nuevas se le entregan para probar apenas funcionan, sin esperar la suite completa ni otra pasada de seguridad. Con su aprobación funcional, esa noche se revisa la seguridad y se corrige. Nada se publica para el público general sin esa revisión. | Guillermo necesita probar las funciones y terminar de editar el video; ajusta el orden, no elimina la regla de no publicar con brechas. |
 | 2026-11-22 | **Nunca borrar un build (`../frameback-rc*`, `../frameback-estable`) que use un proceso vivo.** Antes de `git worktree remove` de un build, revisar `ps` (servidores y `watch` de sesiones pares). Las sesiones pares usan `../frameback-estable`: solo se actualiza avisándoles antes. | Se borraron rc4/rc8 con un watch de HelloWorld y el 4748 corriendo desde ellos; se cayó el watch y el 4748 quedó sin archivos web. |
 | 2026-12-19 | **Actualizar el servicio en pasos cortos.** Un comando simple por paso y explicado en lenguaje claro, nunca un guion largo que junte todo. | Un comando largo disparó un aviso de permisos que Guillermo no podía evaluar, y lo rechazó. |
 | 2026-12-19 | **Los commits usan el correo noreply de GitHub.** Configurado en el Git local del repo. Antes de cada push, comprobar autor y committer de los commits nuevos. | El repo es público y Guillermo no quiere mostrar su correo. |
