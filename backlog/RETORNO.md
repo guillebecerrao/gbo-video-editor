@@ -1,4 +1,26 @@
-# Punto de retorno — 2026-12-18 (mañana): listo para editar
+# Punto de retorno — 2026-12-25: reinicio de sesión con la revisión en vivo a medias
+
+Regla del perfil: a Guillermo se le explica con contexto, no en clave. Regla nueva: Sonnet programa, Opus diseña y analiza.
+
+## Al retomar (en este orden)
+1. **El agente Sonnet que arreglaba la seguridad de las rondas murió con la sesión.** Revisar `git -C ../frameback-bc log --oneline e63c1fe..HEAD` y `git -C ../frameback-bc status`: lo que esté commiteado se verifica; si quedó a medias, relanzar un agente software-engineering con model sonnet con los 4 hallazgos (abajo), sin perder lo commiteado.
+2. Esperar las **tres respuestas de Guillermo** (se le preguntaron el 2026-12-25):
+   - BL-168 «qué cambió»: mantener (recomendado, ya hecho y verificado), simplificar o quitar.
+   - Las 8 decisiones de BL-169 (`backlog/decisiones/2026-12-25-revision-en-vivo.md`): dijo que «se ven bien» en vista general pero no confirmó.
+   - BL-170 casillas con grupos en rondas en vivo (píldora, subtítulos): 3–4 días-agente; corregido desde 1–1,5. Diseño en el ítem.
+3. Avisar a video-method (sesión par «video-method») cuando haya novedades; ellos esperan: aviso para implementar opciones (BL-170), y las correcciones de floor y cajas fuera del lienzo.
+
+## Revisión sin render (BL-166 → BL-167, BL-168, BL-169)
+- **BL-167 (prueba fase A):** hecha y aprobada por Guillermo («quedó increíble»). Servidor de prueba 4760 apagado. Rama `fase-a` (8a3cedf, 6cd6a84).
+- **Rama `paso-bc`, worktree ../frameback-bc** (encima de fase-a): BL-168 bbf1dab + arreglos 3300b0c, b9db0e8, cd269fd, f7ea487, 5663cf0 (verificado en copia limpia ../frameback-v168 en 5663cf0: suite y smoke ok; seguridad INTEGRAR). BL-169: 9ea1f74 spec, 67c8b56 C2 topes, d321874 C3 traslado, bc5df05 C1 línea congelada, 86ce327 contrato cajas, 0ae6f32 independiza de BL-168, 24e7348 ronda como versión, d010fe4 cajas dibujadas, e63c1fe notas. **Nada integrado en main ni instalado.**
+- **Hallazgos de seguridad de 24e7348/d010fe4 (veredicto INTEGRAR, pero arreglar antes de abrir al teléfono):** (1) medio, una `.round` pisa la revisión de un MP4 con el mismo `_vNN` y se aceptan carpetas sin `_vNN.round`; (2) medio, memoria: el split de decodificador compartido guarda cuadros (hasta ~10 GB con 3 ffmpeg); (3) medio, gráfico que se mueve y se desvanece a la vez rompe ffmpeg (blend con tamaño variable); (4) bajo, sin tiempo máximo por ffmpeg, `srcStart` sin tope, remux fuera de `procs`.
+- **Después de la seguridad (aprobado dentro de C, para Sonnet):** cuadro de fuente por floor (hoy toma el siguiente: va 1 cuadro adelantado), cajas fuera del lienzo sin recortar (zooms), aviso de capas menores a un cuadro.
+- **No construir** C4 (aprobar ronda → render final) ni C5 (revisores) sin las 8 decisiones.
+- Material real de prueba (solo lectura, nunca al repo): `../video-creation-pruebas/fase-a/` y `fase-c/` (episodio completo v01 con claves, capítulo 9 v01–v06, cuadros de comparación).
+- Siguiente paso tras la seguridad: levantar prueba con el episodio completo para el teléfono de Guillermo (servidor aparte en otro puerto con `--live-trial`, enlace de dueño; la vinculación del iPhone no le sirvió en su navegador).
+- Worktrees de verificación a quitar cuando no se usen: ../frameback-v168, ../frameback-fasea.
+
+## Retorno anterior — 2026-12-18 (mañana): listo para editar
 
 Regla del perfil: a Guillermo se le explica con contexto, no en clave.
 
