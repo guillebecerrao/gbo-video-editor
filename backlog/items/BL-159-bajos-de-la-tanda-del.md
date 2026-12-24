@@ -54,3 +54,4 @@ historial:
 - La foto de características deja la duración vacía, también en piezas publicadas desde Frameback con su sha256 conocido.
 - La página vieja puede recargarse sola durante una subida o con campos sin guardar (revisión de BL-161, 2026-12-24): se corrige antes de instalar. Bajos aceptados: un revisor con enlace ve nombres de carriles que el dueño no había cargado; se siguen enlaces simbólicos al leer carriles (como al abrir); un archivo de edición enorme cuesta memoria una vez por cambio.
 - Las pruebas de discos reales (`archive.disks.test.ts`) fallan si corren a la vez que otra carga de discos o pruebas pesadas; solas pasan (2026-12-24).
+- BL-164: una clave mal escrita (`"Quality": "draft"`) se trata como alta sin aviso; reabrir el final anterior durante una entrega no cancela el pedido del borrador (aceptado: esa aprobación seguía viva). 2026-12-24.
