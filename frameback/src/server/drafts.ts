@@ -28,8 +28,11 @@ export interface DraftRequest {
   /** the draft as measured when it was approved: the render must be larger, and as long */
   draft: { width: number; height: number; duration: number };
   state: DraftRequestState;
-  /** owner-tap mode: the checked render waiting for the owner's approval */
+  /** the checked render waiting for the owner's approval */
   readyFile?: string;
+  /** the token of the render as its review played it for the owner (approval needs this very token) */
+  openedSeen?: string;
+  openedAt?: string;
   deliveredFile?: string;
   deliveredAt?: string;
   cancelledAt?: string;

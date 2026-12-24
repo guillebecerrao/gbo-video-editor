@@ -6,8 +6,14 @@ const name = (rel: string) => rel.slice(rel.lastIndexOf("/") + 1);
 export function finalRequestText(r: FinalRequestView): string {
   switch (r.state) {
     case "requested": return `Waiting for the full-quality render of ${name(r.file)}`;
-    case "ready": return `The full-quality render ${name(r.readyFile ?? "")} is checked: approve it to make it final`;
+    case "ready": return `Full-quality render ${name(r.readyFile ?? "")} is ready to approve: watch it in its review`;
     case "delivered": return `Full-quality render ${name(r.deliveredFile ?? "")} of ${name(r.file)} is the final`;
     case "cancelled": return `Request for ${name(r.file)} cancelled: ${name(r.cancelledBy ?? "another version")} was approved`;
   }
+}
+
+/** The `_vNN` number of a versioned file name, or null. */
+export function versionOf(rel: string): number | null {
+  const m = /_v(\d+)(?:\.[^./]+)?$/.exec(name(rel));
+  return m ? Number(m[1]) : null;
 }

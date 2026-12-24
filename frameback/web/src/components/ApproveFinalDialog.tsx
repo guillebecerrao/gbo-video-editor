@@ -15,6 +15,7 @@ import { api, ApiError } from "../api/client";
 import { fileUrl } from "../lib/files";
 import { blockTitle } from "../lib/postReview";
 import { Modal } from "./Modal";
+import { formatRoute } from "../lib/routes";
 
 export const TEMPLATE_REQUIRED = "Adopt the template first";
 /** Longer hint: the AdoptBar (BL-053) sits at the top of every page of a project without the template. */
@@ -40,7 +41,8 @@ export function useSeen(projectPath: string | undefined, file: string | null, en
   useEffect(() => {
     if (!key) return;
     let live = true;
-    api.approveFinalPreview({ path: projectPath!, file: file! }).then((p) => live && setSeen({ key, token: p.seen }), () => undefined);
+    // BL-164: the page that plays the file opens it (a ready full-quality render counts as watched with this token)
+    api.approveFinalPreview({ path: projectPath!, file: file!, opened: true }).then((p) => live && setSeen({ key, token: p.seen }), () => undefined);
     return () => { live = false; };
   }, [key, projectPath, file]);
   return seen && seen.key === key ? seen.token : null;
@@ -108,6 +110,10 @@ export function ApproveFinalDialog({ projectPath, file, seen = null, onClose, on
   };
 
   const isVideo = preview?.artifact === "video";
+  // BL-164: a full-quality render is approved only after its review was opened on this very file
+  const [notOpened, setNotOpened] = useState(false);
+  const mustOpen = notOpened || (!!preview?.renderReady && !preview.renderReady.opened && preview.seen !== opened.current);
+  const openHref = preview?.renderReady ? `${formatRoute(projectPath, "review", [preview.renderReady.piece])}${preview.renderReady.version != null ? `?v=${preview.renderReady.version}` : ""}` : null;
   const ready = isVideo || (!!preview && shown === preview.seen);
   const otherChosen = !!preview?.choice && preview.choice !== preview.variant;
   const open = preview?.openComments ?? 0;
@@ -124,6 +130,7 @@ export function ApproveFinalDialog({ projectPath, file, seen = null, onClose, on
       if (code === "open_comments" || code === "file_changed" || code === "choice_changed") {
         try { setPreview(await api.approveFinalPreview({ path: projectPath, file })); } catch { /* keep the old one */ }
       }
+      if (code === "not_opened") { setNotOpened(true); return; }
       if (code === "file_changed") setChanged(true);
       else setError(code === "choice_changed" ? "The chosen cover changed while you were looking, so nothing was approved." : errorText(e));
     } finally {
@@ -174,6 +181,12 @@ export function ApproveFinalDialog({ projectPath, file, seen = null, onClose, on
               <p className="warn-box" data-smaller-than>This version is {preview.smallerThan.thisWidth}×{preview.smallerThan.thisHeight}, smaller than <span className="mono">{baseName(preview.smallerThan.file)}</span> ({preview.smallerThan.width}×{preview.smallerThan.height}). Is it a low-resolution draft?</p>
             )}
             {preview?.qualityWarning && <p className="warn-box" data-quality-warning>{preview.qualityWarning}</p>}
+            {mustOpen && (
+              <p className="warn-box" role="alert" data-must-open>
+                This is the full-quality render of an approved draft. Open its review and watch it before approving it as final.
+                {openHref && <> <a className="btn small" href={openHref} data-open-render>Open its review</a></>}
+              </p>
+            )}
             {open > 0 && (
               <p className="warn-box"><strong>{open} open comment{open === 1 ? "" : "s"}</strong> on this version. You can approve it anyway; the comments stay as they are.</p>
             )}
@@ -187,7 +200,7 @@ export function ApproveFinalDialog({ projectPath, file, seen = null, onClose, on
         ) : (
           <>
             <button className="btn" onClick={onClose}>Cancel</button>
-            <button className="btn primary" onClick={() => void confirm()} disabled={!preview || !ready || busy} autoFocus>
+            <button className="btn primary" onClick={() => void confirm()} disabled={!preview || !ready || busy || mustOpen} autoFocus>
               {busy ? (preview?.draft ? "Approving…" : "Copying…") : open > 0 || otherChosen ? "Approve anyway" : preview?.draft ? "Approve draft" : "Approve as final"}
             </button>
           </>

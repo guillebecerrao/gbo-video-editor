@@ -18,7 +18,8 @@ versioning follows [SemVer](https://semver.org/).
 
 - Review a draft, approve in full quality (BL-164): a version whose timeline sidecar says `quality: "draft"` is approved without
   copying it; the agent renders the same montage in full quality and delivers it with `frameback final deliver` (MCP
-  `frameback_deliver_final`). Frameback checks montage, duration and size before copying it to `final/`. A draft never
+  `frameback_deliver_final`). Frameback checks montage, duration and size and opens it as the next review; the owner approves it
+  as final after watching it there (never by itself). A draft never
   reaches `final/` and a final made from one is not published; a version once a draft stays one. One request per piece:
   approving another version cancels it. The project's Review page shows each request; approving warns when a version is
   smaller than an earlier one. PROTOCOL §9.9.2.

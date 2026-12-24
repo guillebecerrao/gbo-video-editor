@@ -88,14 +88,46 @@ describe("approving a draft asks for the full-quality render (BL-164)", () => {
 });
 
 describe("delivering the full-quality render (BL-164)", () => {
-  it("copies the full render to final/ when it is the same montage, as long and larger", async () => {
+  it("never makes it final by itself: it opens as the next review, ready for the owner", async () => {
     await approveDraft();
     const out = await deliver();
-    expect(out.final!.from).toBe(FULL);
+    expect(out).toMatchObject({ ready: true, draft: DRAFT, file: FULL });
+    expect(out).not.toHaveProperty("final");
+    expect(await exists(FINAL)).toBe(false);
+    expect((await readDraftsState(proj)).requests.reel).toMatchObject({ state: "ready", readyFile: FULL });
+    expect(await S.reviewExists(reviewOf(FULL))).toBe(true);
+    expect((await S.readReview(reviewOf(FULL))).previous).toBe(path.basename(DRAFT, ".mp4"));
+    expect((await S.readReview(reviewOf(DRAFT))).nextVideo).toContain(path.basename(FULL));
+    expect(await deliver()).toMatchObject({ ready: true }); // again: same answer
+  });
+
+  it("the owner approves it only after opening its review, with what was on screen", async () => {
+    await approveDraft();
+    await deliver();
+    const preview = await approveFinal(proj, await dp(), { file: FULL, principal: "owner", dryRun: true }, opts);
+    expect(preview).toMatchObject({ renderReady: { opened: false, piece: "reel", version: 4 } });
+    // from a dialog, never opened: refused
+    expect(await code(approveFinal(proj, await dp(), { file: FULL, principal: "owner", seen: (preview as { seen: string }).seen }, opts))).toBe("not_opened");
+    expect(await code(approveFinal(proj, await dp(), { file: FULL, principal: "owner" }, opts))).toBe("not_opened");
+    // the review page opens it (TopBar: dryRun with opened)
+    const opened = await approveFinal(proj, await dp(), { file: FULL, principal: "owner", dryRun: true, opened: true }, opts);
+    expect(opened).toMatchObject({ renderReady: { opened: true } });
+    const out = await approveFinal(proj, await dp(), { file: FULL, principal: "owner", seen: (opened as { seen: string }).seen }, opts);
+    expect(out).toMatchObject({ final: { from: FULL } });
     expect(await fs.readFile(P(FINAL), "utf8")).toBe("full-res");
     expect((await readDraftsState(proj)).requests.reel).toMatchObject({ state: "delivered", deliveredFile: FULL });
     expect((await S.readEvents(reviewOf(DRAFT))).some((e) => e.type === "review.final_delivered")).toBe(true);
     expect(await code(deliver())).toBe("no_request"); // done once
+  });
+
+  it("a render changed after it was opened must be opened again", async () => {
+    await approveDraft();
+    await deliver();
+    await approveFinal(proj, await dp(), { file: FULL, principal: "owner", dryRun: true, opened: true }, opts);
+    await put(FULL, "full-res-other");
+    const now = await approveFinal(proj, await dp(), { file: FULL, principal: "owner", dryRun: true }, opts);
+    expect(await code(approveFinal(proj, await dp(), { file: FULL, principal: "owner", seen: (now as { seen: string }).seen }, opts))).toBe("not_opened");
+    expect(await exists(FINAL)).toBe(false);
   });
 
   it("refuses anything that does not prove to be the approved montage in high resolution", async () => {
@@ -128,7 +160,7 @@ describe("delivering the full-quality render (BL-164)", () => {
   it("the agent delivers by the file's path (CLI / MCP)", async () => {
     await approveDraft();
     const out = await deliverFullRenderAt(P(FULL), opts);
-    expect(out.final!.file).toBe(FINAL);
+    expect(out).toMatchObject({ ready: true, file: FULL });
     expect(await code(deliverFullRenderAt(path.join(tmp, "elsewhere.mp4"), opts))).toBe("template_required");
   });
 
@@ -222,18 +254,9 @@ describe("one request per piece (BL-164 attack review)", () => {
     for (const f of [path.basename(DRAFT), path.basename(sidecar(DRAFT))]) await fs.rename(P(`${DIR}/${f}`), P(`${OLD}/${f}`));
     await fs.mkdir(P(`${OLD}/review`), { recursive: true });
     await fs.rename(reviewOf(DRAFT), P(`${OLD}/review/${path.basename(DRAFT, ".mp4")}`));
-    const out = await deliver();
-    expect(out.final?.file).toBe(FINAL);
+    expect(await deliver()).toMatchObject({ ready: true, file: FULL });
   });
 
-  it("with the owner's tap: checked, waits, and the owner's approval delivers it", async () => {
-    await approveDraft();
-    const out = await deliverFullRender(proj, await dp(), { file: FULL }, { ...opts, deliverMakesFinal: false });
-    expect(out).toMatchObject({ ready: true, draft: DRAFT });
-    expect(await exists(FINAL)).toBe(false);
-    await approveFinal(proj, await dp(), { file: FULL, principal: "owner" }, opts);
-    expect((await readDraftsState(proj)).requests.reel).toMatchObject({ state: "delivered", deliveredFile: FULL });
-  });
 });
 
 describe("undeclared low resolution (BL-164)", () => {
@@ -262,6 +285,7 @@ describe("a delivery racing an approval (BL-164 attack review)", () => {
     release();
     expect(await delivery).toBe("no_request");
     expect(await fs.readFile(P(FINAL), "utf8")).toBe("full-v07");
+    expect(await S.reviewExists(reviewOf(FULL))).toBe(false); // nothing opened for it either
     expect((await readDraftsState(proj)).requests.reel).toMatchObject({ state: "cancelled", cancelledBy: V07 });
   });
 });

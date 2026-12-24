@@ -51,25 +51,30 @@ de un borrador.
    `finalRequested: {at, file, montage, principal}`, evento `review.final_requested` y línea `final_requested` en el log del
    proyecto. Responde `{requested: true, piece, artifact, from, montage}`. El dryRun avisa `draft: true`. Aprobar de nuevo
    reemplaza el pedido. El agente lo ve en eventos, `watch`, export y MCP.
-4. **Cómo llega el render en alta.** El agente renderiza una versión nueva (`_vNN` mayor que el borrador, misma pieza y base)
-   con su sidecar sin `quality: "draft"` y con `"renderOf": "<archivo del borrador>"` (mismo directorio). Lo entrega con
+4. **Cómo llega el render en alta.** El agente renderiza una versión nueva (`_vNN` mayor que el borrador, misma pieza)
+   con su sidecar sin `quality: "draft"` y con `"renderOf": "<archivo del borrador>"`. Lo entrega con
    `frameback final deliver <archivo>` (CLI) o `frameback_deliver_final` (MCP). Frameback comprueba, y si algo falla no
    escribe nada y el pedido sigue abierto:
-   - el borrador tiene un pedido abierto y la versión nueva no es borrador;
+   - la pieza tiene un pedido abierto para ese borrador (por nombre: el borrador puede haberse movido a `anteriores/`) y la
+     versión nueva no es borrador;
    - la huella del montaje es la del pedido (409 `montage_differs`);
-   - con ffprobe: misma duración (±0,1 s) y más píxeles que el borrador (409 `not_higher`); sin ffprobe no se entrega
-     (409 `cannot_check`);
-   - los bytes copiados son los que se midieron (token `seen`).
-   Luego copia con el mismo camino que "Approve as final" (atómico, nunca sobrescribe, `.previous/`) bajo la autoridad del
-   pedido, y marca el pedido `deliveredAt`/`deliveredFile` con el evento `review.final_delivered`.
-5. **Qué llega a final/ y a publicar.** Solo el render en alta y su `.srt`. Un archivo cuyo sidecar (vivo o congelado en su
+   - con ffprobe: misma duración que el borrador medido al aprobarlo (±0,1 s) y más píxeles (409 `not_higher`); sin ffprobe
+     no se entrega (409 `cannot_check`).
+   **Decisión del dueño (B): nunca se vuelve final sola.** Si pasa, bajo el lock y solo si el pedido sigue siendo el abierto
+   de la pieza, queda `ready` y el render se abre como una revisión normal de su versión, encadenada como siguiente del
+   borrador. La pieza lo muestra como "listo para aprobar" en Review.
+5. **Aprobar el render.** Solo después de abrir su revisión: la página de la revisión registra el token `seen` de lo que
+   reproduce; aprobar exige ese mismo token (antes de copiar y otra vez bajo el lock), si no 409 `not_opened` con un botón
+   para abrirla. Luego se copia como "Approve as final".
+6. **Qué llega a final/ y a publicar.** Solo el render en alta y su `.srt`. Un archivo cuyo sidecar (vivo o congelado en su
    revisión) dice borrador nunca se copia a `final/`, se apruebe como se apruebe (también vuelto a comprobar bajo el lock).
    Publicar se niega (409 `draft_final`) si el `from` del final es un borrador.
 
 ## Criterios de aceptación
 
 - [x] Aprobar un borrador no escribe en `final/` ni en el manifiesto; registra el pedido con la huella del montaje.
-- [x] `final deliver` copia a `final/` el render en alta solo si el montaje es el mismo, dura lo mismo y tiene más resolución.
+- [x] `final deliver` acepta el render en alta solo si el montaje es el mismo, dura lo mismo y tiene más resolución; lo abre
+  como revisión y el dueño lo aprueba después de verlo.
 - [x] Un borrador nunca termina en `final/` ni se publica, aunque se cambie su sidecar después de revisarlo.
 - [x] Revisión adversarial de integridad antes de darlo por terminado (ver Registro).
 
@@ -81,8 +86,8 @@ de un borrador.
 
 ## Preguntas abiertas
 
-- Ninguna para el dueño: el texto aprobado dice que una sola aprobación pide el render y que el render comprobado llega a
-  `final/`, así que la entrega no pide un segundo clic. El dueño sigue viéndolo en `final/` y publica él.
+- Resuelta por el dueño (2026-12-24, opción B): el render en alta no se vuelve final solo; el dueño lo ve en su revisión y
+  lo aprueba.
 
 ## Registro
 

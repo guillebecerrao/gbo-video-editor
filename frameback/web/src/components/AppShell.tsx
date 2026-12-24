@@ -488,7 +488,7 @@ function ReviewSection({ project, piece, rid, v, list, detail, loadError, render
   return (
     <>
       <BrandChips brands={detail.brands} />
-      <FinalRequests requests={detail.finalRequests} />
+      <FinalRequests project={project} requests={detail.finalRequests} />
       <ReviewQueue key={project} project={project} rows={rows} pieces={detail.pieces} />
     </>
   );

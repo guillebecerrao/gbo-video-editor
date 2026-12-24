@@ -1042,6 +1042,8 @@ export interface ApproveFinalRequest {
   seen?: string;
   /** `ApproveFinalPreview.choice`: 409 `choice_changed` when another cover was chosen meanwhile */
   choice?: string | null;
+  /** BL-164: with dryRun, sent by the review page that plays the file (a ready full-quality render counts as opened) */
+  opened?: boolean;
 }
 
 /** `dryRun: true`: what an approval would do. Nothing is written. */
@@ -1072,6 +1074,8 @@ export interface ApproveFinalPreview {
   draft?: boolean;
   /** BL-164: a warning only: `from` has fewer pixels than an earlier version or the current final (an undeclared draft?) */
   smallerThan?: { file: string; width: number; height: number; thisWidth: number; thisHeight: number } | null;
+  /** BL-164: `from` is the piece's checked full-quality render: approving needs its review opened on this very file */
+  renderReady?: { piece: string; version: number | null; draft: string; opened: boolean } | null;
   /** BL-164: a warning only: its sidecar's `quality` is neither draft nor full (treated as full) */
   qualityWarning?: string | null;
 }

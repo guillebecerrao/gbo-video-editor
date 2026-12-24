@@ -1305,7 +1305,7 @@ The agent may deliver review rounds in low resolution and render in full quality
   at}`. The dryRun says `draft: true`.
 - **One request per piece.** Approving another draft of the piece replaces the open request; approving any other video of
   the piece as final cancels it (`state: "cancelled"`, `cancelledBy`, event `review.final_request_cancelled`, log line
-  `final_request_cancelled`). A cancelled request cannot be delivered.
+  `final_request_cancelled`), also while its render is ready. A cancelled request cannot be delivered.
 - **Delivering the full-quality render.** The agent renders a newer `_vNN` of the same piece, its sidecar with the same
   montage, without `quality: "draft"` and with `"renderOf": "<draft file name>"`, and runs `frameback final deliver <file>`
   (MCP `frameback_deliver_final`). The request knows the draft by its name, so the draft may have moved (e.g. to
@@ -1322,11 +1322,17 @@ The agent may deliver review rounds in low resolution and render in full quality
   | `duration_differs` | it differs from the draft's duration by more than 0.1 s |
   | `not_higher` | it has no more pixels than the draft |
 
-  Then, by default, it is copied exactly like "Approve as final" (§9.9), under the owner's approval, with the `seen` token of
-  the bytes that were measured, and only while that request is still the piece's open one, checked under the project lock
-  (an approval made meanwhile wins: 409 `no_request`, nothing copied): `state: "delivered"`, event `review.final_delivered`, log line `final_delivered`. With the
-  owner-tap setting (one switch in the server, `DELIVER_MAKES_FINAL`) it becomes `state: "ready"` (`readyFile`) and the
-  owner's approval of that file delivers it.
+  A render that passes **never becomes final by itself** (the owner's decision): under the project lock, and only while
+  that request is still the piece's open one (an approval made meanwhile wins: 409 `no_request`), the request becomes
+  `state: "ready"` (`readyFile`, log line `final_ready`), and the render opens as a normal review of its own version, carrying
+  the draft's comments and chained as the draft review's `nextVideo`. The CLI/MCP answer is `{piece, draft, ready: true, file,
+  review}`.
+- **The owner approves the render from its review.** The review page asks the dryRun with `opened: true`; for the ready
+  render Frameback records the `seen` token of what it plays (`openedSeen`). Approving it needs `seen` equal to that token,
+  checked before the copy and again under the project lock, else 409 `not_opened` `{piece, version, file}` (the dialog says
+  to open its review and links to it). A render changed after it was opened must be opened again. The dryRun of the ready
+  render says `renderReady` `{piece, version, draft, opened}`. Then it is copied exactly like "Approve as final" (§9.9):
+  `state: "delivered"`, event `review.final_delivered`, log line `final_delivered`.
 - **Never final, never published.** A draft is never copied to `final/`, also when checked again under the project lock
   (409 `is_draft`). Publishing refuses a final whose `from` is a draft (409 `draft_final`).
 - **Seen on the piece.** `ProjectDetail.finalRequests.<piece>` `{state, file, at, readyFile?, deliveredFile?, cancelledBy?}`;

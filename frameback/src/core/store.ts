@@ -882,6 +882,17 @@ export async function markDraft(reviewDir: string, why: string): Promise<void> {
   });
 }
 
+/** BL-164: the draft's review points at its full-quality render as the next version (no state change). */
+export async function chainNextVideo(reviewDir: string, target: string): Promise<void> {
+  await withLock(reviewDir, async () => {
+    const r = Review.parse(await readJson(p.review(reviewDir)));
+    const to = relToReview(await fs.realpath(reviewDir), target);
+    if (r.nextVideo === to) return;
+    await atomicWriteJson(p.review(reviewDir), { ...r, nextVideo: to, updatedAt: now() });
+    await appendEventLocked(reviewDir, { type: "review.link_repaired", review: r.id, actor: "agent", data: { field: "nextVideo", from: r.nextVideo ?? null, to, why: "full-quality render" } });
+  });
+}
+
 /** BL-164: an event of the final requests of a draft (requested, delivered, cancelled) in the draft's review. */
 export async function appendDraftEvent(reviewDir: string, type: "review.final_requested" | "review.final_delivered" | "review.final_request_cancelled", actor: Actor, data: Record<string, unknown>): Promise<void> {
   await withLock(reviewDir, async () => {
