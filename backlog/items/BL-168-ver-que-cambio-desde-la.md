@@ -4,7 +4,6 @@ titulo: "Ver qué cambió desde la ronda anterior en la línea de tiempo"
 tipo: historia
 via: evidencia
 acepta: "Al abrir una versión con anterior, una franja en la línea de tiempo marca los tramos que cambiaron (cortes, gráficos, duración) y un control salta al siguiente cambio, en escritorio y teléfono; sin cambios en comentarios ni en aprobación"
-padre: EP-010
 estado: aprobado
 creado: 2026-12-24
 actualizado: 2026-12-24
@@ -20,7 +19,7 @@ trazabilidad: {objetivo: null, origen: "Propuesta de revisión sin render, paso 
 retrabajos: 0
 prs: []
 release: null
-resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+resultado: {senal: "rondas revisadas sin buscar a mano qué cambió", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: aprobado, fecha: 2026-12-24T14:21}
 ---
