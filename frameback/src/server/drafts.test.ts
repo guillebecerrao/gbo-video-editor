@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { approveFinal, deliverFullRender, deliverFullRenderAt, FinalError, type FinalOptions } from "./finals.js";
 import { HashCache, openApproved } from "./publish/approved.js";
+import { readDraftsState } from "./drafts.js";
 import { projectAt } from "../core/project.js";
 import { resolveTimeline } from "../core/timeline.js";
 import * as S from "../core/store.js";
@@ -64,8 +65,8 @@ describe("approving a draft asks for the full-quality render (BL-164)", () => {
     expect(out).toMatchObject({ requested: true, piece: "reel", from: DRAFT });
     expect(await exists(FINAL)).toBe(false);
     expect(await fs.readFile(P("proyecto.json"), "utf8")).toBe(manifest);
-    const req = await S.readFinalRequested(reviewOf(DRAFT));
-    expect(req).toMatchObject({ file: DRAFT, principal: "owner" });
+    const req = (await readDraftsState(proj)).requests.reel;
+    expect(req).toMatchObject({ file: DRAFT, principal: "owner", state: "requested", draft: { width: 540, height: 960 } });
     expect(req!.montage).toMatch(/^[0-9a-f]{64}$/);
     const events = await S.readEvents(reviewOf(DRAFT));
     expect(events.some((e) => e.type === "review.final_requested")).toBe(true);
@@ -90,10 +91,9 @@ describe("delivering the full-quality render (BL-164)", () => {
   it("copies the full render to final/ when it is the same montage, as long and larger", async () => {
     await approveDraft();
     const out = await deliver();
-    expect(out.final.from).toBe(FULL);
+    expect(out.final!.from).toBe(FULL);
     expect(await fs.readFile(P(FINAL), "utf8")).toBe("full-res");
-    const req = await S.readFinalRequested(reviewOf(DRAFT));
-    expect(req).toMatchObject({ deliveredFile: FULL });
+    expect((await readDraftsState(proj)).requests.reel).toMatchObject({ state: "delivered", deliveredFile: FULL });
     expect((await S.readEvents(reviewOf(DRAFT))).some((e) => e.type === "review.final_delivered")).toBe(true);
     expect(await code(deliver())).toBe("no_request"); // done once
   });
@@ -128,7 +128,7 @@ describe("delivering the full-quality render (BL-164)", () => {
   it("the agent delivers by the file's path (CLI / MCP)", async () => {
     await approveDraft();
     const out = await deliverFullRenderAt(P(FULL), opts);
-    expect(out.final.file).toBe(FINAL);
+    expect(out.final!.file).toBe(FINAL);
     expect(await code(deliverFullRenderAt(path.join(tmp, "elsewhere.mp4"), opts))).toBe("template_required");
   });
 
@@ -152,5 +152,96 @@ describe("a final that comes from a draft is never published (BL-164)", () => {
     await put("proyecto.json", { schemaVersion: 1, kind: "frameback.project", name: "Demo", finals: { reel: { video: { file: FINAL, from: DRAFT, at: "2026-12-20T10:00:00.000Z", sha256 } } } });
     const err = await openApproved(proj, await dp(), "reel", "video", new HashCache()).then(() => null, (e) => e);
     expect(err?.code).toBe("draft_final");
+  });
+});
+
+const reload = async (rel: string) => S.refreezeSidecars(reviewOf(rel), { timeline: await resolveTimeline(P(rel)), reanchor: () => null });
+const V07 = `${DIR}/demo_charla_reel_v07.mp4`;
+const V05 = `${DIR}/demo_charla_reel_v05.mp4`;
+
+describe("a draft stays a draft (BL-164 attack review)", () => {
+  it("clearing quality and loading it never lands the draft in final/ nor makes it publishable", async () => {
+    await put(sidecar(DRAFT), { ...montage }); // the agent drops quality
+    expect(await code(approveDraft())).toBe("sidecar_changed");
+    await reload(DRAFT); // the owner presses Load it
+    const again = await approveDraft().catch((e) => e);
+    expect(again?.requested ?? again?.code).toBeTruthy();
+    expect(await exists(FINAL)).toBe(false);
+    // and a final forged from it is not published
+    const { createHash } = await import("node:crypto");
+    await put(FINAL, "low-res");
+    await put("proyecto.json", { schemaVersion: 1, kind: "frameback.project", name: "Demo", finals: { reel: { video: { file: FINAL, from: DRAFT, at: "2026-12-20T10:00:00.000Z", sha256: createHash("sha256").update("low-res").digest("hex") } } } });
+    const err = await openApproved(proj, await dp(), "reel", "video", new HashCache()).then(() => null, (e) => e);
+    expect(err?.code).toBe("draft_final");
+  });
+
+  it("a draft seen once by an approval stays one without its review", async () => {
+    const LONE = `${DIR}/demo_charla_reel_v08.mp4`;
+    await put(LONE, "lone-low");
+    await put(sidecar(LONE), { ...montage, quality: " Draft " });
+    expect(await code(approveFinal(proj, await dp(), { file: LONE, principal: "owner" }, opts))).toBe("draft_not_reviewed");
+    await put(sidecar(LONE), { ...montage });
+    expect(await code(approveFinal(proj, await dp(), { file: LONE, principal: "owner" }, opts))).toBe("draft_not_reviewed");
+    expect(await exists(FINAL)).toBe(false);
+  });
+
+  it("quality counts in any case", async () => {
+    await put(sidecar(DRAFT), { ...montage, quality: "DRAFT" });
+    await reload(DRAFT);
+    expect(await approveDraft()).toMatchObject({ requested: true });
+  });
+});
+
+describe("one request per piece (BL-164 attack review)", () => {
+  it("approving another version cancels the open request; the old render is refused", async () => {
+    await approveDraft();
+    await put(V07, "full-v07");
+    sizes[path.basename(V07)] = { duration: 10, width: 1080, height: 1920 };
+    await approveFinal(proj, await dp(), { file: V07, principal: "owner" }, opts);
+    expect((await readDraftsState(proj)).requests.reel).toMatchObject({ state: "cancelled", cancelledBy: V07 });
+    expect((await S.readEvents(reviewOf(DRAFT))).some((e) => e.type === "review.final_request_cancelled")).toBe(true);
+    expect(await code(deliver())).toBe("no_request");
+    expect(await fs.readFile(P(FINAL), "utf8")).toBe("full-v07");
+  });
+
+  it("approving a later draft replaces the earlier request", async () => {
+    await approveDraft();
+    await put(V05, "low-v05");
+    await put(sidecar(V05), { ...montage, quality: "draft" });
+    sizes[path.basename(V05)] = { duration: 10, width: 540, height: 960 };
+    await S.openReview(P(V05), { timeline: await resolveTimeline(P(V05)) });
+    await approveFinal(proj, await dp(), { file: V05, principal: "owner" }, opts);
+    expect(await code(deliver())).toBe("no_request"); // v04 renders v03
+    expect(await exists(FINAL)).toBe(false);
+  });
+
+  it("delivers when the draft moved to anteriores/ with its review", async () => {
+    await approveDraft();
+    const OLD = `${DIR}/anteriores`;
+    await fs.mkdir(P(OLD), { recursive: true });
+    for (const f of [path.basename(DRAFT), path.basename(sidecar(DRAFT))]) await fs.rename(P(`${DIR}/${f}`), P(`${OLD}/${f}`));
+    await fs.mkdir(P(`${OLD}/review`), { recursive: true });
+    await fs.rename(reviewOf(DRAFT), P(`${OLD}/review/${path.basename(DRAFT, ".mp4")}`));
+    const out = await deliver();
+    expect(out.final?.file).toBe(FINAL);
+  });
+
+  it("with the owner's tap: checked, waits, and the owner's approval delivers it", async () => {
+    await approveDraft();
+    const out = await deliverFullRender(proj, await dp(), { file: FULL }, { ...opts, deliverMakesFinal: false });
+    expect(out).toMatchObject({ ready: true, draft: DRAFT });
+    expect(await exists(FINAL)).toBe(false);
+    await approveFinal(proj, await dp(), { file: FULL, principal: "owner" }, opts);
+    expect((await readDraftsState(proj)).requests.reel).toMatchObject({ state: "delivered", deliveredFile: FULL });
+  });
+});
+
+describe("undeclared low resolution (BL-164)", () => {
+  it("warns when a version has fewer pixels than an earlier one", async () => {
+    await put(V05, "small-v05");
+    await put(sidecar(V05), { ...montage });
+    sizes[path.basename(V05)] = { duration: 10, width: 540, height: 960 };
+    const preview = await approveFinal(proj, await dp(), { file: V05, principal: "owner", dryRun: true }, opts);
+    expect(preview).toMatchObject({ smallerThan: { file: FULL, width: 1080, height: 1920 } });
   });
 });

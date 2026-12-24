@@ -18,4 +18,4 @@ export function montageOf(t: Timeline): string {
   return createHash("sha256").update(JSON.stringify(stable(m))).digest("hex");
 }
 
-export const isDraftTimeline = (t: Pick<Timeline, "quality"> | null | undefined): boolean => t?.quality === "draft";
+export const isDraftTimeline = (t: { quality?: unknown } | null | undefined): boolean => typeof t?.quality === "string" && t.quality.trim().toLowerCase() === "draft";

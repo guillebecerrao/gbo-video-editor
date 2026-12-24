@@ -5,6 +5,7 @@
  *
  * Every path that arrives is relative and goes through `safeResolve`; nothing in a response is absolute.
  */
+import { readDraftsState } from "./drafts.js";
 import { parseBrands } from "../core/brands.js";
 import { redactWarnings } from "./redact.js";
 import { baseOf, pieceBaseOf } from "./piece-base.js";
@@ -782,7 +783,12 @@ async function detail(
     .filter((r) => r.review && !r.missing)
     .map((r) => ({ file: r.file, rid: r.rid, state: r.review!.state, counts: r.review!.counts, approvedFinal: !!r.review!.approvedFinal, isFinal: !!r.review!.isFinal }));
 
-  return { project, layout: dp.layout ?? DEFAULT_LAYOUT, manifest: dp.manifest, pieces, unclassified, reviews, reviewables, brands: parseBrands(dp.manifest) };
+  const drafts = await readDraftsState(await fsp.realpath(projectAbs)).catch(() => null);
+  const finalRequests = Object.fromEntries(Object.entries(drafts?.requests ?? {}).map(([piece, r]) => [piece, {
+    state: r.state, file: r.file, at: r.at,
+    ...(r.readyFile ? { readyFile: r.readyFile } : {}), ...(r.deliveredFile ? { deliveredFile: r.deliveredFile } : {}), ...(r.cancelledBy ? { cancelledBy: r.cancelledBy } : {}),
+  }]));
+  return { project, layout: dp.layout ?? DEFAULT_LAYOUT, manifest: dp.manifest, pieces, unclassified, reviews, reviewables, brands: parseBrands(dp.manifest), finalRequests };
 }
 
 // ------------------------------------------------------------------ routes ----

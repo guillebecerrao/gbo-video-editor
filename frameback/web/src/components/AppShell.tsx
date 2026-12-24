@@ -3,6 +3,7 @@
  * sections. The review view itself is NOT changed: it is rendered by `renderReview` inside the frame.
  */
 import { BrandChips } from "./BrandChips";
+import { FinalRequests } from "./FinalRequests";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import type { AgentRequestView, FinalState, PieceSummary, ProjectDetail, ProjectSummary, ProjectsResponse, ReviewableVideo } from "@core/api";
 import { FRAME_CHANGED, REOPENED, finalSourceOf, stillFinal } from "../lib/finalState";
@@ -487,6 +488,7 @@ function ReviewSection({ project, piece, rid, v, list, detail, loadError, render
   return (
     <>
       <BrandChips brands={detail.brands} />
+      <FinalRequests requests={detail.finalRequests} />
       <ReviewQueue key={project} project={project} rows={rows} pieces={detail.pieces} />
     </>
   );

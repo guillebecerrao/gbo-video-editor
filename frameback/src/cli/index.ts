@@ -305,7 +305,7 @@ finalCmd
       try {
         const res = await deliverFullRenderAt(path.resolve(file));
         if (o.json) return printJson(res);
-        out(`final: ${res.final.file} (from ${res.final.from}, the full-quality render of ${res.draft})`);
+        out(res.final ? `final: ${res.final.file} (from ${res.final.from}, the full-quality render of ${res.draft})` : `checked: the render of ${res.draft} waits for the owner's approval`);
       } catch (e) {
         throw e instanceof FinalError ? new Error(`${e.code}: ${e.message}`) : e;
       }

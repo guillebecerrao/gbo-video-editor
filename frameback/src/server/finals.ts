@@ -76,18 +76,19 @@ import {
   type ApproveDraftResponse,
   montageOf,
   probeVideo,
-  readFinalRequested,
-  markFinalRequested,
-  markFinalDelivered,
+  appendDraftEvent,
+  markDraft,
+  parseAssetName,
   MANIFEST_FILES,
   projectAt,
+  pieceSearchDirs,
 } from "../core/index.js";
 import { newestVersion, readFinalState, reviewDirOf } from "./final-state.js";
 import { baseOf, pieceBaseOf } from "./piece-base.js";
 import { HashCache } from "./publish/approved.js";
 import { SEEN_HASH_MAX, seenToken, statToken } from "./seen-file.js";
 import { can, type Principal } from "./capabilities.js";
-import { draftStateOf } from "./drafts.js";
+import { draftStateOf, isOpenRequest, readDraftsState, writeDraftsState, type DraftRequest } from "./drafts.js";
 import { resolveProject, type ProjectIndex } from "./projects.js";
 
 /** Free space that must remain after the copy (besides its own bytes). */
@@ -112,6 +113,8 @@ export interface FinalOptions {
   now?: () => Date;
   /** hard-link support (tests can force the rename fallback) */
   link?: (from: string, to: string) => Promise<void>;
+  /** BL-164: a checked full-quality render becomes final at once (default `DELIVER_MAKES_FINAL`), or waits for the owner */
+  deliverMakesFinal?: boolean;
   /** BL-164: how a video is measured when its full-quality render is delivered (tests inject; default ffprobe) */
   probe?: (abs: string) => Promise<{ duration?: number | null; width?: number | null; height?: number | null } | null>;
   /** tests: fault injection points (throw to simulate e.g. ENOSPC) */
@@ -495,6 +498,8 @@ export interface ApproveInput {
   seen?: string;
   choice?: string | null;
   principal: Principal;
+  /** BL-164: the `at` of the request this approval delivers (deliverFullRender) */
+  fulfils?: string;
 }
 
 /** Responses of BL-107's idempotent re-approval (nothing written): hooks after an approval skip them. */
@@ -509,9 +514,12 @@ export async function approveFinal(projectAbs: string, dp: DiscoveredProject, in
     checkChoice(plan0, input.choice);
   }
   // BL-164: a draft is never copied: approving it asks the agent for the full-quality render of the same montage
+  let smaller: ApproveFinalPreview["smallerThan"] = null;
   if (plan0.artifact === "video") {
-    const ds = await draftStateOf(plan0.srcAbs);
+    const ds = await draftStateOf(plan0.srcAbs, plan0.projectReal, plan0.fromRel);
+    if (ds.unrecorded) await recordDraft(plan0, ds.reviewAbs);
     if (ds.draft) return approveDraft(plan0, ds, input, seen, opts);
+    if (input.dryRun) smaller = await smallerThanBefore(plan0, opts);
   }
   // BL-107: approving the version that already is this piece's final is idempotent: nothing is written
   const current = (dp.manifest?.finals?.[plan0.piece] as Record<string, FinalPointer | undefined> | undefined)?.[plan0.artifact];
@@ -544,6 +552,7 @@ export async function approveFinal(projectAbs: string, dp: DiscoveredProject, in
       seen: seen!,
       variant: plan0.variant,
       choice: plan0.choice,
+      ...(smaller ? { smallerThan: smaller } : {}),
     };
   }
 
@@ -568,13 +577,14 @@ export async function approveFinal(projectAbs: string, dp: DiscoveredProject, in
     const srtTmp = plan0.srtSrcAbs ? (await copyToTemp(plan0.srtSrcAbs, finalDir, path.basename(plan0.srtRel!), null, () => opts.faults?.copy?.("srt"))).tmp : null;
     if (srtTmp) temps.push(srtTmp);
 
-    return await serialize(projectReal, () =>
+    const box: { after?: () => Promise<void> } = {};
+    const res = await serialize(projectReal, () =>
       withLock(fbDir, async () => {
         // re-plan under the lock: another approval may have committed meanwhile; the source must be the one we copied
         const fresh = await findFresh(projectAbs, dp, input.file);
         const plan = fresh;
         // BL-164: whatever happened meanwhile, a draft never reaches final/
-        if (plan.artifact === "video" && (await draftStateOf(plan.srcAbs)).draft) throw new FinalError(409, "is_draft", "this version is a draft: it never becomes final");
+        if (plan.artifact === "video" && (await draftStateOf(plan.srcAbs, plan.projectReal, plan.fromRel)).draft) throw new FinalError(409, "is_draft", "this version is a draft: it never becomes final");
         checkChoice(plan, input.choice);
         if (plan.srcStat.ino !== plan0.srcStat.ino || plan.srcStat.size !== plan0.srcStat.size || plan.srcStat.mtimeMs !== plan0.srcStat.mtimeMs)
           throw new FinalError(409, "conflict", "the file changed while approving; try again");
@@ -651,6 +661,8 @@ export async function approveFinal(projectAbs: string, dp: DiscoveredProject, in
             moved: moved.map((m) => POSIX(path.relative(projectReal, m.to))),
           };
           await appendLog(fbDir, line);
+          // BL-164: this approval ends the piece's open request: delivered when it is its render, else cancelled
+          if (plan.artifact === "video") box.after = (await settleRequest(fbDir, plan, pointer.at, input.fulfils)) ?? undefined;
           return { piece: plan.piece, artifact: plan.artifact, final: pointer, replaced } satisfies ApproveFinalResponse;
         } catch (e) {
           // roll back: no partial effects
@@ -663,13 +675,89 @@ export async function approveFinal(projectAbs: string, dp: DiscoveredProject, in
         }
       }),
     );
+    await box.after?.().catch(() => undefined); // the event in the draft's review (its own lock)
+    return res;
   } finally {
     for (const t of temps) await fsp.unlink(t).catch(() => undefined);
   }
 }
 
 /** The plan again, ignoring open comments (already checked) — used under the lock. */
-/** BL-164: the owner approved a draft: record the request (review mark + event + project log). Nothing in final/. */
+/** BL-164: a checked render becomes final at once (true) or waits for the owner's approval (false). The one switch. */
+export const DELIVER_MAKES_FINAL = true;
+
+/** BL-164: remember for good that this version is a draft (project list + its review's mark). */
+async function recordDraft(plan: Plan, reviewAbs: string | null): Promise<void> {
+  await withProjectLock(plan.projectReal, async (fbDir) => {
+    const state = await readDraftsState(plan.projectReal);
+    if (state.seen[plan.fromRel]) return;
+    state.seen[plan.fromRel] = new Date().toISOString();
+    await writeDraftsState(fbDir, state);
+    await appendLog(fbDir, { at: state.seen[plan.fromRel], actor: "system", action: "draft_seen", from: plan.fromRel });
+  });
+  if (reviewAbs) await markDraft(reviewAbs, "seen").catch(() => undefined);
+}
+
+/** The review dir of a project-relative video (null when it has none). */
+async function reviewOfRel(projectReal: string, rel: string): Promise<string | null> {
+  const abs = path.join(projectReal, ...rel.split("/"));
+  const rd = path.join(path.dirname(abs), REVIEW_DIR_NAME, path.basename(abs, path.extname(abs)));
+  const st = await lstatOrNull(rd);
+  return st?.isDirectory() && (await reviewExists(rd)) ? rd : null;
+}
+
+/** MUST hold the project lock. Ends the piece's open request; returns the event to append after the lock. */
+async function settleRequest(fbDir: string, plan: Plan, at: string, fulfils: string | undefined): Promise<(() => Promise<void>) | null> {
+  const state = await readDraftsState(plan.projectReal);
+  const req = state.requests[plan.piece];
+  if (!isOpenRequest(req)) return null;
+  const delivered = (fulfils && req.at === fulfils) || (req.state === "ready" && req.readyFile === plan.fromRel);
+  const next: DraftRequest = delivered
+    ? { ...req, state: "delivered", deliveredFile: plan.fromRel, deliveredAt: at }
+    : { ...req, state: "cancelled", cancelledAt: at, cancelledBy: plan.fromRel };
+  state.requests[plan.piece] = next;
+  await writeDraftsState(fbDir, state);
+  await appendLog(fbDir, { at, actor: delivered ? "agent" : "human", action: delivered ? "final_delivered" : "final_request_cancelled", from: req.file, by: plan.fromRel });
+  return async () => {
+    const rd = await reviewOfRel(plan.projectReal, req.file);
+    if (rd) await appendDraftEvent(rd, delivered ? "review.final_delivered" : "review.final_request_cancelled", delivered ? "agent" : "human", { draft: req.file, file: plan.fromRel, at });
+  };
+}
+
+/**
+ * BL-164: undeclared low resolution: this version has fewer pixels than the newest earlier version of the piece, or than
+ * its current final. Only a warning (the dryRun); multicam sources are not compared.
+ */
+async function smallerThanBefore(plan: Plan, opts: FinalOptions): Promise<ApproveFinalPreview["smallerThan"]> {
+  const probe = opts.probe ?? probeVideo;
+  const me = await probe(plan.srcAbs).catch(() => null);
+  if (!me?.width || !me.height) return null;
+  const others: string[] = [];
+  const v = plan.asset.version ?? 0;
+  let best: { version: number; rel: string } | null = null;
+  for (const dir of pieceSearchDirs(plan.dp.layout, plan.piece, "video")) {
+    const entries = await fsp.readdir(path.join(plan.projectReal, ...dir.split("/")), { withFileTypes: true }).catch(() => []);
+    for (const e of entries) {
+      if (!e.isFile()) continue;
+      const { class: cls, asset } = classify(`${dir}/${e.name}`, { layout: plan.dp.layout, template: plan.dp.template });
+      if ((cls !== "current" && cls !== "previous") || !asset || asset.sidecar || asset.artifact !== "video" || asset.piece !== plan.piece || asset.version == null) continue;
+      if (asset.version < v && (!best || asset.version > best.version)) best = { version: asset.version, rel: `${dir}/${e.name}` };
+    }
+  }
+  if (best) others.push(best.rel);
+  const pointer = (plan.dp.manifest?.finals?.[plan.piece] as Record<string, FinalPointer | undefined> | undefined)?.video;
+  if (pointer?.file && checkRelPath(pointer.file).ok) others.push(pointer.file);
+  for (const rel of others) {
+    const abs = path.join(plan.projectReal, ...rel.split("/"));
+    const st = await lstatOrNull(abs);
+    if (!st?.isFile()) continue;
+    const o = await probe(abs).catch(() => null);
+    if (o?.width && o.height && o.width * o.height > me.width * me.height) return { file: rel, width: o.width, height: o.height, thisWidth: me.width, thisHeight: me.height };
+  }
+  return null;
+}
+
+/** BL-164: the owner approved a draft: record the request (project state + log + the draft's events). Nothing in final/. */
 async function approveDraft(plan: Plan, ds: Awaited<ReturnType<typeof draftStateOf>>, input: ApproveInput, seen: string | undefined, opts: FinalOptions): Promise<ApproveFinalPreview | ApproveDraftResponse> {
   if (!ds.reviewAbs) throw new FinalError(409, "draft_not_reviewed", "this draft has no review: open it in Frameback first");
   if (!ds.live || !ds.frozenHash || ds.live.sourceHash !== ds.frozenHash)
@@ -678,52 +766,83 @@ async function approveDraft(plan: Plan, ds: Awaited<ReturnType<typeof draftState
     throw new FinalError(409, "open_comments", `this version still has ${plan.openComments} open comment${plan.openComments === 1 ? "" : "s"}`, { open: plan.openComments });
   if (input.dryRun)
     return { dryRun: true, draft: true, piece: plan.piece, artifact: plan.artifact, from: plan.fromRel, to: plan.toRel, srt: plan.srtRel, replaces: null, openComments: plan.openComments, seen: seen!, variant: null, choice: null };
+  const m = await (opts.probe ?? probeVideo)(plan.srcAbs).catch(() => null);
+  if (!m?.width || !m.height || !m.duration) throw new FinalError(409, "cannot_check", "cannot measure this draft (is ffprobe installed?): nothing was approved");
   const at = (opts.now ?? (() => new Date()))().toISOString();
   const montage = montageOf(ds.live.timeline);
-  await markFinalRequested(ds.reviewAbs, { at, file: plan.fromRel, montage, principal: input.principal });
-  await withProjectLock(plan.projectReal, (fbDir) => appendLog(fbDir, { at, actor: "human", principal: input.principal, action: "final_requested", from: plan.fromRel, montage }));
+  const req: DraftRequest = { piece: plan.piece, file: plan.fromRel, at, montage, principal: input.principal, draft: { width: m.width, height: m.height, duration: m.duration }, state: "requested" };
+  const replaced = await withProjectLock(plan.projectReal, async (fbDir) => {
+    const state = await readDraftsState(plan.projectReal);
+    const prev = state.requests[plan.piece];
+    state.requests[plan.piece] = req;
+    state.seen[plan.fromRel] ??= at;
+    await writeDraftsState(fbDir, state);
+    if (isOpenRequest(prev)) await appendLog(fbDir, { at, actor: "human", action: "final_request_cancelled", from: prev.file, by: plan.fromRel });
+    await appendLog(fbDir, { at, actor: "human", principal: input.principal, action: "final_requested", from: plan.fromRel, montage });
+    return isOpenRequest(prev) ? prev : null;
+  });
+  if (replaced) {
+    const rd = await reviewOfRel(plan.projectReal, replaced.file);
+    if (rd) await appendDraftEvent(rd, "review.final_request_cancelled", "human", { draft: replaced.file, file: plan.fromRel, at }).catch(() => undefined);
+  }
+  await appendDraftEvent(ds.reviewAbs, "review.final_requested", "human", { file: plan.fromRel, montage, at });
   return { requested: true, piece: plan.piece, artifact: plan.artifact, from: plan.fromRel, montage, at };
 }
 
-export interface DeliverResponse extends ApproveFinalResponse {
+export interface DeliverResponse {
+  piece: string;
   /** the draft whose request it fulfils */
   draft: string;
+  /** owner-tap mode: checked, waiting for the owner to approve it */
+  ready?: true;
+  /** the copy in final/ (absent while it waits for the owner) */
+  final?: FinalPointer;
+  replaced?: string | null;
 }
 
 /**
- * BL-164: the agent delivers the full-quality render of an approved draft. Checked against the request (same montage, as
- * long, more pixels, newer version of the same piece); then copied like "Approve as final", under the owner's approval.
- * Any failed check writes nothing and the request stays open.
+ * BL-164: the agent delivers the full-quality render of an approved draft. Checked against the piece's open request (same
+ * montage, as long, more pixels, newer version); then copied like "Approve as final" under the owner's approval, or left
+ * waiting for the owner (`deliverMakesFinal`). Any failed check writes nothing and the request stays open.
  */
 export async function deliverFullRender(projectAbs: string, dp: DiscoveredProject, input: { file: string }, opts: FinalOptions = {}): Promise<DeliverResponse> {
   const plan = await makePlan(projectAbs, dp, input.file);
   if (plan.artifact !== "video") throw new FinalError(400, "not_video", "only a video can be the full-quality render of a draft");
-  const ds = await draftStateOf(plan.srcAbs);
+  const ds = await draftStateOf(plan.srcAbs, plan.projectReal, plan.fromRel);
   if (ds.draft) throw new FinalError(409, "is_draft", "this version is a draft itself: render it in full quality");
   const renderOf = ds.live?.timeline.renderOf;
   if (!renderOf) throw new FinalError(409, "no_render_of", "its timeline sidecar must name the approved draft in `renderOf`");
-  if (renderOf !== path.posix.basename(renderOf) || renderOf.includes("\\")) throw new FinalError(400, "invalid_path", "`renderOf` is a file name in the same folder");
-  const dir = path.posix.dirname(plan.fromRel);
-  const draftRel = dir === "." ? renderOf : `${dir}/${renderOf}`;
-  const draft = await makePlan(projectAbs, dp, draftRel).catch(() => null);
-  if (!draft || draft.artifact !== "video" || draft.piece !== plan.piece) throw new FinalError(409, "no_request", `${renderOf} is no draft of this piece waiting for its full-quality render`);
-  const dds = await draftStateOf(draft.srcAbs);
-  const req = dds.reviewAbs ? await readFinalRequested(dds.reviewAbs) : null;
-  if (!dds.draft || !req || req.deliveredAt || req.file !== draftRel) throw new FinalError(409, "no_request", `${renderOf} is not an approved draft waiting for its full-quality render`);
+  if (renderOf.includes("\\") || renderOf.startsWith("/") || renderOf.split("/").some((seg) => seg === ".." || seg === "." || seg === ""))
+    throw new FinalError(400, "invalid_path", "`renderOf` is the draft's file name");
+  const req = (await readDraftsState(plan.projectReal)).requests[plan.piece];
+  // the draft may have moved (e.g. to anteriores/): the request knows it by its name
+  if (!isOpenRequest(req) || path.posix.basename(req.file) !== path.posix.basename(renderOf))
+    throw new FinalError(409, "no_request", `${path.posix.basename(renderOf)} is not the approved draft of this piece waiting for its full-quality render`);
   if (!can(req.principal as Principal, "final.approve")) throw new FinalError(409, "no_request", "that request was not made by someone who may approve finals");
-  if ((plan.asset.version ?? 0) <= (draft.asset.version ?? 0)) throw new FinalError(409, "not_newer", "the full-quality render must be a newer version than the draft");
+  const parsed = parseAssetName(path.posix.basename(req.file));
+  const draftVersion = parsed.ok ? parsed.asset.version ?? Infinity : Infinity;
+  if ((plan.asset.version ?? 0) <= draftVersion) throw new FinalError(409, "not_newer", "the full-quality render must be a newer version than the draft");
   if (montageOf(ds.live!.timeline) !== req.montage) throw new FinalError(409, "montage_differs", "its timeline is not the montage that was approved: nothing was made final");
   const seen = await seenNow(plan.srcAbs);
-  const probe = opts.probe ?? probeVideo;
-  const [full, low] = await Promise.all([probe(plan.srcAbs), probe(draft.srcAbs)]);
-  if (!full?.duration || !low?.duration || !full.width || !full.height || !low.width || !low.height)
-    throw new FinalError(409, "cannot_check", "cannot measure both videos (is ffprobe installed?): nothing was made final");
+  const full = await (opts.probe ?? probeVideo)(plan.srcAbs).catch(() => null);
+  if (!full?.duration || !full.width || !full.height) throw new FinalError(409, "cannot_check", "cannot measure the render (is ffprobe installed?): nothing was made final");
+  const low = req.draft;
   if (Math.abs(full.duration - low.duration) > 0.1) throw new FinalError(409, "duration_differs", `it lasts ${full.duration.toFixed(2)} s and the draft ${low.duration.toFixed(2)} s: nothing was made final`);
   if (full.width * full.height <= low.width * low.height) throw new FinalError(409, "not_higher", `it is ${full.width}x${full.height}, not larger than the draft (${low.width}x${low.height}): nothing was made final`);
-  const out = await approveFinal(projectAbs, dp, { file: input.file, acknowledgeOpen: true, seen, principal: req.principal as Principal }, opts);
+  if (!(opts.deliverMakesFinal ?? DELIVER_MAKES_FINAL)) {
+    await withProjectLock(plan.projectReal, async (fbDir) => {
+      const state = await readDraftsState(plan.projectReal);
+      const now = state.requests[plan.piece];
+      if (!isOpenRequest(now) || now.at !== req.at) throw new FinalError(409, "no_request", "the request changed meanwhile: nothing was done");
+      state.requests[plan.piece] = { ...now, state: "ready", readyFile: plan.fromRel };
+      await writeDraftsState(fbDir, state);
+      await appendLog(fbDir, { at: new Date().toISOString(), actor: "agent", action: "final_ready", from: req.file, file: plan.fromRel });
+    });
+    return { piece: plan.piece, draft: req.file, ready: true };
+  }
+  const out = await approveFinal(projectAbs, dp, { file: input.file, acknowledgeOpen: true, seen, principal: req.principal as Principal, fulfils: req.at }, opts);
   if ("dryRun" in out || "requested" in out) throw new FinalError(409, "conflict", "the project changed while delivering; try again");
-  await markFinalDelivered(dds.reviewAbs!, req.at, { at: out.final.at, file: plan.fromRel, final: out.final.file });
-  return { ...out, draft: draftRel };
+  return { piece: plan.piece, draft: req.file, final: out.final, replaced: out.replaced };
 }
 
 async function findFresh(projectAbs: string, dp: DiscoveredProject, file: string): Promise<Plan> {

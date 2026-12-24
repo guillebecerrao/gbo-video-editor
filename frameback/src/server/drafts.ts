@@ -1,17 +1,72 @@
 /**
- * BL-164 (PROTOCOL §9.9.2): is a version a draft? Its timeline sidecar says so now, or its review froze it so. Both are
- * read (a sidecar changed after the review does not turn a reviewed draft into a final), never following a symlink.
+ * BL-164 (PROTOCOL §9.9.2): drafts and the requests for their full-quality render.
+ *
+ * A version is a draft, for good, when ANY of these says so: its sidecar now (`quality`, any case), the timeline its review
+ * froze, the review's draft mark (`.draft.json`, written when a draft timeline is frozen or replaced by "Load it"), its
+ * events (`review.draft_marked`, `review.final_requested`), or the project's list of versions seen as drafts
+ * (`.frameback/drafts.json`). Clearing `quality` later changes none of them but the first.
+ *
+ * `.frameback/drafts.json` also holds one request per piece (the latest): requested → ready (owner-tap mode) → delivered,
+ * or cancelled when another version of the piece is approved. Written only under the project lock.
  */
 import { promises as fsp } from "node:fs";
 import path from "node:path";
-import { REVIEW_DIR_NAME, Timeline, readReview, resolveTimeline, reviewExists, type FrozenTimeline } from "../core/index.js";
+import { FRAMEBACK_DIR, REVIEW_DIR_NAME, Timeline, atomicWriteJson, hasDraftMark, isDraftTimeline, readEvents, readReview, resolveTimeline, reviewExists, type FrozenTimeline } from "../core/index.js";
 
 const MAX_SIDECAR = 64 * 1024 ** 2;
+const MAX_STATE = 4 * 1024 ** 2;
+export const DRAFTS_FILE = "drafts.json";
 
-async function plainFile(abs: string): Promise<boolean> {
-  const st = await fsp.lstat(abs).catch(() => null);
-  return !!st && st.isFile() && st.size <= MAX_SIDECAR;
+export type DraftRequestState = "requested" | "ready" | "delivered" | "cancelled";
+export interface DraftRequest {
+  piece: string;
+  /** the draft, relative to the project, when it was approved */
+  file: string;
+  at: string;
+  montage: string;
+  principal: string;
+  /** the draft as measured when it was approved: the render must be larger, and as long */
+  draft: { width: number; height: number; duration: number };
+  state: DraftRequestState;
+  /** owner-tap mode: the checked render waiting for the owner's approval */
+  readyFile?: string;
+  deliveredFile?: string;
+  deliveredAt?: string;
+  cancelledAt?: string;
+  /** what was approved instead (a version, or another draft) */
+  cancelledBy?: string;
 }
+export interface DraftsState {
+  /** project-relative files seen as drafts, and when */
+  seen: Record<string, string>;
+  requests: Record<string, DraftRequest>;
+}
+
+async function plainFile(abs: string, max = MAX_SIDECAR): Promise<boolean> {
+  const st = await fsp.lstat(abs).catch(() => null);
+  return !!st && st.isFile() && st.size <= max;
+}
+
+export async function readDraftsState(projectReal: string): Promise<DraftsState> {
+  const f = path.join(projectReal, FRAMEBACK_DIR, DRAFTS_FILE);
+  const empty: DraftsState = { seen: {}, requests: {} };
+  if (!(await plainFile(f, MAX_STATE))) return empty;
+  try {
+    const raw = JSON.parse(await fsp.readFile(f, "utf8")) as Partial<DraftsState>;
+    const seen = raw.seen && typeof raw.seen === "object" ? raw.seen : {};
+    const requests = raw.requests && typeof raw.requests === "object" ? raw.requests : {};
+    return { seen: { ...seen }, requests: { ...requests } };
+  } catch {
+    return empty;
+  }
+}
+
+/** The caller holds the project lock (`fbDir` = the plain `.frameback/` dir). */
+export async function writeDraftsState(fbDir: string, state: DraftsState): Promise<void> {
+  await atomicWriteJson(path.join(fbDir, DRAFTS_FILE), state);
+}
+
+export const isOpenRequest = (r: DraftRequest | undefined): r is DraftRequest => !!r && (r.state === "requested" || r.state === "ready");
 
 export interface DraftState {
   draft: boolean;
@@ -20,10 +75,12 @@ export interface DraftState {
   /** the review of the version (absolute), and the sha1 of the sidecar it froze */
   reviewAbs: string | null;
   frozenHash: string | null;
+  /** it is a draft now, by its sidecar or its frozen timeline, and was not recorded as one yet */
+  unrecorded: boolean;
 }
 
-/** `srcAbs`: the versioned file (a regular file inside the project, already checked by the caller). */
-export async function draftStateOf(srcAbs: string): Promise<DraftState> {
+/** `srcAbs`: the versioned file (a regular file inside the project, already checked); `rel` its project path. */
+export async function draftStateOf(srcAbs: string, projectReal?: string, rel?: string): Promise<DraftState> {
   const dir = path.dirname(srcAbs);
   const stem = path.basename(srcAbs, path.extname(srcAbs));
   const sidecar = path.join(dir, `${stem}.timeline.json`);
@@ -32,7 +89,7 @@ export async function draftStateOf(srcAbs: string): Promise<DraftState> {
   if (await plainFile(sidecar)) {
     const text = await fsp.readFile(sidecar, "utf8").catch(() => "");
     try {
-      rawDraft = (JSON.parse(text) as { quality?: unknown })?.quality === "draft"; // also when the rest does not parse
+      rawDraft = isDraftTimeline(JSON.parse(text) as { quality?: unknown }); // also when the rest does not parse
     } catch {
       /* not JSON */
     }
@@ -40,6 +97,7 @@ export async function draftStateOf(srcAbs: string): Promise<DraftState> {
   }
   let reviewAbs: string | null = null;
   let frozenDraft = false;
+  let history = false;
   let frozenHash: string | null = null;
   const rd = path.join(dir, REVIEW_DIR_NAME, stem);
   const rst = await fsp.lstat(rd).catch(() => null);
@@ -51,12 +109,14 @@ export async function draftStateOf(srcAbs: string): Promise<DraftState> {
     const frozenAbs = file && path.basename(file) === file ? path.join(rd, file) : null;
     if (frozenAbs && (await plainFile(frozenAbs))) {
       try {
-        const parsed = Timeline.safeParse(JSON.parse(await fsp.readFile(frozenAbs, "utf8")));
-        frozenDraft = parsed.success && parsed.data.quality === "draft";
+        frozenDraft = isDraftTimeline(Timeline.parse(JSON.parse(await fsp.readFile(frozenAbs, "utf8"))));
       } catch {
-        /* unreadable: the live sidecar decides */
+        /* unreadable: the other signs decide */
       }
     }
+    history = (await hasDraftMark(rd)) || (await readEvents(rd).catch(() => [])).some((e) => e.type === "review.draft_marked" || e.type === "review.final_requested");
   }
-  return { draft: rawDraft || live?.timeline.quality === "draft" || frozenDraft, live, reviewAbs, frozenHash };
+  const seen = projectReal && rel ? !!(await readDraftsState(projectReal)).seen[rel] : false;
+  const now = rawDraft || isDraftTimeline(live?.timeline) || frozenDraft;
+  return { draft: now || history || seen, live, reviewAbs, frozenHash, unrecorded: now && (!seen || (!!reviewAbs && !history)) };
 }

@@ -325,6 +325,9 @@ export const TIMELINE_DISPLAY_KEYS = ["multicam", "speakers", "muted"] as const;
 
 /** Write the frozen timeline into the review dir; returns the `review.timeline` reference. MUST hold the lock. */
 async function freezeTimelineInto(dir: string, tl: FrozenTimeline): Promise<NonNullable<Review["timeline"]>> {
+  // BL-164: a draft stays a draft: the copy it replaces was one, or this one is
+  const was = await readJson<{ quality?: unknown }>(p.timeline(dir)).catch(() => null);
+  if (isDraftQuality(was?.quality) || isDraftQuality(tl.timeline.quality)) await markDraftLocked(dir, "frozen");
   await atomicWriteJson(p.timeline(dir), tl.timeline);
   return {
     file: TIMELINE_FILE,
@@ -844,56 +847,45 @@ export async function clearFinalReopened(reviewDir: string, final: { file: strin
   });
 }
 
-// ---- BL-164: a draft approved, waiting for its full-quality render (PROTOCOL §9.9.2) ----
+// ---- BL-164: drafts (PROTOCOL §9.9.2) ----
 
-/** In its own file, like the reopening mark: an older Frameback that rewrites review.json would drop it. */
-export const FINAL_REQUESTED_FILE = ".final-requested.json";
+/**
+ * Written into a review dir the first time its frozen timeline is (or was, before a "Load it") a draft. Never removed:
+ * a version once a draft stays a draft, whatever its sidecar says later.
+ */
+export const DRAFT_MARK_FILE = ".draft.json";
 
-export interface FinalRequestedMark {
-  at: string;
-  /** the draft, relative to the project */
-  file: string;
-  /** `montageOf` the draft's timeline when it was approved */
-  montage: string;
-  principal: string;
-  /** set when the full-quality render was checked and copied to final/ */
-  deliveredAt?: string;
-  deliveredFile?: string;
+/** `quality` says draft: any case, spaces around. */
+export const isDraftQuality = (q: unknown): boolean => typeof q === "string" && q.trim().toLowerCase() === "draft";
+
+/** Whether the review dir carries the draft mark (a regular file, never a symlink). */
+export async function hasDraftMark(reviewDir: string): Promise<boolean> {
+  const st = await fs.lstat(path.join(reviewDir, DRAFT_MARK_FILE)).catch(() => null);
+  return !!st?.isFile();
 }
 
-/** The request, or null (missing, not a regular file, too big, invalid). Never follows a symlink. */
-export async function readFinalRequested(reviewDir: string): Promise<FinalRequestedMark | null> {
-  const f = path.join(reviewDir, FINAL_REQUESTED_FILE);
-  try {
-    const st = await fs.lstat(f);
-    if (!st.isFile() || st.size > 4096) return null;
-    const m = (await readJson(f)) as FinalRequestedMark;
-    return typeof m?.at === "string" && typeof m.file === "string" && /^[0-9a-f]{64}$/.test(String(m.montage)) && typeof m.principal === "string" ? m : null;
-  } catch {
-    return null;
-  }
+/** MUST hold the review lock. True when the mark was written now. */
+async function markDraftLocked(reviewDir: string, why: string): Promise<boolean> {
+  if (await hasDraftMark(reviewDir)) return false;
+  await atomicWriteJson(path.join(reviewDir, DRAFT_MARK_FILE), { at: now(), why });
+  return true;
 }
 
-/** The owner approved the draft: a new request replaces any earlier one. */
-export async function markFinalRequested(reviewDir: string, req: Omit<FinalRequestedMark, "at" | "deliveredAt" | "deliveredFile"> & { at: string }): Promise<FinalRequestedMark> {
-  return withLock(reviewDir, async () => {
+/** Set the mark (idempotent) and record it in the review's events the first time. */
+export async function markDraft(reviewDir: string, why: string): Promise<void> {
+  await withLock(reviewDir, async () => {
+    if (!(await exists(p.review(reviewDir)))) return;
+    if (!(await markDraftLocked(reviewDir, why))) return;
     const r = Review.parse(await readJson(p.review(reviewDir)));
-    const mark: FinalRequestedMark = { at: req.at, file: req.file, montage: req.montage, principal: req.principal };
-    await atomicWriteJson(path.join(reviewDir, FINAL_REQUESTED_FILE), mark);
-    await appendEventLocked(reviewDir, { type: "review.final_requested", review: r.id, actor: "human", data: { file: req.file, montage: req.montage, at: req.at } });
-    return mark;
+    await appendEventLocked(reviewDir, { type: "review.draft_marked", review: r.id, actor: "system", data: { why } });
   });
 }
 
-/** The full-quality render reached final/: only when the request is still the one checked (same `at`). */
-export async function markFinalDelivered(reviewDir: string, expectAt: string, delivered: { at: string; file: string; final: string }): Promise<boolean> {
-  return withLock(reviewDir, async () => {
-    const known = await readFinalRequested(reviewDir);
-    if (!known || known.at !== expectAt || known.deliveredAt) return false;
+/** BL-164: an event of the final requests of a draft (requested, delivered, cancelled) in the draft's review. */
+export async function appendDraftEvent(reviewDir: string, type: "review.final_requested" | "review.final_delivered" | "review.final_request_cancelled", actor: Actor, data: Record<string, unknown>): Promise<void> {
+  await withLock(reviewDir, async () => {
     const r = Review.parse(await readJson(p.review(reviewDir)));
-    await atomicWriteJson(path.join(reviewDir, FINAL_REQUESTED_FILE), { ...known, deliveredAt: delivered.at, deliveredFile: delivered.file });
-    await appendEventLocked(reviewDir, { type: "review.final_delivered", review: r.id, actor: "agent", data: { draft: known.file, file: delivered.file, final: delivered.final, at: delivered.at } });
-    return true;
+    await appendEventLocked(reviewDir, { type, review: r.id, actor, data });
   });
 }
 

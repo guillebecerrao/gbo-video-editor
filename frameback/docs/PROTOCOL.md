@@ -1285,39 +1285,52 @@ Videos only.
 
 The agent may deliver review rounds in low resolution and render in full quality once, when the owner approves.
 
-- **Declaring a draft.** The version's timeline sidecar `<stem>.timeline.json` says `"quality": "draft"`. A draft needs its
-  sidecar and its review (it is frozen with the review timeline, like `renderOf`; they are not display keys, so a change
-  asks for "Load it").
+- **Declaring a draft.** The version's timeline sidecar `<stem>.timeline.json` says `"quality": "draft"` (any case, spaces
+  around ignored). A draft needs its sidecar and its review.
+- **A draft stays a draft, for good.** A version counts as a draft when any of these says so: its sidecar now; the timeline
+  its review froze; the review's mark `.draft.json` (written when a draft timeline is frozen, or replaced by "Load it");
+  its events `review.draft_marked` / `review.final_requested`; the project's list of versions seen as drafts
+  (`.frameback/drafts.json` `seen`, with a `draft_seen` line in the project log). Removing `quality` later changes none of
+  them but the first.
 - **The montage** is the SHA-256 of `duration`, `cover`, `coverFrames`, `tracks` and `muted` of the resolved sidecar (keys in
   a stable order). `quality`, `renderOf`, `video`, `multicam` and `speakers` are not part of it.
 - **Approving a draft** (`POST /api/project/final`, same capability and checks: open comments, `seen`, `choice`) writes
   nothing in `final/` or in the manifest. The sidecar must still be the reviewed one (its sha1 = `review.timeline.sourceHash`,
-  else 409 `sidecar_changed`). Frameback writes `<review>/.final-requested.json` `{at, file, montage, principal}`, the event
-  `review.final_requested` `{file, montage, at}` and a `final_requested` line in the project log, and answers
-  `ApproveDraftResponse` `{requested: true, piece, artifact, from, montage, at}`. The dryRun says `draft: true`. Approving
-  again replaces the request.
+  else 409 `sidecar_changed`), and ffprobe must measure the draft (else 409 `cannot_check`). The piece's request in
+  `.frameback/drafts.json` `requests.<piece>` becomes `{piece, file, at, montage, principal, draft: {width, height, duration},
+  state: "requested"}`; the event `review.final_requested` `{file, montage, at}` goes to the draft's review and a
+  `final_requested` line to the project log. Answer: `ApproveDraftResponse` `{requested: true, piece, artifact, from, montage,
+  at}`. The dryRun says `draft: true`.
+- **One request per piece.** Approving another draft of the piece replaces the open request; approving any other video of
+  the piece as final cancels it (`state: "cancelled"`, `cancelledBy`, event `review.final_request_cancelled`, log line
+  `final_request_cancelled`). A cancelled request cannot be delivered.
 - **Delivering the full-quality render.** The agent renders a newer `_vNN` of the same piece, its sidecar with the same
-  montage, without `quality: "draft"` and with `"renderOf": "<draft file name>"` (same folder), and runs
-  `frameback final deliver <file>` (MCP `frameback_deliver_final`). Frameback checks, and writes nothing when a check fails
-  (the request stays open):
+  montage, without `quality: "draft"` and with `"renderOf": "<draft file name>"`, and runs `frameback final deliver <file>`
+  (MCP `frameback_deliver_final`). The request knows the draft by its name, so the draft may have moved (e.g. to
+  `anteriores/`). Frameback checks, and writes nothing when a check fails (the request stays open):
 
   | Code | Why |
   |------|-----|
   | `is_draft` | the delivered file is a draft itself |
-  | `no_render_of` | its sidecar does not name the draft |
-  | `no_request` | that draft has no open request (none, delivered already, another file) |
+  | `no_render_of` / `invalid_path` | its sidecar does not name the draft / names a path |
+  | `no_request` | the piece has no open request for that draft (none, delivered, cancelled, replaced) |
   | `not_newer` | not a newer version than the draft |
   | `montage_differs` | its montage is not the approved one |
-  | `cannot_check` | ffprobe cannot measure both videos |
-  | `duration_differs` | the durations differ by more than 0.1 s |
+  | `cannot_check` | ffprobe cannot measure it |
+  | `duration_differs` | it differs from the draft's duration by more than 0.1 s |
   | `not_higher` | it has no more pixels than the draft |
 
-  Then it is copied exactly like "Approve as final" (§9.9), under the owner's approval, with the `seen` token of the bytes
-  that were measured. The request gets `deliveredAt` / `deliveredFile` and the event `review.final_delivered`
-  `{draft, file, final, at}`.
-- **Never final, never published.** A file whose sidecar (now, or as its review froze it) says draft is never copied to
-  `final/`, also when checked again under the project lock (409 `is_draft`). Publishing refuses a final whose `from` is a
-  draft (409 `draft_final`). Frameback trusts the declaration: a low-resolution file not declared a draft is not detected.
+  Then, by default, it is copied exactly like "Approve as final" (§9.9), under the owner's approval, with the `seen` token of
+  the bytes that were measured: `state: "delivered"`, event `review.final_delivered`, log line `final_delivered`. With the
+  owner-tap setting (one switch in the server, `DELIVER_MAKES_FINAL`) it becomes `state: "ready"` (`readyFile`) and the
+  owner's approval of that file delivers it.
+- **Never final, never published.** A draft is never copied to `final/`, also when checked again under the project lock
+  (409 `is_draft`). Publishing refuses a final whose `from` is a draft (409 `draft_final`).
+- **Seen on the piece.** `ProjectDetail.finalRequests.<piece>` `{state, file, at, readyFile?, deliveredFile?, cancelledBy?}`;
+  the project's Review page shows it.
+- **Undeclared low resolution** is only warned about: the dryRun says `smallerThan` `{file, width, height, thisWidth,
+  thisHeight}` when the version has fewer pixels than the newest earlier version of the piece or than its current final
+  (multicam sources are not compared).
 
 ### 9.10 Adopt the template (N10/N11)
 

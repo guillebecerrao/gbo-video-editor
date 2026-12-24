@@ -170,6 +170,9 @@ export function ApproveFinalDialog({ projectPath, file, seen = null, onClose, on
             {preview?.replaces && (
               <p className="muted small">The current final <span className="mono">{baseName(preview.replaces)}</span> moves to {dirOf(preview.to)}/.previous/ (kept, not deleted).</p>
             )}
+            {preview?.smallerThan && (
+              <p className="warn-box" data-smaller-than>This version is {preview.smallerThan.thisWidth}×{preview.smallerThan.thisHeight}, smaller than <span className="mono">{baseName(preview.smallerThan.file)}</span> ({preview.smallerThan.width}×{preview.smallerThan.height}). Is it a low-resolution draft?</p>
+            )}
             {open > 0 && (
               <p className="warn-box"><strong>{open} open comment{open === 1 ? "" : "s"}</strong> on this version. You can approve it anyway; the comments stay as they are.</p>
             )}
