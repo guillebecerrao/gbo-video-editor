@@ -206,10 +206,37 @@ export function remapAnchor(
   return remapByTime(oldTl, newTl, anchor, fps);
 }
 
+/** Item types whose ids are positions (cuts, words…): never followed by id. */
+const POSITIONAL = new Set(["range", "cut", "word", "speaker", "transition"]);
+
+/**
+ * BL-169 C3: a comment on a graphic follows the graphic with the same id, type and label in the new version, at the same
+ * distance from its start (clamped to it). Null when there is no such graphic: the time is carried as before.
+ */
+function byGraphicId(oldTl: Timeline | null | undefined, newTl: Timeline | null | undefined, anchor: Anchor, from: TimeSpan): RemappedAnchor | null {
+  const ref = anchor.entity;
+  if (!ref || POSITIONAL.has(ref.type)) return null;
+  const find = (tl: Timeline | null | undefined) => tl?.tracks.find((t) => t.id === ref.track)?.items.find((i) => i.id === ref.id && i.type === ref.type);
+  const was = find(oldTl);
+  const now = find(newTl);
+  if (!was || !now || (was.label ?? "") !== (now.label ?? "")) return null;
+  const end = now.end ?? now.start;
+  const at = (t: number) => r3(Math.min(Math.max(now.start + (t - was.start), now.start), Math.max(end, now.start)));
+  const time = from.end != null ? { start: at(from.start), end: at(from.end) } : { start: at(from.start) };
+  const next: Anchor = { ...anchor, time, entity: { ...ref, ...(now.label ? { label: now.label } : {}) } };
+  if (anchor.frame !== undefined) delete next.frame;
+  return { anchor: next, from, remap: { method: "target", status: "exact" } };
+}
+
 function remapByTime(oldTl: Timeline | null | undefined, newTl: Timeline | null | undefined, anchor: Anchor, fps?: number | null): RemappedAnchor {
   const from = anchor.time;
   // anchored only to the script and not carried by target: nothing to move in time
   if (!from) return { anchor: { ...anchor }, remap: { method: "identity", status: "exact" } };
+  const graphic = byGraphicId(oldTl, newTl, anchor, from);
+  if (graphic) {
+    if (anchor.frame !== undefined && fps && fps > 0) graphic.anchor.frame = Math.max(0, Math.floor(graphic.anchor.time!.start * fps + 1e-4));
+    return graphic;
+  }
   const res = mapSpan(oldTl, newTl, from, anchor.source ?? null);
   // BL-105: sidecar times are FILE times, cover frames included. Through source time the cut items already sit after the
   // cover, but a plain identity map must still account for a different number of cover frames (none -> 1, 1 -> none).

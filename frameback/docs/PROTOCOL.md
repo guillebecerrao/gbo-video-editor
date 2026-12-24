@@ -564,6 +564,10 @@ or the anchor has no time (including general comments, `scope: "video"`, §3.1: 
 then holds the nearest surviving neighbour position and `anchor.entity` is dropped). `carriedFrom.time` keeps the original
 anchor time. `anchor.frame` is recomputed from the review's fps when known, else dropped; `region` is untouched; `entity` is
 re-pointed to the new item at the mapped time (same track and type), or dropped. Remap never changes agent fields.
+**By graphic id first (BL-169).** A comment whose `entity` is a graphic (any item type but `range`, `cut`, `word`, `speaker`
+and `transition`, whose ids are positions) follows the item of the new version with the same track, id, type and label:
+same distance from its start, clamped to it, `method: "target"`, `status: "exact"`. Without such an item (gone, or the id
+now names another text) the time is carried through source as above. Producers keep a graphic's id across versions.
 **Cover frames (BL-105).** Sidecar times are file times with the cover frames included, so comments stay anchored in file time
 as always. When the remap goes through source time the cut items already sit after the cover and nothing extra is applied.
 When it is `identity` (no cuts with source info) and the two timelines declare a different `coverFrames` (none → 1, 1 → none, 1 → 3),

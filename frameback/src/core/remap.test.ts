@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { mapTime, mapSpan, remapAnchor } from "./remap.js";
-import type { Timeline } from "./schema.js";
+import type { Anchor, Timeline } from "./schema.js";
 import { tl } from "./remap.fixture.js";
 
 // v1: cam 0-10 | 20-30 | 40-50  (output 0-10, 10-20, 20-30)
@@ -110,5 +110,42 @@ describe("coverFrames (BL-105)", () => {
     const b = { ...tl([["cam", 0, 10]]), coverFrames: 1 };
     b.tracks[0].items.forEach((i) => ((i.start += 0.04), (i.end = (i.end ?? 0) + 0.04)));
     expect(remapAnchor(a, b, { time: { start: 5 } }, 25).anchor.time).toEqual({ start: 5.04 });
+  });
+});
+
+describe("carry-over by graphic id (BL-169 C3)", () => {
+  const tl = (cuts: [number, number][], overlays: { id: string; start: number; end: number; label?: string; type?: string }[]): Timeline => {
+    let at = 0;
+    const items = cuts.map(([s, e], i) => ({ id: `range:${i}`, type: "range", start: at, end: (at += e - s), source: { name: "cam", start: s, end: e } }));
+    return { schemaVersion: 1, duration: at, tracks: [
+      { id: "cuts", label: "Cuts", kind: "segments", items },
+      { id: "graphics", label: "Graphics", kind: "segments", items: overlays.map((o) => ({ type: "clip", ...o })) },
+    ] };
+  };
+  const onTitle = (start: number, end: number): Anchor => ({ time: { start, end }, entity: { track: "graphics", id: "chapter-3", type: "clip", label: "Chapter 3" } });
+
+  it("a comment on a graphic follows it when the graphic moved on its own (same material)", () => {
+    const a = tl([[0, 60]], [{ id: "chapter-3", start: 10, end: 14, label: "Chapter 3" }]);
+    const b = tl([[0, 60]], [{ id: "chapter-3", start: 20, end: 24, label: "Chapter 3" }]);
+    const r = remapAnchor(a, b, onTitle(11, 12));
+    expect(r.anchor.time).toEqual({ start: 21, end: 22 });
+    expect(r.anchor.entity?.id).toBe("chapter-3");
+    expect(r.remap).toEqual({ method: "target", status: "exact" });
+  });
+
+  it("a graphic that is gone, or an id reused for another text, falls back to the source time", () => {
+    const a = tl([[0, 60]], [{ id: "chapter-3", start: 10, end: 14, label: "Chapter 3" }]);
+    const gone = tl([[0, 60]], []);
+    expect(remapAnchor(a, gone, onTitle(11, 12)).remap.method).toBe("source");
+    const reused = tl([[0, 60]], [{ id: "chapter-3", start: 40, end: 44, label: "Outro" }]);
+    expect(remapAnchor(a, reused, onTitle(11, 12)).anchor.time).toEqual({ start: 11, end: 12 });
+  });
+
+  it("cuts and words never move by id (their ids are positions)", () => {
+    const a = tl([[0, 10], [20, 30]], []);
+    const b = tl([[0, 5], [20, 30]], []);
+    const r = remapAnchor(a, b, { time: { start: 12 }, entity: { track: "cuts", id: "range:1", type: "range" } });
+    expect(r.remap.method).toBe("source");
+    expect(r.anchor.time).toEqual({ start: 7 });
   });
 });
