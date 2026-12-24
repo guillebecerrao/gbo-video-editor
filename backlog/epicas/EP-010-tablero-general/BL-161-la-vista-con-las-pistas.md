@@ -46,3 +46,9 @@ historial:
 - El aviso es «New transcript available: Load it» (BL-119). Cada revisión guarda una copia fija de los datos de edición (`.timeline.json`, `.script.json`) al crearse; si el agente los reescribe después, o si la copia es de una versión anterior que no guardaba hablantes ni pistas por cámara (BL-118), Frameback ofrece cargarlos y no lo hace solo, para no mover comentarios sin avisar.
 - 42 de 119 revisiones de video lo muestran hoy (28 en revisión, 13 entregadas, 1 procesando); 40 por el archivo de edición reescrito después, todas congeladas antes de BL-119 (sin huella), así que solo se compara la fecha.
 - «Later» solo dura mientras la página está abierta: al volver a entrar, el aviso aparece otra vez.
+
+## Aclaración de Guillermo (2026-12-24)
+
+Lo que molesta no es el aviso por los comentarios: los carriles por hablante (imagen y audio de cada uno) no aparecen hasta tocar «Load it». La interfaz debe mostrar sus funciones sin esa interacción.
+
+Criterio que manda sobre el anterior: los carriles por hablante y los nombres y colores de los hablantes se muestran siempre que el archivo de edición del video los tenga, sin tocar nada, porque no mueven comentarios. «Load it» queda solo para cambios de palabras, cortes o guion, que sí pueden mover comentarios.
