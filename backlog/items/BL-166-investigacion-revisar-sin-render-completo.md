@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "Documento en backlog/investigaciones/ con cómo lo resuelven los editores y NLE, opciones (reproducir la línea de tiempo en el navegador con proxies, render incremental por segmentos con caché, vista previa barata), medición de viabilidad, y arquitectura con plan por fases y costo repartido entre Frameback y la skill, con las decisiones para Guillermo. Sin construir"
 padre: null
-estado: en-curso
+estado: en-validacion
 creado: 2026-12-24
 actualizado: 2026-12-24
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -24,6 +24,8 @@ resultado: {senal: null, revisar: null, observado: null, experimento: null}   # 
 historial:
   - {estado: aprobado, fecha: 2026-12-24T11:58}
   - {estado: en-curso, fecha: 2026-12-24T11:58}
+  - {estado: en-revision, fecha: 2026-12-24T12:11, por: "orquestador: documento recibido"}
+  - {estado: en-validacion, fecha: 2026-12-24T12:11, por: "orquestador: parte de Frameback entregada a video-method para la propuesta única"}
 ---
 
 ## Problema / intención
