@@ -311,17 +311,17 @@ export interface OpenReviewOptions {
 }
 
 /**
- * BL-118: what the timeline freezer keeps, recorded in `review.timeline.level`. 2 = keeps `multicam` and `speakers`
+ * BL-118: what the timeline freezer keeps, recorded in `review.timeline.level`. 3 = also keeps `muted` (BL-163); 2 = keeps `multicam` and `speakers`
  * (Frameback 0.2.0 dropped them: a review frozen then shows its sidecar as changed when it carries either, so the owner
  * can load it; see sidecarsStatus). Raise it, and list the new keys in `TIMELINE_KEYS_BY_LEVEL`, when the freezer learns
  * to keep more.
  */
-export const TIMELINE_LEVEL = 2;
+export const TIMELINE_LEVEL = 3;
 /**
  * BL-161: keys of the timeline that only show things (lanes, names, colours) and move no comment. They follow the
  * review's own sidecar without "Load it" (core/sidecars.ts `syncSidecarDisplay`).
  */
-export const TIMELINE_DISPLAY_KEYS = ["multicam", "speakers"] as const;
+export const TIMELINE_DISPLAY_KEYS = ["multicam", "speakers", "muted"] as const;
 
 /** Write the frozen timeline into the review dir; returns the `review.timeline` reference. MUST hold the lock. */
 async function freezeTimelineInto(dir: string, tl: FrozenTimeline): Promise<NonNullable<Review["timeline"]>> {

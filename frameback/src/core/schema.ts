@@ -3,7 +3,7 @@
  * Must stay in sync with docs/PROTOCOL.md. Shared by server, CLI, MCP and (types only) the web UI.
  */
 import { z } from "zod";
-import { Multicam } from "./multicam-schema.js";
+import { Multicam, MutedRange, MUTED_LIMIT } from "./multicam-schema.js";
 
 export const SCHEMA_VERSION = 1 as const;
 
@@ -354,7 +354,7 @@ export const CarriedFrom = z.object({
 /** Bounds of `Comment.request` (EP-004, PROTOCOL §10.5). */
 export const REQUEST_LIMITS = { variantsMin: 1, variantsMax: 6 } as const;
 /** `variants` (BL-057), `generate` and `redo` (BL-101: ask for an asset from Publish, PROTOCOL §10.9). */
-export const REQUEST_KINDS = ["variants", "generate", "redo", "cover"] as const;
+export const REQUEST_KINDS = ["variants", "generate", "redo", "cover", "unmute"] as const;
 /** The artifacts a video can carry as its cover (BL-105), chosen by the video's aspect ratio: 9:16, 16:9 or 4:5. */
 export const COVER_ARTIFACTS = ["cover-9x16", "thumb-16x9", "cover-4x5"] as const;
 export const CoverArtifact = z.enum(COVER_ARTIFACTS);
@@ -421,6 +421,22 @@ export const CommentRequest = z.discriminatedUnion("kind", [
     kind: z.literal("cover"),
     artifact: CoverArtifact.optional(),
     basedOn: z.string().regex(REQUEST_ID_RE).min(2).nullable(),
+    ...RequestCommon,
+  }),
+  /**
+   * BL-163: "do not mute" (PROTOCOL §6.2). In a video review. `scope: "piece"` = nowhere in this piece; `"range"` =
+   * between `start` and `end` (deliverable seconds). `speaker` = a `multicam.speakers[].id`; absent = every speaker.
+   * Frameback never edits audio: the agent removes the muting and delivers the next version.
+   */
+  z.object({
+    kind: z.literal("unmute"),
+    scope: z.enum(["piece", "range"]),
+    speaker: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/).optional(),
+    start: z.number().finite().nonnegative().optional(),
+    end: z.number().finite().nonnegative().optional(),
+    /** not an asset request: never carries these (typed so code reading `request.artifact` stays simple) */
+    artifact: z.never().optional(),
+    basedOn: z.never().optional(),
     ...RequestCommon,
   }),
 ]);
@@ -687,6 +703,8 @@ export const Timeline = z.object({
   tracks: z.array(TimelineTrack),
   /** BL-118: one lane per speaker (PROTOCOL §6.1); an invalid block is dropped with a warning when the sidecar is read */
   multicam: Multicam.optional(),
+  /** BL-163: stretches where a speaker's microphone is muted (PROTOCOL §6.2); invalid entries are dropped with a warning */
+  muted: z.array(MutedRange).max(MUTED_LIMIT).optional(),
 });
 
 // --------------------------------------------------------------- script ----

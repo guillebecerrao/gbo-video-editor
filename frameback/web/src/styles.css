@@ -1958,6 +1958,9 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .mc-lane.folded .mc-cover { top: 4px; bottom: 4px; border-radius: 2px; background: color-mix(in srgb, var(--mc-color, #5cc8ff) 55%, #10131a); }
 .mc-tile { position: absolute; top: 0; background-color: transparent; background-repeat: no-repeat; box-shadow: inset -1px 0 0 rgba(0, 0, 0, 0.4); pointer-events: none; }
 .mc-wave { position: absolute; pointer-events: none; }
+/* BL-163: a muted microphone stretch over a speaker lane */
+.mc-muted { position: absolute; top: 0; bottom: 0; z-index: 2; padding: 0; border: 0; border-left: 1px solid rgba(255, 107, 107, 0.9); border-right: 1px solid rgba(255, 107, 107, 0.9); background: repeating-linear-gradient(135deg, rgba(255, 107, 107, 0.38) 0 4px, rgba(255, 107, 107, 0.12) 4px 8px); cursor: pointer; }
+.mc-muted-menu { position: absolute; top: 2px; z-index: 5; display: flex; gap: 6px; padding: 4px; border-radius: 6px; background: var(--bg-4); border: 1px solid var(--line-2); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); white-space: nowrap; }
 .mc-notice { position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; padding: 2px 8px; border-radius: 4px; background: rgba(0, 0, 0, 0.72); color: var(--warn); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 /* phone: lanes under the strip, sliding under the same centered playhead */
 .mc-phone { border-top: 1px solid var(--line); background: var(--bg); }

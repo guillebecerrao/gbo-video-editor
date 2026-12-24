@@ -139,6 +139,23 @@ function assertRequestAllowed(res: Response, request: CommentRequest | null | un
 }
 
 /**
+ * BL-163: an unmute request names a speaker the review knows (a multicam lane or a muted range of its frozen timeline)
+ * and a range inside the video.
+ */
+async function assertUnmuteFits(reviewDir: string, review: Review, request: CommentRequest | null | undefined): Promise<void> {
+  if (request?.kind !== "unmute") return;
+  const tl = await readTimeline(reviewDir);
+  const duration = review.video.duration ?? tl?.duration ?? null;
+  if (request.scope === "range" && duration != null && (request.end ?? 0) > duration + 0.05) {
+    throw new HttpError(400, `unmute: the range ends after the video (${duration.toFixed(2)} s)`, "invalid_request");
+  }
+  if (request.speaker) {
+    const known = new Set([...(tl?.multicam?.speakers.map((sp) => sp.id) ?? []), ...(tl?.muted?.map((m) => m.speaker) ?? [])]);
+    if (!known.has(request.speaker)) throw new HttpError(400, `unmute: "${request.speaker}" is not a speaker of this video`, "invalid_request");
+  }
+}
+
+/**
  * BL-105: the cover request of a video is the owner's pending change. A `--share` reviewer cannot edit, resolve or delete
  * it (they could not create it either: `assertRequestAllowed`).
  */
@@ -607,6 +624,7 @@ export function createApp(opts: AppOptions): express.Express {
     // EP-004: image/copy targets only in their asset review, the variant / block must exist; `request` image-set only
     await assertFitsSubject(entry.reviewDir, review, comment.anchor, comment.request ?? null);
     await assertRequestPointers(index, entry.reviewDir, review, comment.request);
+    await assertUnmuteFits(entry.reviewDir, review, comment.request);
     assertAnchorFits(comment.anchor, review.video.duration);
     if (comment.anchor.target && !isAssetReview(review)) await assertTargetExists(entry.reviewDir, comment.anchor.target);
     await sendWritten(res.status(201), entry.reviewDir, await createComment(entry.reviewDir, comment, { snapshot }));

@@ -91,6 +91,14 @@ export function validateCommentRequest(review: Pick<Review, "subject">, request:
     if (basedOn != null && !/_(cover-9x16|thumb-16x9|cover-4x5)_(?:[a-z]_)?v[0-9]{2,}$/.test(basedOn)) return bad("basedOn: the full stem of a cover-9x16, thumb-16x9 or cover-4x5 file (…_cover-9x16_b_v03)");
     return null;
   }
+  // BL-163: "do not mute" belongs to a video review
+  if (request.kind === "unmute") {
+    if (subject && subject.kind !== "video") return bad("an unmute request goes in the video's review, not in an asset review");
+    const timed = request.start != null || request.end != null;
+    if (request.scope === "piece" && timed) return bad("an unmute request for the whole piece carries no start or end");
+    if (request.scope === "range" && (request.start == null || request.end == null || request.end <= request.start)) return bad("an unmute request for a range needs start < end (seconds)");
+    return null;
+  }
   if (request.kind === "redo") {
     if (request.from === "scratch" && basedOn != null) return bad("a redo from scratch carries no basedOn");
     if (request.from === "version" && basedOn == null) return bad("a redo on top of a version needs a basedOn (the stem of the file)");

@@ -16,6 +16,9 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- Muted microphones (BL-163): the timeline sidecar may list `muted: [{speaker, start, end}]`, and each stretch shows hatched in that speaker's
+  lane. From it the owner asks "Don't mute here" or "Don't mute in this piece", and the agent gets a comment with
+  `request: {kind: "unmute", scope, speaker, start?, end?}` (CLI, MCP, export). PROTOCOL §6.2.
 - "Archive project…" in Files (EP-009, BL-147): copy a project to another disk in the background, with a check of every file (SHA-256), a readable
   manifest, pause, resume and cancel; then, as a separate step, free its space on this Mac to the Trash, telling apart what has no other copy.
   Archived projects stay in the list with their finals, comments and history. Mac only, owner only, from the page. PROTOCOL §9.17.

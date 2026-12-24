@@ -99,6 +99,7 @@ const sidecar = {
       { id: "screen", label: "Screen share", kind: "screen", owner: "guest", video: [{ file: "raw/screen.mp4", at: 5008, duration: 410 }] },
     ],
   },
+  muted: [{ speaker: "guest", start: 4, end: 9 }, { speaker: "guest", start: 3000, end: 3010 }], // BL-163
 };
 const sidecarJson = JSON.stringify(sidecar);
 await writeFile(path.join(proj, "talk_v1.timeline.json"), sidecarJson);
@@ -204,6 +205,16 @@ try {
     }).catch(() => 0);
     check(`desktop: guest waveform drawn (${inked} px)`, inked > 100);
 
+    // BL-163: the guest's muted stretches are drawn in their lane; the owner asks not to mute one
+    check("desktop: muted stretches drawn in the guest lane", (await page.locator('[data-lane="guest"] [data-muted="guest"]').count()) >= 1);
+    check("desktop: no muted marks in the host lane", (await page.locator('[data-lane="host"] [data-muted]').count()) === 0);
+    await page.locator('[data-lane="guest"] [data-muted="guest"]').first().click({ force: true });
+    await page.locator("[data-unmute-range]").click();
+    await page.waitForTimeout(800);
+    const asked = (await (await fetch(`${base}/api/reviews/talk_v1/comments`)).json()).filter((c) => c.request?.kind === "unmute");
+    check("desktop: Don't mute here sends a structured request", asked.length === 1 && asked[0].request.scope === "range" && asked[0].request.speaker === "guest" && asked[0].request.start === 4 && asked[0].request.end === 9, JSON.stringify(asked.map((c) => c.request)));
+    await page.screenshot({ path: path.join(os.tmpdir(), "frameback-multicam-muted.png") });
+
     // fold a lane, reload: stays folded
     const before = await page.locator('[data-lane="guest"]').evaluate((e) => e.getBoundingClientRect().height);
     await page.locator('[data-lane="guest"] .mc-fold').click();
@@ -267,9 +278,16 @@ try {
     check("phone: a long label truncates with an ellipsis inside the screen", label.sw > label.cw && label.ell === "ellipsis" && label.right <= label.vw, JSON.stringify(label));
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     check("phone: no horizontal overflow", overflow <= 0, String(overflow));
-    // tap a lane: seeks (the lanes follow the playhead)
-    await page.locator('[data-lane="guest"] .mc-pbody').evaluate((e) => e.scrollIntoView({ block: "start" })); // the lanes scroll inside themselves, above the Range bar (BL-120)
-    const box = await page.locator('[data-lane="guest"] .mc-pbody').boundingBox();
+    // BL-163: a tap on a muted stretch of the guest offers "Don't mute" instead of seeking
+    await page.locator('[data-lane="guest"] .mc-pbody').evaluate((e) => e.scrollIntoView({ block: "start" }));
+    const mark = await page.locator('[data-lane="guest"] [data-muted="guest"]').first().boundingBox();
+    if (mark) await page.touchscreen.tap(mark.x + Math.min(mark.width / 2, 20), mark.y + mark.height / 2);
+    await page.waitForTimeout(400);
+    check("phone: a tap on a muted stretch offers Don't mute", !!mark && (await page.locator("[data-unmute-range]").count()) === 1);
+    await page.locator('.mc-muted-menu button:has-text("Cancel")').tap().catch(() => null);
+    // tap a lane (the host has no muted stretch): seeks (the lanes follow the playhead)
+    await page.locator('[data-lane="host"] .mc-pbody').evaluate((e) => e.scrollIntoView({ block: "start" })); // the lanes scroll inside themselves, above the Range bar (BL-120)
+    const box = await page.locator('[data-lane="host"] .mc-pbody').boundingBox();
     const tBefore = await page.evaluate(() => document.querySelector("video").currentTime);
     await page.touchscreen.tap(box.x + box.width * 0.85, box.y + box.height / 2);
     await page.waitForTimeout(500);

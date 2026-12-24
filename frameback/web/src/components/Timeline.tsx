@@ -7,7 +7,7 @@ import { useTime, type TimeStore } from "../hooks/useVideo";
 import { animationCommentCounts, animEnd, layoutAnimRows, animTitle, knownAnimKind, readAnimRow, saveAnimRow } from "../lib/animations";
 import { isResolved, spanOf } from "../lib/comments";
 import { AnimKindIcon } from "./icons";
-import { DesktopMulticamLanes, useMulticam } from "./MulticamLanes";
+import { DesktopMulticamLanes, useMulticam, type OnUnmute } from "./MulticamLanes";
 import { DesktopReelsLane, useReelUsage } from "./ReelsLane";
 import { clamp, formatClock, formatSpan } from "../lib/time";
 import { isCoarsePointer } from "../lib/touch";
@@ -44,6 +44,8 @@ export interface TimelineProps {
   onPickEntity: (trackId: string, item: TimelineItem) => void;
   onRange: (start: number, end: number) => void;
   onFocusComment: (id: string) => void;
+  /** BL-163: the owner asks not to mute a speaker (absent = muted stretches only shown) */
+  onUnmute?: OnUnmute;
   /** BL-079: the script's animations (Remotion renders), in time order; empty = no Animations row */
   animations?: ScriptAnimation[];
   /** the animation being commented on (its composer is open) */
@@ -228,7 +230,7 @@ export function Timeline(p: TimelineProps) {
           )}
           {multicam && p.rid && (
             <DesktopMulticamLanes
-              rid={p.rid} view={multicam} timeline={p.timeline} pps={pps} t0={t0} t1={t1} viewLeft={view.left} viewWidth={view.width} gutter={GUTTER} timeAt={timeAt} onSeek={p.onSeek}
+              rid={p.rid} view={multicam} timeline={p.timeline} pps={pps} t0={t0} t1={t1} viewLeft={view.left} viewWidth={view.width} gutter={GUTTER} timeAt={timeAt} onSeek={p.onSeek} onUnmute={p.onUnmute}
             />
           )}
           {animOn && animations.length > 0 && (

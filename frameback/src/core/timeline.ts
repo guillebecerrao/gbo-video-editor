@@ -10,7 +10,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { SCHEMA_VERSION, Timeline, type TimelineItem, type TimelineTrack } from "./schema.js";
-import { Multicam } from "./multicam-schema.js";
+import { Multicam, MutedRange, MUTED_LIMIT } from "./multicam-schema.js";
 import { StoreError, exists, type FrozenTimeline } from "./store.js";
 
 export interface ResolveTimelineOptions {
@@ -77,7 +77,7 @@ export async function resolveTimeline(videoPath: string, opts: ResolveTimelineOp
 
 async function fromSidecar(file: string, opts: ResolveTimelineOptions, warnings: string[]): Promise<FrozenTimeline> {
   const bytes = await fs.readFile(file);
-  const timeline = parseJson(Timeline, dropInvalidMulticam(bytes.toString("utf8"), warnings), file);
+  const timeline = parseJson(Timeline, dropInvalidMuted(dropInvalidMulticam(bytes.toString("utf8"), warnings), warnings), file);
   warnDurationDrift(timeline.duration, opts.videoDuration, warnings);
   return {
     timeline: { ...timeline, origin: "sidecar" },
@@ -126,6 +126,35 @@ function dropInvalidMulticam(text: string, warnings: string[]): string {
   const issue = res.error.issues[0];
   warnings.push(`ignored invalid multicam: ${issue.path.join(".") || "(root)"}: ${issue.message}`);
   delete rec.multicam;
+  return JSON.stringify(rec);
+}
+
+/**
+ * BL-163: `muted` entries that do not parse are dropped one by one (warning); a `muted` that is not a list is dropped
+ * whole. A range whose speaker is not a multicam speaker is kept, with a warning.
+ */
+function dropInvalidMuted(text: string, warnings: string[]): string {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return text;
+  }
+  if (!raw || typeof raw !== "object" || !("muted" in raw)) return text;
+  const rec = raw as Record<string, unknown>;
+  if (rec.muted == null) return text;
+  if (!Array.isArray(rec.muted)) {
+    warnings.push("ignored invalid muted: not a list");
+    delete rec.muted;
+    return JSON.stringify(rec);
+  }
+  const kept = rec.muted.filter((m) => MutedRange.safeParse(m).success).slice(0, MUTED_LIMIT);
+  if (kept.length < rec.muted.length) warnings.push(`ignored ${rec.muted.length - kept.length} invalid muted range${rec.muted.length - kept.length === 1 ? "" : "s"}`);
+  const ids = new Set(Multicam.safeParse(rec.multicam).data?.speakers.map((sp) => sp.id) ?? []);
+  for (const who of new Set(kept.map((m) => (m as { speaker: string }).speaker))) {
+    if (!ids.has(who)) warnings.push(`muted: "${who}" is not a multicam speaker`);
+  }
+  rec.muted = kept;
   return JSON.stringify(rec);
 }
 

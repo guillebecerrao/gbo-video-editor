@@ -38,7 +38,7 @@ lock with `seq = last seq + 1` (starting at 1).
              "duration": 2412.48, "fps": 24, "width": 1920, "height": 1080,   // filled when known
              "fingerprint": { "size": 81920000, "mtimeMs": 1794200000000, "hash": "<sha1 of first+last 64 KB>" } },  // optional; set on open
   "timeline": { "file": "timeline.json", "origin": "sidecar", "sourceFile": "../../final_v2.timeline.json",
-                "sourceMtime": "…", "sourceHash": "<sha1 of the sidecar>", "level": 2, "displayHash": "<sha1>" },   // optional; or null (sourceHash: BL-119, §8.10; level: BL-118; displayHash: BL-161)
+                "sourceMtime": "…", "sourceHash": "<sha1 of the sidecar>", "level": 3, "displayHash": "<sha1>" },   // optional; or null (sourceHash: BL-119, §8.10; level: BL-118; displayHash: BL-161)
   "script": { "file": "script.json", "sourceFile": "../../final_v2.script.json", "sourceMtime": "…",
               "status": "ok", "warnings": [], "scriptId": "demo-video", "version": 2 },  // optional; or null — see §8
   "state": "reviewing",                   // reviewing | submitted | processing | delivered | closed
@@ -432,6 +432,38 @@ with their `segments` in deliverable time, sizes, a waveform flag, and the thumb
 `GET /media/:rid/thumbs/:who/:step/:n` → a JPEG strip of 10 thumbnails (160×90) of file time `[n·10·step, (n+1)·10·step)`,
 where `who` is `video` (the deliverable) or `<speaker>.<source>`; made with ffmpeg, cached on disk.
 
+### 6.2 Muted microphones — `muted` and "do not mute" (BL-163, optional, additive)
+
+When the producer mutes a speaker's microphone in stretches of the deliverable (crosstalk, noise, a cough), it says so
+with the top-level `muted` field of the timeline sidecar, so the owner sees it in that speaker's lane:
+
+```jsonc
+"muted": [ { "speaker": "guest", "start": 812.4, "end": 815.0 }, { "speaker": "host", "start": 1022.0, "end": 1022.6 } ]
+```
+
+- `speaker` is a `multicam.speakers[].id` (§6.1); `start` < `end`, deliverable seconds; at most 2000 entries. An entry
+  that does not parse is dropped with a warning (the rest load); a `muted` that is not a list is dropped whole; a
+  speaker that is no multicam speaker is kept, with a warning (`review.timeline.warnings`).
+- Like the lanes, `muted` moves no comment: it follows the review's own sidecar without "Load it" (§8.10; freezer
+  `level` 3 keeps it). The UI draws each stretch, hatched, over the speaker's lane.
+- **"Do not mute."** From a muted stretch the owner asks, for that stretch or for the whole piece, and Frameback
+  writes a comment on the video review that carries the request (the BL-101 request pattern, §10.5):
+
+  ```jsonc
+  { "anchor": { "time": { "start": 812.4, "end": 815.0 } }, "category": "audio", "action": "keep", "priority": "must",
+    "body": "Do not mute Guest here.",
+    "request": { "kind": "unmute", "scope": "range", "speaker": "guest", "start": 812.4, "end": 815.0 } }
+  ```
+
+  `scope`: `range` (needs `start` < `end`, inside the video) or `piece` (no `start`/`end`; the comment is general,
+  `anchor.scope: "video"`). `speaker` must be a speaker of the frozen timeline (a multicam lane or a muted range);
+  absent = every speaker. `artifact` and `basedOn` are refused. Video reviews only; owner and local client only (a
+  reviewer link gets `403`, as for every request but legacy `variants`). Otherwise `400 invalid_request`.
+- The agent reads it like any request: `request` in events, `list --json`, `show --json`, the export and MCP
+  (`requestText`: `unmute guest 13:32.40–13:35.00`, `unmute guest in the whole piece`). It renders the next version
+  without that muting and drops it from `muted`; Frameback never edits audio. Readers older than BL-163 reject a
+  comment with `request.kind: "unmute"` (unknown kind), as with every new request kind.
+
 ## 7. Normative rules (v0.1)
 
 **Review state machine**
@@ -813,12 +845,12 @@ an old one. Frameback compares the sidecars next to the video with what the revi
   `sourceHash`; reviews frozen before BL-119 have no hash, so a different mtime counts as changed). `file` is a name,
   never a path. `frameback open` on an existing review prints a warning when one is new or changed.
 - **Lanes and speakers need no "Load it"** (BL-161). `multicam` and `speakers` only show things (lanes, names,
-  colours) and move no comment, so they follow the review's own timeline sidecar: when the review is opened (the
+  colours) and `muted` (BL-163, §6.2) move no comment, so they follow the review's own timeline sidecar: when the review is opened (the
   bundle) or its sidecars are checked, they are copied from the sidecar into the frozen copy, nothing else is, and no
   comment or event is written. When everything else in the sidecar equals the frozen copy (keys in any order), the
   sidecar is recorded as the frozen one (`sourceMtime`, `sourceHash`) and counts as `same`; so only words, cuts or the
   script ask for "Load it". This also covers reviews frozen by an older freezer that dropped those keys
-  (`review.timeline.level` absent or below 2). `review.timeline.displayHash` changes with them, so open pages and the
+  (`review.timeline.level` absent or below 3; 3 = also keeps `muted`). `review.timeline.displayHash` changes with them, so open pages and the
   lanes cache take the new ones. Only the `<stem>.timeline.json` the review was frozen from; an explicit `--timeline`
   file chosen elsewhere is never followed. The UI remembers "Later" per review on the device until a sidecar is written
   again.

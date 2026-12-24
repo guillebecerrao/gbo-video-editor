@@ -17,6 +17,37 @@ import {
 import { timeToX, xToTime } from "../lib/mobileTimeline";
 import { speakerStyles, type SpeakerStyle } from "../lib/speakers";
 import type { Timeline } from "@core/schema";
+import { mutedOf } from "../lib/muted";
+
+/** BL-163: ask the agent not to mute `speaker` in `range`, or in the whole piece (range null). Owner only. */
+export type OnUnmute = (speaker: string, label: string, range: { start: number; end: number } | null) => void;
+
+/**
+ * BL-163: the muted stretches of one speaker, drawn over the lane (`left` = 0 at deliverable time 0). A click opens
+ * "Don't mute here / in the whole piece" for the owner; for anyone else it only says "Muted".
+ */
+function MutedMarks({ ranges, pps, label, speaker, onUnmute }: { ranges: { start: number; end: number }[]; pps: number; label: string; speaker: string; onUnmute?: OnUnmute }) {
+  const [open, setOpen] = useState<{ start: number; end: number } | null>(null);
+  if (!ranges.length) return null;
+  return (
+    <>
+      {ranges.map((r) => (
+        <button
+          key={`${r.start}-${r.end}`} type="button" className="mc-muted" style={{ left: r.start * pps, width: Math.max(3, (r.end - r.start) * pps) }}
+          title={`${label}: muted`} aria-label={`${label} muted from ${r.start.toFixed(1)} s to ${r.end.toFixed(1)} s`} data-muted={speaker}
+          onClick={(e) => { if (!onUnmute) return; e.stopPropagation(); setOpen(open && open.start === r.start ? null : r); }}
+        />
+      ))}
+      {open && onUnmute && (
+        <span className="mc-muted-menu" role="menu" style={{ left: open.start * pps }} onClick={(e) => e.stopPropagation()}>
+          <button type="button" className="btn small" role="menuitem" data-unmute-range onClick={() => { onUnmute(speaker, label, open); setOpen(null); }}>Don't mute here</button>
+          <button type="button" className="btn small" role="menuitem" data-unmute-piece onClick={() => { onUnmute(speaker, label, null); setOpen(null); }}>Don't mute {label} in this piece</button>
+          <button type="button" className="btn small" role="menuitem" onClick={() => setOpen(null)}>Cancel</button>
+        </span>
+      )}
+    </>
+  );
+}
 
 /** Label and colour of a lane: the same as the transcript's (lib/speakers.ts). */
 const styleOf = (styles: Map<string, SpeakerStyle>, lane: MulticamLaneView): SpeakerStyle =>
@@ -136,6 +167,8 @@ interface DesktopProps {
   gutter: number;
   timeAt: (clientX: number) => number;
   onSeek: (t: number) => void;
+  /** BL-163: the owner may ask not to mute (absent = the muted stretches are only shown) */
+  onUnmute?: OnUnmute;
 }
 
 const FILM_H = 40;
@@ -201,6 +234,7 @@ const DesktopLane = memo(function DesktopLane(p: DesktopProps & {
         </div>
         {waveOn && <canvas ref={canvas} className="mc-wave" style={{ top: rowH, left: p.viewLeft, width: p.visibleW, height: WAVE_H }} aria-hidden />}
         {p.notice && <span className="mc-notice" role="note" style={{ left: p.viewLeft + 8, maxWidth: Math.max(120, p.visibleW - 16) }}>{p.notice}</span>}
+        {p.speaker && <MutedMarks ranges={mutedOf(p.timeline, p.speaker)} pps={p.pps} label={p.label} speaker={p.speaker} onUnmute={p.onUnmute} />}
       </div>
     </div>
   );
@@ -217,6 +251,7 @@ interface PhoneProps {
   width: number;
   landscape?: boolean;
   onSeek: (t: number) => void;
+  onUnmute?: OnUnmute;
 }
 
 /** Phone lanes under the strip: same centered playhead and zoom as the strip; tap seeks. */
@@ -276,6 +311,7 @@ function PhoneLane(p: PhoneProps & {
           <div className="mc-pcontent" style={{ height: p.rowH, transform: `translate3d(${timeToX(0, p.now, pps, p.center)}px,0,0)` }}>
             {cover.map((c, i) => <i key={i} className="mc-cover" style={{ left: c.outStart * pps, width: Math.max(1, (c.outEnd - c.outStart) * pps) }} />)}
             {tiles.map((t) => <i key={t.k} className="mc-tile" style={tileStyle(t.start * pps, tileW, p.rowH, t.url, t.tile, p.view.thumbs.perSheet)} />)}
+            <MutedMarks ranges={mutedOf(p.timeline, lane.id)} pps={pps} label={p.style.label} speaker={lane.id} onUnmute={p.onUnmute} />
           </div>
           {waveOn && <canvas ref={canvas} className="mc-wave" style={{ top: p.rowH, left: 0, width: p.width, height: p.waveH }} aria-hidden />}
           {unplacedNotice(lane) && <span className="mc-notice" role="note" style={{ left: 8, maxWidth: p.width - 16 }}>{unplacedNotice(lane)}</span>}

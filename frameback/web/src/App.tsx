@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { unmuteComment } from "./lib/muted";
 import { holdReload } from "./lib/freshness";
 import { FREED_LOCKED } from "./lib/space";
 import type { ReviewBundle, ReviewSummary, Waveform } from "@core/api";
@@ -413,6 +414,23 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
     }
   };
 
+  // BL-163: "Don't mute" from a speaker lane, a structured request to the agent (owner and local only)
+  const [owner, setOwner] = useState(false);
+  useEffect(() => {
+    let live = true;
+    api.me().then((me) => live && setOwner(me.principal !== "reviewer"), () => live && setOwner(false));
+    return () => { live = false; };
+  }, []);
+  const unmute = async (speaker: string, label: string, range: { start: number; end: number } | null) => {
+    const created = await guard(() => api.createComment(rid, { comment: unmuteComment(speaker, label, range), snapshotDataUrl: null }));
+    if (created) {
+      store.applyComment(created);
+      setFocusId(created.id);
+      toasts.info(`Asked not to mute ${label}${range ? " there" : " in this piece"} (${created.id}).`);
+    }
+  };
+  const onUnmute = owner && editable ? unmute : undefined;
+
   const sendComment = async (payload: ComposerPayload) => {
     if (!draft) return;
     const current = draft;
@@ -661,7 +679,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
                 rid={rid} video={video} videoUrl={videoUrl} fps={fps} duration={duration} timeline={bundle.timeline}
                 comments={timelineComments} focusId={focusId} selection={selection} editable={editable}
                 landscape={landscape}
-                onSeek={seek} onFocusComment={focusById}
+                onSeek={seek} onFocusComment={focusById} onUnmute={onUnmute}
                 onComposeRange={(start, end, entity) => startComposing({ start, end, ...(entity ? { entity } : {}) })}
                 animations={animations}
                 animationId={draft?.target?.kind === "animation" ? draft.target.id : null}
@@ -719,6 +737,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
             onPickEntity={onPickEntity}
             onRange={onRange}
             onFocusComment={focusById}
+            onUnmute={onUnmute}
             animations={animations}
             animationId={draft?.target?.kind === "animation" ? draft.target.id : null}
             onPickAnimation={(a) => commentOnAnimation(a.id)}
