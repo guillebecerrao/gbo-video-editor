@@ -1,0 +1,42 @@
+---
+id: BL-170
+titulo: "Casillas de opciones del productor en la revisión (p. ej. píldora de capítulo)"
+tipo: historia
+via: evidencia
+acepta: "El productor declara hasta 8 opciones booleanas (id, label, value) en el sidecar o el manifiesto; la revisión muestra una casilla por opción a nivel de pieza; solo el dueño la cambia y eso crea un comentario general con request kind option; un revisor la ve sin cambiarla; la casilla refleja el valor que declara la versión"
+padre: null
+estado: propuesto
+creado: 2026-12-24
+actualizado: 2026-12-24
+valor: {estrategico: null, urgencia: null, habilita: null}
+tamano: null          # XS | S | M | L
+riesgo: null          # bajo | medio | alto
+puntaje: null
+toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+depende_de: []
+asignacion: {carril: null, agente: null, worktree: null, rama: null}
+lote: null
+trazabilidad: {objetivo: null, origen: "Pedido de Guillermo vía video-method 2026-12-25: «la píldora debería tener un checkbox para habilitarla… lo determina el usuario»; pendiente de confirmación directa", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
+retrabajos: 0
+prs: []
+release: null
+resultado: {senal: "piezas publicadas sin elementos que el creador no quería", revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+historial:
+  - {estado: propuesto, fecha: 2026-12-24T16:26}
+---
+
+## Problema / intención
+
+## Resultado esperado
+
+## Criterios de aceptación
+
+- [ ]
+
+## Fuera de alcance
+
+## Preguntas abiertas
+
+## Registro
+
+- 2026-12-24 — creado (Pedido de Guillermo vía video-method 2026-12-25: «la píldora debería tener un checkbox para habilitarla… lo determina el usuario»; pendiente de confirmación directa).
