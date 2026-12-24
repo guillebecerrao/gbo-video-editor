@@ -34,6 +34,11 @@ export const LIVE_LIMITS = {
   runCost: 8,
   /** the largest picture a layer is scaled to (a zoom, or `cover` on a very wide or tall source), in pixels and per side */
   scaledPixels: 3840 * 2160, scaledSide: 8192,
+  /**
+   * the segment cache on disk: a 48 min round at 1440×810 is about 1 GB of segments, twice that with the MP4 copies
+   * desktop Chrome plays, so 4 GiB holds a whole episode in any browser plus the previous ones in part
+   */
+  cacheBytes: 4 * 1024 ** 3,
   /** BL-169 C2: keys per layer and in all, layers moving at one moment, shortest transition (s), corner radius (px) */
   /** a source clock second no real recording passes (also the cap when its container has no duration) */
   srcMax: 1e6,
@@ -972,6 +977,8 @@ interface Session {
   viewer: string;
   seen: number;
   lastN: number;
+  /** the round it asked for last (what it is watching) */
+  fp?: string;
   run?: Run;
   /** decisions of one viewer run one at a time: parallel requests never start parallel encoders */
   lock: Promise<void>;
@@ -991,6 +998,10 @@ export interface LiveEngineOptions {
   ffmpeg?: string;
   /** wall-clock limit of one remux to fragmented MP4 (default 20 s) */
   remuxTimeout?: number;
+  /** how long a request waits for its segment (default 30 s) */
+  waitTimeout?: number;
+  /** size of the segment cache on disk, in bytes (default LIVE_LIMITS.cacheBytes) */
+  cacheBytes?: number;
 }
 
 /** Stats for measurements and tests. */
@@ -1070,6 +1081,14 @@ export class LiveEngine {
     return fs.stat(p).then((s) => s.isFile(), () => false);
   }
 
+  /** A cached file that is being asked for: marked as just used, so the byte limit takes it last. */
+  private async used(p: string): Promise<boolean> {
+    if (!(await this.exists(p))) return false;
+    const now = new Date();
+    await fs.utimes(p, now, now).catch(() => undefined);
+    return true;
+  }
+
   private serial<T>(s: Session, job: () => Promise<T>): Promise<T> {
     const p = s.lock.then(job, job);
     s.lock = p.then(() => undefined, () => undefined);
@@ -1084,8 +1103,9 @@ export class LiveEngine {
     const session = this.session(viewer);
     session.seen = this.now();
     session.lastN = n;
+    session.fp = fp;
     const file = this.segFile(fp, n);
-    if (await this.exists(file)) {
+    if (await this.used(file)) {
       this.continueAfter(session, round);
       return file;
     }
@@ -1118,7 +1138,8 @@ export class LiveEngine {
     const key = `${fp}/${n}`;
     const p = new Promise<string>((resolve, reject) => {
       const list = this.waiters.get(key) ?? [];
-      const timeout = setTimeout(() => reject(new Error("segment timed out")), 30_000);
+      // busy, not broken: the player asks again (503)
+      const timeout = setTimeout(() => reject(new BusyError("segment timed out")), this.opts.waitTimeout ?? 30_000);
       timeout.unref();
       list.push({ resolve: (v) => (clearTimeout(timeout), resolve(v)), reject: (e) => (clearTimeout(timeout), reject(e)) });
       this.waiters.set(key, list);
@@ -1277,11 +1298,12 @@ export class LiveEngine {
       this.stats.runs--;
       await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
       this.encoders.delete(run);
+      this.trimSoon();
       if (run.killed) {
         // superseded by a seek: whoever still waits for its segments asks again (503, Retry-After)
         for (let n = run.next; n < run.last; n++) this.settle(round.fp, n, new BusyError("superseded"));
       } else if (code !== 0) {
-        const failed = new Error(run.timedOut ? "compose timed out" : `compose failed: ${err.split("\n").filter(Boolean).slice(-1)[0] ?? code}`);
+        const failed = run.timedOut ? new BusyError("compose timed out") : new Error(`compose failed: ${err.split("\n").filter(Boolean).slice(-1)[0] ?? code}`);
         for (let n = run.next; n < run.last; n++) this.settle(round.fp, n, failed);
         session.run = undefined;
         this.drop(session); // a failed composition frees the viewer's place at once
@@ -1332,7 +1354,7 @@ export class LiveEngine {
     let p = this.remuxing.get(out);
     if (!p) {
       p = (async () => {
-        if (await this.exists(out)) return out;
+        if (await this.used(out)) return out;
         const ffmpeg = await this.binary();
         if (!ffmpeg) throw new Error("ffmpeg is not available");
         for (let waited = 0; this.stats.runs >= this.maxProcs; waited += 25) {
@@ -1351,11 +1373,13 @@ export class LiveEngine {
               if (this.closed) return reject(new BusyError("closing"));
               const proc = execFile(ffmpeg, args, { timeout: this.opts.remuxTimeout ?? 20_000, killSignal: "SIGKILL", env: childEnv() }, (err) => {
                 this.remuxers.delete(proc);
-                err ? reject(new Error("remux failed")) : resolve();
+                if (!err) resolve();
+                else reject(err.killed ? new BusyError("remux timed out") : new Error("remux failed"));
               });
               this.remuxers.add(proc);
             });
             await fs.rename(tmp, out);
+            this.trimSoon();
           } finally {
             await fs.rm(tmp, { force: true }); // gone already when it was renamed
           }
@@ -1369,6 +1393,48 @@ export class LiveEngine {
     return p;
   }
   private remuxing = new Map<string, Promise<string>>();
+
+  private trimming?: Promise<void>;
+  private trimmedAt = 0;
+
+  /** `trim`, at most every 15 s. */
+  private trimSoon(): void {
+    if (this.closed || Date.now() - this.trimmedAt < 15_000) return;
+    void this.trim().catch(() => undefined);
+  }
+
+  /**
+   * Keeps the segment cache under `cacheBytes`: the least recently used files go first. What is being served stays:
+   * anything used in the last 30 s and the stretch each viewer is on (a little behind and all that is composed ahead).
+   */
+  trim(): Promise<void> {
+    this.trimmedAt = Date.now();
+    this.trimming ??= this.trimNow().finally(() => (this.trimming = undefined));
+    return this.trimming;
+  }
+
+  private async trimNow(): Promise<void> {
+    const cap = this.opts.cacheBytes ?? LIVE_LIMITS.cacheBytes;
+    const files: { file: string; fp: string; n: number; size: number; t: number }[] = [];
+    for (const fp of await fs.readdir(this.opts.cacheDir).catch(() => [] as string[])) {
+      if (!FP.test(fp)) continue;
+      for (const name of await fs.readdir(path.join(this.opts.cacheDir, fp)).catch(() => [] as string[])) {
+        const m = /^(\d+)\.(ts|mp4)$/.exec(name);
+        const file = path.join(this.opts.cacheDir, fp, name);
+        const st = m && (await fs.stat(file).catch(() => null));
+        if (m && st) files.push({ file, fp, n: Number(m[1]), size: st.size, t: st.mtimeMs });
+      }
+    }
+    let total = files.reduce((sum, x) => sum + x.size, 0);
+    const reach = Math.ceil((LIVE_LIMITS.ahead + LIVE_LIMITS.window) / LIVE_LIMITS.segment);
+    const watched = (x: { fp: string; n: number }) => [...this.sessions.values()].some((s) => s.fp === x.fp && x.n >= s.lastN - 2 && x.n <= s.lastN + reach);
+    for (const x of files.sort((a, b) => a.t - b.t)) {
+      if (total <= cap) break;
+      if (Date.now() - x.t < 30_000 || watched(x)) continue;
+      await fs.rm(x.file, { force: true });
+      total -= x.size;
+    }
+  }
 
   /** Keeps the newest `keepRounds` round folders of the cache. */
   private async prune(): Promise<void> {

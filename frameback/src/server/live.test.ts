@@ -1156,3 +1156,54 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("N8: a round's name and
     await expect(fs.stat(path.join(tmp, "not-there"))).rejects.toThrow();
   });
 });
+
+describe.skipIf(!ffmpeg || process.platform === "win32")("N9: time-outs ask to try again; the cache is bounded in bytes", () => {
+  it("a run past its limit, a wait past its limit and a stuck remux are all 'busy' (503)", async () => {
+    const bin = await fakeFfmpeg("stuck", "exec sleep 8");
+    const r = await parseManifest(manifest(), round);
+    for (const [name, opts, why] of [["run", { runTimeout: () => 100 }, /compose timed out/], ["wait", { waitTimeout: 100 }, /segment timed out/], ["remux", { remuxTimeout: 100 }, /remux timed out/]] as const) {
+      const engine = new LiveEngine({ cacheDir: path.join(tmp, `cache-503-${name}`), ffmpeg: bin, ...opts });
+      engine.register(r);
+      try {
+        const ts = path.join(tmp, `cache-503-${name}`, "0.ts");
+        await fs.mkdir(path.dirname(ts), { recursive: true });
+        const asked = name === "remux" ? engine.remux(ts) : engine.segment(r.fp, "a9".repeat(8), 0);
+        const e = await asked.then(() => null, (x: Error) => x);
+        expect(e, name).toBeInstanceOf(BusyError);
+        expect(e!.message).toMatch(why);
+      } finally {
+        await engine.close();
+      }
+    }
+  }, 20_000);
+
+  it("past the byte limit the least used segments go; what a viewer is on stays", async () => {
+    const r = await parseManifest(manifest({ duration: 200, layers: [] , audio: undefined }), round);
+    const other = "0".repeat(24);
+    const cacheDir = path.join(tmp, "cache-bytes");
+    const engine = new LiveEngine({ cacheDir, cacheBytes: 5_000, idleMs: 60_000, ffmpeg: await fakeFfmpeg("idle", "exit 0") });
+    engine.register(r);
+    const put = async (fp: string, name: string, minutesAgo: number) => {
+      const file = path.join(cacheDir, fp, name);
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(file, Buffer.alloc(1000));
+      const at = new Date(Date.now() - minutesAgo * 60_000);
+      await fs.utimes(file, at, at);
+      return file;
+    };
+    try {
+      for (const n of [0, 1, 2, 3]) await put(other, `${n}.ts`, 60 - n); // the oldest
+      await put(other, "0.mp4", 30);
+      for (const n of [0, 100, 101]) await put(r.fp, `${n}.ts`, 90 - n / 100); // older still
+      await engine.segment(r.fp, "b9".repeat(8), 100); // a viewer is at second 100
+      await engine.trim();
+      const left = async (fp: string) => (await fs.readdir(path.join(cacheDir, fp)).catch(() => [] as string[])).sort();
+      expect(await left(r.fp)).toContain("100.ts");
+      expect(await left(r.fp)).toContain("101.ts"); // just ahead of the viewer
+      expect(await left(r.fp)).not.toContain("0.ts");
+      expect(await left(other)).toEqual(["0.mp4", "2.ts", "3.ts"]);
+    } finally {
+      await engine.close();
+    }
+  }, 20_000);
+});
