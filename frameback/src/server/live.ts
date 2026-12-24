@@ -45,6 +45,8 @@ export const LIVE_LIMITS = {
   keysPerLayer: 8, keys: 20_000, animated: 4, transition: 0.2, radius: 2000,
 } as const;
 
+/** Bumped when the same manifest composes into different pictures: part of the fingerprint, so of the cache. */
+const COMPOSE_VERSION = 2;
 /** The files a validated round depends on, with their identity (path, size, mtime) when it was checked. */
 const filesOf = new WeakMap<LiveRound, [string, string][]>();
 /** Counters for tests and the log: ffprobe runs and manifest validations. */
@@ -483,10 +485,10 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
   if (problems.length) throw new ManifestError(problems.slice(0, 50));
   // stable order: lower z first; equal z keeps the manifest order (later on top)
   const ordered = layers.map((l, i) => ({ l, i })).sort((a, b) => a.l.z - b.l.z || a.i - b.i).map((x) => x.l);
-  problems.push(...tooDense({ duration, speed, layers: ordered }));
+  problems.push(...tooDense({ duration, fps, speed, layers: ordered }));
   if (problems.length) throw new ManifestError(problems);
   const round = { dir, duration, fps, size, speed, audio, layers: ordered, warnings };
-  const fp = createHash("sha256").update(JSON.stringify({ round, files: identities.sort() })).digest("hex").slice(0, 24);
+  const fp = createHash("sha256").update(JSON.stringify({ compose: COMPOSE_VERSION, round, files: identities.sort() })).digest("hex").slice(0, 24);
   const out = { ...round, fp };
   filesOf.set(out, [...idOf.entries()]);
   return out;
@@ -589,6 +591,21 @@ export interface EncodeChoice {
 
 // ------------------------------------------------------------- composing --
 
+/** How much earlier than the first wanted moment a source is opened, so the frame on screen at that moment is read. */
+const PREROLL = 0.5;
+/** Source times come rounded to the millisecond: a frame that starts this close after the moment is that moment's. */
+const EXACT = 0.001;
+/**
+ * The output frames [first, after) of a window that fall in [off, off + dur) window seconds. A time given in
+ * milliseconds for a frame boundary counts as that boundary.
+ */
+function framesIn(off: number, dur: number, fps: number): [number, number] {
+  return [Math.max(0, Math.ceil(off * fps - 0.05)), Math.ceil((off + dur) * fps - 0.05)];
+}
+const n6 = (v: number) => String(Math.round(v * 1e6) / 1e6);
+/** Timestamps that put frame N of a chain on output frame `first + N` of the window (the same expression everywhere). */
+const place = (first: number, fps: number) => `settb=AVTB,setpts=(N+${first})/(${n6(fps)}*TB)`;
+
 /** A stretch of a layer between two keys inside a window: still (one key) or moving (from k0 to k1). Round seconds. */
 interface Seg { a: number; b: number; k0: LiveKey; k1: LiveKey | null }
 /**
@@ -596,7 +613,7 @@ interface Seg { a: number; b: number; k0: LiveKey; k1: LiveKey | null }
  * over time, piece by piece). Source seconds from `src`. Splitting a layer into one overlay per key made the graph hold
  * the frames that later overlays wait for (1080p30, one moving layer: 1.2 GB).
  */
-interface Piece { l: LiveLayer; a: number; b: number; src: number; len: number; k0: LiveKey; segs: Seg[]; moving: boolean; parts: { src: number; len: number }[] }
+interface Piece { l: LiveLayer; a: number; b: number; src: number; len: number; k0: LiveKey; segs: Seg[]; moving: boolean; parts: { a: number; b: number; src: number }[] }
 /** One ffmpeg input: consecutive still cuts of one source read once and cut apart in the graph. */
 interface Group { l: LiveLayer; ss: number; dur: number; pieces: Piece[]; endA: number }
 /** Largest forward jump in a source (seconds) still read through instead of opening it again. */
@@ -620,6 +637,8 @@ function plan(round: LiveRound, t0: number, t1: number): { groups: Group[]; orde
     const A = Math.max(l.start, t0);
     const B = Math.min(l.end, t1);
     if (B - A <= 1e-3) continue;
+    const [j0, j1] = framesIn(A - t0, B - A, round.fps);
+    if (j1 <= j0) continue; // between two output frames: never seen
     const srcAt = (t: number) => (l.kind === "video" ? l.srcStart! - (l.at ?? 0) + (t - l.start) * round.speed : t - l.start);
     const k = l.keys && l.keys.length > 1 ? l.keys : null;
     const segs: Seg[] = [];
@@ -634,7 +653,7 @@ function plan(round: LiveRound, t0: number, t1: number): { groups: Group[]; orde
     if (!segs.length) continue;
     const moving = segs.some((x) => x.k1);
     const p: Piece = { l, a: A, b: B, src: srcAt(A), len: (B - A) * (l.kind === "video" ? round.speed : 1), k0: segs[0].k0, segs, moving, parts: [] };
-    p.parts = [{ src: p.src, len: p.len }];
+    p.parts = [{ a: A, b: B, src: p.src }];
     const key = `${l.file}\u0000${l.demux}`;
     const g = l.kind === "video" && !moving ? lastOf.get(key) : undefined;
     const end = g ? g.ss + g.dur : 0;
@@ -729,7 +748,7 @@ function weigh(groups: Group[]): number {
  * The limits of one ffmpeg run, checked on every segment: the engine can shorten a window down to one segment, never
  * below. Each segment is planned with the layers that touch it only, so the work grows with layers on screen × seconds.
  */
-function tooDense(round: Pick<LiveRound, "duration" | "speed" | "layers">, seg: number = LIVE_LIMITS.segment): string[] {
+function tooDense(round: Pick<LiveRound, "duration" | "fps" | "speed" | "layers">, seg: number = LIVE_LIMITS.segment): string[] {
   const count = Math.ceil(round.duration / seg - 1e-6);
   const touching: LiveLayer[][] = Array.from({ length: count }, () => []);
   for (const l of round.layers) {
@@ -800,32 +819,39 @@ export function buildArgs(round: LiveRound, first: number, last: number, outDir:
   const { groups, order } = plan(round, t0, t1);
   const labelOf = new Map<Piece, string>();
   groups.forEach((g, k) => {
+    // where the input is opened: a little early for video and clips (see PREROLL)
+    const ss = Number(f(Math.max(0, g.ss - PREROLL)));
     const l = g.l;
     const len = g.pieces.length === 1 ? g.pieces[0].b - g.pieces[0].a : 0;
     args.push("-protocol_whitelist", "file");
     // one decoder thread (two for clips and for pictures above 1080p): a threaded decoder keeps a dozen frames in flight,
     // 50-100 MB per 1080p input, and a window may open dozens of inputs
     if (l.kind !== "image") args.push("-threads", l.kind === "clip" || (l.size && l.size[0] * l.size[1] > 1920 * 1080) ? "2" : "1");
-    if (l.kind === "video") args.push("-f", l.demux, "-ss", f(g.ss), "-t", f(g.dur + 0.1), "-i", `file:${l.file}`);
+    const read = ["-f", l.demux, "-ss", f(ss), "-t", f(g.ss + g.dur - ss + 0.1), "-i", `file:${l.file}`];
+    if (l.kind === "video") args.push(...read);
     else if (l.kind === "clip") {
       if (l.vp9) args.push("-c:v", "libvpx-vp9");
-      args.push("-f", l.demux, "-ss", f(g.ss), "-t", f(g.dur + 0.1), "-i", `file:${l.file}`);
+      args.push(...read);
     } else args.push("-f", "image2", "-pattern_type", "none", "-loop", "1", "-framerate", String(fps), "-t", f((len || g.dur) + 0.1), "-i", `file:${l.file}`);
     const parts = g.pieces.reduce((n, p) => n + p.parts.length, 0);
-    if (parts === 1) return void labelOf.set(g.pieces[0], `${k}:v:0`);
-    chains.push(`[${k}:v:0]split=${parts}${Array.from({ length: parts }, (_, i) => `[g${k}_${i}]`).join("")}`);
+    if (l.kind === "image") return void labelOf.set(g.pieces[0], `${k}:v:0`);
+    const speed = l.kind === "video" ? round.speed : 1;
+    if (parts > 1) chains.push(`[${k}:v:0]split=${parts}${Array.from({ length: parts }, (_, i) => `[g${k}_${i}]`).join("")}`);
     let q = 0;
-    // images loop from 0; video and clips are read from `ss`: each piece is cut out at its own source time
     g.pieces.forEach((p, i) => {
-      if (l.kind === "image") {
-        chains.push(`[g${k}_${q++}]trim=start=${f(p.a - g.pieces[0].a)}:duration=${f(p.len)}[t${k}_${i}]`);
-        return void labelOf.set(p, `t${k}_${i}`);
-      }
-      const cut = p.parts.map((x) => `[g${k}_${q++}]trim=start=${f(x.src - g.ss)}:duration=${f(x.len)},setpts=PTS-STARTPTS`);
-      if (cut.length === 1) chains.push(`${cut[0]}[t${k}_${i}]`);
+      // For every output frame, the source frame that is on screen at its moment: the last one that started by then
+      // (floor, as the final render does). `fps` rounding up gives output frame n the last input not after it.
+      const cut = p.parts.map((x) => {
+        const [first, after] = framesIn(x.a - t0, x.b - x.a, fps);
+        const at = x.src + (first / fps - (x.a - t0)) * speed; // source time of the first output frame of this part
+        const from = parts > 1 ? `g${k}_${q++}` : `${k}:v:0`;
+        return `[${from}]settb=AVTB,setpts=PTS-(${n6(at - ss + EXACT)})/TB,fps=fps=${n6(fps / speed)}:round=up:start_time=0,trim=end_frame=${after - first}`;
+      });
+      const [first] = framesIn(p.a - t0, p.b - p.a, fps);
+      if (cut.length === 1) chains.push(`${cut[0]},${place(first, fps)}[t${k}_${i}]`);
       else {
-        cut.forEach((c, n) => chains.push(`${c}[t${k}_${i}_${n}]`));
-        chains.push(`${cut.map((_, n) => `[t${k}_${i}_${n}]`).join("")}concat=n=${cut.length}:v=1:a=0[t${k}_${i}]`);
+        cut.forEach((c, n) => chains.push(`${c},setpts=PTS-STARTPTS[t${k}_${i}_${n}]`));
+        chains.push(`${cut.map((_, n) => `[t${k}_${i}_${n}]`).join("")}concat=n=${cut.length}:v=1:a=0,${place(first, fps)}[t${k}_${i}]`);
       }
       labelOf.set(p, `t${k}_${i}`);
     });
@@ -833,12 +859,12 @@ export function buildArgs(round: LiveRound, first: number, last: number, outDir:
   let base = "b0";
   order.forEach((p, j) => {
     const l = p.l;
-    const off = p.a - t0;
-    const len = p.b - p.a;
-    const speed = l.kind === "video" ? round.speed : 1;
-    const enable = `enable='gte(t,${f(off)})*lt(t,${f(off + len)})'`;
+    const [first, after] = framesIn(p.a - t0, p.b - p.a, fps);
+    const len = (after - first) / fps;
+    const enable = `enable='gte(t,${n6((first - 0.5) / fps)})*lt(t,${n6((after - 0.5) / fps)})'`;
     const next = `b${j + 1}`;
-    const head = [`setpts=(PTS-STARTPTS)/${f(speed)}+${f(off)}/TB`];
+    // video and clips are already on their output frames; a looped picture starts at 0
+    const head = l.kind === "image" ? [place(first, fps)] : [];
     const A = animate(p, t0, "t");
     const [bx, by, bw, bh] = A.box;
     const masked = l.kind === "video" && (!!l.fit || (l.radius ?? 0) > 0 || A.op !== "1");
@@ -846,7 +872,6 @@ export function buildArgs(round: LiveRound, first: number, last: number, outDir:
     if (!masked) {
       // the plain path: scaled to the box (per frame while it moves), placed at its corner
       const ops = [...head];
-      if (A.moving) ops.push(`fps=${fps}`);
       if (l.crop) ops.push(`crop=${l.crop[2]}:${l.crop[3]}:${l.crop[0]}:${l.crop[1]}`);
       const scaled = A.moving ? `scale=w='${even(bw)}':h='${even(bh)}':eval=frame` : `scale=${bw}:${bh}`;
       const fading = l.kind !== "video" && A.op !== "1";
@@ -856,7 +881,7 @@ export function buildArgs(round: LiveRound, first: number, last: number, outDir:
         ops.push("format=yuva420p");
         chains.push(`[${labelOf.get(p)}]${ops.join(",")},split[o${j}][a${j}0]`);
         chains.push(`[a${j}0]alphaextract[a${j}]`);
-        chains.push(`color=c=white:s=16x16:r=${fps}:d=${f(len)},format=yuv420p,setpts=PTS-STARTPTS+${f(off)}/TB,geq=lum='clip(255*(${animate(p, t0, "T").op}),0,255)':cb=128:cr=128,format=gray[f${j}0]`);
+        chains.push(`color=c=white:s=16x16:r=${fps}:d=${f(len)},format=yuv420p,${place(first, fps)},geq=lum='clip(255*(${animate(p, t0, "T").op}),0,255)':cb=128:cr=128,format=gray[f${j}0]`);
         chains.push(`[f${j}0][a${j}]scale2ref=w=iw:h=ih:flags=neighbor[f${j}][a${j}r]`);
         chains.push(`[a${j}r][f${j}]blend=all_mode=multiply[ma${j}]`);
         chains.push(`[o${j}][ma${j}]alphamerge,${scaled}[l${j}]`);
@@ -888,23 +913,23 @@ export function buildArgs(round: LiveRound, first: number, last: number, outDir:
     const MY = contain ? `(${by})+((${BH})-(${CH}))*${n4(fy)}` : by;
     const MW = contain ? CW : BW;
     const MH = contain ? CH : BH;
-    const ops = [...head, `fps=${fps}`];
+    const ops = [...head];
     if (l.crop) ops.push(`crop=${l.crop[2]}:${l.crop[3]}:${l.crop[0]}:${l.crop[1]}`);
     ops.push(`scale=w='${CW}':h='${CH}'${ev}`);
     chains.push(`[${labelOf.get(p)}]${ops.join(",")}[s${j}]`);
-    const canvas = (fmt: string, dur: number) => `color=c=black:s=${UW}x${UH}:r=${fps}:d=${f(dur)},format=${fmt},setpts=PTS-STARTPTS+${f(off)}/TB`;
+    const canvas = (fmt: string, dur: number) => `color=c=black:s=${UW}x${UH}:r=${fps}:d=${f(dur)},format=${fmt},${place(first, fps)}`;
     chains.push(`${canvas("yuv420p", len)}[c${j}]`);
     chains.push(`[c${j}][s${j}]overlay=x='(${bx})-${UX}+((${BW})-overlay_w)*${n4(fx)}':y='(${by})-${UY}+((${BH})-overlay_h)*${n4(fy)}'${ev}:eof_action=pass[v${j}]`);
     // the mask: one frame looped while still; per frame while moving (opacity in the white, 4 corner pieces)
     const md = A.moving ? len : 1 / fps;
     const T = animate(p, t0, "T").op;
-    chains.push(`color=c=white:s=16x16:r=${fps}:d=${f(md)},format=yuv420p,setpts=PTS-STARTPTS+${f(off)}/TB,geq=lum='clip(255*(${T}),0,255)':cb=128:cr=128,scale=w='${MW}':h='${MH}'${ev}:flags=neighbor[mw${j}]`);
+    chains.push(`color=c=white:s=16x16:r=${fps}:d=${f(md)},format=yuv420p,${place(first, fps)},geq=lum='clip(255*(${T}),0,255)':cb=128:cr=128,scale=w='${MW}':h='${MH}'${ev}:flags=neighbor[mw${j}]`);
     chains.push(`${canvas("yuv420p", md)}[mc${j}]`);
     let m = `m${j}_0`;
     chains.push(`[mc${j}][mw${j}]overlay=x='(${MX})-${UX}':y='(${MY})-${UY}'${ev}[${m}]`);
     const R = Math.min(l.radius ?? 0, ...boxes.map((b) => Math.floor(Math.min(b[2], b[3]) / 2)));
     if (R > 0) {
-      const loop = A.moving ? `,loop=loop=-1:size=1,trim=duration=${f(len)},setpts=N/${fps}/TB+${f(off)}/TB` : `,setpts=PTS-STARTPTS+${f(off)}/TB`;
+      const loop = A.moving ? `,loop=loop=-1:size=1,trim=duration=${f(len)},${place(first, fps)}` : `,${place(first, fps)}`;
       chains.push(`color=c=black:s=${R}x${R}:r=${fps}:d=${f(1 / fps)},format=yuva420p,geq=lum=0:cb=128:cr=128:a='255*clip(hypot(${R}-X-0.5,${R}-Y-0.5)-${R}+0.5,0,1)'${loop},split=4[q${j}a][q${j}b0][q${j}c0][q${j}d0]`);
       chains.push(`[q${j}b0]hflip[q${j}b]`, `[q${j}c0]vflip[q${j}c]`, `[q${j}d0]hflip,vflip[q${j}d]`);
       const at = [["0", "0"], [`(${MW})-${R}`, "0"], ["0", `(${MH})-${R}`], [`(${MW})-${R}`, `(${MH})-${R}`]];
@@ -914,7 +939,7 @@ export function buildArgs(round: LiveRound, first: number, last: number, outDir:
         m = nm;
       });
     }
-    const held = A.moving ? "" : `,loop=loop=-1:size=1,trim=duration=${f(len)},setpts=N/${fps}/TB+${f(off)}/TB`;
+    const held = A.moving ? "" : `,loop=loop=-1:size=1,trim=duration=${f(len)},${place(first, fps)}`;
     chains.push(`[${m}]format=gray${held}[k${j}]`);
     chains.push(`[v${j}][k${j}]alphamerge[l${j}]`);
     chains.push(`[${base}][l${j}]overlay=x=${UX}:y=${UY}:eof_action=pass:${enable}[${next}]`);

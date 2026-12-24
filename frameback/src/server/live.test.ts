@@ -176,8 +176,8 @@ describe.skipIf(!ffmpeg)("buildArgs — nothing from the manifest enters the com
     const inputs = args.filter((a) => a.startsWith("file:")).map((a) => path.relative(round, a.slice(5)));
     expect(inputs).toEqual(["cams/a.mp4", "cams/b.mp4", "g/pill.png", "mix.m4a"]);
     const ss = args.flatMap((a, i) => (a === "-ss" ? [Number(args[i + 1])] : []));
-    expect(ss[0]).toBeCloseTo(9 + (8 - 6) * 1.5); // a, second cut
-    expect(ss[1]).toBeCloseTo(0 + (8 - 6) * 1.5); // b
+    expect(ss[0]).toBeCloseTo(9 + (8 - 6) * 1.5 - 0.5); // a, second cut, opened half a second early
+    expect(ss[1]).toBeCloseTo(0 + (8 - 6) * 1.5 - 0.5); // b
     expect(args).toContain("-output_ts_offset");
     expect(args[args.indexOf("-output_ts_offset") + 1]).toBe("8.000");
     expect(args[args.indexOf("-segment_start_number") + 1]).toBe("4");
@@ -496,7 +496,8 @@ describe.skipIf(!ffmpeg)("episode caps (BL-169 C2)", () => {
     expect(r.layers[0].srcStart).toBe(1);
     expect(r.layers[0].at).toBe(0.5);
     const args = buildArgs(r, 0, 1, "/tmp/x", { encoder: "libx264" });
-    expect(args[args.indexOf("-ss") + 1]).toBe("0.500");
+    expect(args[args.indexOf("-ss") + 1]).toBe("0.000"); // second 0.5 of the file, opened half a second early
+    expect(args[args.indexOf("-filter_complex") + 1]).toContain("setpts=PTS-(0.501)/TB");
     // a stretch before the proxy starts is refused
     await expect(parseManifest(manifest({ sources: { a: { path: "cams/a.mp4", at: 2 }, b: { path: "cams/b.mp4" } } }), round)).rejects.toBeInstanceOf(ManifestError);
     await expect(parseManifest(manifest({ sources: { a: { path: "cams/a.mp4", at: -1 }, b: { path: "cams/b.mp4" } } }), round)).rejects.toBeInstanceOf(ManifestError);
@@ -797,7 +798,7 @@ describe.skipIf(!ffmpeg)("drawing animated boxes, one decoder per source (BL-169
       const args = buildArgs(r, 0, 12, "/tmp/x", { encoder: "libx264" });
       const graph = args[args.indexOf("-filter_complex") + 1];
       expect(args.filter((a) => a.endsWith("cams/a.mp4"))).toHaveLength(1);
-      expect(graph.match(/\bsplit=|[\];,]trim=/g)).toBeNull(); /* video split or trim (the silence has an atrim) */
+      expect(graph.match(/\bsplit=|[\];,]trim=(?!end_frame)/g)).toBeNull(); /* video split or trim (the silence has an atrim) */
       expect(graph.match(/overlay=/g)).toHaveLength(1);
       // two moving layers of one source: each its own input (a moving decoder is never split between layers)
       const two = await parseManifest(manifest({ audio: undefined, layers: [keyed("a", 0), { ...keyed("a", 1), srcStart: 13 }] }), round);
@@ -973,8 +974,8 @@ describe.skipIf(!ffmpeg)("N4: what one ffmpeg run can't hold is refused when the
   it("more inputs in one second than a run takes: refused, with the second", async () => {
     // one after another, never two at once, and all inside second 3
     const layers = Array.from({ length: LIVE_LIMITS.runInputs + 1 }, (_, i) => ({ kind: "image", id: `i${i}`, path: "g/pill.png", start: 3 + i * 0.02, end: 3.02 + i * 0.02, box: [0, 0, 20, 20] }));
-    expect((await problemsOf({ layers })).join()).toMatch(/second 3\b.*41 inputs.*at most 40/);
-    await expect(parseManifest(manifest({ layers: layers.slice(1) }), round)).resolves.toBeTruthy();
+    expect((await problemsOf({ fps: 60, layers })).join()).toMatch(/second 3\b.*41 inputs.*at most 40/);
+    await expect(parseManifest(manifest({ fps: 60, layers: layers.slice(1) }), round)).resolves.toBeTruthy();
   });
 
   it("decoders heavier than a run holds: refused, with the second", async () => {
@@ -1206,4 +1207,71 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("N9: time-outs ask to t
       await engine.close();
     }
   }, 20_000);
+});
+
+describe.skipIf(!ffmpeg)("source frame by floor: what is on screen at t is the last frame that started by t", () => {
+  /** numbered frames: frame n has luma 22 + 6n (the empty canvas is 16) */
+  const numbered = (name: string, rate: string, frames: number, extra: string[] = ["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv420p"]) =>
+    execFileSync(ffmpeg!, ["-v", "error", "-y", "-f", "lavfi", "-i", `color=c=black:s=320x180:r=${rate},format=yuv420p,geq=lum='22+6*N':cb=128:cr=128`, "-frames:v", String(frames), ...extra, path.join(round, name)]);
+  beforeAll(() => {
+    numbered("cams/n10.mp4", "10", 39);
+    numbered("cams/n2997.mp4", "30000/1001", 39);
+    numbered("cams/n30.mp4", "30", 39);
+  });
+  const rates: Record<string, number> = { n10: 10, n2997: 30000 / 1001, n30: 30 };
+
+  interface Cut { source: string; start: number; end: number; srcStart: number }
+  /** the frame numbers seen in each output frame of segment `n` (-1: nothing drawn) */
+  async function seen(fps: number, speed: number, cuts: Cut[], n = 0, extra: Record<string, unknown> = {}) {
+    const sources = Object.fromEntries(Object.keys(rates).map((id) => [id, { path: `cams/${id}.mp4` }]));
+    const r = await parseManifest(manifest({ audio: undefined, duration: 2, fps, speed, sources, layers: cuts.map((c) => ({ kind: "video", box: [0, 0, 320, 180], ...c, ...extra })) }), round);
+    const engine = new LiveEngine({ cacheDir: path.join(tmp, `cache-floor-${r.fp}`) });
+    engine.register(r);
+    try {
+      const raw = execFileSync(ffmpeg!, ["-v", "error", "-i", await engine.segment(r.fp, "f1".repeat(8), n), "-f", "rawvideo", "-pix_fmt", "yuv420p", "pipe:1"], { maxBuffer: 1 << 26 });
+      const size = 320 * 180 * 1.5;
+      return Array.from({ length: raw.length / size }, (_, i) => {
+        const y = raw[i * size + 90 * 320 + 160];
+        return y < 19 ? -1 : Math.round((y - 22) / 6);
+      });
+    } finally {
+      await engine.close();
+    }
+  }
+  /** what the final render shows: for the output frame at `t`, floor of the source frame */
+  const expected = (fps: number, speed: number, cuts: Cut[], n = 0) => Array.from({ length: Math.round(fps) }, (_, j) => {
+    const t = n + j / fps;
+    const c = cuts.find((x) => t >= x.start - 0.002 && t < x.end - 0.002);
+    return c ? Math.floor((c.srcStart + (t - c.start) * speed + 0.001) * rates[c.source]) : -1;
+  });
+  const check = async (fps: number, speed: number, cuts: Cut[], n = 0, extra: Record<string, unknown> = {}) =>
+    expect((await seen(fps, speed, cuts, n, extra)).join()).toBe(expected(fps, speed, cuts, n).join());
+
+  it("a 10 fps source in a 30 fps round, starting between two frames", async () => {
+    await check(30, 1, [{ source: "n10", start: 0, end: 2, srcStart: 1.05 }]);
+    await check(30, 1, [{ source: "n10", start: 0, end: 2, srcStart: 1.05 }], 1);
+  }, 30_000);
+
+  it("on the frame grid: exactly that frame, at 29.97 too (times rounded to milliseconds)", async () => {
+    await check(30, 1, [{ source: "n30", start: 0, end: 0.75, srcStart: 0.233 }]);
+    await check(30, 1, [{ source: "n2997", start: 0, end: 0.75, srcStart: 0.501 }]);
+  }, 30_000);
+
+  it("a fractional frame rate out, and a faster round", async () => {
+    await check(29.97, 1, [{ source: "n30", start: 0, end: 2, srcStart: 0.02 }]);
+    await check(30, 1.5, [{ source: "n10", start: 0, end: 2, srcStart: 0.2 }]);
+  }, 30_000);
+
+  it("cuts of one source that share the decoder, one starting off the output grid", async () => {
+    const cuts = [
+      { source: "n10", start: 0, end: 0.4, srcStart: 0.37 },
+      { source: "n10", start: 0.4, end: 0.7, srcStart: 1.37 - 0.6 },
+      { source: "n10", start: 0.75, end: 1, srcStart: 2.02 },
+    ];
+    await check(30, 1, cuts);
+  }, 30_000);
+
+  it("the masked path (round corners) shows the same frames", async () => {
+    await check(30, 1, [{ source: "n10", start: 0.35, end: 1, srcStart: 1.05 }], 0, { radius: 4 });
+  }, 30_000);
 });
