@@ -137,6 +137,40 @@ function neighbour(oldCuts: Cut[], newCuts: Cut[], lost: Cut | null, t: number):
   return 0;
 }
 
+/** The shortest stay on a card that shrank: about a frame, so a moment does not land on the cut that follows it. */
+const MIN_STAY = 0.04;
+
+/**
+ * A stretch no cut covers (a title card) has no source to go through: it keeps its distance to the nearer edge of the
+ * neighbouring cuts, inside the gap the new version has there. Null when a cut covers any of it.
+ */
+function inGap(oldCuts: Cut[], newCuts: Cut[], newDuration: number | null | undefined, s: number, e: number): MappedSpan | null {
+  if (locate(oldCuts, s) || oldCuts.some((c) => Math.min(e, c.end) - Math.max(s, c.start) > EPS)) return null;
+  const survives = (c: Cut) => findPiece(newCuts, c.name, c.srcStart, c.srcEnd, c, c.start);
+  const first = (list: Cut[]) => {
+    for (const cut of list) {
+      const piece = survives(cut);
+      if (piece) return { cut, piece };
+    }
+    return null;
+  };
+  const prev = first(oldCuts.filter((c) => c.end <= s + EPS).reverse());
+  const next = first(oldCuts.filter((c) => c.start >= e - EPS));
+  if (!prev && !next) return null;
+  const onPrev = !!prev && (!next || s - prev.cut.end <= next.cut.start - s);
+  const at = onPrev ? prev!.piece.to + (s - prev!.cut.end) : next!.piece.from - (next!.cut.start - s);
+  const edge = onPrev ? prev!.piece.to : next!.piece.from;
+  const lo = onPrev ? edge : Math.max(0, ...newCuts.filter((c) => c.end <= edge + EPS).map((c) => c.end));
+  const hi = onPrev ? Math.min(newDuration ?? Infinity, ...newCuts.filter((c) => c.start >= edge - EPS).map((c) => c.start)) : edge;
+  const len = e - s;
+  const start = Math.min(Math.max(at, lo), Math.max(lo, hi - Math.max(len, MIN_STAY)));
+  const end = Math.min(start + len, Math.max(hi, start));
+  // exact: there is still a card, nothing of the span was lost, and it sits at its distance (or did not move at all)
+  const whole = hi - lo > EPS && end - start >= len - EPS;
+  const kept = whole && (Math.abs(start - at) <= EPS || Math.abs(start - s) <= EPS);
+  return { time: len > EPS ? { start: r3(start), end: r3(end) } : { start: r3(start) }, method: "source", status: kept ? "exact" : "clamped" };
+}
+
 const identity = (t: number): MappedTime => ({ time: t, method: "identity", status: "exact" });
 
 /**
@@ -147,6 +181,8 @@ export function mapTime(oldTl: Timeline | null | undefined, newTl: Timeline | nu
   const oldCuts = primaryCuts(oldTl);
   const newCuts = primaryCuts(newTl);
   if (!newCuts || (!oldCuts && !hint)) return identity(t);
+  const gap = oldCuts && !hint ? inGap(oldCuts, newCuts, newTl!.duration, t, t) : null;
+  if (gap) return { time: gap.time.start, method: gap.method, status: gap.status };
   const from = oldCuts ? locate(oldCuts, t) : null;
   const key = from ? { name: from.name, time: toSrc(from, t) } : hint;
   const lost = (): MappedTime => ({ time: oldCuts ? neighbour(oldCuts, newCuts, from, t) : t, method: "source", status: "lost" });
@@ -167,6 +203,9 @@ export function mapSpan(oldTl: Timeline | null | undefined, newTl: Timeline | nu
   const oldCuts = primaryCuts(oldTl);
   const newCuts = primaryCuts(newTl);
   if (!newCuts || (!oldCuts && !hint)) return { time: { start: s, end: e }, method: "identity", status: "exact" };
+
+  const gap = oldCuts && !hint ? inGap(oldCuts, newCuts, newTl!.duration, s, e) : null;
+  if (gap) return gap;
 
   // pieces of source covered by the span, in old output order
   const src: { name: string; a: number; b: number; cut: Cut | null }[] = [];

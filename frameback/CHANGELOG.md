@@ -7,6 +7,8 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Fixed
 
+- Carried comments (BL-171): a comment on a stretch with no recording (a title card) stays on the card, at its distance
+  from the neighbouring cut, instead of being marked lost at the start of that cut.
 - Live versions (BL-169): a jump on an iPhone or in Safari is about twice as fast. The player was asked to start a few
   seconds before the moment; the playlist now says each segment stands on its own.
 - Live versions (BL-172): no line of video left outside a rounded camera. Odd positions, sizes and corner radii were

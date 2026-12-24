@@ -575,6 +575,10 @@ When it is `identity` (no cuts with source info) and the two timelines declare a
 the anchor `time` is shifted by `(new.coverFrames − old.coverFrames) / fps` (fps of the new video; no shift without it; never
 below 0) so the comment keeps pointing at the same content. When the cuts carry source time, the shift is **already absorbed by the source-time mapping** (sidecars are in file time), so it is never applied twice.
 
+A comment on a stretch no cut covers (a title card) has no source to go through. Unless it follows a graphic by id, it
+keeps its distance to the nearer edge of the neighbouring cuts, inside the gap the new version has there (`clamped` when
+that distance does not fit). It is never `lost`.
+
 ## 8. Script sidecar — `<video stem>.script.json` (optional)
 
 Lets the editing agent show the **script** of a version next to the video: sections with their purpose, guidelines,
