@@ -46,7 +46,7 @@ export const LIVE_LIMITS = {
 } as const;
 
 /** Bumped when the same manifest composes into different pictures: part of the fingerprint, so of the cache. */
-const COMPOSE_VERSION = 2;
+const COMPOSE_VERSION = 3;
 /** The files a validated round depends on, with their identity (path, size, mtime) when it was checked. */
 const filesOf = new WeakMap<LiveRound, [string, string][]>();
 /** Counters for tests and the log: ffprobe runs and manifest validations. */
@@ -109,12 +109,6 @@ async function probeSize(abs: string, demux: string): Promise<Info | null> {
   }));
 }
 
-/** A box kept on the canvas: at most the canvas size, and at least partly inside it. */
-function clampBox(b: Box, W: number, H: number): Box {
-  const w = Math.min(b[2], W);
-  const h = Math.min(b[3], H);
-  return [Math.min(Math.max(b[0], -w + 2), W - 2), Math.min(Math.max(b[1], -h + 2), H - 2), w, h];
-}
 /** A crop kept inside the source. */
 function clampCrop(c: Box, sw: number, sh: number): Box {
   const x = Math.min(c[0], sw - 2);
@@ -128,7 +122,7 @@ export type Ease = "linear" | "inOut" | [number, number, number, number];
 export interface LiveKey { t: number; box: Box; ease: Ease; opacity: number }
 
 /** Motion of a layer (`keys`, `fit`, `focus`, `radius`), validated; pushes problems, returns the fields to keep. */
-function motion(L: Record<string, unknown>, where: string, len: number, video: boolean, W: number, H: number, problems: string[]): Partial<Pick<LiveLayer, "keys" | "fit" | "focus" | "radius" | "opacity">> {
+function motion(L: Record<string, unknown>, where: string, len: number, video: boolean, problems: string[]): Partial<Pick<LiveLayer, "keys" | "fit" | "focus" | "radius" | "opacity">> {
   const out: Partial<Pick<LiveLayer, "keys" | "fit" | "focus" | "radius" | "opacity">> = {};
   if (L.opacity !== undefined) {
     if (num(L.opacity) && L.opacity >= 0 && L.opacity <= 1) out.opacity = L.opacity;
@@ -172,7 +166,7 @@ function motion(L: Record<string, unknown>, where: string, len: number, video: b
     else if (k.ease !== undefined) problems.push(`${at}: ease must be linear, inOut or [x1, y1, x2, y2] with x1 and x2 from 0 to 1`);
     const opacity = k.opacity === undefined ? 1 : num(k.opacity) && k.opacity >= 0 && k.opacity <= 1 ? k.opacity : (problems.push(`${at}: opacity must be from 0 to 1`), 1);
     const prev = keys[keys.length - 1];
-    const box = clampBox(b as Box, W, H);
+    const box = b as Box; // may leave the canvas (a zoom): only what falls inside is drawn, at this scale
     if (prev && t - prev.t < LIVE_LIMITS.transition && (JSON.stringify(prev.box) !== JSON.stringify(box) || prev.opacity !== opacity)) problems.push(`${at}: a transition lasts at least ${LIVE_LIMITS.transition} s`);
     keys.push({ t, box, ease, opacity });
   }
@@ -425,7 +419,7 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
     const full: Box = [0, 0, size[0], size[1]];
     if (kind === "video") {
       keys(L, ["kind", "source", "start", "end", "srcStart", "box", "crop", "z", "keys", "fit", "focus", "radius", "opacity"], where, warnings);
-      const mo = motion(L, where, (L.end as number) - (L.start as number), true, size[0], size[1], problems);
+      const mo = motion(L, where, (L.end as number) - (L.start as number), true, problems);
       const src = typeof L.source === "string" ? sources.get(L.source) : undefined;
       if (!src) problems.push(`${where}: unknown source`);
       const at = typeof L.source === "string" ? clocks.get(L.source) ?? 0 : 0;
@@ -437,11 +431,11 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
       const crop = L.crop === undefined ? undefined : box(L.crop, `${where} crop`, problems, 0) ?? undefined;
       const wh = src && !problems.length ? await mediaSize(src, VIDEO_EXT[ext(src)], `${VIDEO_EXT[ext(src)]}\u0000${src}\u0000${idOf.get(src)}`) : null;
       if (problems.length === before && src && b && wh) {
-        indexOf.set(layers[layers.length] = { kind, start: L.start as number, end: L.end as number, z, box: clampBox(b, size[0], size[1]), file: src, ref: L.source as string, identity: idOf.get(src) ?? "", srcStart: L.srcStart as number, ...(at ? { at } : {}), crop: crop && clampCrop(crop, wh[0], wh[1]), demux: VIDEO_EXT[ext(src)], size: wh, ...mo }, i);
+        indexOf.set(layers[layers.length] = { kind, start: L.start as number, end: L.end as number, z, box: b, file: src, ref: L.source as string, identity: idOf.get(src) ?? "", srcStart: L.srcStart as number, ...(at ? { at } : {}), crop: crop && clampCrop(crop, wh[0], wh[1]), demux: VIDEO_EXT[ext(src)], size: wh, ...mo }, i);
       }
     } else if (kind === "clip" || kind === "image") {
       keys(L, ["kind", "id", "label", "path", "start", "end", "box", "z", "keys", "radius", "opacity"], where, warnings);
-      const mo = motion(L, where, (L.end as number) - (L.start as number), false, size[0], size[1], problems);
+      const mo = motion(L, where, (L.end as number) - (L.start as number), false, problems);
       if (L.label !== undefined && (typeof L.label !== "string" || L.label.length > LIVE_LIMITS.label)) problems.push(`${where}: label must be text of at most ${LIVE_LIMITS.label} characters`);
       if (typeof L.id !== "string" || !ID.test(L.id)) problems.push(`${where}: id is required (letters, digits, _ . -)`);
       const b = L.box === undefined ? mo.keys?.[0]?.box ?? full : box(L.box, `${where} box`, problems);
@@ -452,7 +446,7 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
       const demux = kind === "image" ? "image2" : e === ".webm" ? "matroska" : "mov";
       const wh = problems.length === before && abs && b ? await sized(abs, demux, where) : null;
       if (wh && abs && b) {
-        indexOf.set(layers[layers.length] = { size: wh, kind, start: L.start as number, end: L.end as number, z, box: clampBox(b, size[0], size[1]), file: abs, ref: L.id as string, identity: idOf.get(abs) ?? "", ...(typeof L.label === "string" && L.label ? { label: L.label } : {}), demux, vp9: e === ".webm", ...mo }, i);
+        indexOf.set(layers[layers.length] = { size: wh, kind, start: L.start as number, end: L.end as number, z, box: b, file: abs, ref: L.id as string, identity: idOf.get(abs) ?? "", ...(typeof L.label === "string" && L.label ? { label: L.label } : {}), demux, vp9: e === ".webm", ...mo }, i);
       }
     } else problems.push(`${where}: kind must be video, clip or image`);
   }
@@ -897,10 +891,11 @@ export function buildArgs(round: LiveRound, first: number, last: number, outDir:
     }
     // video with fit, round corners or opacity: drawn on a fixed canvas (the union of its boxes) with a mask
     const boxes = p.segs.flatMap((x) => (x.k1 ? [x.k0.box, x.k1.box] : [x.k0.box]));
-    const UX = Math.min(...boxes.map((b) => b[0]));
-    const UY = Math.min(...boxes.map((b) => b[1]));
-    const UW = 2 * Math.ceil((Math.max(...boxes.map((b) => b[0] + b[2])) - UX + 2) / 2);
-    const UH = 2 * Math.ceil((Math.max(...boxes.map((b) => b[1] + b[3])) - UY + 2) / 2);
+    // the canvas is the part of that union inside the frame, however far a zoomed box goes
+    const UX = Math.max(0, Math.min(...boxes.map((b) => b[0])));
+    const UY = Math.max(0, Math.min(...boxes.map((b) => b[1])));
+    const UW = 2 * Math.ceil((Math.max(0, Math.min(W, Math.max(...boxes.map((b) => b[0] + b[2]))) - UX) + 2) / 2);
+    const UH = 2 * Math.ceil((Math.max(0, Math.min(H, Math.max(...boxes.map((b) => b[1] + b[3]))) - UY) + 2) / 2);
     const [sw, sh] = l.crop ? [l.crop[2], l.crop[3]] : l.size ?? [W, H];
     const [fx, fy] = l.focus ?? [0.5, 0.5];
     const BW = even(bw);

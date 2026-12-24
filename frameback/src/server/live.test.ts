@@ -109,20 +109,17 @@ describe.skipIf(!ffmpeg)("parseManifest", () => {
 });
 
 describe.skipIf(!ffmpeg)("parseManifest — resource limits", () => {
-  it("clamps a box to the canvas and a crop to the source size", async () => {
+  it("keeps a box as given, on or off the canvas, and clamps a crop to the source size", async () => {
     const m = manifest({ layers: [
-      { kind: "video", source: "a", start: 0, end: 5, srcStart: 0, box: [-9000, 9000, 8000, 8000], crop: [300, 100, 8000, 8000], z: 1 },
-      { kind: "image", id: "big", path: "g/pill.png", start: 0, end: 5, box: [0, 0, 8000, 8000], z: 2 },
+      { kind: "video", source: "a", start: 0, end: 5, srcStart: 0, box: [-900, 200, 800, 800], crop: [300, 100, 8000, 8000], z: 1 },
+      { kind: "image", id: "big", path: "g/pill.png", start: 0, end: 5, box: [-10, -10, 640, 360], z: 2 },
     ] });
     const r = await parseManifest(m, round);
     const [v, img] = r.layers;
-    expect(v.box[2]).toBeLessThanOrEqual(320);
-    expect(v.box[3]).toBeLessThanOrEqual(180);
-    expect(v.box[0]).toBeGreaterThanOrEqual(-320);
-    expect(v.box[1]).toBeLessThanOrEqual(180);
+    expect(v.box).toEqual([-900, 200, 800, 800]);
     expect(v.crop![0] + v.crop![2]).toBeLessThanOrEqual(320); // the source is 320×180
     expect(v.crop![1] + v.crop![3]).toBeLessThanOrEqual(180);
-    expect(img.box).toEqual([0, 0, 320, 180]);
+    expect(img.box).toEqual([-10, -10, 640, 360]);
   });
 
   it("refuses an image larger than 3840×2160 (decoded pixels per layer are bounded)", async () => {
@@ -1274,4 +1271,44 @@ describe.skipIf(!ffmpeg)("source frame by floor: what is on screen at t is the l
   it("the masked path (round corners) shows the same frames", async () => {
     await check(30, 1, [{ source: "n10", start: 0.35, end: 1, srcStart: 1.05 }], 0, { radius: 4 });
   }, 30_000);
+});
+
+describe.skipIf(!ffmpeg)("a box that leaves the canvas (a zoom) shows the part inside, at the box's own scale", () => {
+  // four flat quarters: luma 40 | 90 on top, 150 | 210 below
+  beforeAll(() => {
+    execFileSync(ffmpeg!, ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=black:s=320x180:r=10:d=2,format=yuv420p,geq=lum='if(lt(Y,90),if(lt(X,160),40,90),if(lt(X,160),150,210))':cb=128:cr=128", "-c:v", "libx264", "-qp", "0", path.join(round, "cams/quad.mp4")]);
+  });
+  /** the brightness at a few points of the first frame */
+  async function at(layer: Record<string, unknown>, points: [number, number][]) {
+    const r = await parseManifest(manifest({ audio: undefined, duration: 1, sources: { q: { path: "cams/quad.mp4" } }, layers: [{ kind: "video", source: "q", start: 0, end: 1, srcStart: 0, ...layer }] }), round);
+    const engine = new LiveEngine({ cacheDir: path.join(tmp, `cache-zoom-${r.fp}`) });
+    engine.register(r);
+    try {
+      const raw = execFileSync(ffmpeg!, ["-v", "error", "-i", await engine.segment(r.fp, "c1".repeat(8), 0), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "yuv420p", "pipe:1"], { maxBuffer: 1 << 24 });
+      return points.map(([x, y]) => raw[y * 320 + x]);
+    } finally {
+      await engine.close();
+    }
+  }
+  const close = (got: number[], want: number[]) => want.forEach((v, i) => expect(Math.abs(got[i] - v), `point ${i}: ${got.join()} for ${want.join()}`).toBeLessThan(8));
+  // a 2× zoom on the middle: the box is 640×360 at (-160, -90), so the quarters meet at the centre of the canvas
+  const zoom = [-160, -90, 640, 360];
+  const corners: [number, number][] = [[20, 20], [300, 20], [20, 160], [300, 160]];
+
+  it.each([["still", {}], ["with round corners", { radius: 4 }], ["moving", { box: undefined, keys: [{ t: 0, box: zoom }, { t: 0.5, box: [-160, -90, 642, 362] }] }]])("2× zoom, %s", async (_n, over) => {
+    close(await at({ box: zoom, ...over }, corners), [40, 90, 150, 210]);
+  });
+
+  it("an off-centre zoom shows the right part, and a box leaving by a side is cut there, not squeezed", async () => {
+    // 2× on the top left quarter's surroundings: only source x 0..160, y 0..90 is seen
+    close(await at({ box: [0, 0, 640, 360] }, corners), [40, 40, 40, 40]);
+    // half out to the right at its own size: the left half of the picture, from the middle of the canvas
+    close(await at({ box: [160, 0, 320, 180] }, [[20, 20], [200, 20], [300, 20], [200, 160]]), [16, 40, 40, 150]);
+    // entirely outside: nothing
+    close(await at({ box: [400, 0, 320, 180] }, [[20, 20], [300, 160]]), [16, 16]);
+  });
+
+  it("a box beyond what can be scaled is refused", async () => {
+    await expect(parseManifest(manifest({ sources: { q: { path: "cams/quad.mp4" } }, layers: [{ kind: "video", source: "q", start: 0, end: 1, srcStart: 0, box: [-3000, -3000, 8000, 8000] }] }), round)).rejects.toThrow(/scaled to 8000×8000/);
+  });
 });
