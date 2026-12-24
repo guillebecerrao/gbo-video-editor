@@ -77,6 +77,41 @@ describe("reviewChanges", () => {
   });
 });
 
+describe("reviewChanges: bounds and guards (security review)", () => {
+  it("a never-reviewed previous version whose sidecar is a symlink out of the project: not read", async () => {
+    await video(V1, null);
+    const outside = path.join(tmp, "outside.timeline.json");
+    await fs.writeFile(outside, JSON.stringify({ schemaVersion: 1, duration: 10, tracks: [{ id: "cuts", label: "Cuts", kind: "segments", items: [{ id: "r", type: "range", start: 0, end: 10, source: { name: "cam", start: 0, end: 10 } }] }] }));
+    await fs.symlink(outside, P(V1).replace(/\.mp4$/, ".timeline.json"));
+    await video(V2, [[0, 10], [30, 35]]);
+    const cur = await open(V2);
+    expect(await reviewChanges(cur.dir)).toEqual({ previous: "demo_charla_yt_v01.mp4", reason: "no_timeline", spans: [] });
+  });
+
+  it("the answer is cached until one of the two timelines changes", async () => {
+    await video(V1, [[0, 10]]);
+    await video(V2, [[0, 10], [30, 35]]);
+    const cur = await open(V2);
+    const a = await reviewChanges(cur.dir);
+    expect(await reviewChanges(cur.dir)).toBe(a);
+    await new Promise((r) => setTimeout(r, 20));
+    await video(V1, [[0, 10], [30, 35]]); // the previous sidecar changed: compared again
+    const b = await reviewChanges(cur.dir);
+    expect(b).not.toBe(a);
+    expect(b.spans).toEqual([]);
+  });
+
+  it("timelines past the bound answer too_large without comparing", async () => {
+    const many = Array.from({ length: 6000 }, (_, i) => [i * 2, i * 2 + 1] as [number, number]);
+    await video(V1, many);
+    await video(V2, many.slice(1));
+    const cur = await open(V2);
+    const t = performance.now();
+    expect(await reviewChanges(cur.dir)).toMatchObject({ previous: "demo_charla_yt_v01.mp4", reason: "too_large", spans: [] });
+    expect(performance.now() - t).toBeLessThan(2000);
+  });
+});
+
 describe("who may ask", () => {
   it("outside the reviewer allowlist; owner and local may call it", () => {
     const p = "/api/reviews/demo_charla_yt_v02/changes";

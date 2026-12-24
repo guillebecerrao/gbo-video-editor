@@ -1457,6 +1457,10 @@ the local client (it reads the previous version, which **a reviewer link never s
   marked where its material is now.
 - **Layout (`layout`, live rounds):** the same source in another box.
 - Spans closer than 0.25 s are one; `notes` says why in plain words (at most 4).
+- **Bounded:** more than 5000 cuts or 5000 graphics in either version, more than 4 cuts on screen at one moment, or one
+  source moment used more than 32 times: `reason: "too_large"`, `spans: []`, without comparing. Answers are cached per
+  pair of inputs. A never-reviewed previous version's sidecar (or `edl.json`) is read only when it resolves inside the
+  project.
 
 With `serve --live-trial`, `GET /api/live/changes?dir=<round folder>` answers the same for a live round: the previous
 round is the highest lower version of the same series that holds a `manifest.json`, in the same folder, in its

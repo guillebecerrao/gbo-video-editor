@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diffRounds, shapeOfTimeline, type RoundShape } from "./changes.js";
+import { CHANGES_LIMITS, changesView, diffRounds, shapeOfTimeline, type RoundShape } from "./changes.js";
 import type { Timeline, TimelineItem } from "./schema.js";
 
 /** Cuts are [source, srcStart, srcEnd], back to back; extra tracks as given. */
@@ -114,5 +114,52 @@ describe("diffRounds over manifest shapes (BL-168)", () => {
     const a = shape([cam("a", 0, 20, 0, "F")], [{ id: "t", type: "clip", label: "t", start: 2, end: 4, sig: "f1" }]);
     const b = shape([cam("a", 0, 20, 0, "F")], [{ id: "t", type: "clip", label: "t", start: 2, end: 4, sig: "f2" }]);
     expect(diffRounds(a, b).spans).toEqual([{ start: 2, end: 4, kinds: ["graphic"], notes: ["clip t changed"] }]);
+  });
+});
+
+describe("bounded work (BL-168 security review)", () => {
+  const back = (n: number, drop = -1): RoundShape => {
+    let at = 0;
+    const pieces = Array.from({ length: n }, (_, i) => {
+      const len = i === drop ? 0.5 : 1;
+      const p = { name: ["a", "b", "c"][i % 3], key: "", start: at, end: at + len, srcStart: i * 2, srcEnd: i * 2 + len };
+      at += len;
+      return p;
+    });
+    return { duration: at, pieces, graphics: [] };
+  };
+  const timed = <T>(fn: () => T): [T, number] => { const t = performance.now(); const r = fn(); return [r, performance.now() - t]; };
+
+  it("10k back-to-back cuts: too large, answered at once", () => {
+    const [r, ms] = timed(() => changesView("v01", back(10_000), back(10_000, 3)));
+    expect(r.reason).toBe("too_large");
+    expect(r.spans).toEqual([]);
+    expect(ms).toBeLessThan(50);
+  });
+
+  it("1000 cuts stacked at the same time: too large", () => {
+    const stack = (): RoundShape => ({ duration: 10, graphics: [], pieces: Array.from({ length: 1000 }, (_, i) => ({ name: `s${i}`, key: "", start: 0, end: 10, srcStart: 0, srcEnd: 10 })) });
+    const [r, ms] = timed(() => changesView("v01", stack(), stack()));
+    expect(r.reason).toBe("too_large");
+    expect(ms).toBeLessThan(50);
+  });
+
+  it("3000 graphics with the same type and label, all moved: bounded", () => {
+    const g = (shift: number): RoundShape => ({ ...back(10), duration: 10_000, graphics: Array.from({ length: 3000 }, (_, i) => ({ id: `g${i}`, type: "caption", label: "same", start: i * 3 + shift, end: i * 3 + shift + 1, sig: "" })) });
+    const [r, ms] = timed(() => changesView("v01", g(0), g(0.5)));
+    expect(r.reason).toBeUndefined();
+    expect(r.spans.length).toBeGreaterThan(0);
+    expect(ms).toBeLessThan(300);
+  });
+
+  it("the worst case inside the bound stays well under 300 ms; a 48-min episode is inside it", () => {
+    const n = CHANGES_LIMITS.pieces;
+    const big = (shift: number, drop: number): RoundShape => ({ ...back(n, drop), graphics: Array.from({ length: CHANGES_LIMITS.graphics }, (_, i) => ({ id: `c${i}`, type: "caption", label: `w${i % 50}`, start: i * 2 + shift, end: i * 2 + shift + 1, sig: "" })) });
+    const [r, ms] = timed(() => changesView("v01", big(0, -1), big(0.3, 7)));
+    expect(r.reason).toBeUndefined();
+    expect(ms).toBeLessThan(300);
+    expect(CHANGES_LIMITS.pieces).toBeGreaterThanOrEqual(2000);
+    expect(CHANGES_LIMITS.graphics).toBeGreaterThanOrEqual(900);
+    expect(CHANGES_LIMITS.overlap).toBeGreaterThanOrEqual(3);
   });
 });

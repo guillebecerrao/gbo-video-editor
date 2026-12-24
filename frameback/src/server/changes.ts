@@ -1,38 +1,79 @@
 /**
  * BL-168 — GET /api/reviews/:rid/changes: what changed since the previous version of the chain (core/changes.ts).
  * Owner and local only, like `previous` (a reviewer never learns the earlier versions). Reads only: the previous
- * review's frozen timeline or, when it was never reviewed, the previous video's sidecar.
+ * review's frozen timeline or, when it was never reviewed, the previous video's sidecar (or edl.json) once checked to be
+ * inside the project. Answers are cached per pair of inputs (path, size, mtime); past CHANGES_LIMITS: `too_large`.
  */
+import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { Express, Request } from "express";
-import { diffRounds, shapeOfTimeline, type RoundChangesView } from "../core/changes.js";
-import { readReview, readTimeline, resolveChainVideo, resolvePreviousReviewDir, resolveTimeline, type Timeline } from "../core/index.js";
+import { changesView, shapeOfTimeline, type RoundChangesView } from "../core/changes.js";
+import {
+  chainContext, insideReview, readReview, readTimeline, resolveChainVideo, resolvePreviousReviewDir, resolveTimeline, safeResolve, type Timeline,
+} from "../core/index.js";
 import { can } from "./capabilities.js";
 import { principalOf, sendError } from "./projects.js";
 import type { RegistryEntry } from "./registry.js";
 
-export async function reviewChanges(reviewDir: string): Promise<RoundChangesView> {
+const cache = new Map<string, RoundChangesView>();
+const CACHE_MAX = 64;
+const stamp = async (f: string | null) => (f ? await fs.stat(f).then((s) => `${f}\u0000${s.size}\u0000${s.mtimeMs}`, () => `${f}\u0000-`) : "-");
+
+/** The frozen timeline file of a review, or null. */
+async function frozenFile(reviewDir: string): Promise<string | null> {
+  const r = await readReview(reviewDir).catch(() => null);
+  return r?.timeline ? insideReview(reviewDir, r.timeline.file) : null;
+}
+
+/** A sidecar of the previous video, only when it resolves inside the project (no symlink out). */
+async function confined(root: string, file: string): Promise<string | null> {
+  const rel = path.relative(root, file).split(path.sep).join("/");
+  const r = await safeResolve(root, rel);
+  return r.ok && (await fs.stat(r.abs).then((s) => s.isFile(), () => false)) ? r.abs : null;
+}
+
+interface Input { name: string; file: string | null; read: () => Promise<Timeline | null> }
+
+async function previousInput(reviewDir: string): Promise<Input | null> {
   const prevDir = await resolvePreviousReviewDir(reviewDir).catch(() => null);
-  let previous: string | null = prevDir ? await readReview(prevDir).then((r) => path.basename(r.video.file), () => null) : null;
-  let before: Timeline | null = prevDir ? await readTimeline(prevDir) : null;
-  if (!before) {
-    const video = await resolveChainVideo(reviewDir, "previous").catch(() => null);
-    if (video) {
-      previous = path.basename(video.abs);
-      before = (await resolveTimeline(video.abs).catch(() => null))?.timeline ?? null;
-    }
+  const frozen = prevDir ? await frozenFile(prevDir) : null;
+  if (prevDir && frozen) {
+    const name = await readReview(prevDir).then((r) => path.basename(r.video.file), () => path.basename(prevDir));
+    return { name, file: frozen, read: () => readTimeline(prevDir) };
   }
-  if (!previous) return { previous: null, reason: "no_previous", spans: [] };
-  const after = await readTimeline(reviewDir);
-  if (!before || !after) return { previous, reason: "no_timeline", spans: [] };
-  return { previous, ...diffRounds(shapeOfTimeline(before), shapeOfTimeline(after)) };
+  const video = await resolveChainVideo(reviewDir, "previous").catch(() => null);
+  if (!video) return null;
+  const name = path.basename(video.abs);
+  const root = (await chainContext(video.abs).catch(() => null))?.root;
+  if (!root) return { name, file: null, read: async () => null };
+  const stem = path.basename(video.abs, path.extname(video.abs));
+  const sidecar = await confined(root, path.join(path.dirname(video.abs), `${stem}.timeline.json`));
+  const edl = sidecar ? null : await confined(root, path.join(path.dirname(video.abs), "edl.json"));
+  const file = sidecar ?? edl;
+  const read = async () => (file ? (await resolveTimeline(video.abs, sidecar ? { timelinePath: sidecar } : { edlPath: file }).catch(() => null))?.timeline ?? null : null);
+  return { name, file, read };
+}
+
+export async function reviewChanges(reviewDir: string): Promise<RoundChangesView> {
+  const prev = await previousInput(reviewDir);
+  if (!prev) return { previous: null, reason: "no_previous", spans: [] };
+  const curFile = await frozenFile(reviewDir);
+  if (!prev.file || !curFile) return { previous: prev.name, reason: "no_timeline", spans: [] };
+  const key = `${reviewDir}\u0001${await stamp(curFile)}\u0001${await stamp(prev.file)}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const [before, after] = await Promise.all([prev.read(), readTimeline(reviewDir)]);
+  const view = !before || !after ? { previous: prev.name, reason: "no_timeline" as const, spans: [] } : changesView(prev.name, shapeOfTimeline(before), shapeOfTimeline(after));
+  cache.set(key, view);
+  while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value as string);
+  return view;
 }
 
 export function mountChangesRoute(app: Express, opts: { entryOf: (req: Request) => RegistryEntry }): void {
   app.get("/api/reviews/:rid/changes", (req, res, next) => {
     res.setHeader("Cache-Control", "no-store");
     // the capability middleware already refused a reviewer; checked again so the data never depends on one guard
-    if (!can(principalOf(req, res), "review")) return sendError(res, 403, "forbidden", "not available for this access");
+    if (!can(principalOf(req, res), "review.open")) return sendError(res, 403, "forbidden", "not available for this access");
     void (async () => res.json(await reviewChanges(opts.entryOf(req).reviewDir)))().catch(next);
   });
 }

@@ -20,7 +20,7 @@ import os from "node:os";
 import path from "node:path";
 import type { Express, Request, RequestHandler, Response } from "express";
 import { checkAttachment, childEnv, findBinary, safeResolve } from "../core/index.js";
-import { diffRounds, type RoundChangesView, type RoundShape } from "../core/changes.js";
+import { changesView, type RoundChangesView, type RoundShape } from "../core/changes.js";
 import { LIVE_PAGE, LIVE_SCRIPT } from "./live-page.js";
 
 export const LIVE_LIMITS = {
@@ -751,6 +751,18 @@ export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngin
       throw e;
     }
   };
+  // the comparison of two rounds, cached by their fingerprints (a round never changes under its fingerprint)
+  const changesCache = new Map<string, RoundChangesView>();
+  const compared = (previous: string, before: LiveRound, after: LiveRound): RoundChangesView => {
+    const key = `${previous}\u0000${before.fp}\u0000${after.fp}`;
+    let v = changesCache.get(key);
+    if (!v) {
+      v = changesView(previous, shapeOfRound(before), shapeOfRound(after));
+      changesCache.set(key, v);
+      while (changesCache.size > 32) changesCache.delete(changesCache.keys().next().value as string);
+    }
+    return v;
+  };
   const dirOf = (req: Request) => (typeof req.query.dir === "string" ? req.query.dir.replace(/\/+$/, "") : "");
 
   app.get("/api/live", route(async (req, res) => {
@@ -772,7 +784,7 @@ export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngin
     const before = previous ? await load(previous) : null;
     const view: RoundChangesView = !previous ? { previous: null, reason: "no_previous", spans: [] }
       : !before || !("round" in before) ? { previous, reason: "no_timeline", spans: [] }
-      : { previous, ...diffRounds(shapeOfRound(before.round), shapeOfRound(got.round)) };
+      : compared(previous, before.round, got.round);
     res.json(view);
   }));
 
