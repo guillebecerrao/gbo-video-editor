@@ -1,0 +1,48 @@
+---
+id: BL-161
+titulo: "La vista con las pistas de cada hablante no se carga sola al entrar a un video"
+tipo: fix
+via: evidencia
+acepta: "Al abrir una revisión como dueño, los datos de edición nuevos se cargan solos si ningún comentario queda suelto; si alguno quedaría suelto, sigue el aviso y «Later» se recuerda hasta que el archivo vuelva a cambiar. Un revisor con enlace no ve cambios. Los comentarios conservan su lugar o quedan marcados como sueltos, igual que con el botón"
+padre: EP-010
+estado: propuesto
+creado: 2026-12-24
+actualizado: 2026-12-24
+valor: {estrategico: null, urgencia: null, habilita: null}
+tamano: null          # XS | S | M | L
+riesgo: null          # bajo | medio | alto
+puntaje: null
+toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+depende_de: []
+asignacion: {carril: null, agente: null, worktree: null, rama: null}
+lote: null
+trazabilidad: {objetivo: null, origen: "Guillermo, 2026-12-24: cada vez que entra a un video le ofrece cargar el nuevo layout", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
+retrabajos: 0
+prs: []
+release: null
+resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+historial:
+  - {estado: propuesto, fecha: 2026-12-24T01:35}
+---
+
+## Problema / intención
+
+## Resultado esperado
+
+## Criterios de aceptación
+
+- [ ]
+
+## Fuera de alcance
+
+## Preguntas abiertas
+
+## Registro
+
+- 2026-12-24 — creado (Guillermo, 2026-12-24: cada vez que entra a un video le ofrece cargar el nuevo layout).
+
+## Diagnóstico (2026-12-24, solo lectura)
+
+- El aviso es «New transcript available: Load it» (BL-119). Cada revisión guarda una copia fija de los datos de edición (`.timeline.json`, `.script.json`) al crearse; si el agente los reescribe después, o si la copia es de una versión anterior que no guardaba hablantes ni pistas por cámara (BL-118), Frameback ofrece cargarlos y no lo hace solo, para no mover comentarios sin avisar.
+- 42 de 119 revisiones de video lo muestran hoy (28 en revisión, 13 entregadas, 1 procesando); 40 por el archivo de edición reescrito después, todas congeladas antes de BL-119 (sin huella), así que solo se compara la fecha.
+- «Later» solo dura mientras la página está abierta: al volver a entrar, el aviso aparece otra vez.
