@@ -964,3 +964,38 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("N2, N3: an ffmpeg that
     }
   });
 });
+
+describe.skipIf(!ffmpeg)("N4: what one ffmpeg run can't hold is refused when the manifest is validated", () => {
+  const video = (over: Record<string, unknown> = {}) => ({ kind: "video", source: "a", start: 0, end: 4, srcStart: 0, box: [0, 0, 320, 180], ...over });
+  const lavfi = (name: string, size: string) => execFileSync(ffmpeg!, ["-v", "error", "-y", "-f", "lavfi", "-i", `color=c=gray:s=${size}:r=10:d=1`, "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", path.join(round, "cams", name)]);
+  const problemsOf = async (over: Record<string, unknown>) => parseManifest(manifest(over), round).then(() => [] as string[], (e: ManifestError) => e.problems);
+
+  it("more inputs in one second than a run takes: refused, with the second", async () => {
+    // one after another, never two at once, and all inside second 3
+    const layers = Array.from({ length: LIVE_LIMITS.runInputs + 1 }, (_, i) => ({ kind: "image", id: `i${i}`, path: "g/pill.png", start: 3 + i * 0.02, end: 3.02 + i * 0.02, box: [0, 0, 20, 20] }));
+    expect((await problemsOf({ layers })).join()).toMatch(/second 3\b.*41 inputs.*at most 40/);
+    await expect(parseManifest(manifest({ layers: layers.slice(1) }), round)).resolves.toBeTruthy();
+  });
+
+  it("decoders heavier than a run holds: refused, with the second", async () => {
+    lavfi("uhd.mp4", "3840x2160");
+    const moving = [0, 1, 2, 3].map((i) => video({ source: "u", start: 5, end: 7, box: undefined, keys: [{ t: 0, box: [i * 80, 0, 80, 180] }, { t: 1, box: [i * 80, 0, 80, 90] }], z: i }));
+    const sources = { a: { path: "cams/a.mp4" }, u: { path: "cams/uhd.mp4" } };
+    expect((await problemsOf({ sources, layers: moving })).join()).toMatch(/second 5\b.*weigh.*at most 8/);
+    await expect(parseManifest(manifest({ sources, layers: moving.slice(0, 2) }), round)).resolves.toBeTruthy();
+  });
+
+  it("a picture scaled far past its box (a strip with cover) is refused; the same strip stretched is not", async () => {
+    lavfi("strip.mp4", "3072x16");
+    const sources = { a: { path: "cams/a.mp4" }, s: { path: "cams/strip.mp4" } };
+    expect((await problemsOf({ sources, layers: [video({ source: "s", fit: "cover" })] })).join()).toMatch(/layer 0: .*scaled to 34560×180/);
+    await expect(parseManifest(manifest({ sources, layers: [video({ source: "s", fit: "contain" })] }), round)).resolves.toBeTruthy();
+    await expect(parseManifest(manifest({ sources, layers: [video({ source: "s" })] }), round)).resolves.toBeTruthy();
+  });
+
+  it("the scaled picture counts in the weight of a run", async () => {
+    const r = await parseManifest(manifest({ layers: [video()] }), round);
+    const big: LiveRound = { ...r, layers: [{ ...r.layers[0], box: [0, 0, 3840, 2160] }] };
+    expect(runCost(big, 0, 1) - runCost(r, 0, 1)).toBeCloseTo(1.5); // three extra 1080p pictures, still input: half each
+  });
+});

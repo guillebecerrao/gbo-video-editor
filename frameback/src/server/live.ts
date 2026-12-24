@@ -32,6 +32,8 @@ export const LIVE_LIMITS = {
   onScreen: 16, inputPixels: 3840 * 2160, runInputs: 40, procs: 3,
   /** memory of one ffmpeg run, in 1080p decoders (a moving one ~50 MB, a still one ~30 MB, on ~190 MB): 8 keeps it near 600 MB */
   runCost: 8,
+  /** the largest picture a layer is scaled to (a zoom, or `cover` on a very wide or tall source), in pixels and per side */
+  scaledPixels: 3840 * 2160, scaledSide: 8192,
   /** BL-169 C2: keys per layer and in all, layers moving at one moment, shortest transition (s), corner radius (px) */
   /** a source clock second no real recording passes (also the cap when its container has no duration) */
   srcMax: 1e6,
@@ -394,6 +396,8 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
   }
 
   const layers: LiveLayer[] = [];
+  /** the position of each layer in the manifest, to name it in a problem */
+  const indexOf = new Map<LiveLayer, number>();
   const rawLayers = Array.isArray(m.layers) ? m.layers : (problems.push("layers must be an array"), []);
   if (rawLayers.length > LIVE_LIMITS.layers) problems.push(`at most ${LIVE_LIMITS.layers} layers`);
   for (const [i, l] of rawLayers.slice(0, LIVE_LIMITS.layers).entries()) {
@@ -426,7 +430,7 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
       const crop = L.crop === undefined ? undefined : box(L.crop, `${where} crop`, problems, 0) ?? undefined;
       const wh = src && !problems.length ? await mediaSize(src, VIDEO_EXT[ext(src)], `${VIDEO_EXT[ext(src)]}\u0000${src}\u0000${idOf.get(src)}`) : null;
       if (problems.length === before && src && b && wh) {
-        layers.push({ kind, start: L.start as number, end: L.end as number, z, box: clampBox(b, size[0], size[1]), file: src, ref: L.source as string, identity: idOf.get(src) ?? "", srcStart: L.srcStart as number, ...(at ? { at } : {}), crop: crop && clampCrop(crop, wh[0], wh[1]), demux: VIDEO_EXT[ext(src)], size: wh, ...mo });
+        indexOf.set(layers[layers.length] = { kind, start: L.start as number, end: L.end as number, z, box: clampBox(b, size[0], size[1]), file: src, ref: L.source as string, identity: idOf.get(src) ?? "", srcStart: L.srcStart as number, ...(at ? { at } : {}), crop: crop && clampCrop(crop, wh[0], wh[1]), demux: VIDEO_EXT[ext(src)], size: wh, ...mo }, i);
       }
     } else if (kind === "clip" || kind === "image") {
       keys(L, ["kind", "id", "label", "path", "start", "end", "box", "z", "keys", "radius", "opacity"], where, warnings);
@@ -441,9 +445,16 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
       const demux = kind === "image" ? "image2" : e === ".webm" ? "matroska" : "mov";
       const wh = problems.length === before && abs && b ? await sized(abs, demux, where) : null;
       if (wh && abs && b) {
-        layers.push({ size: wh, kind, start: L.start as number, end: L.end as number, z, box: clampBox(b, size[0], size[1]), file: abs, ref: L.id as string, identity: idOf.get(abs) ?? "", ...(typeof L.label === "string" && L.label ? { label: L.label } : {}), demux, vp9: e === ".webm", ...mo });
+        indexOf.set(layers[layers.length] = { size: wh, kind, start: L.start as number, end: L.end as number, z, box: clampBox(b, size[0], size[1]), file: abs, ref: L.id as string, identity: idOf.get(abs) ?? "", ...(typeof L.label === "string" && L.label ? { label: L.label } : {}), demux, vp9: e === ".webm", ...mo }, i);
       }
     } else problems.push(`${where}: kind must be video, clip or image`);
+  }
+  for (const l of layers) {
+    const [w, h] = scaledSize(l);
+    if (w * h > LIVE_LIMITS.scaledPixels || Math.max(w, h) > LIVE_LIMITS.scaledSide) {
+      problems.push(`layer ${indexOf.get(l)}: its picture would be scaled to ${w}×${h} (at most ${LIVE_LIMITS.scaledPixels} pixels, ${LIVE_LIMITS.scaledSide} per side)`);
+    }
+    if (problems.length >= 50) break;
   }
   // at most N video sources, and M layers in all, on screen at once
   const peak = (ls: LiveLayer[]) => {
@@ -467,6 +478,8 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
   if (problems.length) throw new ManifestError(problems.slice(0, 50));
   // stable order: lower z first; equal z keeps the manifest order (later on top)
   const ordered = layers.map((l, i) => ({ l, i })).sort((a, b) => a.l.z - b.l.z || a.i - b.i).map((x) => x.l);
+  problems.push(...tooDense({ duration, speed, layers: ordered }));
+  if (problems.length) throw new ManifestError(problems);
   const round = { dir, duration, fps, size, speed, audio, layers: ordered, warnings };
   const fp = createHash("sha256").update(JSON.stringify({ round, files: identities.sort() })).digest("hex").slice(0, 24);
   const out = { ...round, fp };
@@ -649,19 +662,88 @@ export function inputCount(round: LiveRound, t0: number, t1: number): number {
   return plan(round, t0, t1).groups.length;
 }
 
+/** How far past its ends a transition goes: the lowest and highest progress of its cubic-bezier (it may overshoot). */
+function easeRange(ease: Ease): [number, number] {
+  if (!Array.isArray(ease)) return [0, 1];
+  const [, y1, , y2] = ease;
+  let lo = 0, hi = 1;
+  for (let i = 1; i < 64; i++) {
+    const s = i / 64;
+    const y = 3 * y1 * s * (1 - s) ** 2 + 3 * y2 * s * s * (1 - s) + s ** 3;
+    lo = Math.min(lo, y);
+    hi = Math.max(hi, y);
+  }
+  return [lo, hi];
+}
+
+/** The largest picture a layer is scaled to on its way to the frame: its box, or what `fit` needs to cover or fit it. */
+export function scaledSize(l: Pick<LiveLayer, "box" | "keys" | "fit" | "crop" | "size">): [number, number] {
+  const keys = l.keys?.length ? l.keys : null;
+  const boxes: Box[] = keys ? keys.map((k) => k.box) : [l.box];
+  for (let i = 1; keys && i < keys.length; i++) {
+    for (const p of easeRange(keys[i - 1].ease)) boxes.push(keys[i - 1].box.map((v, c) => v + (keys[i].box[c] - v) * p) as Box);
+  }
+  const [sw, sh] = l.crop ? [l.crop[2], l.crop[3]] : l.size ?? [1, 1];
+  let out: [number, number] = [2, 2];
+  for (const [, , w, h] of boxes) {
+    const K = l.fit === "cover" ? Math.max(w / sw, h / sh) : l.fit === "contain" ? Math.min(w / sw, h / sh) : null;
+    const [cw, ch] = K === null ? [w, h] : [K * sw, K * sh];
+    out = [Math.max(out[0], Math.ceil(cw)), Math.max(out[1], Math.ceil(ch))];
+  }
+  return out;
+}
+
 /**
  * What the decoders of a window [t0, t1) weigh, in 1080p decoders: a moving input counts by its pixels, a still one half,
- * an image almost nothing. The engine shortens a window until this stays under LIVE_LIMITS.runCost.
+ * an image almost nothing; a picture scaled past 1080p adds its extra pixels. The engine shortens a window until this
+ * stays under LIVE_LIMITS.runCost, and a round where one segment alone passes it is refused.
  */
 export function runCost(round: LiveRound, t0: number, t1: number): number {
-  return plan(round, t0, t1).groups.reduce((n, g) => {
+  return weigh(plan(round, t0, t1).groups);
+}
+
+// asked for every second a layer touches: computed once
+const areas = new WeakMap<LiveLayer, number>();
+function scaledArea(l: LiveLayer): number {
+  let a = areas.get(l);
+  if (a === undefined) areas.set(l, (a = scaledSize(l).reduce((w, h) => w * h)));
+  return a;
+}
+
+function weigh(groups: Group[]): number {
+  const full = 1920 * 1080;
+  return groups.reduce((n, g) => {
     const [w, h] = g.l.size ?? [1920, 1080];
-    return n + (w * h) / (1920 * 1080) * (g.l.kind === "image" ? 0.1 : g.pieces.some((p) => p.moving) ? 1 : 0.5);
+    const moving = g.pieces.some((p) => p.moving);
+    const scaled = Math.max(...g.pieces.map((p) => scaledArea(p.l)));
+    return n + (w * h) / full * (g.l.kind === "image" ? 0.1 : moving ? 1 : 0.5) + Math.max(0, scaled / full - 1) * (moving ? 1 : 0.5);
   }, 0);
 }
 
+/**
+ * The limits of one ffmpeg run, checked on every segment: the engine can shorten a window down to one segment, never
+ * below. Each segment is planned with the layers that touch it only, so the work grows with layers on screen × seconds.
+ */
+function tooDense(round: Pick<LiveRound, "duration" | "speed" | "layers">, seg: number = LIVE_LIMITS.segment): string[] {
+  const count = Math.ceil(round.duration / seg - 1e-6);
+  const touching: LiveLayer[][] = Array.from({ length: count }, () => []);
+  for (const l of round.layers) {
+    for (let i = Math.max(0, Math.floor(l.start / seg)); i < Math.min(count, Math.ceil(l.end / seg)); i++) touching[i].push(l);
+  }
+  const out: string[] = [];
+  for (let i = 0; i < count && out.length < 5; i++) {
+    const t0 = i * seg, t1 = Math.min(round.duration, t0 + seg);
+    const { groups } = plan({ ...(round as LiveRound), layers: touching[i] }, t0, t1);
+    const at = `second ${f(t0).replace(/\.000$/, "")} of the round`;
+    if (groups.length > LIVE_LIMITS.runInputs) out.push(`${at}: ${groups.length} inputs in one second, at most ${LIVE_LIMITS.runInputs} (too many layers one after another)`);
+    const cost = weigh(groups);
+    if (cost > LIVE_LIMITS.runCost) out.push(`${at}: its pictures weigh ${Math.round(cost * 10) / 10}, at most ${LIVE_LIMITS.runCost} (a moving 1920×1080 input weighs 1, a still one 0.5)`);
+  }
+  return out;
+}
+
 const n4 = (v: number) => String(Math.round(v * 10000) / 10000);
-const even = (e: string) => `2*ceil((${e})/2)`;
+const even = (e: string) => `2*ceil(max(2,${e})/2)`;
 
 /** Eased progress (0..1) of a transition from T0 to T1 (window seconds), in ffmpeg expression syntax over `tv`. */
 function eased(T0: number, T1: number, ease: Ease, tv: string): string {
