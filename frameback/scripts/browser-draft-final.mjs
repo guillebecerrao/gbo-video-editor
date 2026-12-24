@@ -7,8 +7,9 @@
  *   PLAYWRIGHT_DIR=/tmp/fb-pw node scripts/browser-draft-final.mjs
  *
  * Synthetic data only. The owner approves a low-resolution draft (v01); the agent delivers its full-quality render (v02)
- * with `frameback final deliver`; nothing is final yet; approving v02 without opening it is refused; the project's Review
- * page shows it ready to approve; "Open to approve" opens its review; Approve as final copies v02 (never v01) to final/.
+ * with `frameback final deliver`; nothing is final yet; approving v02 without opening it is refused (also after watching
+ * it in the Files preview, whose dialog asks to open its review); the project's Review page shows it ready to approve;
+ * "Open to approve" opens its review; Approve as final copies v02 (never v01) to final/.
  * Exits 0 on PASS, 1 on FAIL.
  */
 import { spawn, execFile } from "node:child_process";
@@ -97,8 +98,18 @@ try {
   const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
   const page = await context.newPage();
   page.setDefaultTimeout(20000);
-  // from Files: the dialog refuses with a button to open the review
-  await page.goto(`${base}/p/${project}/review`);
+  // from Files: watching it in the preview does not count; the dialog asks to open its review, with a button
+  await page.goto(`${base}/p/${project}/files/entregas/reel`);
+  await page.locator(`.files-row[title^="${path.basename(FULL)}"]`).click();
+  await page.locator(".files-btn--final").click();
+  const filesDialog = page.getByRole("dialog");
+  check("from the Files preview, the dialog asks to open its review", await filesDialog.locator("[data-must-open] [data-open-render]").waitFor().then(() => true, () => false), await filesDialog.innerText().catch(() => ""));
+  check("from the Files preview, Approve is disabled", await filesDialog.getByRole("button", { name: /^Approve/ }).isDisabled());
+  const again = await call("POST", "/api/project/final", { path: project, file: FULL, seen: (await call("POST", "/api/project/final", { path: project, file: FULL, dryRun: true })).json?.seen });
+  check("the Files preview did not count as opened", again.status === 409 && again.json?.code === "not_opened", JSON.stringify(again));
+  await filesDialog.getByRole("button", { name: "Cancel" }).click();
+  // the draft's review does not count either: only the render's own review
+  await page.goto(`${base}/p/${project}/review?list=1`);
   const ready = page.locator('[data-final-request="reel"][data-state="ready"]');
   check("the piece shows the render ready to approve", await ready.waitFor().then(() => true, () => false), await page.locator("[data-final-requests]").innerText().catch(() => ""));
   await page.locator('[data-open-ready="reel"]').click();
@@ -113,7 +124,7 @@ try {
   check("approved: the full-quality render is the final", (await exists(FINAL)) && (await readFile(P(FINAL))).equals(await readFile(P(FULL))));
   check("the draft never reached final/", !(await readFile(P(FINAL))).equals(await readFile(P(DRAFT))));
   await dialog.getByRole("button", { name: "Done" }).click();
-  await page.goto(`${base}/p/${project}/review`);
+  await page.goto(`${base}/p/${project}/review?list=1`);
   check("the piece says the render is the final", await page.locator('[data-final-request="reel"][data-state="delivered"]').waitFor().then(() => true, () => false));
   await context.close();
 } catch (e) {

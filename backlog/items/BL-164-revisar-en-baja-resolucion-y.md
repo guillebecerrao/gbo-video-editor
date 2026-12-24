@@ -63,9 +63,13 @@ de un borrador.
    **Decisión del dueño (B): nunca se vuelve final sola.** Si pasa, bajo el lock y solo si el pedido sigue siendo el abierto
    de la pieza, queda `ready` y el render se abre como una revisión normal de su versión, encadenada como siguiente del
    borrador. La pieza lo muestra como "listo para aprobar" en Review.
-5. **Aprobar el render.** Solo después de abrir su revisión: la página de la revisión registra el token `seen` de lo que
-   reproduce; aprobar exige ese mismo token (antes de copiar y otra vez bajo el lock), si no 409 `not_opened` con un botón
-   para abrirla. Luego se copia como "Approve as final".
+   Su revisión lleva los comentarios del borrador en el estado que tenían (nada se reabre) y la revisión del borrador queda
+   `delivered` con el render como siguiente versión.
+5. **Aprobar el render.** Solo después de abrir su revisión: el servidor registra "abierta" cuando el dueño carga la
+   revisión de ese archivo (nunca una marca del cliente; la vista previa de Files no cuenta), con el token `seen` de lo que
+   contiene; aprobar exige ese mismo token (antes de copiar y otra vez bajo el lock), si no 409 `not_opened` con un botón
+   para abrirla. Luego se copia como "Approve as final". Protege de aprobar por error, no del agente local: un proceso con
+   acceso local de dueño puede hacer lo que el dueño.
 6. **Qué llega a final/ y a publicar.** Solo el render en alta y su `.srt`. Un archivo cuyo sidecar (vivo o congelado en su
    revisión) dice borrador nunca se copia a `final/`, se apruebe como se apruebe (también vuelto a comprobar bajo el lock).
    Publicar se niega (409 `draft_final`) si el `from` del final es un borrador.

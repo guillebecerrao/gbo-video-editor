@@ -41,8 +41,7 @@ export function useSeen(projectPath: string | undefined, file: string | null, en
   useEffect(() => {
     if (!key) return;
     let live = true;
-    // BL-164: the page that plays the file opens it (a ready full-quality render counts as watched with this token)
-    api.approveFinalPreview({ path: projectPath!, file: file!, opened: true }).then((p) => live && setSeen({ key, token: p.seen }), () => undefined);
+    api.approveFinalPreview({ path: projectPath!, file: file! }).then((p) => live && setSeen({ key, token: p.seen }), () => undefined);
     return () => { live = false; };
   }, [key, projectPath, file]);
   return seen && seen.key === key ? seen.token : null;

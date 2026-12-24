@@ -1326,12 +1326,18 @@ The agent may deliver review rounds in low resolution and render in full quality
   that request is still the piece's open one (an approval made meanwhile wins: 409 `no_request`), the request becomes
   `state: "ready"` (`readyFile`, log line `final_ready`), and the render opens as a normal review of its own version, carrying
   the draft's comments and chained as the draft review's `nextVideo`. The CLI/MCP answer is `{piece, draft, ready: true, file,
-  review}`.
-- **The owner approves the render from its review.** The review page asks the dryRun with `opened: true`; for the ready
-  render Frameback records the `seen` token of what it plays (`openedSeen`). Approving it needs `seen` equal to that token,
+  review}`. Its review carries the draft's comments in the state they had (the same montage: closed ones stay closed,
+  nothing re-opens), and the draft's review becomes `delivered` with the render as `nextVideo`, as for a normal next
+  version.
+- **The owner approves the render from its review.** The server records "opened" itself: when a principal with
+  `final.approve` loads the review bundle of the ready render (`GET /api/reviews/<rid>` of that very file), it stores the
+  `seen` token of what the file holds (`openedSeen`, log line `final_render_opened`). No client flag counts; the Files
+  preview, a reviewer link and the other reviews of the chain do not count. Approving it needs `seen` equal to that token,
   checked before the copy and again under the project lock, else 409 `not_opened` `{piece, version, file}` (the dialog says
   to open its review and links to it). A render changed after it was opened must be opened again. The dryRun of the ready
-  render says `renderReady` `{piece, version, draft, opened}`. Then it is copied exactly like "Approve as final" (§9.9):
+  render says `renderReady` `{piece, version, draft, opened}`. This protects against approving by mistake, not against the
+  local agent: a process with local owner access can do anything the owner can. Then it is copied exactly like
+  "Approve as final" (§9.9):
   `state: "delivered"`, event `review.final_delivered`, log line `final_delivered`.
 - **Never final, never published.** A draft is never copied to `final/`, also when checked again under the project lock
   (409 `is_draft`). Publishing refuses a final whose `from` is a draft (409 `draft_final`).

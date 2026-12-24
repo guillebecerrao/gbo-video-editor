@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { approveFinal, deliverFullRender, deliverFullRenderAt, FinalError, type FinalOptions } from "./finals.js";
+import { approveFinal, deliverFullRender, deliverFullRenderAt, FinalError, noteRenderOpened, type FinalOptions } from "./finals.js";
 import { HashCache, openApproved } from "./publish/approved.js";
 import { readDraftsState } from "./drafts.js";
 import { projectAt } from "../core/project.js";
@@ -98,6 +98,7 @@ describe("delivering the full-quality render (BL-164)", () => {
     expect(await S.reviewExists(reviewOf(FULL))).toBe(true);
     expect((await S.readReview(reviewOf(FULL))).previous).toBe(path.basename(DRAFT, ".mp4"));
     expect((await S.readReview(reviewOf(DRAFT))).nextVideo).toContain(path.basename(FULL));
+    expect((await S.readReview(reviewOf(DRAFT))).state).toBe("delivered");
     expect(await deliver()).toMatchObject({ ready: true }); // again: same answer
   });
 
@@ -109,8 +110,9 @@ describe("delivering the full-quality render (BL-164)", () => {
     // from a dialog, never opened: refused
     expect(await code(approveFinal(proj, await dp(), { file: FULL, principal: "owner", seen: (preview as { seen: string }).seen }, opts))).toBe("not_opened");
     expect(await code(approveFinal(proj, await dp(), { file: FULL, principal: "owner" }, opts))).toBe("not_opened");
-    // the review page opens it (TopBar: dryRun with opened)
-    const opened = await approveFinal(proj, await dp(), { file: FULL, principal: "owner", dryRun: true, opened: true }, opts);
+    // the owner loads its own review (the server records it from the review bundle)
+    await noteRenderOpened(P(FULL));
+    const opened = await approveFinal(proj, await dp(), { file: FULL, principal: "owner", dryRun: true }, opts);
     expect(opened).toMatchObject({ renderReady: { opened: true } });
     const out = await approveFinal(proj, await dp(), { file: FULL, principal: "owner", seen: (opened as { seen: string }).seen }, opts);
     expect(out).toMatchObject({ final: { from: FULL } });
@@ -120,10 +122,30 @@ describe("delivering the full-quality render (BL-164)", () => {
     expect(await code(deliver())).toBe("no_request"); // done once
   });
 
+  it("the render's review keeps the draft's comments as they were: nothing re-opens", async () => {
+    const d = reviewOf(DRAFT);
+    const a = await S.createComment(d, { anchor: { time: { start: 1 } }, category: "cut", body: "tighten" });
+    const b = await S.createComment(d, { anchor: { time: { start: 2 } }, category: "audio", body: "louder" });
+    const c = await S.createComment(d, { anchor: { time: { start: 3 } }, category: "audio", action: "keep", priority: "must", body: "Do not mute Guest here.", request: { kind: "unmute", scope: "range", speaker: "guest", start: 2, end: 3 } });
+    await S.updateCommentAgent(d, a.id, { status: "applied" });
+    await S.setHumanStatus(d, a.id, "verified");
+    await S.updateCommentAgent(d, b.id, { status: "applied" });
+    await S.setHumanStatus(d, b.id, "resolved_by_human");
+    await S.updateCommentAgent(d, c.id, { status: "applied" });
+    await approveDraft({ acknowledgeOpen: true });
+    await deliver();
+    const carried = await S.listComments(reviewOf(FULL));
+    const by = (body: string) => carried.find((x) => x.body === body);
+    expect(by("tighten")?.human.status).toBe("verified");
+    expect(by("louder")?.human.status).toBe("resolved_by_human");
+    expect(by("Do not mute Guest here.")).toMatchObject({ human: { status: "open" }, agent: { status: "applied" } });
+    expect(carried).toHaveLength(3);
+  });
+
   it("a render changed after it was opened must be opened again", async () => {
     await approveDraft();
     await deliver();
-    await approveFinal(proj, await dp(), { file: FULL, principal: "owner", dryRun: true, opened: true }, opts);
+    await noteRenderOpened(P(FULL));
     await put(FULL, "full-res-other");
     const now = await approveFinal(proj, await dp(), { file: FULL, principal: "owner", dryRun: true }, opts);
     expect(await code(approveFinal(proj, await dp(), { file: FULL, principal: "owner", seen: (now as { seen: string }).seen }, opts))).toBe("not_opened");

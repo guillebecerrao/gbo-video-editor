@@ -93,11 +93,11 @@ import {
   type ShareConfig,
   type ShareLink,
 } from "./share.js";
-import { capabilitiesOf, mayCall, type Principal } from "./capabilities.js";
+import { can, capabilitiesOf, mayCall, type Principal } from "./capabilities.js";
 import { mountAdoptRoutes } from "./adopt.js";
 import { mountFileRoutes, sendConfinedFile } from "./files.js";
 import { attachmentFile, attachmentKindOf } from "../core/attachments.js";
-import { mountFinalRoutes, type FinalOptions } from "./finals.js";
+import { mountFinalRoutes, noteRenderOpened, type FinalOptions } from "./finals.js";
 import { mountCleanupRoutes } from "./cleanup.js";
 import { mountArchiveRoutes } from "./archive-routes.js";
 import type { ArchiveOptions } from "./archive.js";
@@ -503,6 +503,8 @@ export function createApp(opts: AppOptions): express.Express {
     // BL-141: the agent may have given the review back from its own process: a cover change queued meanwhile goes in now
     if (res.locals.principal !== "reviewer") await applyQueuedFor(entry);
     await syncSidecarDisplay(entry.reviewDir); // BL-161: lanes and speakers of the sidecar, without "Load it"
+    // BL-164: the owner opening the review of a ready full-quality render is what lets it be approved (never a client flag)
+    if (can((res.locals.principal as Principal | undefined) ?? "reviewer", "final.approve")) await noteRenderOpened(entry.videoPath);
     const seq = await lastSeq(entry.reviewDir); // before the data: the bundle holds at least every change up to `lastSeq`
     const [review, timeline, script, comments] = await Promise.all([
       readReview(entry.reviewDir),

@@ -78,7 +78,8 @@ import {
   qualityWarning,
   probeVideo,
   appendDraftEvent,
-  chainNextVideo,
+  carryComments,
+  setReviewState,
   markDraft,
   parseAssetName,
   MANIFEST_FILES,
@@ -498,8 +499,6 @@ export interface ApproveInput {
   seen?: string;
   choice?: string | null;
   principal: Principal;
-  /** BL-164: with dryRun, from the review page that plays the file: a ready full-quality render counts as opened */
-  opened?: boolean;
 }
 
 /** Responses of BL-107's idempotent re-approval (nothing written): hooks after an approval skip them. */
@@ -694,25 +693,49 @@ const notOpened = (plan: Plan) =>
   new FinalError(409, "not_opened", "open the review of this full-quality render and watch it before approving it as final", { piece: plan.piece, version: plan.asset.version ?? null, file: plan.fromRel });
 
 /**
- * BL-164: when `file` is the piece's ready full-quality render: a dryRun from its review page (`opened`) records the token
- * of what it plays; an approval needs that very token. Null for any other file.
+ * BL-164: when `file` is the piece's ready full-quality render, an approval needs the token the server recorded when the
+ * owner loaded its own review (`noteRenderOpened`). Null for any other file.
  */
 async function readyRender(plan: Plan, input: ApproveInput, seen: string | undefined): Promise<ApproveFinalPreview["renderReady"]> {
   const req = (await readDraftsState(plan.projectReal)).requests[plan.piece];
   if (req?.state !== "ready" || req.readyFile !== plan.fromRel) return null;
-  let openedSeen = req.openedSeen ?? null;
-  if (input.dryRun && input.opened && seen && openedSeen !== seen) {
-    await withProjectLock(plan.projectReal, async (fbDir) => {
-      const state = await readDraftsState(plan.projectReal);
-      const now = state.requests[plan.piece];
-      if (now?.state !== "ready" || now.readyFile !== plan.fromRel) return;
-      state.requests[plan.piece] = { ...now, openedSeen: seen, openedAt: new Date().toISOString() };
-      await writeDraftsState(fbDir, state);
-      openedSeen = seen;
-    });
-  }
+  const openedSeen = req.openedSeen ?? null;
   if (!input.dryRun && (!input.seen || openedSeen !== input.seen)) throw notOpened(plan);
   return { piece: plan.piece, version: plan.asset.version ?? null, draft: req.file, opened: !!seen && openedSeen === seen };
+}
+
+/**
+ * BL-164: the owner loaded the review of `videoAbs` (the review bundle, owner capability). When it is the ready
+ * full-quality render of its piece, record the token of what it holds now: approving it needs that very token. Never
+ * throws; anything else is left alone.
+ */
+export async function noteRenderOpened(videoAbs: string): Promise<void> {
+  try {
+    const abs = await fsp.realpath(videoAbs);
+    for (let dir = path.dirname(abs); ; dir = path.dirname(dir)) {
+      const st = await lstatOrNull(path.join(dir, FRAMEBACK_DIR, "drafts.json"));
+      if (st?.isFile()) {
+        const rel = POSIX(path.relative(dir, abs));
+        const state = await readDraftsState(dir);
+        const piece = Object.keys(state.requests).find((k) => state.requests[k]?.state === "ready" && state.requests[k]?.readyFile === rel);
+        if (!piece) return;
+        const seen = await seenNow(abs);
+        if (state.requests[piece]!.openedSeen === seen) return;
+        await withProjectLock(dir, async (fbDir) => {
+          const fresh = await readDraftsState(dir);
+          const now = fresh.requests[piece];
+          if (now?.state !== "ready" || now.readyFile !== rel) return;
+          fresh.requests[piece] = { ...now, openedSeen: seen, openedAt: new Date().toISOString() };
+          await writeDraftsState(fbDir, fresh);
+          await appendLog(fbDir, { at: fresh.requests[piece]!.openedAt, actor: "human", action: "final_render_opened", file: rel });
+        });
+        return;
+      }
+      if (path.dirname(dir) === dir) return;
+    }
+  } catch {
+    /* a review is shown whatever happens here */
+  }
 }
 
 /** BL-164: remember for good that this version is a draft (project list + its review's mark). */
@@ -887,8 +910,13 @@ export async function deliverFullRender(projectAbs: string, dp: DiscoveredProjec
   // it opens as the next review of the draft: the owner watches it there before approving it
   const draftReview = await reviewOfRel(plan.projectReal, req.file);
   const { prepareReview } = await import("./prepare.js");
-  const prepared = await prepareReview(plan.srcAbs, draftReview ? { carryFrom: draftReview } : {});
-  if (draftReview) await chainNextVideo(draftReview, plan.srcAbs).catch(() => undefined);
+  const prepared = await prepareReview(plan.srcAbs, { carry: false });
+  if (draftReview) {
+    // the same montage: the comments keep the state they had (closed ones stay closed, nothing re-opens)
+    await carryComments(draftReview, prepared.dir, { keepState: true });
+    const d = await readReview(draftReview);
+    if (d.state !== "delivered" || !d.nextVideo) await setReviewState(draftReview, "delivered", { nextVideo: plan.srcAbs, force: true, actor: "agent" });
+  }
   return { piece: plan.piece, draft: req.file, ready: true, file: plan.fromRel, review: prepared.review.id };
 }
 
@@ -1004,7 +1032,6 @@ const Body = z.object({
   dryRun: z.boolean().optional(),
   seen: z.string().min(1).max(200).optional(),
   choice: z.string().max(20).nullable().optional(),
-  opened: z.boolean().optional(),
 }).strict();
 
 function send(res: Response, e: FinalError): void {
@@ -1037,7 +1064,7 @@ export function mountFinalRoutes(app: Express, opts: FinalRoutesOptions): void {
       }
       const found = await resolveProject(opts.index, res, body.data.path);
       if (!found) return;
-      const out = await approveFinal(found.abs, found.dp, { file: body.data.file, acknowledgeOpen: body.data.acknowledgeOpen, dryRun: body.data.dryRun, seen: body.data.seen, choice: body.data.choice, opened: body.data.opened, principal }, opts);
+      const out = await approveFinal(found.abs, found.dp, { file: body.data.file, acknowledgeOpen: body.data.acknowledgeOpen, dryRun: body.data.dryRun, seen: body.data.seen, choice: body.data.choice, principal }, opts);
       if (opts.afterApprove && !("dryRun" in out) && !("requested" in out) && !noopApprovals.has(out) && (out.artifact === "cover-9x16" || out.artifact === "thumb-16x9" || out.artifact === "cover-4x5")) {
         await opts.afterApprove({ abs: found.abs, dp: found.dp, piece: out.piece, artifact: out.artifact, from: out.final.from }).catch(() => undefined);
       }

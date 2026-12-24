@@ -1042,8 +1042,6 @@ export interface ApproveFinalRequest {
   seen?: string;
   /** `ApproveFinalPreview.choice`: 409 `choice_changed` when another cover was chosen meanwhile */
   choice?: string | null;
-  /** BL-164: with dryRun, sent by the review page that plays the file (a ready full-quality render counts as opened) */
-  opened?: boolean;
 }
 
 /** `dryRun: true`: what an approval would do. Nothing is written. */
