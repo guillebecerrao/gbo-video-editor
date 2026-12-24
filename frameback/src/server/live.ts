@@ -29,6 +29,8 @@ export const LIVE_LIMITS = {
   manifestBytes: 4 << 20, segment: 1, firstWindow: 4, window: 20, ahead: 60,
   /** layers on screen at one moment, decoded pixels of one input, inputs of one ffmpeg run, ffmpeg processes in all */
   onScreen: 16, inputPixels: 3840 * 2160, runInputs: 40, procs: 3,
+  /** BL-169 C2: keys per layer and in all, layers moving at one moment, shortest transition (s), corner radius (px) */
+  keysPerLayer: 8, keys: 20_000, animated: 4, transition: 0.2, radius: 2000,
 } as const;
 
 /** Display size of a file, read without trusting its name: the PNG header, or ffprobe with the demuxer forced. */
@@ -77,6 +79,66 @@ function clampCrop(c: Box, sw: number, sh: number): Box {
 }
 
 type Box = [number, number, number, number];
+export type Ease = "linear" | "inOut" | [number, number, number, number];
+/** BL-169 C2: one key of an animated layer; `t` from the layer's start */
+export interface LiveKey { t: number; box: Box; ease: Ease; opacity: number }
+
+/** Motion of a layer (`keys`, `fit`, `focus`, `radius`), validated; pushes problems, returns the fields to keep. */
+function motion(L: Record<string, unknown>, where: string, len: number, video: boolean, W: number, H: number, problems: string[]): Partial<Pick<LiveLayer, "keys" | "fit" | "focus" | "radius">> {
+  const out: Partial<Pick<LiveLayer, "keys" | "fit" | "focus" | "radius">> = {};
+  if (L.radius !== undefined) {
+    if (Number.isInteger(L.radius) && (L.radius as number) >= 0 && (L.radius as number) <= LIVE_LIMITS.radius) out.radius = L.radius as number;
+    else problems.push(`${where}: radius must be a whole number of pixels from 0 to ${LIVE_LIMITS.radius}`);
+  }
+  if (video && L.fit !== undefined) {
+    if (L.fit !== "cover" && L.fit !== "contain") problems.push(`${where}: fit must be cover or contain`);
+    else if (L.crop !== undefined) problems.push(`${where}: use fit or crop, not both`);
+    else out.fit = L.fit;
+  }
+  if (video && L.focus !== undefined) {
+    const f = L.focus;
+    if (Array.isArray(f) && f.length === 2 && f.every((n) => num(n) && n >= 0 && n <= 1)) out.focus = [f[0], f[1]];
+    else problems.push(`${where}: focus must be [x, y] between 0 and 1`);
+  }
+  if (L.keys === undefined) return out;
+  if (!Array.isArray(L.keys) || L.keys.length < 1 || L.keys.length > LIVE_LIMITS.keysPerLayer) {
+    problems.push(`${where}: keys must be a list of 1 to ${LIVE_LIMITS.keysPerLayer}`);
+    return out;
+  }
+  const keys: LiveKey[] = [];
+  for (const [i, raw] of (L.keys as unknown[]).entries()) {
+    const k = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+    const at = `${where} key ${i}`;
+    const t = k.t;
+    if (!num(t) || t < 0 || t > len + 1e-6) { problems.push(`${at}: t must be seconds from the layer start, within the layer`); continue; }
+    if (i === 0 && t !== 0) problems.push(`${at}: the first key is at t 0`);
+    if (i > 0 && keys.length && t <= keys[keys.length - 1].t) problems.push(`${at}: keys must go forward in time`);
+    const b = k.box;
+    if (!Array.isArray(b) || b.length !== 4 || !b.every((n) => Number.isInteger(n)) || b[2] < 2 || b[3] < 2 || b[2] > 8000 || b[3] > 8000 || Math.abs(b[0]) > 10_000 || Math.abs(b[1]) > 10_000) {
+      problems.push(`${at}: box must be [x, y, w, h] in whole pixels, w and h at least 2`);
+      continue;
+    }
+    let ease: Ease = "inOut";
+    if (k.ease === "linear" || k.ease === "inOut") ease = k.ease;
+    else if (Array.isArray(k.ease) && k.ease.length === 4 && k.ease.every(num) && k.ease[0] >= 0 && k.ease[0] <= 1 && k.ease[2] >= 0 && k.ease[2] <= 1 && Math.abs(k.ease[1]) <= 3 && Math.abs(k.ease[3]) <= 3) ease = [k.ease[0], k.ease[1], k.ease[2], k.ease[3]];
+    else if (k.ease !== undefined) problems.push(`${at}: ease must be linear, inOut or [x1, y1, x2, y2] with x1 and x2 from 0 to 1`);
+    const opacity = k.opacity === undefined ? 1 : num(k.opacity) && k.opacity >= 0 && k.opacity <= 1 ? k.opacity : (problems.push(`${at}: opacity must be from 0 to 1`), 1);
+    const prev = keys[keys.length - 1];
+    const box = clampBox(b as Box, W, H);
+    if (prev && t - prev.t < LIVE_LIMITS.transition && (JSON.stringify(prev.box) !== JSON.stringify(box) || prev.opacity !== opacity)) problems.push(`${at}: a transition lasts at least ${LIVE_LIMITS.transition} s`);
+    keys.push({ t, box, ease, opacity });
+  }
+  out.keys = keys;
+  return out;
+}
+
+/** The stretches (round seconds) where a layer moves: between two keys that differ. */
+export function transitions(l: Pick<LiveLayer, "start" | "keys">): [number, number][] {
+  const k = l.keys ?? [];
+  const out: [number, number][] = [];
+  for (let i = 1; i < k.length; i++) if (JSON.stringify(k[i].box) !== JSON.stringify(k[i - 1].box) || k[i].opacity !== k[i - 1].opacity) out.push([l.start + k[i - 1].t, l.start + k[i].t]);
+  return out;
+}
 export interface LiveLayer {
   kind: "video" | "clip" | "image";
   start: number;
@@ -90,6 +152,11 @@ export interface LiveLayer {
   identity: string;
   /** clip and image: the text it shows, for people (never part of the command) */
   label?: string;
+  /** BL-169 C2: animated box (t from the layer start; the first key is the box at the start), fit, focus, corner radius */
+  keys?: LiveKey[];
+  fit?: "cover" | "contain";
+  focus?: [number, number];
+  radius?: number;
   /** video only; `srcStart` is in the recording's clock, `at` the clock second of the proxy's first frame */
   srcStart?: number;
   at?: number;
@@ -264,30 +331,32 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
     const z = L.z === undefined ? 0 : num(L.z) && Math.abs(L.z) <= 1000 ? L.z : (problems.push(`${where}: z must be a number`), 0);
     const full: Box = [0, 0, size[0], size[1]];
     if (kind === "video") {
-      keys(L, ["kind", "source", "start", "end", "srcStart", "box", "crop", "z"], where, warnings);
+      keys(L, ["kind", "source", "start", "end", "srcStart", "box", "crop", "z", "keys", "fit", "focus", "radius"], where, warnings);
+      const mo = motion(L, where, (L.end as number) - (L.start as number), true, size[0], size[1], problems);
       const src = typeof L.source === "string" ? sources.get(L.source) : undefined;
       if (!src) problems.push(`${where}: unknown source`);
       const at = typeof L.source === "string" ? clocks.get(L.source) ?? 0 : 0;
       if (!num(L.srcStart) || L.srcStart < 0) problems.push(`${where}: srcStart must be >= 0`);
       else if (L.srcStart < at) problems.push(`${where}: srcStart is before its source's proxy starts (at ${at})`);
-      const b = box(L.box, `${where} box`, problems);
+      const b = L.box === undefined && mo.keys?.length ? mo.keys[0].box : box(L.box, `${where} box`, problems);
       const crop = L.crop === undefined ? undefined : box(L.crop, `${where} crop`, problems, 0) ?? undefined;
       const wh = src ? await mediaSize(src, VIDEO_EXT[ext(src)], `${VIDEO_EXT[ext(src)]}\u0000${src}\u0000${idOf.get(src)}`) : null;
       if (problems.length === before && src && b && wh) {
-        layers.push({ kind, start: L.start as number, end: L.end as number, z, box: clampBox(b, size[0], size[1]), file: src, ref: L.source as string, identity: idOf.get(src) ?? "", srcStart: L.srcStart as number, ...(at ? { at } : {}), crop: crop && clampCrop(crop, wh[0], wh[1]), demux: VIDEO_EXT[ext(src)] });
+        layers.push({ kind, start: L.start as number, end: L.end as number, z, box: clampBox(b, size[0], size[1]), file: src, ref: L.source as string, identity: idOf.get(src) ?? "", srcStart: L.srcStart as number, ...(at ? { at } : {}), crop: crop && clampCrop(crop, wh[0], wh[1]), demux: VIDEO_EXT[ext(src)], ...mo });
       }
     } else if (kind === "clip" || kind === "image") {
-      keys(L, ["kind", "id", "label", "path", "start", "end", "box", "z"], where, warnings);
+      keys(L, ["kind", "id", "label", "path", "start", "end", "box", "z", "keys", "radius"], where, warnings);
+      const mo = motion(L, where, (L.end as number) - (L.start as number), false, size[0], size[1], problems);
       if (L.label !== undefined && (typeof L.label !== "string" || L.label.length > LIVE_LIMITS.label)) problems.push(`${where}: label must be text of at most ${LIVE_LIMITS.label} characters`);
       if (typeof L.id !== "string" || !ID.test(L.id)) problems.push(`${where}: id is required (letters, digits, _ . -)`);
-      const b = L.box === undefined ? full : box(L.box, `${where} box`, problems);
+      const b = L.box === undefined ? mo.keys?.[0]?.box ?? full : box(L.box, `${where} box`, problems);
       const abs = await file(L.path, where);
       const e = abs ? ext(abs) : "";
       if (abs && kind === "clip" && e !== ".mov" && e !== ".webm") problems.push(`${where}: a clip is a .mov (ProRes 4444) or a .webm (VP9)`);
       if (abs && kind === "image" && e !== ".png") problems.push(`${where}: an image is a .png`);
       const demux = kind === "image" ? "image2" : e === ".webm" ? "matroska" : "mov";
       if (problems.length === before && abs && b && (await sized(abs, demux, where))) {
-        layers.push({ kind, start: L.start as number, end: L.end as number, z, box: clampBox(b, size[0], size[1]), file: abs, ref: L.id as string, identity: idOf.get(abs) ?? "", ...(typeof L.label === "string" && L.label ? { label: L.label } : {}), demux, vp9: e === ".webm" });
+        layers.push({ kind, start: L.start as number, end: L.end as number, z, box: clampBox(b, size[0], size[1]), file: abs, ref: L.id as string, identity: idOf.get(abs) ?? "", ...(typeof L.label === "string" && L.label ? { label: L.label } : {}), demux, vp9: e === ".webm", ...mo });
       }
     } else problems.push(`${where}: kind must be video, clip or image`);
   }
@@ -300,6 +369,15 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
   };
   if (peak(layers.filter((l) => l.kind === "video")) > LIVE_LIMITS.simultaneous) problems.push(`at most ${LIVE_LIMITS.simultaneous} video layers at the same time`);
   if (peak(layers) > LIVE_LIMITS.onScreen) problems.push(`at most ${LIVE_LIMITS.onScreen} layers on screen at the same time`);
+  if (layers.reduce((n, l) => n + (l.keys?.length ?? 0), 0) > LIVE_LIMITS.keys) problems.push(`at most ${LIVE_LIMITS.keys} keys in all`);
+  {
+    const moving = layers.flatMap((l) => transitions(l).map(([a, b]) => ({ start: a, end: b })));
+    const edges = moving.flatMap((x) => [[x.start, 1], [x.end, -1]] as const).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    let on = 0, max = 0;
+    for (const [, d] of edges) max = Math.max(max, (on += d));
+    if (max > LIVE_LIMITS.animated) problems.push(`at most ${LIVE_LIMITS.animated} layers moving at the same moment`);
+  }
+  if (layers.some((l) => l.keys && l.keys.length > 1) || layers.some((l) => l.fit || l.radius)) warnings.push("animated boxes, fit and radius are checked but not drawn yet: each layer shows its first box");
   if (new Set(identities).size > LIVE_LIMITS.files) problems.push(`at most ${LIVE_LIMITS.files} distinct files`);
   if (problems.length) throw new ManifestError(problems.slice(0, 50));
   // stable order: lower z first; equal z keeps the manifest order (later on top)
@@ -314,12 +392,27 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
 /** BL-168: a round as pieces (video layers: their source, in their box) and graphics (clips and images, by id). */
 export function shapeOfRound(round: LiveRound): RoundShape {
   const inside = (l: LiveLayer) => ({ start: Math.max(0, l.start), end: Math.min(round.duration, l.end) });
-  const pieces = round.layers.filter((l) => l.kind === "video").map((l) => {
+  const look = (l: LiveLayer) => [l.crop ?? null, l.fit ?? null, l.focus ?? null, l.radius ?? 0, l.z];
+  const pieces = round.layers.filter((l) => l.kind === "video").flatMap((l) => {
     const { start, end } = inside(l);
-    const srcStart = l.srcStart! + (start - l.start) * round.speed;
-    return { name: l.ref, key: JSON.stringify([l.box, l.crop ?? null, l.z]), start, end, srcStart, srcEnd: srcStart + (end - start) * round.speed };
+    const piece = (a: number, b: number, key: unknown) => {
+      const srcStart = l.srcStart! + (a - l.start) * round.speed;
+      return { name: l.ref, key: JSON.stringify(key), start: a, end: b, srcStart, srcEnd: srcStart + (b - a) * round.speed };
+    };
+    const k = l.keys ?? [];
+    if (k.length < 2) return end > start ? [piece(start, end, [k[0]?.box ?? l.box, k[0]?.opacity ?? 1, ...look(l)])] : [];
+    // one stretch per key interval: still (a box) or moving (from, to, ease), so a moved transition marks only its stretch
+    const out = [];
+    for (let i = 0; i < k.length; i++) {
+      const a = Math.max(start, l.start + k[i].t), b = Math.min(end, i + 1 < k.length ? l.start + k[i + 1].t : l.end);
+      if (b <= a) continue;
+      const next = k[i + 1];
+      const still = !next || (JSON.stringify(next.box) === JSON.stringify(k[i].box) && next.opacity === k[i].opacity);
+      out.push(piece(a, b, still ? [k[i].box, k[i].opacity, ...look(l)] : ["move", k[i].box, next.box, k[i].opacity, next.opacity, next.ease, ...look(l)]));
+    }
+    return out;
   });
-  const graphics = round.layers.filter((l) => l.kind !== "video").map((l) => ({ id: l.ref, type: l.kind, label: l.ref, ...inside(l), sig: JSON.stringify([l.identity, l.box, l.z]) }));
+  const graphics = round.layers.filter((l) => l.kind !== "video").map((l) => ({ id: l.ref, type: l.kind, label: l.ref, ...inside(l), sig: JSON.stringify([l.identity, l.box, l.z, l.keys ?? null, l.radius ?? 0]) }));
   return { duration: round.duration, pieces, graphics };
 }
 

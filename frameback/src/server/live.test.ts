@@ -467,3 +467,57 @@ describe.skipIf(!ffmpeg)("a round's derived timeline (BL-169 C1)", () => {
     expect(g.map((i) => [i.id, i.type, i.start, i.end, i.label])).toEqual([["pill", "image", 1, 9, "Pill"], ["card", "clip", 2, 4, undefined]]);
   });
 });
+
+describe.skipIf(!ffmpeg)("animated boxes: the manifest contract (BL-169 C2)", () => {
+  const cams = (layer: Record<string, unknown>) => manifest({ layers: [{ kind: "video", source: "a", start: 0, end: 12, srcStart: 1, box: [0, 0, 160, 180], ...layer }] });
+  const move = [{ t: 0, box: [0, 0, 160, 180] }, { t: 2, box: [0, 0, 160, 180] }, { t: 2.54, box: [160, 0, 160, 180], ease: [0.65, 0, 0.35, 1], opacity: 0.5 }];
+
+  it("accepts keys (t from the layer start), fit with focus, radius, opacity and a cubic-bezier ease", async () => {
+    const r = await parseManifest(cams({ keys: move, fit: "cover", focus: [0.5, 0.3], radius: 24 }), round);
+    const l = r.layers[0];
+    expect(l.keys).toEqual([{ t: 0, box: [0, 0, 160, 180], ease: "inOut", opacity: 1 }, { t: 2, box: [0, 0, 160, 180], ease: "inOut", opacity: 1 }, { t: 2.54, box: [160, 0, 160, 180], ease: [0.65, 0, 0.35, 1], opacity: 0.5 }]);
+    expect([l.fit, l.focus, l.radius]).toEqual(["cover", [0.5, 0.3], 24]);
+    const fp = r.fp;
+    const moved = structuredClone(move);
+    moved[2].t = 3;
+    expect((await parseManifest(cams({ keys: moved, fit: "cover", focus: [0.5, 0.3], radius: 24 }), round)).fp).not.toBe(fp);
+  });
+
+  it("refuses: first key not at 0, keys out of order or past the layer, non-integer boxes, a transition under 0.2 s, fit with crop, a bad ease", async () => {
+    const bad: Record<string, unknown>[] = [
+      { keys: [{ t: 0.1, box: [0, 0, 160, 180] }] },
+      { keys: [{ t: 0, box: [0, 0, 160, 180] }, { t: 3, box: [1, 0, 160, 180] }, { t: 2, box: [2, 0, 160, 180] }] },
+      { keys: [{ t: 0, box: [0, 0, 160, 180] }, { t: 13, box: [1, 0, 160, 180] }] },
+      { keys: [{ t: 0, box: [0, 0, 160.5, 180] }] },
+      { keys: [{ t: 0, box: [0, 0, 160, 180] }, { t: 0.1, box: [100, 0, 160, 180] }] },
+      { fit: "cover", crop: [0, 0, 100, 90] },
+      { keys: [{ t: 0, box: [0, 0, 160, 180] }, { t: 1, box: [9, 0, 160, 180], ease: [1.5, 0, 0.3, 1] }] },
+      { keys: [{ t: 0, box: [0, 0, 160, 180] }, { t: 1, box: [9, 0, 160, 180], ease: "bounce" }] },
+      { keys: [{ t: 0, box: [0, 0, 160, 180], opacity: 2 }] },
+      { keys: Array.from({ length: 9 }, (_, i) => ({ t: i, box: [i, 0, 160, 180] })) },
+      { radius: -1 },
+      { focus: [2, 0], fit: "cover" },
+    ];
+    for (const b of bad) await expect(parseManifest(cams(b), round), JSON.stringify(b)).rejects.toBeInstanceOf(ManifestError);
+  });
+
+  it(`at most ${LIVE_LIMITS.animated} layers moving at the same moment`, async () => {
+    const n = LIVE_LIMITS.animated + 1;
+    const layers = Array.from({ length: n }, (_, i) => ({ kind: "image", id: `g${i}`, path: "g/pill.png", start: 0, end: 6, box: [0, 0, 40, 40], keys: [{ t: 0, box: [0, 0, 40, 40] }, { t: 1, box: [40, 0, 40, 40] }] }));
+    await expect(parseManifest(manifest({ layers }), round)).rejects.toBeInstanceOf(ManifestError);
+    await expect(parseManifest(manifest({ layers: layers.slice(1) }), round)).resolves.toBeTruthy();
+  });
+
+  it("what changed: a transition carried by a cut is no change; a transition moved within its material is a layout change only there", async () => {
+    const at = (t: number) => cams({ keys: [{ t: 0, box: [0, 0, 160, 180] }, { t, box: [0, 0, 160, 180] }, { t: t + 0.54, box: [160, 0, 160, 180] }] });
+    const a = shapeOfRound(await parseManifest(at(4), round));
+    const b = shapeOfRound(await parseManifest(at(6), round));
+    const { diffRounds } = await import("../core/changes.js");
+    expect(diffRounds(a, a).spans).toEqual([]);
+    const spans = diffRounds(a, b).spans;
+    expect(spans.length).toBeGreaterThan(0);
+    expect(spans.every((s) => s.kinds.every((k) => k === "layout"))).toBe(true);
+    expect(spans[0].start).toBeGreaterThanOrEqual(3.4);
+    expect(spans[spans.length - 1].end).toBeLessThanOrEqual(12);
+  });
+});
