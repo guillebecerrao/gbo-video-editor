@@ -24,8 +24,8 @@ import { diffRounds, type RoundChangesView, type RoundShape } from "../core/chan
 import { LIVE_PAGE, LIVE_SCRIPT } from "./live-page.js";
 
 export const LIVE_LIMITS = {
-  duration: 900, layers: 200, sources: 16, simultaneous: 3, width: 1920, height: 1080,
-  manifestBytes: 1 << 20, segment: 1, firstWindow: 4, window: 20, ahead: 60,
+  duration: 10_800, layers: 5000, sources: 16, simultaneous: 3, width: 1920, height: 1080, files: 4000, label: 200,
+  manifestBytes: 4 << 20, segment: 1, firstWindow: 4, window: 20, ahead: 60,
   /** layers on screen at one moment, decoded pixels of one input, inputs of one ffmpeg run, ffmpeg processes in all */
   onScreen: 16, inputPixels: 3840 * 2160, runInputs: 40, procs: 3,
 } as const;
@@ -87,8 +87,9 @@ export interface LiveLayer {
   /** BL-168: the source id (video) or the graphic id (clip, image), and the file's identity (path, size, mtime) */
   ref: string;
   identity: string;
-  /** video only */
+  /** video only; `srcStart` is in the recording's clock, `at` the clock second of the proxy's first frame */
   srcStart?: number;
+  at?: number;
   crop?: Box;
   /** forced demuxer (and decoder for VP9 with alpha) */
   demux: "mov" | "matroska" | "image2";
@@ -154,21 +155,44 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
     size = [m.size[0] as number, m.size[1] as number];
   } else problems.push(`size must be [w, h], even integers up to ${LIVE_LIMITS.width}×${LIVE_LIMITS.height}`);
 
+  // every distinct path is checked once, 32 at a time (an episode names ~1000 files)
+  type Looked = { abs: string; identity: string } | { reason: string };
+  const looked = new Map<string, Promise<Looked>>();
+  const look = (rel: string): Promise<Looked> => {
+    let hit = looked.get(rel);
+    if (!hit) {
+      hit = (async () => {
+        const c = await checkAttachment(dir, rel);
+        if (!c.ok) return { reason: c.reason };
+        const st = await fs.stat(c.abs);
+        return { abs: c.abs, identity: `${c.rel}\u0000${st.size}\u0000${Math.floor(st.mtimeMs)}` };
+      })();
+      looked.set(rel, hit);
+    }
+    return hit;
+  };
+  {
+    const rels = new Set<string>();
+    const add = (o: unknown) => { const p = (o as Record<string, unknown> | null)?.path; if (typeof p === "string" && p) rels.add(p); };
+    add(m.audio);
+    if (m.sources && typeof m.sources === "object") Object.values(m.sources as Record<string, unknown>).slice(0, LIVE_LIMITS.sources).forEach(add);
+    if (Array.isArray(m.layers)) m.layers.slice(0, LIVE_LIMITS.layers).forEach(add);
+    const all = [...rels].slice(0, LIVE_LIMITS.files + 1);
+    for (let i = 0; i < all.length; i += 32) await Promise.all(all.slice(i, i + 32).map(look));
+  }
   const file = async (rel: unknown, what: string): Promise<string | null> => {
     if (typeof rel !== "string" || !rel) {
       problems.push(`${what}: path is required`);
       return null;
     }
-    const c = await checkAttachment(dir, rel);
-    if (!c.ok) {
-      problems.push(`${what}: ${c.reason}`);
+    const r = await look(rel);
+    if ("reason" in r) {
+      problems.push(`${what}: ${r.reason}`);
       return null;
     }
-    const st = await fs.stat(c.abs);
-    const identity = `${c.rel}\u0000${st.size}\u0000${Math.floor(st.mtimeMs)}`;
-    identities.push(identity);
-    idOf.set(c.abs, identity);
-    return c.abs;
+    identities.push(r.identity);
+    idOf.set(r.abs, r.identity);
+    return r.abs;
   };
   const idOf = new Map<string, string>();
   /** the size of an input, refused when unreadable or larger than LIVE_LIMITS.inputPixels */
@@ -196,6 +220,7 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
   }
 
   const sources = new Map<string, string>();
+  const clocks = new Map<string, number>();
   const rawSources = m.sources && typeof m.sources === "object" && !Array.isArray(m.sources) ? (m.sources as Record<string, unknown>) : (problems.push("sources must be an object"), {});
   if (Object.keys(rawSources).length > LIVE_LIMITS.sources) problems.push(`at most ${LIVE_LIMITS.sources} sources`);
   for (const [id, s] of Object.entries(rawSources).slice(0, LIVE_LIMITS.sources)) {
@@ -207,8 +232,11 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
       problems.push(`source ${id} must be an object`);
       continue;
     }
-    keys(s as Record<string, unknown>, ["path"], `source ${id}`, warnings);
-    const abs = await file((s as Record<string, unknown>).path, `source ${id}`);
+    const S = s as Record<string, unknown>;
+    keys(S, ["path", "at"], `source ${id}`, warnings);
+    if (S.at !== undefined && !(num(S.at) && S.at >= 0 && S.at <= 1e6)) problems.push(`source ${id}: at must be a number of seconds >= 0`);
+    else clocks.set(id, (S.at as number | undefined) ?? 0);
+    const abs = await file(S.path, `source ${id}`);
     if (abs && !VIDEO_EXT[ext(abs)]) problems.push(`source ${id}: use .mp4, .mov, .m4v, .mkv or .webm`);
     else if (abs && (await sized(abs, VIDEO_EXT[ext(abs)], `source ${id}`))) sources.set(id, abs);
   }
@@ -236,15 +264,18 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
       keys(L, ["kind", "source", "start", "end", "srcStart", "box", "crop", "z"], where, warnings);
       const src = typeof L.source === "string" ? sources.get(L.source) : undefined;
       if (!src) problems.push(`${where}: unknown source`);
+      const at = typeof L.source === "string" ? clocks.get(L.source) ?? 0 : 0;
       if (!num(L.srcStart) || L.srcStart < 0) problems.push(`${where}: srcStart must be >= 0`);
+      else if (L.srcStart < at) problems.push(`${where}: srcStart is before its source's proxy starts (at ${at})`);
       const b = box(L.box, `${where} box`, problems);
       const crop = L.crop === undefined ? undefined : box(L.crop, `${where} crop`, problems, 0) ?? undefined;
       const wh = src ? await mediaSize(src, VIDEO_EXT[ext(src)], `${VIDEO_EXT[ext(src)]}\u0000${src}\u0000${idOf.get(src)}`) : null;
       if (problems.length === before && src && b && wh) {
-        layers.push({ kind, start: L.start as number, end: L.end as number, z, box: clampBox(b, size[0], size[1]), file: src, ref: L.source as string, identity: idOf.get(src) ?? "", srcStart: L.srcStart as number, crop: crop && clampCrop(crop, wh[0], wh[1]), demux: VIDEO_EXT[ext(src)] });
+        layers.push({ kind, start: L.start as number, end: L.end as number, z, box: clampBox(b, size[0], size[1]), file: src, ref: L.source as string, identity: idOf.get(src) ?? "", srcStart: L.srcStart as number, ...(at ? { at } : {}), crop: crop && clampCrop(crop, wh[0], wh[1]), demux: VIDEO_EXT[ext(src)] });
       }
     } else if (kind === "clip" || kind === "image") {
-      keys(L, ["kind", "id", "path", "start", "end", "box", "z"], where, warnings);
+      keys(L, ["kind", "id", "label", "path", "start", "end", "box", "z"], where, warnings);
+      if (L.label !== undefined && (typeof L.label !== "string" || L.label.length > LIVE_LIMITS.label)) problems.push(`${where}: label must be text of at most ${LIVE_LIMITS.label} characters`);
       if (typeof L.id !== "string" || !ID.test(L.id)) problems.push(`${where}: id is required (letters, digits, _ . -)`);
       const b = L.box === undefined ? full : box(L.box, `${where} box`, problems);
       const abs = await file(L.path, where);
@@ -266,6 +297,7 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
   };
   if (peak(layers.filter((l) => l.kind === "video")) > LIVE_LIMITS.simultaneous) problems.push(`at most ${LIVE_LIMITS.simultaneous} video layers at the same time`);
   if (peak(layers) > LIVE_LIMITS.onScreen) problems.push(`at most ${LIVE_LIMITS.onScreen} layers on screen at the same time`);
+  if (new Set(identities).size > LIVE_LIMITS.files) problems.push(`at most ${LIVE_LIMITS.files} distinct files`);
   if (problems.length) throw new ManifestError(problems.slice(0, 50));
   // stable order: lower z first; equal z keeps the manifest order (later on top)
   const ordered = layers.map((l, i) => ({ l, i })).sort((a, b) => a.l.z - b.l.z || a.i - b.i).map((x) => x.l);
@@ -353,7 +385,7 @@ export function buildArgs(round: LiveRound, first: number, last: number, outDir:
     const off = a - t0;
     args.push("-protocol_whitelist", "file");
     if (l.kind === "video") {
-      const from = l.srcStart! + (a - l.start) * round.speed;
+      const from = l.srcStart! - (l.at ?? 0) + (a - l.start) * round.speed;
       args.push("-f", l.demux, "-ss", f(from), "-t", f(len * round.speed + 0.1), "-i", `file:${l.file}`);
     } else if (l.kind === "clip") {
       if (l.vp9) args.push("-c:v", "libvpx-vp9");
@@ -754,7 +786,7 @@ export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngin
       res.setHeader("Cache-Control", "no-store");
       return res.send(playlist(round));
     }
-    const m = /^(\d{1,4})\.ts$/.exec(file);
+    const m = /^(\d{1,5})\.ts$/.exec(file);
     if (!m) return bad(res, 404, "not found");
     try {
       const abs = await engine.segment(fp, viewer, Number(m[1]));

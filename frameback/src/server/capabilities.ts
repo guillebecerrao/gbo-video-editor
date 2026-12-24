@@ -115,7 +115,7 @@ const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
   [["GET"], new RegExp(`^/api/reviews/${SEG}/reel-usage/?$`), "projects.read"],
   // BL-167 trial: a live round composed on this Mac (only with `serve --live-trial`); owner and local only
   [["GET"], /^\/api\/live(\/changes)?\/?$/, "files.read"],
-  [["GET"], /^\/media\/live\/[a-f0-9]{24}\/[a-f0-9]{16}\/(index\.m3u8|\d{1,4}\.ts)$/, "files.read"],
+  [["GET"], /^\/media\/live\/[a-f0-9]{24}\/[a-f0-9]{16}\/(index\.m3u8|\d{1,5}\.ts)$/, "files.read"],
 ];
 
 /**

@@ -404,3 +404,52 @@ describe("what changed between rounds (BL-168)", () => {
     }
   }, 30_000);
 });
+
+describe.skipIf(!ffmpeg)("episode caps (BL-169 C2)", () => {
+  it("a 48-min episode: 3000 layers with 900 subtitle images validates, and fast once its files are known", async () => {
+    const ep = path.join(root, "ep", "demo_x_yt_v05.round");
+    await fs.mkdir(path.join(ep, "subs"), { recursive: true });
+    await fs.mkdir(path.join(ep, "cams"), { recursive: true });
+    for (const f of ["a", "b"]) await fs.link(path.join(round, "cams", `${f}.mp4`), path.join(ep, "cams", `${f}.mp4`));
+    const png = await fs.readFile(path.join(round, "g/pill.png"));
+    await Promise.all(Array.from({ length: 900 }, (_, i) => fs.writeFile(path.join(ep, "subs", `s${i}.png`), png)));
+    const layers: Record<string, unknown>[] = [];
+    for (let i = 0; i < 2100; i++) layers.push({ kind: "video", source: i % 2 ? "a" : "b", start: i * 1.37, end: (i + 1) * 1.37, srcStart: 12 + (i % 7), box: [0, 0, 320, 180] });
+    for (let i = 0; i < 900; i++) layers.push({ kind: "image", id: `sub-${i}`, label: `line ${i}`, path: `subs/s${i}.png`, start: i * 3.2, end: i * 3.2 + 2, box: [10, 140, 40, 40], z: 9 });
+    const m = { version: 1, duration: 2880, fps: 30, size: [320, 180], sources: { a: { path: "cams/a.mp4" }, b: { path: "cams/b.mp4", at: 12 } }, layers };
+    expect(JSON.stringify(m).length).toBeGreaterThan(1 << 18);
+    const first = await parseManifest(m, ep);
+    expect(first.layers).toHaveLength(3000);
+    expect(first.warnings).toEqual([]); // `label` and `sources.<id>.at` are known keys
+    const t = performance.now();
+    await parseManifest(m, ep);
+    const ms = performance.now() - t;
+    console.log(`  parse of 3000 layers, files known: ${ms.toFixed(0)} ms`);
+    expect(ms).toBeLessThan(1000);
+  }, 60_000);
+
+  it("caps: 5000 layers, 3 h, 4000 distinct files; a source's `at` moves its clock", async () => {
+    expect(LIVE_LIMITS.layers).toBe(5000);
+    expect(LIVE_LIMITS.duration).toBe(10_800);
+    expect(LIVE_LIMITS.manifestBytes).toBe(4 << 20);
+    expect(LIVE_LIMITS.files).toBe(4000);
+    await expect(parseManifest(manifest({ duration: 10_801 }), round)).rejects.toBeInstanceOf(ManifestError);
+    // srcStart is in the recording's clock: a proxy that starts at its second 0.5 is read from srcStart − 0.5
+    const r = await parseManifest(manifest({ sources: { a: { path: "cams/a.mp4", at: 0.5 }, b: { path: "cams/b.mp4" } } }), round);
+    expect(r.layers[0].srcStart).toBe(1);
+    expect(r.layers[0].at).toBe(0.5);
+    const args = buildArgs(r, 0, 1, "/tmp/x", { encoder: "libx264" });
+    expect(args[args.indexOf("-ss") + 1]).toBe("0.500");
+    // a stretch before the proxy starts is refused
+    await expect(parseManifest(manifest({ sources: { a: { path: "cams/a.mp4", at: 2 }, b: { path: "cams/b.mp4" } } }), round)).rejects.toBeInstanceOf(ManifestError);
+    await expect(parseManifest(manifest({ sources: { a: { path: "cams/a.mp4", at: -1 }, b: { path: "cams/b.mp4" } } }), round)).rejects.toBeInstanceOf(ManifestError);
+    await expect(parseManifest(manifest({ layers: [{ kind: "image", id: "x", label: 5, path: "g/pill.png", start: 0, end: 1 }] }), round)).rejects.toBeInstanceOf(ManifestError);
+  });
+
+  it("segment numbers up to 5 digits reach the route; 6 do not", () => {
+    const fp = "a".repeat(24);
+    const v = "b".repeat(16);
+    expect(mayCall("owner", "GET", `/media/live/${fp}/${v}/10799.ts`)).toBe(true);
+    expect(mayCall("owner", "GET", `/media/live/${fp}/${v}/100000.ts`)).toBe(false);
+  });
+});
