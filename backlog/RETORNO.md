@@ -3,7 +3,7 @@
 Regla del perfil: a Guillermo se le explica con contexto, no en clave. Regla nueva: Sonnet programa, Opus diseña y analiza.
 
 ## Al retomar (en este orden)
-1. **El agente Sonnet que arreglaba la seguridad de las rondas se detuvo a pedido de Guillermo para reiniciar.** Hechos y commiteados: e484f91 (una ronda no pisa otra revisión) y bb08c48 (gráfico que se mueve y se desvanece). Quedó a medias sin commit, en live.ts y live.test.ts: la corrección de memoria (prueba escrita que falla, falta implementar). Faltan también los arreglos bajos (4). Revisar `git -C ../frameback-bc log --oneline e63c1fe..HEAD` y `git -C ../frameback-bc status`: lo que esté commiteado se verifica; si quedó a medias, relanzar un agente software-engineering con model sonnet con los 4 hallazgos (abajo), sin perder lo commiteado.
+1. **El agente Sonnet de seguridad se detuvo para reiniciar, con los 4 hallazgos ya commiteados** en paso-bc: e484f91 (ronda no pisa otra revisión), bb08c48 (gráfico que se mueve y se desvanece), 576e36b (no reparte un decodificador en el tiempo: memoria), c059978 (tiempo máximo, srcStart acotado, remux dentro del tope). Árbol limpio. Le faltó: la suite completa, medir la memoria pico antes/después y su informe. Al retomar: verificar en copia limpia de c059978 (suite con el lock, smoke), medir memoria y saltos con 4 capas animadas, y re-revisión de seguridad (Opus) sobre esos 4 commits.
 2. Esperar las **tres respuestas de Guillermo** (se le preguntaron el 2026-12-25):
    - BL-168 «qué cambió»: mantener (recomendado, ya hecho y verificado), simplificar o quitar.
    - Las 8 decisiones de BL-169 (`backlog/decisiones/2026-12-25-revision-en-vivo.md`): dijo que «se ven bien» en vista general pero no confirmó.
