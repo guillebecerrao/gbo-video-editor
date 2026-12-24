@@ -17,7 +17,8 @@ import type { RegistryEntry } from "./registry.js";
 
 const cache = new Map<string, RoundChangesView>();
 const CACHE_MAX = 64;
-const stamp = async (f: string | null) => (f ? await fs.stat(f).then((s) => `${f}\u0000${s.size}\u0000${s.mtimeMs}`, () => `${f}\u0000-`) : "-");
+// size, mtime, inode and ctime: a rewrite with the mtime put back (cp -p, rsync -t) still changes the inode or ctime
+const stamp = async (f: string | null) => (f ? await fs.stat(f).then((s) => [f, s.size, s.mtimeMs, s.ino, s.ctimeMs].join("\u0000"), () => `${f}\u0000-`) : "-");
 
 /** The frozen timeline file of a review, or null. */
 async function frozenFile(reviewDir: string): Promise<string | null> {

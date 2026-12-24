@@ -101,6 +101,23 @@ describe("reviewChanges: bounds and guards (security review)", () => {
     expect(b.spans).toEqual([]);
   });
 
+  it("the cache notices a sidecar rewritten at the same size with its mtime put back", async () => {
+    await video(V1, [[0, 10]]);
+    await video(V2, [[0, 10], [30, 35]]);
+    const cur = await open(V2);
+    const a = await reviewChanges(cur.dir);
+    expect(a.spans).toHaveLength(1);
+    const side = P(V1).replace(/\.mp4$/, ".timeline.json");
+    const st = await fs.stat(side);
+    const same = (await fs.readFile(side, "utf8")).replace('"end":10,"source":{"name":"cam","start":0,"end":10}', '"end":15,"source":{"name":"cam","start":0,"end":15}');
+    await fs.writeFile(side, same.replace('"duration":10', '"duration":15'));
+    await fs.utimes(side, st.atimeMs / 1000, st.mtimeMs / 1000);
+    const now = await fs.stat(side);
+    expect([now.size, Math.round(now.mtimeMs)]).toEqual([st.size, Math.round(st.mtimeMs)]);
+    const b = await reviewChanges(cur.dir);
+    expect(b).not.toBe(a);
+  });
+
   it("timelines past the bound answer too_large without comparing", async () => {
     const many = Array.from({ length: 6000 }, (_, i) => [i * 2, i * 2 + 1] as [number, number]);
     await video(V1, many);
