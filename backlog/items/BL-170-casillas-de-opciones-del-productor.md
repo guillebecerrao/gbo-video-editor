@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "El productor declara hasta 8 opciones booleanas (id, label, value) en el sidecar o el manifiesto; la revisión muestra una casilla por opción a nivel de pieza; solo el dueño la cambia y eso crea un comentario general con request kind option; un revisor la ve sin cambiarla; la casilla refleja el valor que declara la versión"
 padre: null
-estado: aprobado
+estado: en-curso
 creado: 2026-12-24
 actualizado: 2026-12-24
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -14,7 +14,7 @@ riesgo: null          # bajo | medio | alto
 puntaje: null
 toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: [BL-169]
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "software-engineering", worktree: "../frameback-bc", rama: "paso-bc"}
 lote: null
 trazabilidad: {objetivo: null, origen: "Pedido de Guillermo vía video-method 2026-12-25: «la píldora debería tener un checkbox para habilitarla… lo determina el usuario»; confirmado por Guillermo directamente", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -24,6 +24,7 @@ resultado: {senal: "piezas publicadas sin elementos que el creador no quería", 
 historial:
   - {estado: propuesto, fecha: 2026-12-24T16:26}
   - {estado: aprobado, fecha: 2026-12-24T17:10, por: "Guillermo (dueño de gbo-video, antes gbo-style)"}
+  - {estado: en-curso, fecha: 2026-12-24T18:07}
 ---
 
 ## Problema / intención
