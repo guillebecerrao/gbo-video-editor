@@ -851,7 +851,7 @@ export function buildArgs(round: LiveRound, first: number, last: number, outDir:
         ops.push("format=yuva420p");
         chains.push(`[${labelOf.get(p)}]${ops.join(",")},split[o${j}][a${j}0]`);
         chains.push(`[a${j}0]alphaextract[a${j}]`);
-        chains.push(`color=c=white:s=16x16:r=${fps}:d=${f(len)},format=yuv420p,setpts=PTS-STARTPTS+${f(off)}/TB,geq=lum='255*(${animate(p, t0, "T").op})':cb=128:cr=128,format=gray[f${j}0]`);
+        chains.push(`color=c=white:s=16x16:r=${fps}:d=${f(len)},format=yuv420p,setpts=PTS-STARTPTS+${f(off)}/TB,geq=lum='clip(255*(${animate(p, t0, "T").op}),0,255)':cb=128:cr=128,format=gray[f${j}0]`);
         chains.push(`[f${j}0][a${j}]scale2ref=w=iw:h=ih:flags=neighbor[f${j}][a${j}r]`);
         chains.push(`[a${j}r][f${j}]blend=all_mode=multiply[ma${j}]`);
         chains.push(`[o${j}][ma${j}]alphamerge,${scaled}[l${j}]`);
@@ -893,7 +893,7 @@ export function buildArgs(round: LiveRound, first: number, last: number, outDir:
     // the mask: one frame looped while still; per frame while moving (opacity in the white, 4 corner pieces)
     const md = A.moving ? len : 1 / fps;
     const T = animate(p, t0, "T").op;
-    chains.push(`color=c=white:s=16x16:r=${fps}:d=${f(md)},format=yuv420p,setpts=PTS-STARTPTS+${f(off)}/TB,geq=lum='255*(${T})':cb=128:cr=128,scale=w='${MW}':h='${MH}'${ev}:flags=neighbor[mw${j}]`);
+    chains.push(`color=c=white:s=16x16:r=${fps}:d=${f(md)},format=yuv420p,setpts=PTS-STARTPTS+${f(off)}/TB,geq=lum='clip(255*(${T}),0,255)':cb=128:cr=128,scale=w='${MW}':h='${MH}'${ev}:flags=neighbor[mw${j}]`);
     chains.push(`${canvas("yuv420p", md)}[mc${j}]`);
     let m = `m${j}_0`;
     chains.push(`[mc${j}][mw${j}]overlay=x='(${MX})-${UX}':y='(${MY})-${UY}'${ev}[${m}]`);

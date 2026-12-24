@@ -1019,3 +1019,33 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("N5: a remux that ignor
     }
   }, 20_000);
 });
+
+describe.skipIf(!ffmpeg)("N6: an opacity curve that overshoots stays opaque", () => {
+  /** the brightness of the middle pixel of each frame of a segment */
+  const middles = (file: string) => {
+    const raw = execFileSync(ffmpeg!, ["-v", "error", "-i", file, "-f", "rawvideo", "-pix_fmt", "yuv420p", "pipe:1"], { maxBuffer: 1 << 26 });
+    const frame = 320 * 180 * 1.5;
+    return Array.from({ length: raw.length / frame }, (_, i) => raw[i * frame + 90 * 320 + 160]);
+  };
+  beforeAll(() => {
+    execFileSync(ffmpeg!, ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=white:s=320x180:r=10:d=2", "-c:v", "libx264", "-pix_fmt", "yuv420p", path.join(round, "cams/white.mp4")]);
+    execFileSync(ffmpeg!, ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=white:s=320x180,format=rgba", "-frames:v", "1", path.join(round, "g/white.png")]);
+  });
+
+  // progress passes 1 (to about 2) on the way from 0 to 1: alpha 510 of 255 used to wrap around
+  const keys = [{ t: 0, box: [0, 0, 320, 180], opacity: 0 }, { t: 1, box: [0, 0, 320, 180], ease: [0.3, 2.5, 0.7, 2.5] }];
+  for (const [what, layer] of [["video", { kind: "video", source: "w", srcStart: 0 }], ["graphic", { kind: "image", id: "w", path: "g/white.png" }]] as const) {
+    it(`on a ${what}`, async () => {
+      const r = await parseManifest(manifest({ audio: undefined, sources: { w: { path: "cams/white.mp4" } }, layers: [{ ...layer, start: 0, end: 2, keys }] }), round);
+      const engine = new LiveEngine({ cacheDir: path.join(tmp, `cache-alpha-${what}`) });
+      engine.register(r);
+      try {
+        const seen = middles(await engine.segment(r.fp, "a6".repeat(8), 0));
+        expect(seen).toHaveLength(10);
+        expect(Math.min(...seen.slice(3)), seen.join()).toBeGreaterThan(225); // white from there on
+      } finally {
+        await engine.close();
+      }
+    }, 30_000);
+  }
+});
