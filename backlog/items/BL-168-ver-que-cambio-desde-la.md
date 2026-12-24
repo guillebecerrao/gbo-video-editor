@@ -42,3 +42,4 @@ historial:
 - 2026-12-24 — creado (Propuesta de revisión sin render, paso B; Guillermo 2026-12-25: «sigue con los dos pasos»).
 - 2026-12-25 — Verificado bbf1dab en copia limpia: tsc, 2654 tests (169 archivos), smoke 59 PASS. Revisión de seguridad: BLOQUEAR por CPU (diff síncrono sin tope ni caché, 10k cortes = 10 s, 1000 apilados = 45 s) y lectura de sidecar enlazado (bajo). Devuelto al product-builder.
 - 2026-12-24 — retrabajo 1: Revisión de seguridad: diff de cambios sin tope ni caché bloquea el servidor; sidecar enlazado fuera del proyecto
+- 2026-12-25 — Re-revisión de seguridad: INTEGRAR en 3300b0c. Arreglos de la re-revisión b9db0e8, cd269fd, f7ea487, 5663cf0. Verificado en copia limpia de 5663cf0: tsc, 2675 tests (3 de archive.disks fallan solo con carga y pasan 8/8 aparte, ya anotado en BL-159), smoke 59, sin datos privados. Listo para integrar; espera la decisión de Guillermo (mantener, simplificar o quitar).
