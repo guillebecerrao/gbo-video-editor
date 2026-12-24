@@ -1,0 +1,55 @@
+---
+id: EP-012
+titulo: "Perfiles por marca y reglas de jerarquía entre marcas"
+tipo: epica
+via: apuesta
+acepta: "Cada proyecto declara qué marcas participan y cuál manda; Frameback lo muestra y publica en las cuentas de esas marcas; la skill de edición aplica las reglas"
+padre: null
+estado: propuesto
+creado: 2026-12-24
+actualizado: 2026-12-24
+valor: {estrategico: null, urgencia: null, habilita: null}
+tamano: null          # XS | S | M | L
+riesgo: null          # bajo | medio | alto
+puntaje: null
+toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+depende_de: []
+asignacion: {carril: null, agente: null, worktree: null, rama: null}
+lote: null
+trazabilidad: {objetivo: null, origen: "Guillermo, 2026-12-24: urgente para editar el episodio de Doble Contexto", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
+retrabajos: 0
+prs: []
+release: null
+resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
+historial:
+  - {estado: propuesto, fecha: 2026-12-24T01:51}
+---
+
+## Problema / intención
+
+## Resultado esperado
+
+## Criterios de aceptación
+
+- [ ]
+
+## Fuera de alcance
+
+## Preguntas abiertas
+
+## Registro
+
+- 2026-12-24 — creado (Guillermo, 2026-12-24: urgente para editar el episodio de Doble Contexto).
+
+## Pedido (Guillermo, 2026-12-24)
+
+Perfiles por marca: /gbo, Builderia, Doble Contexto y segunrob, cada uno con su perfil, más reglas de trabajo en conjunto y por formato. Las marcas personales de Guillermo y Rob y Builderia se refuerzan en ambos sentidos, con jerarquía según el contexto:
+- Episodio largo de Doble Contexto: manda Doble Contexto o Builderia (por decidir); las personales aparecen como apoyo.
+- Contenido personal de uno de los dos, del mismo tema: manda la marca personal; Builderia es secundaria.
+Hay que trabajar el branding para que las marcas no choquen y el conjunto sea armonioso; puede ser difícil, pero se busca resolverlo de forma sistemática. Urgente: lo necesita para editar el episodio de Doble Contexto.
+
+## Reparto
+
+- Skill de edición (gbo-video, la lleva video-method): perfiles de marca, reglas de combinación por formato y su aplicación al editar. Hoy la skill tiene una sola marca por perfil de creador (`references/marca.md`).
+- Frameback: el manifiesto del proyecto declara las marcas y su papel (principal o apoyo); se muestran en el proyecto y en la revisión; publicar ofrece las cuentas de esas marcas.
+- Diseño de la convivencia entre marcas: con Guillermo y un experto de diseño de producto, antes de fijar reglas.
