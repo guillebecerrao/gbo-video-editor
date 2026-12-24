@@ -109,13 +109,14 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("a round reviewed like 
     expect(b.timeline.tracks.find((t: { id: string }) => t.id === "cuts").items[0].source.name).toBe("full-session");
     expect(b.timeline.tracks.find((t: { id: string }) => t.id === "graphics").items.map((i: { id: string }) => i.id)).toEqual(["chapter-1"]);
     expect(b.script.title).toBe("The talk");
-    expect(b.scriptStatus).not.toBe("stale");
+    expect(b.scriptStatus).toBe("ok");
     expect(b.review.script.warnings).toEqual([]);
     expect(b.review.video).toMatchObject({ duration: 12, fps: 10, width: 320, height: 180 });
     expect(b.live.playlist).toMatch(/index\.m3u8$/);
     const lanes = await api(`/api/reviews/${rid}/multicam`);
     expect(lanes.status, JSON.stringify(lanes.body)).toBe(200);
     expect(lanes.body.speakers[0].sources[0].ok).toBe(true);
+    expect(lanes.body.film).toBe(false);
     expect((await api(`/api/reviews/${rid}/sidecars`)).body.available).toBe(false);
   }, 60_000);
 

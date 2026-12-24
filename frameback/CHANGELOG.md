@@ -9,7 +9,8 @@ versioning follows [SemVer](https://semver.org/).
 
 - Live versions (BL-169): a live version is reviewed with what a video has: the timeline and script beside its folder (lanes,
   multicam, Script tab) and the comments of the previous version, also from `anteriores/`. It shows as one more
-  version in the project page, the review list and the versions menu, and opens from there. A video that follows a live version
+  version in the project page, the review list and the versions menu, and opens from there. It has no filmstrip
+  row (there is no video file to take it from). A video that follows a live version
   takes the live version's comments. A live version is the owner's only and is not offered for approval.
 
 - Live versions (BL-169): each frame shows the source frame on screen at that moment, not the next one (the preview ran one

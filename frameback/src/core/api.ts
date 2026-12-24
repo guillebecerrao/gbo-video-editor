@@ -423,6 +423,8 @@ export interface MulticamView {
   /** deliverable duration (seconds) the segments refer to */
   duration: number;
   speakers: MulticamLaneView[];
+  /** BL-169: false = there is no video file to take the filmstrip from (a live version) */
+  film?: false;
   /** thumbnail strips: `GET /media/:rid/thumbs/:who/:step/:n` = `perSheet` tiles of `tileW`×`tileH`, file time n·perSheet·step… */
   thumbs: { available: boolean; tileW: number; tileH: number; perSheet: number; steps: number[] };
   warnings: string[];

@@ -532,7 +532,8 @@ export function createApp(opts: AppOptions): express.Express {
       videoName: path.basename(entry.videoPath),
       timeline,
       script,
-      scriptStatus: script ? review.script?.status ?? null : null,
+      // BL-169: a live version has no file a script could be checked against: only a duration that does not match is news
+      scriptStatus: script ? (isRound(entry) && review.script?.status === "unverified" ? "ok" : review.script?.status ?? null) : null,
       comments,
       lastSeq: seq,
       // a reviewer sees only rids in their scope, only the `next` the agent stored (L1) and no `previous` (not theirs)

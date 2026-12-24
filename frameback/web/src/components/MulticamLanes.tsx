@@ -211,7 +211,7 @@ export function DesktopMulticamLanes(p: DesktopProps) {
   const common = { ...p, visibleW };
   return (
     <div className="mc-desktop" data-multicam>
-      <DesktopLane {...common} id={FILM_KEY} label="Filmstrip" color={null} speaker={null} sources={film} collapsed={collapsed.has(FILM_KEY)} onToggle={toggle} wave={null} hasWave={false} />
+      {p.view.film !== false && <DesktopLane {...common} id={FILM_KEY} label="Filmstrip" color={null} speaker={null} sources={film} collapsed={collapsed.has(FILM_KEY)} onToggle={toggle} wave={null} hasWave={false} />}
       {lanes.map((l) => (
         <DesktopLane
           key={l.id} {...common} id={l.id} label={styleOf(styles, l).label} color={styleOf(styles, l).color} speaker={l.id} sources={l.sources} kind={l.kind}
