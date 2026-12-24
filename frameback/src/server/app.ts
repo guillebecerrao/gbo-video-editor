@@ -417,12 +417,14 @@ export function createApp(opts: AppOptions): express.Express {
     for (const g of (res.locals.reviewerGrants ?? []) as ReviewerGrant[]) for (const rid of share!.grants!.scope(g)) out.add(rid);
     return out;
   };
+  const isRound = (e: RegistryEntry) => e.videoPath.endsWith(".round");
   /** The registered review of `:rid`, if this principal may reach it. Out of a reviewer's scope = unknown (404, no oracle). */
   const entryOf = (req: Request): RegistryEntry => {
     const rid = String(req.params.rid);
     const entry = registry.get(rid);
     const scope = req.res ? scopeOf(req.res) : new Set<string>();
-    if (!entry || (scope && !scope.has(rid))) throw new HttpError(404, `unknown review '${rid}'`);
+    // BL-169: live rounds are the owner's: no reviewer reaches one, nor the recordings its sidecar names
+    if (!entry || (scope && (!scope.has(rid) || isRound(entry)))) throw new HttpError(404, `unknown review '${rid}'`);
     return entry;
   };
   const commentId = (req: Request): string => {
@@ -484,7 +486,7 @@ export function createApp(opts: AppOptions): express.Express {
   app.get("/api/reviews", route(async (_req, res) => {
     const scope = scopeOf(res);
     // BL-162: a review that cannot be read (lost review.json, broken JSON) is skipped and reported, not a 500 for all
-    const entries = registry.list().filter((e) => !scope || scope.has(e.rid));
+    const entries = registry.list().filter((e) => !scope || (scope.has(e.rid) && !isRound(e)));
     const settled = await Promise.all(entries.map((e) => summary(e).then((s) => s, (err: unknown) => ({ skipped: e.rid, err }))));
     const list = settled.filter((s): s is ReviewSummary => !("skipped" in s));
     const skipped = settled.flatMap((s) => ("skipped" in s ? [s] : []));

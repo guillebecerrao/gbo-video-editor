@@ -54,11 +54,22 @@ export async function resolveTimeline(videoPath: string, opts: ResolveTimelineOp
   const dir = path.dirname(video);
   const warnings: string[] = [];
 
-  if (opts.timelinePath) return explicit("timeline", path.resolve(opts.timelinePath), (f) => fromSidecar(f, opts, warnings));
+  const sidecar = path.join(dir, `${stem}.timeline.json`);
+  // BL-169: the files beside a round folder pass its guard: a link that leads out of the folder is not followed
+  const usable = async (file: string): Promise<boolean> => {
+    if (!video.endsWith(".round")) return true;
+    const [real, realDir] = await Promise.all([fs.realpath(file).catch(() => null), fs.realpath(dir).catch(() => null)]);
+    if (real && realDir && real.startsWith(realDir + path.sep)) return true;
+    warnings.push(`ignored ${path.basename(file)}: it is a link that points outside the video's folder`);
+    return false;
+  };
+  if (opts.timelinePath) {
+    if (path.resolve(opts.timelinePath) === sidecar && !(await usable(sidecar))) return null;
+    return explicit("timeline", path.resolve(opts.timelinePath), (f) => fromSidecar(f, opts, warnings));
+  }
   if (opts.edlPath) return explicit("edl", path.resolve(opts.edlPath), (f) => fromEdl(f, video, opts, warnings));
 
-  const sidecar = path.join(dir, `${stem}.timeline.json`);
-  if (await exists(sidecar)) {
+  if (await exists(sidecar) && (await usable(sidecar))) {
     try {
       return await fromSidecar(sidecar, opts, warnings);
     } catch (e) {
@@ -66,7 +77,7 @@ export async function resolveTimeline(videoPath: string, opts: ResolveTimelineOp
     }
   }
   const edl = path.join(dir, "edl.json");
-  if (await exists(edl)) {
+  if (await exists(edl) && (await usable(edl))) {
     try {
       return await fromEdl(edl, video, opts, warnings);
     } catch (e) {
@@ -487,4 +498,13 @@ function parseJson<S extends z.ZodTypeAny>(schema: S, text: string, file: string
     throw new Error(`${path.basename(file)}: ${issue.path.join(".") || "(root)"}: ${issue.message}`);
   }
   return res.data;
+}
+
+/**
+ * BL-169: a round's sidecar rules, and the tracks it does not bring (`cuts`, `graphics`) come from `fallback` (what the
+ * manifest says, or what the review already had).
+ */
+export function completeTracks(primary: Timeline, fallback: Timeline | null): Timeline {
+  const missing = (fallback?.tracks ?? []).filter((t) => (t.id === "cuts" || t.id === "graphics") && !primary.tracks.some((x) => x.id === t.id));
+  return missing.length ? { ...primary, tracks: [...primary.tracks, ...missing] } : primary;
 }

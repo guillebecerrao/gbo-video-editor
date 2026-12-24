@@ -15,9 +15,12 @@ import {
   resolveScript,
   fingerprintVideo,
   findPreviousReviewByName,
+  findPreviousReviewBySeries,
+  completeTracks,
   reviewExists,
   sidecarsStatus,
   type Review,
+  type Timeline,
 } from "../core/index.js";
 
 export const VIDEO_EXTENSIONS = [".mp4", ".mov", ".m4v", ".webm", ".mkv"] as const;
@@ -35,6 +38,11 @@ export interface PrepareOptions {
   force?: boolean;
   /** review dir to carry from (e.g. the review whose `nextVideo` is this video); default: auto-detected */
   carryFrom?: string;
+  /**
+   * BL-169: the "video" is a round folder. Its facts and a timeline come from the manifest; the sidecars beside it are
+   * the ones a video of the same name would have, and they win
+   */
+  round?: { duration: number; fps: number; width: number; height: number; manifest: string; timeline: Timeline };
 }
 
 export interface PreparedReview {
@@ -105,6 +113,10 @@ async function findPreviousReviewDir(dir: string, video: string): Promise<string
       /* unreadable review: ignore */
     }
   }
+  // BL-169: a round follows videos and rounds alike, and a video follows the round that came before it
+  const bySeries = await findPreviousReviewBySeries(video);
+  if (bySeries && (video.endsWith(".round") || (await readReview(bySeries).then((r) => r.video.file.endsWith(".round"), () => false)))) return bySeries;
+  if (video.endsWith(".round")) return null;
   const version = splitVersion(me);
   if (!version) return findPreviousReviewByName(video);
   for (let n = version.n - 1; n >= 0; n--) {
@@ -116,8 +128,9 @@ async function findPreviousReviewDir(dir: string, video: string): Promise<string
 }
 
 export async function prepareReview(videoPath: string, opts: PrepareOptions = {}): Promise<PreparedReview> {
-  const video = await assertVideoFile(videoPath);
-  const probed = await probeVideo(video);
+  const round = opts.round;
+  const video = round ? path.resolve(videoPath) : await assertVideoFile(videoPath);
+  const probed = round ? { duration: round.duration, fps: round.fps, width: round.width, height: round.height } : await probeVideo(video);
   const videoInfo = probed ?? undefined;
   const extra: string[] = [];
   if (!probed && (await findBinary("ffprobe"))) {
@@ -127,15 +140,24 @@ export async function prepareReview(videoPath: string, opts: PrepareOptions = {}
   const explicitTimeline = Boolean(opts.timelinePath || opts.edlPath);
   // an explicit --edl/--timeline always wins (and re-freezes the timeline of an existing review);
   // otherwise the timeline is auto-detected when the review is created only
-  const timeline =
-    existing && !explicitTimeline
+  // BL-169: a round review that still shows the manifest's timeline takes the sidecars that have arrived since
+  const before = existing && round ? await readReview(reviewDirForVideo(video)).catch(() => null) : null;
+  const fromManifestOnly = before?.timeline?.origin === "round";
+  let timeline =
+    existing && !explicitTimeline && !fromManifestOnly
       ? null
       : await resolveTimeline(video, { timelinePath: opts.timelinePath, edlPath: opts.edlPath, videoDuration: videoInfo?.duration });
+  if (round && (!existing || fromManifestOnly)) {
+    timeline = timeline
+      ? { ...timeline, timeline: completeTracks(timeline.timeline, round.timeline) }
+      : { timeline: round.timeline, origin: "round", sourceFile: round.manifest };
+  }
 
   // script: explicit --script always (re-)freezes; otherwise only when the review is created
   const explicitScript = Boolean(opts.scriptPath) && !opts.noScript;
   let script: Awaited<ReturnType<typeof resolveScript>> = { frozen: null, warnings: [] };
-  if (!opts.noScript && (!existing || explicitScript)) {
+  const lateScript = fromManifestOnly && !before?.script;
+  if (!opts.noScript && (!existing || explicitScript || lateScript)) {
     const timelineForScript = timeline?.timeline ?? (existing ? await readTimeline(reviewDirForVideo(video)).catch(() => null) : null);
     const hash = (await fingerprintVideo(video).catch(() => null))?.hash ?? null;
     script = await resolveScript(video, {
@@ -149,9 +171,9 @@ export async function prepareReview(videoPath: string, opts: PrepareOptions = {}
   const { dir, review, created } = await openReview(video, {
     videoInfo,
     timeline,
-    refreshTimeline: explicitTimeline,
+    refreshTimeline: explicitTimeline || fromManifestOnly,
     script: script.frozen,
-    refreshScript: explicitScript,
+    refreshScript: explicitScript || (lateScript && !!script.frozen),
   });
   let current = review;
   const warnings: string[] = [];

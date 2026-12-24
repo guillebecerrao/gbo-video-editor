@@ -19,7 +19,8 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Express, Request, RequestHandler, Response } from "express";
-import { checkAttachment, childEnv, findBinary, openReview, reviewDirForVideo, safeResolve } from "../core/index.js";
+import { checkAttachment, childEnv, findBinary, reviewDirForVideo, safeResolve } from "../core/index.js";
+import { prepareReview } from "./prepare.js";
 import type { Registry, RegistryEntry } from "./registry.js";
 import { changesView, type RoundChangesView, type RoundShape } from "../core/changes.js";
 import { SCHEMA_VERSION, type Timeline } from "../core/schema.js";
@@ -1628,12 +1629,14 @@ export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngin
       const dangling = async (p: string) => (await fs.lstat(p).catch(() => null))?.isSymbolicLink() === true && !(await fs.stat(p).catch(() => null));
       if (!inside.ok || (await dangling(path.dirname(reviewDir))) || (await dangling(reviewDir))) return bad(res, 403, "the review folder of this round leads outside the project (symlink)");
       // `piece_v02.round` and `piece_v02.mp4` share one review folder: openReview refuses the second one (409)
-      const entry = await registry.registerRound(round.dir, () => openReview(round.dir, {
-        timeline: { timeline: timelineOfRound(round), origin: "round", sourceFile: path.join(round.dir, "manifest.json") }, refreshTimeline: true,
-        videoInfo: { duration: round.duration, fps: round.fps, width: round.size[0], height: round.size[1] },
-      }));
+      // the same preparation as a video's: sidecars beside the folder, script, comments of the previous version
+      let carried = 0;
+      const entry = await registry.registerRound(round.dir, async () => {
+        const manifest = path.join(round.dir, "manifest.json");
+        carried = (await prepareReview(round.dir, { round: { duration: round.duration, fps: round.fps, width: round.size[0], height: round.size[1], manifest, timeline: timelineOfRound(round) } })).carried;
+      });
       engine.register(round);
-      res.json({ rid: entry.rid, ...info(round) });
+      res.json({ rid: entry.rid, carried, ...info(round) });
     }));
   }
 

@@ -7,6 +7,10 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Fixed
 
+- Live rounds (BL-169): a round is reviewed with what a video has: the timeline and script beside its folder (lanes,
+  multicam, Script tab) and the comments of the previous version, also from `anteriores/`. A video that follows a round
+  takes the round's comments. A round is the owner's only and is not offered for approval.
+
 - Live rounds (BL-169): each frame shows the source frame on screen at that moment, not the next one (the preview ran one
   frame ahead of the final render). A box that leaves the canvas (a zoom) is drawn at its own scale and cut at the edge,
   no longer squeezed into the canvas. A layer shorter than one frame is named in a warning.

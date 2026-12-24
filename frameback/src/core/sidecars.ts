@@ -16,7 +16,7 @@ import type { ReloadSidecarsResult, SidecarInfo, SidecarState, SidecarsStatus } 
 import type { Anchor, Review, Script, ScriptTarget, Timeline } from "./schema.js";
 import { deriveAutoScript, findTarget, sectionAt, timelineWords } from "./script.js";
 import { resolveScript } from "./script-source.js";
-import { resolveTimeline } from "./timeline.js";
+import { completeTracks, resolveTimeline } from "./timeline.js";
 import { fromReview, readReview, readTimeline, refreezeSidecars, refreezeTimelineDisplay, TIMELINE_DISPLAY_KEYS, TIMELINE_LEVEL, type ReanchorOutcome, type FrozenScript, type FrozenTimeline } from "./store.js";
 
 const pending = (s: SidecarState) => s === "new" || s === "changed";
@@ -45,7 +45,7 @@ async function compare(reviewDir: string, file: string, frozen: Frozen | null | 
   if (from !== path.resolve(file)) {
     // frozen from the EDL (the sidecar would have won at creation) or from nowhere: the sidecar is new; an explicit file
     // chosen elsewhere (--timeline / --script) is the owner's choice and is left alone
-    return frozen.origin === "edl" || from === null ? { state: "new", file: name, mtime } : { state: "none", file: name };
+    return frozen.origin === "edl" || frozen.origin === "round" || from === null ? { state: "new", file: name, mtime } : { state: "none", file: name };
   }
   let same: boolean;
   if (frozen.sourceHash) same = frozen.sourceMtime === mtime || (await sha1File(file)) === frozen.sourceHash;
@@ -215,6 +215,8 @@ export async function reloadSidecars(reviewDir: string): Promise<ReloadSidecarsR
     if (tl?.origin === "sidecar" && path.resolve(tl.sourceFile ?? "") === path.resolve(paths.timeline)) timeline = tl;
     else warnings.push(`${status.timeline.file} could not be loaded: ${tl?.warnings?.find((w) => w.startsWith("ignored")) ?? "it is not a valid timeline"}`);
     if (timeline) warnings.push(...(timeline.warnings ?? []));
+    // BL-169: a round keeps the tracks its sidecar does not bring (they came from its manifest)
+    if (timeline && paths.video.endsWith(".round")) timeline = { ...timeline, timeline: completeTracks(timeline.timeline, await readTimeline(reviewDir)) };
   }
 
   let script: FrozenScript | null = null;

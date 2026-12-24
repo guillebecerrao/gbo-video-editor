@@ -24,6 +24,7 @@ import {
   publicationDirs,
   resolveLayout,
   safeResolve,
+  stripRatio,
   type AssetName,
   type ProjectLayout,
 } from "./project.js";
@@ -355,6 +356,35 @@ export async function findPreviousReviewByName(videoAbs: string): Promise<string
   if (hits.length !== 1) return null;
   const dir = reviewDirForVideo(hits[0].abs);
   return (await reviewExists(dir)) ? dir : null;
+}
+
+/**
+ * BL-169: the review of the highest lower version of the same series, looked up by the review folders (so a previous
+ * video and a previous round count alike), here and in the folders of the chain (`anteriores/` included). Null when
+ * there is none, or when two folders hold that version.
+ */
+export async function findPreviousReviewBySeries(videoAbs: string): Promise<string | null> {
+  const ctx = await chainContext(videoAbs);
+  const parse = (stem: string) => {
+    const m = /^(.+)_v(\d+)$/.exec(stem);
+    return m ? { series: stripRatio(m[1]), n: Number(m[2]) } : null;
+  };
+  const cur = parse(path.basename(reviewDirForVideo(videoAbs)));
+  if (!ctx || !cur) return null;
+  const hits = new Map<string, number>();
+  for (const d of ctx.dirs) {
+    const reviews = await listDir(ctx, d ? `${d}/${REVIEW_DIR_NAME}` : REVIEW_DIR_NAME);
+    for (const name of reviews?.names ?? []) {
+      const v = parse(name);
+      if (!v || v.series !== cur.series || v.n >= cur.n) continue;
+      const dir = path.join(reviews!.abs, name);
+      const real = await fs.realpath(dir).catch(() => "");
+      if (isInside(ctx.root, real) && (await reviewExists(dir))) hits.set(real, v.n);
+    }
+  }
+  const best = Math.max(...hits.values());
+  const at = [...hits].filter(([, n]) => n === best);
+  return at.length === 1 ? at[0][0] : null;
 }
 
 /**

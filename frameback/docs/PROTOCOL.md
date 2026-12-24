@@ -1470,10 +1470,15 @@ passes the manifest's guard (no symlink out of the root).
 ### 9.14.2 A round folder as a version (BL-169)
 
 With `serve --live-trial`, `POST /api/live/review?dir=<folder under the root>` (owner and local only) opens a
-`<piece>_vNN.round/` folder as a version: its review lives where a video's would (`review/<piece>_vNN/`), its timeline
-is frozen from the manifest (`cuts` = the video layers in the source clock, `graphics` = clips and images by `id`, with
-their `label`), and duration, fps and size come from the manifest. The review bundle carries
-`live: { fp, playlist, segment, warnings }` for the owner and local only (never for a reviewer); `/media/<rid>/video`
+`<piece>_vNN.round/` folder as a version: its review lives where a video's would (`review/<piece>_vNN/`), and duration, fps and size come from the
+manifest. It is prepared like a video: `<piece>_vNN.timeline.json`, `<piece>_vNN.script.json` and `edl.json` beside the
+folder are read the same way (a link that leaves the folder they are in is ignored). The sidecar timeline rules; the
+`cuts` and `graphics` tracks it does not bring come from the manifest (`cuts` = the video layers in the source clock,
+`graphics` = clips and images by `id`, with their `label`). Comments carry from the previous version of the series,
+video or round, `anteriores/` included. Sidecars that arrive after the first opening are read the next time it opens.
+A round is not offered for approval (`quality` does not matter). The review bundle carries
+`live: { fp, playlist, segment, warnings }` for the owner and local only (a reviewer link does not reach a round
+at all: 404); `/media/<rid>/video`
 answers 404. The page plays the playlist natively (Safari) or through Media Source Extensions with the same segments as
 fragmented MP4 (`/media/live/<fp>/<viewer>/<n>.mp4`, a stream copy of `<n>.ts`). Comments and approval are unchanged.
 
