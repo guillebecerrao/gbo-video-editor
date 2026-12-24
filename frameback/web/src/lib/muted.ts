@@ -4,8 +4,13 @@ import type { CommentRequest, NewComment, Timeline } from "@core/schema";
 export type UnmuteRequest = Extract<CommentRequest, { kind: "unmute" }>;
 
 /** The muted stretches of one speaker (deliverable seconds), in time order. */
-export function mutedOf(timeline: Timeline | null | undefined, speaker: string): { start: number; end: number }[] {
-  return (timeline?.muted ?? []).filter((m) => m.speaker === speaker).map(({ start, end }) => ({ start, end })).sort((a, b) => a.start - b.start);
+export function mutedOf(timeline: Timeline | null | undefined, speaker: string, duration?: number | null): { start: number; end: number }[] {
+  // drawn inside the piece: an end of 1e308 covers up to its end, not a 2 px band
+  const until = duration && duration > 0 ? duration : timeline?.duration && timeline.duration > 0 ? timeline.duration : Infinity;
+  return (timeline?.muted ?? [])
+    .filter((m) => m.speaker === speaker && m.start < until)
+    .map(({ start, end }) => ({ start, end: Math.min(end, until) }))
+    .sort((a, b) => a.start - b.start);
 }
 
 /** The comment that asks not to mute `speaker` in `range`, or anywhere in the piece (range null). */

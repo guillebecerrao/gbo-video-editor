@@ -89,4 +89,38 @@ describe("unmute requests (BL-163)", () => {
       expect(r.status, JSON.stringify(request)).toBe(400);
     }
   });
+
+  it("a reviewer link cannot change, clear, resolve or delete the owner's request", async () => {
+    const r = await owner(`/api/reviews/${rid}/comments`, "POST", ask({ kind: "unmute", scope: "range", speaker: "guest", start: 10, end: 12 }));
+    const id = (JSON.parse(r.body) as Comment).id;
+    const at = `/api/reviews/${rid}/comments/${id}`;
+    expect((await reviewer(at, "PATCH", { request: null })).status).toBe(403);
+    expect((await reviewer(at, "PATCH", { body: "mute it after all" })).status).toBe(403);
+    expect((await reviewer(`${at}/status`, "POST", { status: "resolved_by_human" })).status).toBe(403);
+    expect((await reviewer(at, "DELETE")).status).toBe(403);
+    const after = JSON.parse((await local(at)).body) as Comment;
+    expect(after.request).toEqual({ kind: "unmute", scope: "range", speaker: "guest", start: 10, end: 12 });
+    expect(after.body).toBe("Do not mute Guest here.");
+  });
+
+  it("a change by the owner is checked like a new request", async () => {
+    const r = await owner(`/api/reviews/${rid}/comments`, "POST", ask({ kind: "unmute", scope: "range", speaker: "guest", start: 10, end: 12 }));
+    const at = `/api/reviews/${rid}/comments/${(JSON.parse(r.body) as Comment).id}`;
+    expect((await owner(at, "PATCH", { request: { kind: "unmute", scope: "range", speaker: "cohost", start: 10, end: 12 } })).status).toBe(400);
+    expect((await owner(at, "PATCH", { request: { kind: "unmute", scope: "range", speaker: "guest", start: 10, end: 99999 } })).status).toBe(400);
+    expect((await owner(at, "PATCH", { request: { kind: "unmute", scope: "range", speaker: "guest", start: 11, end: 12 } })).status).toBe(200);
+  });
+});
+
+describe("unmute without a known duration (BL-163)", () => {
+  it("refuses an absurd end", async () => {
+    const dir = path.join(tmp, "nodur");
+    await fs.mkdir(dir);
+    const video = path.join(dir, "clip_v1.mp4");
+    await fs.writeFile(video, Buffer.alloc(3000, 6));
+    await fs.writeFile(path.join(dir, "clip_v1.timeline.json"), JSON.stringify({ schemaVersion: 1, tracks: [], muted: [{ speaker: "guest", start: 1, end: 2 }] }));
+    const { entry } = await s.registry.register(video);
+    const r = await local(`/api/reviews/${entry.rid}/comments`, "POST", ask({ kind: "unmute", scope: "range", speaker: "guest", start: 1, end: 1e308 }, { time: { start: 1 } }));
+    expect(r.status, r.body).toBe(400);
+  });
 });

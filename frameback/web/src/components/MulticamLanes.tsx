@@ -259,7 +259,7 @@ const DesktopLane = memo(function DesktopLane(p: DesktopProps & {
         </div>
         {waveOn && <canvas ref={canvas} className="mc-wave" style={{ top: rowH, left: p.viewLeft, width: p.visibleW, height: WAVE_H }} aria-hidden />}
         {p.notice && <span className="mc-notice" role="note" style={{ left: p.viewLeft + 8, maxWidth: Math.max(120, p.visibleW - 16) }}>{p.notice}</span>}
-        {p.speaker && <MutedMarks ranges={mutedOf(p.timeline, p.speaker)} pps={p.pps} label={p.label} speaker={p.speaker} onUnmute={p.onUnmute} marks />}
+        {p.speaker && <MutedMarks ranges={mutedOf(p.timeline, p.speaker, p.view.duration)} pps={p.pps} label={p.label} speaker={p.speaker} onUnmute={p.onUnmute} marks />}
       </div>
     </div>
   );
@@ -321,7 +321,7 @@ function PhoneLane(p: PhoneProps & {
     drawWave(canvas.current, p.wave, p.width, p.waveH, pps, (x) => xToTime(x, p.now, pps, p.center), color);
   }, [p.wave, p.width, p.waveH, pps, p.now, p.center, color, waveOn]);
   const bodyH = p.collapsed ? 0 : p.rowH + (waveOn ? p.waveH : 0);
-  const muted = useMemo(() => mutedOf(p.timeline, lane.id), [p.timeline, lane.id]);
+  const muted = useMemo(() => mutedOf(p.timeline, lane.id, p.view.duration), [p.timeline, lane.id, p.view.duration]);
   const here = muted.find((r) => p.now >= r.start && p.now < r.end) ?? null;
   const [menu, setMenu] = useState<{ start: number; end: number } | null>(null);
   useEffect(() => { if (menu && (!here || here.start !== menu.start)) setMenu(null); }, [here, menu]);

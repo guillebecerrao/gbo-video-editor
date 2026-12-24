@@ -9,6 +9,10 @@ describe("muted ranges in the lanes (BL-163)", () => {
     expect(mutedOf(tl, "guest")).toEqual([{ start: 10, end: 12.5 }, { start: 30, end: 31 }]);
     expect(mutedOf(tl, "screen")).toEqual([]);
     expect(mutedOf(null, "guest")).toEqual([]);
+    // BL-163 review: drawn inside the piece
+    const far = { ...tl, duration: 60, muted: [{ speaker: "guest", start: 50, end: 1e308 }, { speaker: "guest", start: 70, end: 80 }] };
+    expect(mutedOf(far, "guest")).toEqual([{ start: 50, end: 60 }]);
+    expect(mutedOf({ ...far, duration: null }, "guest", 55)).toEqual([{ start: 50, end: 55 }]);
   });
 
   it("asks not to mute a stretch or the whole piece, as a structured request", () => {
