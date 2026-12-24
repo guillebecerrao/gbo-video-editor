@@ -1102,3 +1102,57 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("N7: nothing is left ru
     }
   });
 });
+
+describe.skipIf(!ffmpeg || process.platform === "win32")("N8: a round's name and review folder are the real ones", () => {
+  let srv: RunningServer;
+  beforeAll(async () => {
+    srv = await startServer({ port: 0, serveWeb: false, root, liveTrial: true });
+  });
+  afterAll(() => srv.close());
+  const put = async (rel: string) => {
+    const dir = path.join(root, rel);
+    await fs.cp(round, dir, { recursive: true, verbatimSymlinks: true });
+    await fs.rm(path.join(dir, "cams", "link.mp4"), { force: true });
+    return dir;
+  };
+  const open = (rel: string) => fetch(`${srv.url}/api/live/review?dir=${encodeURIComponent(rel)}`, { method: "POST" });
+
+  it("a link with a version name to a folder without one is refused", async () => {
+    await put("n8/plain");
+    await fs.symlink(path.join(root, "n8", "plain"), path.join(root, "n8", "alias_v02.round"));
+    expect((await open("n8/alias_v02.round")).status).toBe(400);
+    await expect(fs.stat(path.join(root, "n8", "review"))).rejects.toThrow();
+  });
+
+  it.each(["review/d_v01", "review"])("a %s that leads out of the root is never written through", async (link) => {
+    const piece = `n8/${link.replace("/", "-")}`;
+    await put(`${piece}/d_v01.round`);
+    const out = await fs.mkdtemp(path.join(tmp, "out-"));
+    await fs.mkdir(path.dirname(path.join(root, piece, link)), { recursive: true });
+    await fs.symlink(out, path.join(root, piece, link));
+    expect((await open(`${piece}/d_v01.round`)).status).toBe(403);
+    expect(await fs.readdir(out)).toEqual([]);
+  });
+
+  it("a root reached through a link still opens rounds and plays them in the review page", async () => {
+    await put("n8/linked/e_v01.round");
+    const via = path.join(tmp, "root-link");
+    await fs.symlink(root, via);
+    const server = await startServer({ port: 0, serveWeb: false, root: via, liveTrial: true });
+    try {
+      const res = await fetch(`${server.url}/api/live/review?dir=n8/linked/e_v01.round`, { method: "POST" });
+      expect(res.status).toBe(200);
+      const { rid } = (await res.json()) as { rid: string };
+      expect(((await (await fetch(`${server.url}/api/reviews/${rid}`)).json()) as { live?: unknown }).live).toBeTruthy();
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("a review link that leads nowhere is refused too", async () => {
+    await put("n8/dangling/d_v01.round");
+    await fs.symlink(path.join(tmp, "not-there"), path.join(root, "n8", "dangling", "review"));
+    expect((await open("n8/dangling/d_v01.round")).status).toBe(403);
+    await expect(fs.stat(path.join(tmp, "not-there"))).rejects.toThrow();
+  });
+});

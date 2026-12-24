@@ -19,7 +19,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Express, Request, RequestHandler, Response } from "express";
-import { checkAttachment, childEnv, findBinary, openReview, safeResolve } from "../core/index.js";
+import { checkAttachment, childEnv, findBinary, openReview, reviewDirForVideo, safeResolve } from "../core/index.js";
 import type { Registry, RegistryEntry } from "./registry.js";
 import { changesView, type RoundChangesView, type RoundShape } from "../core/changes.js";
 import { SCHEMA_VERSION, type Timeline } from "../core/schema.js";
@@ -1509,11 +1509,12 @@ export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngin
   }));
 
   // BL-169 C1: a round folder opened as a version of the normal review page
-  const relOf = (abs: string) => path.relative(opts.root, abs).split(path.sep).join("/");
+  // paths under the root are real ones: compare them with the real root (it may be reached through a link)
+  const relOf = async (abs: string) => path.relative(await fs.realpath(opts.root), abs).split(path.sep).join("/");
   const info = (round: LiveRound): LiveInfo => ({ fp: round.fp, playlist: `/media/live/${round.fp}/VIEWER/index.m3u8`, segment: LIVE_LIMITS.segment, warnings: round.warnings });
   opts.onBundle?.(async (entry) => {
     if (!(await fs.stat(entry.videoPath).then((st) => st.isDirectory(), () => false))) return null;
-    const got = await load(relOf(entry.videoPath));
+    const got = await load(await relOf(entry.videoPath));
     if (!("round" in got)) return null;
     engine.register(got.round);
     return info(got.round);
@@ -1527,6 +1528,13 @@ export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngin
       const got = await load(rel);
       if (!("round" in got)) return res.status(got.status).json({ error: got.error, ...(got.problems ? { problems: got.problems } : {}) });
       const { round } = got;
+      // the rule holds for the folder itself, not only for the name it was asked by (a link)
+      if (!ROUND_FOLDER.test(path.basename(round.dir))) return bad(res, 400, "the folder must be named <name>_vNN.round");
+      // the review is written next to it: never through a link that leaves the root (or leads nowhere)
+      const reviewDir = reviewDirForVideo(round.dir);
+      const inside = await safeResolve(opts.root, await relOf(reviewDir), { mustExist: false });
+      const dangling = async (p: string) => (await fs.lstat(p).catch(() => null))?.isSymbolicLink() === true && !(await fs.stat(p).catch(() => null));
+      if (!inside.ok || (await dangling(path.dirname(reviewDir))) || (await dangling(reviewDir))) return bad(res, 403, "the review folder of this round leads outside the project (symlink)");
       // `piece_v02.round` and `piece_v02.mp4` share one review folder: openReview refuses the second one (409)
       const entry = await registry.registerRound(round.dir, () => openReview(round.dir, {
         timeline: { timeline: timelineOfRound(round), origin: "round", sourceFile: path.join(round.dir, "manifest.json") }, refreshTimeline: true,
