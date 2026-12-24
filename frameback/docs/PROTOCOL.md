@@ -1445,6 +1445,8 @@ long video's rid, piece and moment for "Back to …".
 notes }] }`, in seconds of this version. Additive; producers write nothing new. Capability `review.open`: the owner and
 the local client (it reads the previous version, which **a reviewer link never sees**: 403).
 
+- **With a live version:** between a video and a live version only the cuts are compared (no graphics), from their
+  timeline sidecars; a live version without its own sidecar, or no shared source name: `reason: "no_timeline"`.
 - **Previous version:** the previous review of the chain (its frozen timeline) or, when it was never reviewed, the previous
   video's `<stem>.timeline.json`. None: `previous: null, reason: "no_previous"`; no timeline on either side:
   `reason: "no_timeline"`. Both answer `spans: []`.

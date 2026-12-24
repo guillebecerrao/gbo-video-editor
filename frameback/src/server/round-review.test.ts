@@ -128,6 +128,12 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("a round reviewed like 
     expect(b.comments[0].anchor.time.start).toBeCloseTo(3);
   });
 
+  it("what changed against the video before it is compared by the sidecars' cuts alone", async () => {
+    const v = (await api(`/api/reviews/${rid}/changes`)).body;
+    expect(v).toMatchObject({ previous: `${STEM}_v03.mp4`, spans: [] });
+    expect(v.reason).toBeUndefined();
+  });
+
   it("opening it again changes nothing; a graphic comment keeps its id in the next round", async () => {
     const made = await api(`/api/reviews/${rid}/comments`, { comment: { body: "the pill", anchor: { time: { start: 3 }, entity: { track: "graphics", id: "chapter-1", type: "image" } }, category: "cut" } });
     expect(made.status, JSON.stringify(made.body)).toBeLessThan(300);
@@ -138,6 +144,8 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("a round reviewed like 
     expect(b.review.previous).toBe(`${STEM}_v04`);
     const pill = b.comments.find((c: { body: string }) => c.body === "the pill");
     expect(pill.anchor.entity).toMatchObject({ track: "graphics", id: "chapter-1" });
+    // without its own sidecar there is no common base with the one before: no band, no "Next change"
+    expect((await api(`/api/reviews/${next.body.rid}/changes`)).body).toMatchObject({ reason: "no_timeline", spans: [] });
     // no sidecar yet: what the manifest says
     expect(b.timeline.tracks.map((t: { id: string }) => t.id)).toEqual(["cuts", "graphics"]);
   }, 60_000);

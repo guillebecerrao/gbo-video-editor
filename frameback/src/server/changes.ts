@@ -7,7 +7,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { Express, Request } from "express";
-import { changesView, shapeOfTimeline, type RoundChangesView } from "../core/changes.js";
+import { changesView, shapeOfTimeline, type RoundChangesView, type RoundShape } from "../core/changes.js";
 import {
   chainContext, fromReview, insideReview, readReview, readTimeline, resolveChainVideo, resolvePreviousReviewDir, resolveTimeline, safeResolve, type Timeline,
 } from "../core/index.js";
@@ -63,6 +63,23 @@ async function previousInput(reviewDir: string): Promise<Input | null> {
   return { name, file, read };
 }
 
+/**
+ * BL-169: with a live version on either side the two timelines are only comparable by the cuts of their sidecars (the
+ * live one also lists what its manifest draws, which a video's never does). Without a shared source there is nothing to
+ * compare, and nothing is shown.
+ */
+async function compared(reviewDir: string, previous: string, before: RoundShape, after: RoundShape): Promise<RoundChangesView> {
+  const own = await readReview(reviewDir);
+  const live = own.video.file.endsWith(".round");
+  const wasLive = previous.endsWith(".round");
+  if (!live && !wasLive) return changesView(previous, before, after);
+  const names = new Set(before.pieces.map((p) => p.name));
+  const fromManifest = live !== wasLive && live && own.timeline?.origin === "round";
+  if (fromManifest || !after.pieces.some((p) => names.has(p.name))) return { previous, reason: "no_timeline", spans: [] };
+  if (live === wasLive) return changesView(previous, before, after);
+  return changesView(previous, { ...before, graphics: [] }, { ...after, graphics: [] });
+}
+
 export async function reviewChanges(reviewDir: string): Promise<RoundChangesView> {
   const prev = await previousInput(reviewDir);
   if (!prev) return { previous: null, reason: "no_previous", spans: [] };
@@ -72,7 +89,7 @@ export async function reviewChanges(reviewDir: string): Promise<RoundChangesView
   const hit = cache.get(key);
   if (hit) return hit;
   const [before, after] = await Promise.all([prev.read(), readTimeline(reviewDir)]);
-  const view = !before || !after ? { previous: prev.name, reason: "no_timeline" as const, spans: [] } : changesView(prev.name, shapeOfTimeline(before), shapeOfTimeline(after));
+  const view = !before || !after ? { previous: prev.name, reason: "no_timeline" as const, spans: [] } : await compared(reviewDir, prev.name, shapeOfTimeline(before), shapeOfTimeline(after));
   cache.set(key, view);
   while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value as string);
   return view;
