@@ -66,6 +66,10 @@ function mediaInfo(abs: string, demux: string, identity: string): Promise<Info |
   if (!hit) {
     hit = demux === "image2" ? pngSize(abs).then((s) => (s ? { size: s, duration: null } : null)) : probeSlot(() => probeSize(abs, demux));
     sizes.set(identity, hit);
+    // a failure may be passing (no process or file handle to spare): only an answer is remembered
+    const asked = hit;
+    const forget = () => void (sizes.get(identity) === asked && sizes.delete(identity));
+    asked.then((info) => info ?? forget(), forget);
     while (sizes.size > SIZES_MAX) sizes.delete(sizes.keys().next().value as string);
   }
   return hit;
@@ -901,6 +905,8 @@ export interface LiveEngineOptions {
   runTimeout?: (windowSeconds: number) => number;
   keepRounds?: number;
   now?: () => number;
+  /** the ffmpeg to run (default: the one found on this computer); tests stand in their own */
+  ffmpeg?: string;
 }
 
 /** Stats for measurements and tests. */
@@ -1018,11 +1024,20 @@ export class LiveEngine {
     this.waiters.delete(key);
   }
 
+  private binary(): Promise<string | null> {
+    return this.opts.ffmpeg ? Promise.resolve(this.opts.ffmpeg) : findBinary("ffmpeg");
+  }
+
   private encoder(): Promise<EncodeChoice | null> {
     this.choice ??= (async () => {
-      const ffmpeg = await findBinary("ffmpeg");
+      const ffmpeg = await this.binary();
       if (!ffmpeg) return null;
-      const list = await new Promise<string>((resolve) => execFile(ffmpeg, ["-hide_banner", "-encoders"], { env: childEnv() }, (_e, out) => resolve(String(out ?? ""))));
+      const list = await new Promise<string>((resolve) => {
+        execFile(ffmpeg, ["-hide_banner", "-encoders"], { env: childEnv() }, (e, out) => {
+          if (e) this.choice = null; // ask again next time
+          resolve(String(out ?? ""));
+        });
+      }).catch(() => ((this.choice = null), ""));
       return { encoder: /h264_videotoolbox/.test(list) && os.platform() === "darwin" ? "h264_videotoolbox" : "libx264" };
     })();
     return this.choice;
@@ -1060,7 +1075,7 @@ export class LiveEngine {
     };
     while (last > first + 1 && heavy(first, last)) last--;
     if (this.stats.runs >= this.maxProcs) throw new BusyError("the Mac is composing enough already");
-    const ffmpeg = await findBinary("ffmpeg");
+    const ffmpeg = await this.binary();
     const choice = await this.encoder();
     if (!ffmpeg || !choice) throw new Error("ffmpeg is not available");
     const dir = path.join(this.opts.cacheDir, "runs", randomBytes(6).toString("hex"));
@@ -1074,7 +1089,15 @@ export class LiveEngine {
       await fs.writeFile(path.join(dir, "graph.txt"), args[gi + 1]);
       args.splice(gi, 2, "-/filter_complex", path.join(dir, "graph.txt"));
     }
-    const proc = spawn(ffmpeg, args, { env: childEnv(), stdio: ["ignore", "pipe", "pipe"] });
+    let proc: ChildProcess;
+    try {
+      proc = spawn(ffmpeg, args, { env: childEnv(), stdio: ["ignore", "pipe", "pipe"] });
+    } catch (e) {
+      return this.notStarted(session, dir, e as NodeJS.ErrnoException);
+    }
+    // no pid: it never started (ENOENT, EMFILE, EAGAIN…) and only "error" will say why; unheard, it ends the server
+    if (proc.pid === undefined) return this.notStarted(session, dir, await new Promise<NodeJS.ErrnoException>((r) => proc.once("error", r)));
+    proc.on("error", () => undefined); // a later one (a failed kill) changes nothing: "close" settles the run
     try {
       if (proc.pid) os.setPriority(proc.pid, asked ? 10 : 14); // renders go first, then what a viewer waits for
     } catch { /* not allowed: keep the default */ }
@@ -1094,6 +1117,30 @@ export class LiveEngine {
     this.stats.started++;
     let buf = "";
     let err = "";
+    // ffmpeg killed from outside closes the segment it was writing and lists it like any other. A listed segment is
+    // kept only when it is known to be whole: ffmpeg already writes the next one, or it ended well.
+    let held: number | null = null;
+    let ended = false;
+    let kept = Promise.resolve();
+    const keep = (n: number) => {
+      held = null;
+      run.next = n + 1;
+      const to = this.segFile(round.fp, n);
+      kept = kept.then(() => fs.rename(path.join(dir, `${n}.ts`), to)).then(() => {
+        this.stats.segmentsMade++;
+        this.settle(round.fp, n, to);
+      }, (e: Error) => this.settle(round.fp, n, e));
+    };
+    const whenNextStarts = async (n: number) => {
+      // the next file is opened right after the listing: a few short looks are enough
+      for (let i = 0; i < 5 && !ended && held === n; i++) {
+        if (await this.exists(path.join(dir, `${n + 1}.ts`))) {
+          if (!ended && held === n) keep(n);
+          return;
+        }
+        await new Promise((r) => setTimeout(r, 20));
+      }
+    };
     proc.stderr!.on("data", (d) => (err = (err + String(d)).slice(-2000)));
     proc.stdout!.on("data", (d) => {
       buf += String(d);
@@ -1103,19 +1150,18 @@ export class LiveEngine {
         buf = buf.slice(i + 1);
         const m = /^(\d+)\.ts$/.exec(name);
         if (!m) continue;
-        const n = Number(m[1]);
-        run.next = n + 1;
-        const to = this.segFile(round.fp, n);
-        void fs.rename(path.join(dir, name), to).then(() => {
-          this.stats.segmentsMade++;
-          this.settle(round.fp, n, to);
-        }, (e: Error) => this.settle(round.fp, n, e));
+        if (held !== null) keep(held);
+        held = Number(m[1]);
+        void whenNextStarts(held);
       }
     });
-    proc.on("close", (code) => {
+    proc.on("close", async (code) => {
+      ended = true;
       clearTimeout(watchdog);
+      if (code === 0 && !run.killed && held !== null) keep(held);
+      await kept;
       this.stats.runs--;
-      void fs.rm(dir, { recursive: true, force: true });
+      await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
       if (run.killed) {
         // superseded by a seek: whoever still waits for its segments asks again (503, Retry-After)
         for (let n = run.next; n < run.last; n++) this.settle(round.fp, n, new BusyError("superseded"));
@@ -1130,6 +1176,15 @@ export class LiveEngine {
       }
       closed();
     });
+  }
+
+  /** ffmpeg never started: nothing runs, the viewer's place is free and the request says why. */
+  private async notStarted(session: Session, dir: string, e: NodeJS.ErrnoException): Promise<never> {
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    this.drop(session);
+    const why = `could not start ffmpeg (${e.code ?? e.message})`;
+    // a computer out of processes or file handles for a moment: the player asks again
+    throw e.code === "EAGAIN" || e.code === "EMFILE" || e.code === "ENFILE" ? new BusyError(why) : new Error(why);
   }
 
   /** Keeps composing ahead while the viewer watches, up to LIVE_LIMITS.ahead seconds past the last asked segment. */
@@ -1163,7 +1218,7 @@ export class LiveEngine {
     if (!p) {
       p = (async () => {
         if (await this.exists(out)) return out;
-        const ffmpeg = await findBinary("ffmpeg");
+        const ffmpeg = await this.binary();
         if (!ffmpeg) throw new Error("ffmpeg is not available");
         for (let waited = 0; this.stats.runs >= this.maxProcs; waited += 25) {
           if (waited >= 5000) throw new BusyError("the Mac is composing enough already");

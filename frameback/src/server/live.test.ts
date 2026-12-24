@@ -908,3 +908,59 @@ describe.skipIf(!ffmpeg)("N1: a video and a round never share a review folder", 
     }
   }, 60_000);
 });
+
+/** A stand-in ffmpeg: a shell script; `$out` is the run folder. */
+async function fakeFfmpeg(name: string, body: string): Promise<string> {
+  const file = path.join(tmp, `${name}.sh`);
+  await fs.writeFile(file, `#!/bin/sh\n[ "$2" = "-encoders" ] && exit 0\nfor a; do last=$a; done\nout=$(dirname "$last")\n${body}\n`, { mode: 0o755 });
+  return file;
+}
+
+describe.skipIf(!ffmpeg || process.platform === "win32")("N2, N3: an ffmpeg that dies or never starts", () => {
+  const viewer = "a1".repeat(8);
+  const engineWith = async (dir: string, bin: string) => {
+    const r = await parseManifest(manifest(), round);
+    const engine = new LiveEngine({ cacheDir: path.join(tmp, dir), idleMs: 60_000, ffmpeg: bin });
+    engine.register(r);
+    return { r, engine };
+  };
+
+  it("N2: the segment cut short by a signal is neither served nor cached; the complete one is", async () => {
+    // what ffmpeg does on an external SIGTERM: it closes the segment it was writing, lists it and exits 255
+    const bin = await fakeFfmpeg("sigterm", 'printf whole > "$out/0.ts"; printf whole > "$out/1.ts"; echo 0.ts; printf half > "$out/1.ts"; echo 1.ts; exit 255');
+    const { r, engine } = await engineWith("cache-sigterm", bin);
+    try {
+      const [zero, one] = await Promise.allSettled([engine.segment(r.fp, viewer, 0), engine.segment(r.fp, viewer, 1)]);
+      expect(zero.status).toBe("fulfilled");
+      expect(one.status).toBe("rejected");
+      expect(await fs.readdir(path.join(tmp, "cache-sigterm", r.fp))).toEqual(["0.ts"]);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it("N2: a segment is served as soon as the next one is being written; the last one when ffmpeg exits well", async () => {
+    const bin = await fakeFfmpeg("slow", 'printf a > "$out/0.ts"; echo 0.ts; printf b > "$out/1.ts"; sleep 1; echo 1.ts; exit 0');
+    const { r, engine } = await engineWith("cache-slow", bin);
+    try {
+      const t = Date.now();
+      await engine.segment(r.fp, viewer, 0);
+      expect(Date.now() - t).toBeLessThan(900); // not held until the next one is listed
+      await expect(engine.segment(r.fp, viewer, 1)).resolves.toMatch(/1\.ts$/);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it("N3: an ffmpeg that can't start rejects the request and frees the place; the server lives", async () => {
+    const { r, engine } = await engineWith("cache-nospawn", path.join(tmp, "no-such-ffmpeg"));
+    try {
+      for (const v of ["1", "2", "3", "4"]) await expect(engine.segment(r.fp, v.repeat(16), 0)).rejects.toThrow(/could not start ffmpeg/);
+      expect(engine.stats.sessions).toBe(0);
+      expect(engine.stats.runs).toBe(0);
+      expect(await fs.readdir(path.join(tmp, "cache-nospawn", "runs"))).toEqual([]);
+    } finally {
+      await engine.close();
+    }
+  });
+});
