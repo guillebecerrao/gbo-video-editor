@@ -68,3 +68,4 @@ Hay que trabajar el branding para que las marcas no choquen y el conjunto sea ar
 ## 2026-12-24 — Forma aprobada del lado de la skill
 
 video-method informa que Guillermo aprobó `marcas: [{id, papel: principal|presenta|apoyo, persona?}]` (gbo-video 0.12.0), sin cuentas en el manifiesto; `persona` = `multicam.speakers[].id`; la valida la skill, Frameback solo avisa. Pendiente: confirmación directa de Guillermo para construir el lado de Frameback. Detectado: en el proyecto del episodio, `persona` de una marca no coincide con el id de hablante del timeline; avisado a video-method.
+- 2026-12-24 — Guillermo aprueba la propuesta de marca de Doble Contexto (hecha en la skill), en evaluación hasta ver cómo resulta en el episodio. Avisado a video-method.
