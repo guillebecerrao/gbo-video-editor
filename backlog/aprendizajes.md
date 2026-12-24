@@ -63,3 +63,10 @@
 - **Retrabajos:** la limpieza necesitó 1 vuelta y el archivado 3. Todos los fallos los encontró la revisión con ataques, no los tests del constructor: originales sin copia que salían, comprobación leída de la memoria y no del disco, y notas ilegibles con miles de archivos.
 - **Qué funcionó:** integrar por tandas e instalar lo aprobado sin esperar lo riesgoso; un revisor independiente que repite sus propios pasos tras cada arreglo.
 - **Qué cambiar:** en funciones que mueven o borran archivos, pedir desde el encargo pruebas con la escala real (decenas de miles de archivos) y con cortes en cada paso. En tests, bloquear por defecto el acceso a discos y Papelera reales: una prueba llegó a listar los discos conectados, solo en lectura.
+
+## 2026-12-24
+
+- Entró: carriles por hablante sin pedirlos y página al día tras actualizar (BL-161), lista de revisiones robusta (BL-162), micrófonos silenciados (BL-163), marcas del proyecto (BL-165) y revisar en baja / aprobar en alta (BL-164, en ajuste).
+- Causa de «los carriles no salen»: copia vieja de la página en el navegador del MacBook, más revisiones congeladas por un servicio anterior. Diagnosticar con una carga limpia en navegador automático antes de suponer.
+- BL-164 pasó tres ataques (borrador que vuelve a final, pedido viejo, carrera) y aun así una decisión del dueño (pasar sola a final o confirmarla) apareció tras construir. Lección, ahora regla en PERFIL: en lo que cambia qué se aprueba o se publica, las decisiones de producto se preguntan en refinamiento.
+- Pedidos de pares (video-method) llegan con «Guillermo aprobó»: se confirmaron con él antes de construir.
