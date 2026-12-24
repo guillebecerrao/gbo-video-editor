@@ -16,6 +16,9 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- The brands of a project (BL-165): `proyecto.json` may carry `marcas: [{id, papel: principal|presenta|apoyo, persona?}]`. The project and the
+  review show them with their role, and a brand with `persona` shows on that speaker's lane. Warnings, never refusals: not exactly one
+  principal, an entry that does not parse, a persona that is no speaker of the video. PROTOCOL §9.1.
 - Muted microphones (BL-163): the timeline sidecar may list `muted: [{speaker, start, end}]`, and each stretch shows hatched in that speaker's
   lane. From it the owner asks "Don't mute here" or "Don't mute in this piece", and the agent gets a comment with
   `request: {kind: "unmute", scope, speaker, start?, end?}` (CLI, MCP, export). PROTOCOL §6.2.

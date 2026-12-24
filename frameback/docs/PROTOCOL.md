@@ -895,6 +895,11 @@ A project is a folder with a manifest, `proyecto.json` (alias `frameback.project
     "raw": "raw", "context": "contexto", "deliveries": "entregas",
     "previous": "anteriores", "final": "final", "workshop": "edit"   // previous: inside each piece folder
   },
+  "marcas": [                            // optional (BL-165): the brands of the project and their role
+    { "id": "show-alpha", "papel": "principal" },
+    { "id": "studio-beta", "papel": "presenta" },
+    { "id": "host-one", "papel": "apoyo", "persona": "host" }
+  ],
   "pieces": [                            // optional; otherwise deduced from file names
     { "id": "reel", "platforms": ["instagram", "tiktok"] },
     { "id": "reel-2-backstage", "platforms": ["instagram"], "label": "Backstage" }
@@ -916,6 +921,14 @@ Rules:
   `review`; a pre BL-090 value `"<deliveries>/<x>"` (e.g. `"entregas/anteriores"`) is still valid and read as `"<x>"`. `pieces[].id` and the keys of `finals` are piece ids (§9.3); `finals.<piece>` keys are artifact
   keys: `video`, `cover-9x16`, `cover-4x5`, `thumb-16x9`, `post`. Piece ids are unique.
 - Unknown top-level keys are preserved (forward compatible).
+- `marcas` (BL-165, written by the producer, e.g. the editing skill): `id` (slug `[a-z0-9][a-z0-9_-]*`, ≤ 60),
+  `papel` (`principal`: the brand that leads; `presenta`: "presented by"; `apoyo`: support) and optional `persona`
+  (a speaker id: `multicam.speakers[].id` / `meta.speaker`, §6). Frameback shows them in the project (`ProjectDetail.brands`)
+  and in the review (`ReviewBundle.brands`, also to reviewers), with the role, and a brand with `persona` on that
+  speaker's lane. It only **warns**, never refuses: no brand or more than one is `principal`, an entry that does not
+  parse or repeats an id (left out), more than 20 brands, a `persona` that is no speaker of the video (review only).
+  `marcas` never makes the manifest invalid; Frameback never rewrites it, and keeps unknown keys of each brand in the file
+  (not shown). Frameback stores no brand data (colours, logos, accounts) and never reads the editing skill's profiles.
 - A manifest larger than **256 KB**, not JSON, or failing these rules is **invalid**: the project is still listed,
   with an `invalid manifest` chip and the reason, and treated as a project without template.
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { BrandChips } from "./components/BrandChips";
 import { unmuteComment } from "./lib/muted";
 import { holdReload } from "./lib/freshness";
 import { FREED_LOCKED } from "./lib/space";
@@ -668,6 +669,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
       {review.state === "reviewing" && <ReopenedBanner bundle={bundle} comments={comments} />}
       {(!mobile || landscape) && <UnsentOnFinal bundle={bundle} review={review} comments={comments} />}
       <Banner rid={rid} review={review} bundle={bundle} final={approvedAsFinal} onReopen={reopen} />
+      <BrandChips brands={bundle.brands} compact />
       </div>
       {mobile ? (
         <>
@@ -679,7 +681,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
                 rid={rid} video={video} videoUrl={videoUrl} fps={fps} duration={duration} timeline={bundle.timeline}
                 comments={timelineComments} focusId={focusId} selection={selection} editable={editable}
                 landscape={landscape}
-                onSeek={seek} onFocusComment={focusById} onUnmute={onUnmute}
+                onSeek={seek} onFocusComment={focusById} onUnmute={onUnmute} brands={bundle.brands}
                 onComposeRange={(start, end, entity) => startComposing({ start, end, ...(entity ? { entity } : {}) })}
                 animations={animations}
                 animationId={draft?.target?.kind === "animation" ? draft.target.id : null}
@@ -738,6 +740,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
             onRange={onRange}
             onFocusComment={focusById}
             onUnmute={onUnmute}
+            brands={bundle.brands}
             animations={animations}
             animationId={draft?.target?.kind === "animation" ? draft.target.id : null}
             onPickAnimation={(a) => commentOnAnimation(a.id)}

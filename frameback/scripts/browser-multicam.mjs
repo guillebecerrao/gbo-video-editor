@@ -101,6 +101,9 @@ const sidecar = {
   },
   muted: [{ speaker: "guest", start: 4, end: 9 }, { speaker: "guest", start: 3000, end: 3010 }], // BL-163
 };
+// BL-165: the project's brands (made-up ids); one persona matches no speaker
+await writeFile(path.join(proj, "proyecto.json"), JSON.stringify({ schemaVersion: 1, kind: "frameback.project",
+  marcas: [{ id: "show-alpha", papel: "principal" }, { id: "host-one", papel: "apoyo", persona: "host" }, { id: "nobody-x", papel: "apoyo", persona: "cohost" }] }));
 const sidecarJson = JSON.stringify(sidecar);
 await writeFile(path.join(proj, "talk_v1.timeline.json"), sidecarJson);
 console.log(`  sidecar ${(sidecarJson.length / 1e6).toFixed(2)} MB`);
@@ -205,6 +208,10 @@ try {
     }).catch(() => 0);
     check(`desktop: guest waveform drawn (${inked} px)`, inked > 100);
 
+    // BL-165: the brands with their role, the brand on the host's lane, and the persona that matches no speaker
+    check("desktop: the review shows the project's brands", (await page.locator("[data-brands] [data-brand]").count()) === 3);
+    check("desktop: the host lane carries its brand", (await page.locator('[data-lane="host"] [data-lane-brand="host-one"]').count()) === 1);
+    check("desktop: a persona that is no speaker is warned about", (await page.locator("[data-brand-warning]").allTextContents()).some((t) => t.includes("cohost")));
     // BL-163: the guest's muted stretches are drawn in their lane; the owner asks not to mute one
     check("desktop: muted stretches drawn in the guest lane", (await page.locator('[data-lane="guest"] [data-muted="guest"]').count()) >= 1);
     check("desktop: no muted marks in the host lane", (await page.locator('[data-lane="host"] [data-muted]').count()) === 0);

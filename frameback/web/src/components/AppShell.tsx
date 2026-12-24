@@ -2,6 +2,7 @@
  * The project frame (EP-006 N4): router for `/` and `/p/<path>/<section>/…`, left rail or bottom bar, and the
  * sections. The review view itself is NOT changed: it is rendered by `renderReview` inside the frame.
  */
+import { BrandChips } from "./BrandChips";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import type { AgentRequestView, FinalState, PieceSummary, ProjectDetail, ProjectSummary, ProjectsResponse, ReviewableVideo } from "@core/api";
 import { FRAME_CHANGED, REOPENED, finalSourceOf, stillFinal } from "../lib/finalState";
@@ -483,5 +484,10 @@ function ReviewSection({ project, piece, rid, v, list, detail, loadError, render
   if (!detail) return <div className="page"><p className="muted">Loading…</p></div>;
   if (wanted && !wanted.file) return <div className="page"><h2>Review</h2><p className="muted">{piece && !wanted.piece ? `There is no piece “${piece}” in this project.` : "There is no video to review in this project yet."}</p></div>;
   if (wanted || direct) return <div className="page"><p className="muted">Opening the review…</p></div>;
-  return <ReviewQueue key={project} project={project} rows={rows} pieces={detail.pieces} />;
+  return (
+    <>
+      <BrandChips brands={detail.brands} />
+      <ReviewQueue key={project} project={project} rows={rows} pieces={detail.pieces} />
+    </>
+  );
 }

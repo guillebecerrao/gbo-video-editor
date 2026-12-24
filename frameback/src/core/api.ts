@@ -123,6 +123,7 @@
  * out of ReviewSummary and absolute paths are removed from error messages.
  */
 import type { ScheduledOfPiece } from "./publish.js";
+import type { ProjectBrands } from "./brands.js";
 import type { AspectCheck, AssetClass, AssetName, FinalPointer, MediaKind, ProjectLayout, ProjectManifest } from "./project.js";
 import type { Comment, CommentRequest, Review, Script, ScriptStatus, Timeline, VideoInfo, VideoFingerprint, HumanStatus, CommentPatch, NewComment, Event, ImageArtifact, ReviewChoice } from "./schema.js";
 import type { PostBlock, PostProblem } from "./post.js";
@@ -264,6 +265,8 @@ export interface RegisterReviewResponse extends ReviewSummary {
 
 export interface ReviewBundle {
   rid: string;
+  /** BL-165: the brands of the video's project, with warnings (a persona that is no speaker of this video); null = no project manifest */
+  brands?: ProjectBrands | null;
   review: Review;
   videoUrl: string; // "/media/<rid>/video"
   videoName: string;
@@ -760,6 +763,8 @@ export interface ProjectDetail {
    * plus the videos that can be opened for review and have none yet (`isReviewableVideo`).
    */
   reviewables: ReviewableVideo[];
+  /** BL-165: the brands of `proyecto.json` (`marcas`) with warnings; empty without a valid manifest */
+  brands: ProjectBrands;
 }
 
 /**

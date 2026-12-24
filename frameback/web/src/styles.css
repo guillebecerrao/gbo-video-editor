@@ -2070,3 +2070,15 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .app.is-mobile.sheet-full > .notices { flex-shrink: 0; max-height: 30%; }
 @media (max-height: 460px) { .app.is-mobile.kb-open:not(.is-landscape) { --main-min: 0px; --pic-min: 0px; } }
 @media (max-height: 260px) { .app.is-mobile.is-landscape { --main-min: 0px; --pic-min: 0px; } }
+
+/* BL-165: the brands of the project */
+.brand-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 16px; font-size: 12.5px; border-bottom: 1px solid var(--line); }
+.brand-row.compact { flex-wrap: nowrap; overflow-x: auto; padding: 4px 12px; font-size: 11.5px; scrollbar-width: none; }
+.brand-row.compact > * { flex: none; }
+.brand-row.compact .brand-warn { white-space: nowrap; }
+.brand-title { color: var(--text-2); }
+.brand-chip { padding: 2px 8px; border-radius: 999px; background: var(--bg-3); border: 1px solid var(--line-2); color: var(--text); white-space: nowrap; }
+.brand-chip.principal { border-color: var(--accent, #5a78d6); font-weight: 600; }
+.brand-persona { color: var(--text-2); }
+.brand-warn { color: var(--warn); }
+.mc-brand { margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 10.5px; background: var(--bg-3); border: 1px solid var(--line-2); color: var(--text-2); white-space: nowrap; flex: none; }

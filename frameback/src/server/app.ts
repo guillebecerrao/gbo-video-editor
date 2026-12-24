@@ -1,4 +1,5 @@
 /** Express app implementing the HTTP contract in src/core/api.ts. */
+import { readProjectBrands, withSpeakerWarnings, type ProjectBrands } from "../core/brands.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from "express";
@@ -136,6 +137,16 @@ function assertRequestAllowed(res: Response, request: CommentRequest | null | un
   if (!request || res.locals.principal !== "reviewer") return;
   if (request.kind === "variants" && !request.artifact && !request.reviewId && !request.requestId && !request.baseVideo) return;
   throw new HttpError(403, "asking the agent for assets is not available for this access", "forbidden");
+}
+
+/** BL-165: the brands of the video's project, warning about a persona that is no speaker of the frozen timeline. */
+async function brandsForVideo(videoPath: string, timeline: import("../core/schema.js").Timeline | null): Promise<ProjectBrands | null> {
+  const root = (await chainContext(videoPath).catch(() => null))?.root;
+  const brands = root ? await readProjectBrands(root) : null;
+  if (!brands?.brands.length) return brands;
+  const ids = new Set<string>(timeline?.multicam?.speakers.map((sp) => sp.id) ?? []);
+  for (const t of timeline?.tracks ?? []) for (const it of t.items) if (typeof it.meta?.speaker === "string") ids.add(it.meta.speaker);
+  return withSpeakerWarnings(brands, timeline ? ids : null);
 }
 
 /**
@@ -496,6 +507,7 @@ export function createApp(opts: AppOptions): express.Express {
     const asset = isAssetReview(review) ? await buildAssetView(entry.rid, entry.reviewDir, review) : null;
     const bundle: ReviewBundle = {
       rid: entry.rid,
+      brands: asset ? null : await brandsForVideo(entry.videoPath, timeline),
       review,
       videoUrl: `/media/${entry.rid}/video`,
       videoName: path.basename(entry.videoPath),

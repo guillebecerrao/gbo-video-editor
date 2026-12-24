@@ -18,6 +18,14 @@ import { timeToX, xToTime } from "../lib/mobileTimeline";
 import { speakerStyles, type SpeakerStyle } from "../lib/speakers";
 import type { Timeline } from "@core/schema";
 import { mutedOf } from "../lib/muted";
+import { brandOfSpeaker, ROLE_LABEL } from "../lib/brands";
+import type { ProjectBrands } from "@core/brands";
+
+/** BL-165: the brand of the speaker, as a small chip after the lane's name. */
+function BrandTag({ brands, speaker }: { brands?: ProjectBrands | null; speaker: string | null }) {
+  const b = speaker ? brandOfSpeaker(brands, speaker) : null;
+  return b ? <span className="mc-brand" title={`${b.id} · ${ROLE_LABEL[b.papel]}`} data-lane-brand={b.id}>{b.id}</span> : null;
+}
 
 /** BL-163: ask the agent not to mute `speaker` in `range`, or in the whole piece (range null). Owner only. */
 export type OnUnmute = (speaker: string, label: string, range: { start: number; end: number } | null) => void;
@@ -169,6 +177,8 @@ interface DesktopProps {
   onSeek: (t: number) => void;
   /** BL-163: the owner may ask not to mute (absent = the muted stretches are only shown) */
   onUnmute?: OnUnmute;
+  /** BL-165: the project's brands */
+  brands?: ProjectBrands | null;
 }
 
 const FILM_H = 40;
@@ -224,6 +234,7 @@ const DesktopLane = memo(function DesktopLane(p: DesktopProps & {
           <span className="mc-chev" aria-hidden>{p.collapsed ? "▸" : "▾"}</span>
           {!isFilm && <i className="mc-dot" aria-hidden />}
           <span className="mc-name">{p.label}</span>
+          <BrandTag brands={p.brands} speaker={p.speaker} />
         </button>
       </div>
       <div className="lane-track mc-track" style={{ left: p.gutter }} onClick={(e) => p.onSeek(p.timeAt(e.clientX))}>
@@ -252,6 +263,7 @@ interface PhoneProps {
   landscape?: boolean;
   onSeek: (t: number) => void;
   onUnmute?: OnUnmute;
+  brands?: ProjectBrands | null;
 }
 
 /** Phone lanes under the strip: same centered playhead and zoom as the strip; tap seeks. */
@@ -305,6 +317,7 @@ function PhoneLane(p: PhoneProps & {
         <span className="mc-chev" aria-hidden>{p.collapsed ? "▸" : "▾"}</span>
         <i className="mc-dot" aria-hidden />
         <span className="mc-name">{p.style.label}</span>
+        <BrandTag brands={p.brands} speaker={lane.id} />
       </button>
       {!p.collapsed && (
         <div className="mc-pbody" style={{ height: bodyH }} onClick={(e) => seekAt(e.clientX, e.currentTarget)}>
