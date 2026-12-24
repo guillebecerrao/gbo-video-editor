@@ -26,8 +26,8 @@ import { SCHEMA_VERSION, type Timeline } from "../core/schema.js";
 import { LIVE_PAGE, LIVE_SCRIPT } from "./live-page.js";
 
 export const LIVE_LIMITS = {
-  duration: 10_800, layers: 5000, sources: 16, simultaneous: 3, width: 1920, height: 1080, files: 4000, label: 200,
-  manifestBytes: 4 << 20, segment: 1, firstWindow: 4, window: 20, ahead: 60,
+  duration: 10_800, layers: 5000, sources: 16, simultaneous: 4, width: 1920, height: 1080, files: 4000, label: 200,
+  manifestBytes: 4 << 20, segment: 1, firstWindow: 4, window: 12, ahead: 60,
   /** layers on screen at one moment, decoded pixels of one input, inputs of one ffmpeg run, ffmpeg processes in all */
   onScreen: 16, inputPixels: 3840 * 2160, runInputs: 40, procs: 3,
   /** BL-169 C2: keys per layer and in all, layers moving at one moment, shortest transition (s), corner radius (px) */
@@ -106,8 +106,12 @@ export type Ease = "linear" | "inOut" | [number, number, number, number];
 export interface LiveKey { t: number; box: Box; ease: Ease; opacity: number }
 
 /** Motion of a layer (`keys`, `fit`, `focus`, `radius`), validated; pushes problems, returns the fields to keep. */
-function motion(L: Record<string, unknown>, where: string, len: number, video: boolean, W: number, H: number, problems: string[]): Partial<Pick<LiveLayer, "keys" | "fit" | "focus" | "radius">> {
-  const out: Partial<Pick<LiveLayer, "keys" | "fit" | "focus" | "radius">> = {};
+function motion(L: Record<string, unknown>, where: string, len: number, video: boolean, W: number, H: number, problems: string[]): Partial<Pick<LiveLayer, "keys" | "fit" | "focus" | "radius" | "opacity">> {
+  const out: Partial<Pick<LiveLayer, "keys" | "fit" | "focus" | "radius" | "opacity">> = {};
+  if (L.opacity !== undefined) {
+    if (num(L.opacity) && L.opacity >= 0 && L.opacity <= 1) out.opacity = L.opacity;
+    else problems.push(`${where}: opacity must be from 0 to 1`);
+  }
   if (L.radius !== undefined) {
     if (Number.isInteger(L.radius) && (L.radius as number) >= 0 && (L.radius as number) <= LIVE_LIMITS.radius) out.radius = L.radius as number;
     else problems.push(`${where}: radius must be a whole number of pixels from 0 to ${LIVE_LIMITS.radius}`);
@@ -179,6 +183,10 @@ export interface LiveLayer {
   fit?: "cover" | "contain";
   focus?: [number, number];
   radius?: number;
+  /** the whole layer's opacity when it has no keys (0..1) */
+  opacity?: number;
+  /** the input's picture size, read when validated */
+  size?: [number, number];
   /** video only; `srcStart` is in the recording's clock, `at` the clock second of the proxy's first frame */
   srcStart?: number;
   at?: number;
@@ -386,7 +394,7 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
     const z = L.z === undefined ? 0 : num(L.z) && Math.abs(L.z) <= 1000 ? L.z : (problems.push(`${where}: z must be a number`), 0);
     const full: Box = [0, 0, size[0], size[1]];
     if (kind === "video") {
-      keys(L, ["kind", "source", "start", "end", "srcStart", "box", "crop", "z", "keys", "fit", "focus", "radius"], where, warnings);
+      keys(L, ["kind", "source", "start", "end", "srcStart", "box", "crop", "z", "keys", "fit", "focus", "radius", "opacity"], where, warnings);
       const mo = motion(L, where, (L.end as number) - (L.start as number), true, size[0], size[1], problems);
       const src = typeof L.source === "string" ? sources.get(L.source) : undefined;
       if (!src) problems.push(`${where}: unknown source`);
@@ -397,10 +405,10 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
       const crop = L.crop === undefined ? undefined : box(L.crop, `${where} crop`, problems, 0) ?? undefined;
       const wh = src && !problems.length ? await mediaSize(src, VIDEO_EXT[ext(src)], `${VIDEO_EXT[ext(src)]}\u0000${src}\u0000${idOf.get(src)}`) : null;
       if (problems.length === before && src && b && wh) {
-        layers.push({ kind, start: L.start as number, end: L.end as number, z, box: clampBox(b, size[0], size[1]), file: src, ref: L.source as string, identity: idOf.get(src) ?? "", srcStart: L.srcStart as number, ...(at ? { at } : {}), crop: crop && clampCrop(crop, wh[0], wh[1]), demux: VIDEO_EXT[ext(src)], ...mo });
+        layers.push({ kind, start: L.start as number, end: L.end as number, z, box: clampBox(b, size[0], size[1]), file: src, ref: L.source as string, identity: idOf.get(src) ?? "", srcStart: L.srcStart as number, ...(at ? { at } : {}), crop: crop && clampCrop(crop, wh[0], wh[1]), demux: VIDEO_EXT[ext(src)], size: wh, ...mo });
       }
     } else if (kind === "clip" || kind === "image") {
-      keys(L, ["kind", "id", "label", "path", "start", "end", "box", "z", "keys", "radius"], where, warnings);
+      keys(L, ["kind", "id", "label", "path", "start", "end", "box", "z", "keys", "radius", "opacity"], where, warnings);
       const mo = motion(L, where, (L.end as number) - (L.start as number), false, size[0], size[1], problems);
       if (L.label !== undefined && (typeof L.label !== "string" || L.label.length > LIVE_LIMITS.label)) problems.push(`${where}: label must be text of at most ${LIVE_LIMITS.label} characters`);
       if (typeof L.id !== "string" || !ID.test(L.id)) problems.push(`${where}: id is required (letters, digits, _ . -)`);
@@ -410,8 +418,9 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
       if (abs && kind === "clip" && e !== ".mov" && e !== ".webm") problems.push(`${where}: a clip is a .mov (ProRes 4444) or a .webm (VP9)`);
       if (abs && kind === "image" && e !== ".png") problems.push(`${where}: an image is a .png`);
       const demux = kind === "image" ? "image2" : e === ".webm" ? "matroska" : "mov";
-      if (problems.length === before && abs && b && (await sized(abs, demux, where))) {
-        layers.push({ kind, start: L.start as number, end: L.end as number, z, box: clampBox(b, size[0], size[1]), file: abs, ref: L.id as string, identity: idOf.get(abs) ?? "", ...(typeof L.label === "string" && L.label ? { label: L.label } : {}), demux, vp9: e === ".webm", ...mo });
+      const wh = problems.length === before && abs && b ? await sized(abs, demux, where) : null;
+      if (wh && abs && b) {
+        layers.push({ size: wh, kind, start: L.start as number, end: L.end as number, z, box: clampBox(b, size[0], size[1]), file: abs, ref: L.id as string, identity: idOf.get(abs) ?? "", ...(typeof L.label === "string" && L.label ? { label: L.label } : {}), demux, vp9: e === ".webm", ...mo });
       }
     } else problems.push(`${where}: kind must be video, clip or image`);
   }
@@ -432,7 +441,7 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
     for (const [, d] of edges) max = Math.max(max, (on += d));
     if (max > LIVE_LIMITS.animated) problems.push(`at most ${LIVE_LIMITS.animated} layers moving at the same moment`);
   }
-  if (layers.some((l) => l.keys && l.keys.length > 1) || layers.some((l) => l.fit || l.radius)) warnings.push("animated boxes, fit and radius are checked but not drawn yet: each layer shows its first box");
+  if (layers.some((l) => l.kind !== "video" && l.radius)) warnings.push("round corners are drawn on video layers only");
   if (new Set(identities).size > LIVE_LIMITS.files) problems.push(`at most ${LIVE_LIMITS.files} distinct files`);
   if (problems.length) throw new ManifestError(problems.slice(0, 50));
   // stable order: lower z first; equal z keeps the manifest order (later on top)
@@ -535,6 +544,107 @@ export interface EncodeChoice {
   encoder: "h264_videotoolbox" | "libx264";
 }
 
+// ------------------------------------------------------------- composing --
+
+/** A stretch of one layer inside a window: still (one key) or moving (from k0 to k1). Source seconds from `src`. */
+interface Piece { l: LiveLayer; a: number; b: number; src: number; len: number; k0: LiveKey; k1: LiveKey | null; parts: { src: number; len: number }[] }
+/** One ffmpeg input: consecutive pieces of one source read once and cut apart in the graph. */
+interface Group { l: LiveLayer; ss: number; dur: number; pieces: Piece[]; endA: number }
+/** Largest forward jump in a source (seconds) still read through instead of opening it again. */
+const REUSE_GAP = 3;
+
+const still = (l: LiveLayer): LiveKey => ({ t: 0, box: l.keys?.[0]?.box ?? l.box, ease: "linear", opacity: l.keys?.[0]?.opacity ?? l.opacity ?? 1 });
+const same = (x: LiveKey, y: LiveKey) => x.opacity === y.opacity && x.box.every((v, i) => v === y.box[i]);
+
+const looksSame = (x: Piece, y: Piece) => !x.k1 && !y.k1 && same(x.k0, y.k0) && x.l.kind === "video" && y.l.kind === "video"
+  && JSON.stringify([x.l.crop, x.l.fit, x.l.focus, x.l.radius]) === JSON.stringify([y.l.crop, y.l.fit, y.l.focus, y.l.radius]);
+
+/** The inputs of a window: per layer its pieces (split at its keys), consecutive cuts of one source sharing one input. */
+function plan(round: LiveRound, t0: number, t1: number): { groups: Group[]; order: Piece[] } {
+  const groups: Group[] = [];
+  const order: Piece[] = [];
+  const lastOf = new Map<string, Group>();
+  for (const l of round.layers) {
+    const A = Math.max(l.start, t0);
+    const B = Math.min(l.end, t1);
+    if (B - A <= 1e-3) continue;
+    const srcAt = (t: number) => (l.kind === "video" ? l.srcStart! - (l.at ?? 0) + (t - l.start) * round.speed : t - l.start);
+    const k = l.keys && l.keys.length > 1 ? l.keys : null;
+    const pieces: Piece[] = [];
+    if (!k) pieces.push({ l, a: A, b: B, src: srcAt(A), len: 0, k0: still(l), k1: null, parts: [] });
+    else for (let i = 0; i < k.length; i++) {
+      const a = Math.max(A, l.start + k[i].t);
+      const b = Math.min(B, i + 1 < k.length ? l.start + k[i + 1].t : l.end);
+      if (b - a <= 1e-3) continue;
+      const next = k[i + 1];
+      pieces.push({ l, a, b, src: srcAt(a), len: 0, k0: k[i], k1: next && !same(k[i], next) ? next : null, parts: [] });
+    }
+    for (const p of pieces) {
+      p.len = (p.b - p.a) * (l.kind === "video" ? round.speed : 1);
+      p.parts = [{ src: p.src, len: p.len }];
+    }
+    const first = pieces[0];
+    const last = pieces[pieces.length - 1];
+    const key = `${l.file}\u0000${l.demux}`;
+    const g = l.kind === "video" ? lastOf.get(key) : undefined;
+    const end = g ? g.ss + g.dur : 0;
+    if (g && first.a >= g.endA - 1e-3 && first.src >= end - 1e-3 && first.src - end <= REUSE_GAP && g.pieces.length + pieces.length <= 24) {
+      for (const p of pieces) {
+        // a cut that continues the previous one in the same place and look joins its chain (concatenated in the graph)
+        const prev = g.pieces[g.pieces.length - 1];
+        if (looksSame(prev, p) && Math.abs(p.a - prev.b) < 1e-3 && prev.parts.length < 16) {
+          prev.parts.push(...p.parts);
+          prev.b = p.b;
+          prev.len += p.len;
+        } else {
+          g.pieces.push(p);
+          order.push(p);
+        }
+      }
+      g.dur = last.src + last.len - g.ss;
+      g.endA = last.b;
+      continue;
+    } else {
+      const ng: Group = { l, ss: first.src, dur: last.src + last.len - first.src, pieces, endA: last.b };
+      groups.push(ng);
+      if (l.kind === "video") lastOf.set(key, ng);
+    }
+    order.push(...pieces);
+  }
+  return { groups, order };
+}
+
+/** ffmpeg inputs a window [t0, t1) needs (audio aside): what the engine keeps under LIVE_LIMITS.runInputs. */
+export function inputCount(round: LiveRound, t0: number, t1: number): number {
+  return plan(round, t0, t1).groups.length;
+}
+
+const n4 = (v: number) => String(Math.round(v * 10000) / 10000);
+const even = (e: string) => `2*ceil((${e})/2)`;
+
+/** Eased progress (0..1) of a transition from T0 to T1 (window seconds), in ffmpeg expression syntax over `tv`. */
+function eased(T0: number, T1: number, ease: Ease, tv: string): string {
+  const u = `clip((${tv}-${n4(T0)})/${n4(Math.max(T1 - T0, 1e-3))},0,1)`;
+  if (ease === "linear") return u;
+  const [x1, y1, x2, y2] = ease === "inOut" ? [0.42, 0, 0.58, 1] : ease;
+  // cubic-bezier: x(s) = u solved by Newton (8 steps from s = u), then y(s); st/ld registers, no ';' in the graph
+  const s = "ld(1)";
+  const X = `(3*${n4(x1)}*${s}*(1-${s})*(1-${s})+3*${n4(x2)}*${s}*${s}*(1-${s})+${s}*${s}*${s})`;
+  const D = `(3*${n4(x1)}*(1-${s})*(1-${s})+6*(${n4(x2 - x1)})*${s}*(1-${s})+3*(${n4(1 - x2)})*${s}*${s})`;
+  let e = `0*st(0,${u})+0*st(1,ld(0))`;
+  for (let i = 0; i < 8; i++) e += `+0*st(1,clip(${s}-(${X}-ld(0))/max(${D},0.0001),0,1))`;
+  return `(${e}+3*${n4(y1)}*${s}*(1-${s})*(1-${s})+3*${n4(y2)}*${s}*${s}*(1-${s})+${s}*${s}*${s})`;
+}
+
+/** Box and opacity of a piece as expressions (numbers when still). */
+function animate(p: Piece, t0: number, tv: string) {
+  const { k0, k1 } = p;
+  if (!k1) return { box: k0.box.map(String), op: n4(k0.opacity), moving: false };
+  const E = eased(p.l.start + k0.t - t0, p.l.start + k1.t - t0, k1.ease, tv);
+  const mix = (v0: number, v1: number) => (v0 === v1 ? String(v0) : `(${v0}+(${v1 - v0})*${E})`);
+  return { box: k0.box.map((v, i) => mix(v, k1.box[i])), op: mix(k0.opacity, k1.opacity), moving: true };
+}
+
 /**
  * ffmpeg arguments that compose segments [first, last) of a round into `outDir/<n>.ts`, each completed segment's name
  * printed on stdout. Only numbers and resolved paths: tested in live.test.ts.
@@ -544,41 +654,127 @@ export function buildArgs(round: LiveRound, first: number, last: number, outDir:
   const t1 = Math.min(round.duration, last * seg);
   const D = t1 - t0;
   const [W, H] = round.size;
+  const fps = round.fps;
   const args = ["-hide_banner", "-nostdin", "-v", "error", "-y"];
-  const chains: string[] = [`color=c=black:s=${W}x${H}:r=${round.fps}:d=${f(D)}[b0]`];
-  let input = 0;
-  let base = "b0";
-  const active = round.layers.filter((l) => Math.min(l.end, t1) - Math.max(l.start, t0) > 1e-3);
-  for (const l of active) {
-    const a = Math.max(l.start, t0);
-    const b = Math.min(l.end, t1);
-    const len = b - a;
-    const k = input++;
-    const off = a - t0;
+  const chains: string[] = [`color=c=black:s=${W}x${H}:r=${fps}:d=${f(D)}[b0]`];
+  const { groups, order } = plan(round, t0, t1);
+  const labelOf = new Map<Piece, string>();
+  groups.forEach((g, k) => {
+    const l = g.l;
+    const len = g.pieces.length === 1 ? g.pieces[0].b - g.pieces[0].a : 0;
     args.push("-protocol_whitelist", "file");
-    if (l.kind === "video") {
-      const from = l.srcStart! - (l.at ?? 0) + (a - l.start) * round.speed;
-      args.push("-f", l.demux, "-ss", f(from), "-t", f(len * round.speed + 0.1), "-i", `file:${l.file}`);
-    } else if (l.kind === "clip") {
+    if (l.kind === "video") args.push("-f", l.demux, "-ss", f(g.ss), "-t", f(g.dur + 0.1), "-i", `file:${l.file}`);
+    else if (l.kind === "clip") {
       if (l.vp9) args.push("-c:v", "libvpx-vp9");
-      args.push("-f", l.demux, "-ss", f(a - l.start), "-t", f(len + 0.1), "-i", `file:${l.file}`);
-    } else {
-      args.push("-f", "image2", "-pattern_type", "none", "-loop", "1", "-framerate", String(round.fps), "-t", f(len + 0.1), "-i", `file:${l.file}`);
-    }
-    const [x, y, w, h] = l.box;
+      args.push("-f", l.demux, "-ss", f(g.ss), "-t", f(g.dur + 0.1), "-i", `file:${l.file}`);
+    } else args.push("-f", "image2", "-pattern_type", "none", "-loop", "1", "-framerate", String(fps), "-t", f((len || g.dur) + 0.1), "-i", `file:${l.file}`);
+    const parts = g.pieces.reduce((n, p) => n + p.parts.length, 0);
+    if (parts === 1) return void labelOf.set(g.pieces[0], `${k}:v:0`);
+    chains.push(`[${k}:v:0]split=${parts}${Array.from({ length: parts }, (_, i) => `[g${k}_${i}]`).join("")}`);
+    let q = 0;
+    // images loop from 0; video and clips are read from `ss`: each piece is cut out at its own source time
+    g.pieces.forEach((p, i) => {
+      if (l.kind === "image") {
+        chains.push(`[g${k}_${q++}]trim=start=${f(p.a - g.pieces[0].a)}:duration=${f(p.len)}[t${k}_${i}]`);
+        return void labelOf.set(p, `t${k}_${i}`);
+      }
+      const cut = p.parts.map((x) => `[g${k}_${q++}]trim=start=${f(x.src - g.ss)}:duration=${f(x.len)},setpts=PTS-STARTPTS`);
+      if (cut.length === 1) chains.push(`${cut[0]}[t${k}_${i}]`);
+      else {
+        cut.forEach((c, n) => chains.push(`${c}[t${k}_${i}_${n}]`));
+        chains.push(`${cut.map((_, n) => `[t${k}_${i}_${n}]`).join("")}concat=n=${cut.length}:v=1:a=0[t${k}_${i}]`);
+      }
+      labelOf.set(p, `t${k}_${i}`);
+    });
+  });
+  let base = "b0";
+  order.forEach((p, j) => {
+    const l = p.l;
+    const off = p.a - t0;
+    const len = p.b - p.a;
     const speed = l.kind === "video" ? round.speed : 1;
-    const ops = [`setpts=(PTS-STARTPTS)/${f(speed)}+${f(off)}/TB`];
+    const enable = `enable='gte(t,${f(off)})*lt(t,${f(off + len)})'`;
+    const next = `b${j + 1}`;
+    const head = [`setpts=(PTS-STARTPTS)/${f(speed)}+${f(off)}/TB`];
+    const A = animate(p, t0, "t");
+    const [bx, by, bw, bh] = A.box;
+    const masked = l.kind === "video" && (!!l.fit || (l.radius ?? 0) > 0 || A.op !== "1");
+    const ev = A.moving ? ":eval=frame" : "";
+    if (!masked) {
+      // the plain path: scaled to the box (per frame while it moves), placed at its corner
+      const ops = [...head];
+      if (A.moving) ops.push(`fps=${fps}`);
+      if (l.crop) ops.push(`crop=${l.crop[2]}:${l.crop[3]}:${l.crop[0]}:${l.crop[1]}`);
+      ops.push(A.moving ? `scale=w='${even(bw)}':h='${even(bh)}':eval=frame` : `scale=${bw}:${bh}`);
+      if (l.kind !== "video") ops.push("format=yuva420p");
+      const fading = l.kind !== "video" && A.op !== "1";
+      if (fading && !A.moving) ops.push(`colorchannelmixer=aa=${A.op}`);
+      if (fading && A.moving) {
+        // graphics whose opacity changes: their own alpha times a 16×16 gray of the opacity (computed per frame, never per pixel)
+        chains.push(`[${labelOf.get(p)}]${ops.join(",")},split[o${j}][a${j}0]`);
+        chains.push(`[a${j}0]alphaextract[a${j}]`);
+        chains.push(`color=c=white:s=16x16:r=${fps}:d=${f(len)},format=yuv420p,setpts=PTS-STARTPTS+${f(off)}/TB,geq=lum='255*(${animate(p, t0, "T").op})':cb=128:cr=128,format=gray[f${j}0]`);
+        chains.push(`[f${j}0][a${j}]scale2ref=w=iw:h=ih:flags=neighbor[f${j}][a${j}r]`);
+        chains.push(`[a${j}r][f${j}]blend=all_mode=multiply[ma${j}]`);
+        chains.push(`[o${j}][ma${j}]alphamerge[l${j}]`);
+      } else chains.push(`[${labelOf.get(p)}]${ops.join(",")}[l${j}]`);
+      chains.push(`[${base}][l${j}]overlay=x='${bx}':y='${by}'${ev}:eof_action=pass:${enable}[${next}]`);
+      base = next;
+      return;
+    }
+    // video with fit, round corners or opacity: drawn on a fixed canvas (the union of its boxes) with a mask
+    const boxes = p.k1 ? [p.k0.box, p.k1.box] : [p.k0.box];
+    const UX = Math.min(...boxes.map((b) => b[0]));
+    const UY = Math.min(...boxes.map((b) => b[1]));
+    const UW = 2 * Math.ceil((Math.max(...boxes.map((b) => b[0] + b[2])) - UX + 2) / 2);
+    const UH = 2 * Math.ceil((Math.max(...boxes.map((b) => b[1] + b[3])) - UY + 2) / 2);
+    const [sw, sh] = l.crop ? [l.crop[2], l.crop[3]] : l.size ?? [W, H];
+    const [fx, fy] = l.focus ?? [0.5, 0.5];
+    const BW = even(bw);
+    const BH = even(bh);
+    const K = l.fit ? `${l.fit === "cover" ? "max" : "min"}((${bw})/${sw},(${bh})/${sh})` : "";
+    const CW = l.fit ? even(`${K}*${sw}`) : BW;
+    const CH = l.fit ? even(`${K}*${sh}`) : BH;
+    const contain = l.fit === "contain";
+    const MX = contain ? `(${bx})+((${BW})-(${CW}))*${n4(fx)}` : bx;
+    const MY = contain ? `(${by})+((${BH})-(${CH}))*${n4(fy)}` : by;
+    const MW = contain ? CW : BW;
+    const MH = contain ? CH : BH;
+    const ops = [...head, `fps=${fps}`];
     if (l.crop) ops.push(`crop=${l.crop[2]}:${l.crop[3]}:${l.crop[0]}:${l.crop[1]}`);
-    ops.push(`scale=${w}:${h}`);
-    if (l.kind !== "video") ops.push("format=yuva420p");
-    chains.push(`[${k}:v:0]${ops.join(",")}[l${k}]`);
-    const next = `b${k + 1}`;
-    // hard in/out at the layer's own times: a cut where two layers touch never shows both, and never a stale frame
-    chains.push(`[${base}][l${k}]overlay=x=${x}:y=${y}:eof_action=pass:enable='gte(t,${f(off)})*lt(t,${f(off + len)})'[${next}]`);
+    ops.push(`scale=w='${CW}':h='${CH}'${ev}`);
+    chains.push(`[${labelOf.get(p)}]${ops.join(",")}[s${j}]`);
+    const canvas = (fmt: string, dur: number) => `color=c=black:s=${UW}x${UH}:r=${fps}:d=${f(dur)},format=${fmt},setpts=PTS-STARTPTS+${f(off)}/TB`;
+    chains.push(`${canvas("yuv420p", len)}[c${j}]`);
+    chains.push(`[c${j}][s${j}]overlay=x='(${bx})-${UX}+((${BW})-overlay_w)*${n4(fx)}':y='(${by})-${UY}+((${BH})-overlay_h)*${n4(fy)}'${ev}:eof_action=pass[v${j}]`);
+    // the mask: one frame looped while still; per frame while moving (opacity in the white, 4 corner pieces)
+    const md = A.moving ? len : 1 / fps;
+    const T = animate(p, t0, "T").op;
+    chains.push(`color=c=white:s=16x16:r=${fps}:d=${f(md)},format=yuv420p,setpts=PTS-STARTPTS+${f(off)}/TB,geq=lum='255*(${T})':cb=128:cr=128,scale=w='${MW}':h='${MH}'${ev}:flags=neighbor[mw${j}]`);
+    chains.push(`${canvas("yuv420p", md)}[mc${j}]`);
+    let m = `m${j}_0`;
+    chains.push(`[mc${j}][mw${j}]overlay=x='(${MX})-${UX}':y='(${MY})-${UY}'${ev}[${m}]`);
+    const R = Math.min(l.radius ?? 0, ...boxes.map((b) => Math.floor(Math.min(b[2], b[3]) / 2)));
+    if (R > 0) {
+      const loop = A.moving ? `,loop=loop=-1:size=1,trim=duration=${f(len)},setpts=N/${fps}/TB+${f(off)}/TB` : `,setpts=PTS-STARTPTS+${f(off)}/TB`;
+      chains.push(`color=c=black:s=${R}x${R}:r=${fps}:d=${f(1 / fps)},format=yuva420p,geq=lum=0:cb=128:cr=128:a='255*clip(hypot(${R}-X-0.5,${R}-Y-0.5)-${R}+0.5,0,1)'${loop},split=4[q${j}a][q${j}b0][q${j}c0][q${j}d0]`);
+      chains.push(`[q${j}b0]hflip[q${j}b]`, `[q${j}c0]vflip[q${j}c]`, `[q${j}d0]hflip,vflip[q${j}d]`);
+      const at = [["0", "0"], [`(${MW})-${R}`, "0"], ["0", `(${MH})-${R}`], [`(${MW})-${R}`, `(${MH})-${R}`]];
+      ["a", "b", "c", "d"].forEach((q, i) => {
+        const nm = `m${j}_${i + 1}`;
+        chains.push(`[${m}][q${j}${q}]overlay=x='(${MX})-${UX}+${at[i][0]}':y='(${MY})-${UY}+${at[i][1]}'${ev}[${nm}]`);
+        m = nm;
+      });
+    }
+    const held = A.moving ? "" : `,loop=loop=-1:size=1,trim=duration=${f(len)},setpts=N/${fps}/TB+${f(off)}/TB`;
+    chains.push(`[${m}]format=gray${held}[k${j}]`);
+    chains.push(`[v${j}][k${j}]alphamerge[l${j}]`);
+    chains.push(`[${base}][l${j}]overlay=x=${UX}:y=${UY}:eof_action=pass:${enable}[${next}]`);
     base = next;
-  }
+  });
   chains.push(`[${base}]format=yuv420p[vout]`);
   chains.push(`anullsrc=r=48000:cl=stereo,atrim=duration=${f(D)}[sil]`);
+  let input = groups.length;
   if (round.audio && t1 > round.audio.start) {
     const k = input++;
     const from = Math.max(0, t0 - round.audio.start);
@@ -587,8 +783,8 @@ export function buildArgs(round: LiveRound, first: number, last: number, outDir:
     chains.push(`[${k}:a:0]aresample=48000,aformat=channel_layouts=stereo,adelay=${Math.round(delay * 1000)}:all=1[aud]`);
     chains.push(`[aud][sil]amix=inputs=2:duration=longest:normalize=0,atrim=duration=${f(D)}[aout]`);
   } else chains.push("[sil]anull[aout]");
-  const gop = Math.round(round.fps * seg);
-  const bitrate = Math.max(300, Math.round((W * H * round.fps * 0.08) / 1000));
+  const gop = Math.round(fps * seg);
+  const bitrate = Math.max(300, Math.round((W * H * fps * 0.08) / 1000));
   args.push("-filter_complex", chains.join(";"), "-map", "[vout]", "-map", "[aout]", "-t", f(D));
   if (choice.encoder === "h264_videotoolbox") args.push("-c:v", "h264_videotoolbox", "-realtime", "1", "-b:v", `${bitrate}k`);
   else args.push("-c:v", "libx264", "-preset", "veryfast", "-b:v", `${bitrate}k`, "-sc_threshold", "0");
@@ -598,6 +794,11 @@ export function buildArgs(round: LiveRound, first: number, last: number, outDir:
   args.push("-f", "segment", "-segment_time", String(seg), "-segment_format", "mpegts", "-segment_start_number", String(first));
   args.push("-reset_timestamps", "0", "-segment_list", "pipe:1", "-segment_list_type", "flat", path.join(outDir, "%d.ts"));
   return args;
+}
+
+/** Viewers whose encoder only composes ahead (more than 2 segments past what they watch): paused while another seeks. */
+export function readAheadToPause(sessions: { viewer: string; lastN: number; run?: { next: number } }[], seeker: string): string[] {
+  return sessions.filter((s) => s.viewer !== seeker && s.run && s.run.next > s.lastN + 2).map((s) => s.viewer);
 }
 
 export function playlist(round: LiveRound, seg: number = LIVE_LIMITS.segment): string {
@@ -714,7 +915,12 @@ export class LiveEngine {
       if (await this.exists(file)) return;
       const run = session.run;
       const coming = run && run.fp === fp && n >= run.first && n < run.last && n <= run.next + 3;
-      if (!coming) await this.start(session, round, n, LIVE_LIMITS.firstWindow);
+      if (!coming) {
+        // the viewer who jumps goes first: other viewers' read-ahead pauses (it resumes when they ask again)
+        const others = [...this.sessions.values()];
+        await Promise.all(readAheadToPause(others.map((o) => ({ viewer: o.viewer, lastN: o.lastN, run: o.run })), viewer).map((v) => this.stop(this.sessions.get(v)!)));
+        await this.start(session, round, n, LIVE_LIMITS.firstWindow, true);
+      }
     });
     return this.wait(fp, n);
   }
@@ -779,7 +985,7 @@ export class LiveEngine {
   }
 
   /** Call only inside `serial(session)`. */
-  private async start(session: Session, round: LiveRound, first: number, window: number): Promise<void> {
+  private async start(session: Session, round: LiveRound, first: number, window: number, asked = false): Promise<void> {
     await this.stop(session);
     if (this.sessions.get(session.viewer) !== session) return;
     const total = segmentsOf(round).length;
@@ -787,7 +993,7 @@ export class LiveEngine {
     if (first >= total) return;
     let last = Math.min(total, first + Math.ceil(window / LIVE_LIMITS.segment));
     // a bounded number of inputs per ffmpeg run: a shorter window where the layers are dense
-    const inputs = (a: number, b: number) => round.layers.filter((l) => Math.min(l.end, b * LIVE_LIMITS.segment) - Math.max(l.start, a * LIVE_LIMITS.segment) > 1e-3).length;
+    const inputs = (a: number, b: number) => inputCount(round, a * LIVE_LIMITS.segment, Math.min(round.duration, b * LIVE_LIMITS.segment));
     while (last > first + 1 && inputs(first, last) > LIVE_LIMITS.runInputs) last--;
     if (this.stats.runs >= this.maxProcs) throw new BusyError("the Mac is composing enough already");
     const ffmpeg = await findBinary("ffmpeg");
@@ -797,9 +1003,16 @@ export class LiveEngine {
     await fs.mkdir(dir, { recursive: true });
     await fs.mkdir(path.join(this.opts.cacheDir, round.fp), { recursive: true });
     if (this.stats.runs >= this.maxProcs) throw new BusyError("the Mac is composing enough already");
-    const proc = spawn(ffmpeg, buildArgs(round, first, last, dir, choice), { env: childEnv(), stdio: ["ignore", "pipe", "pipe"] });
+    const args = buildArgs(round, first, last, dir, choice);
+    const gi = args.indexOf("-filter_complex");
+    if (args[gi + 1].length > 100_000) {
+      // a long graph (animated boxes) goes in a file: the argument list stays far under the system's limit
+      await fs.writeFile(path.join(dir, "graph.txt"), args[gi + 1]);
+      args.splice(gi, 2, "-/filter_complex", path.join(dir, "graph.txt"));
+    }
+    const proc = spawn(ffmpeg, args, { env: childEnv(), stdio: ["ignore", "pipe", "pipe"] });
     try {
-      if (proc.pid) os.setPriority(proc.pid, 10); // renders go first
+      if (proc.pid) os.setPriority(proc.pid, asked ? 10 : 14); // renders go first, then what a viewer waits for
     } catch { /* not allowed: keep the default */ }
     let closed!: () => void;
     const run: Run = { proc, fp: round.fp, first, last, next: first, dir, killed: false, closed: new Promise((r) => (closed = r)) };

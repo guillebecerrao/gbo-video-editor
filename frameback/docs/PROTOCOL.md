@@ -1477,6 +1477,17 @@ their `label`), and duration, fps and size come from the manifest. The review bu
 answers 404. The page plays the playlist natively (Safari) or through Media Source Extensions with the same segments as
 fragmented MP4 (`/media/live/<fp>/<viewer>/<n>.mp4`, a stream copy of `<n>.ts`). Comments and approval are unchanged.
 
+**Drawing (BL-169).** Each layer is cut into still stretches and moving stretches at its keys. A still stretch is
+scaled once. A moving stretch is scaled every frame on a fixed canvas: the union of its two boxes. `fit` (`cover`,
+`contain` with `focus`), round corners (`radius`) and opacity on video go through a mask: a white rectangle with the
+opacity in it, plus four corner pieces drawn once. Graphics fade by multiplying their own alpha by a 16×16 gray of the
+opacity, so nothing is computed per pixel. The easing curve is a cubic-bezier solved per frame (Newton, 8 steps;
+`inOut` = 0.42, 0, 0.58, 1). Cuts of one source that move forward with at most 3 s of skipped source share one input,
+split and trimmed in the graph. Continuing cuts with the same box and look are concatenated into one chain. A layer
+may set `opacity` for the whole layer when it has no keys. At most 4 video layers and 4 moving layers show at once.
+Viewers: a viewer who seeks goes first, and other viewers' read-ahead pauses until they ask again. Read-ahead
+windows are 12 s, and a graph over 100 KB is passed from a file.
+
 ### 9.15 Free up the space of a finished piece (BL-146)
 
 `GET /api/project/cleanup?path=&piece=` → `CleanupPlan`; `POST` the same route `{path, piece, planHash, confirm: true}` →

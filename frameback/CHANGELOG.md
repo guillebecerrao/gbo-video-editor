@@ -16,6 +16,9 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- Animated boxes drawn in live rounds (BL-169): boxes move and fade with their easing curve; `fit` cover and contain
+  (with `focus`) and round corners apply on video. Cuts of one source share a single decoder, and a viewer who seeks
+  goes first.
 - A round folder as a version (BL-169): with `--live-trial`, a `.round` folder opens in the normal review page; the
   owner plays it as HLS (natively in Safari, through Media Source Extensions in Chrome) with its cuts and graphics
   lanes. Reviewers get nothing of it.

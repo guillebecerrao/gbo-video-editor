@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { findBinary } from "../core/probe.js";
 import { mayCall } from "./capabilities.js";
 import { startServer, type RunningServer } from "./index.js";
-import { BusyError, LIVE_LIMITS, LiveEngine, ManifestError, buildArgs, liveStats, parseManifest, playlist, previousRoundDir, segmentsOf, shapeOfRound, timelineOfRound, type LiveRound } from "./live.js";
+import { BusyError, LIVE_LIMITS, LiveEngine, ManifestError, buildArgs, inputCount, liveStats, readAheadToPause, parseManifest, playlist, previousRoundDir, segmentsOf, shapeOfRound, timelineOfRound, type LiveRound } from "./live.js";
 
 const ffmpeg = await findBinary("ffmpeg");
 let tmp: string;
@@ -78,9 +78,10 @@ describe.skipIf(!ffmpeg)("parseManifest", () => {
     }
   });
 
-  it("refuses more than 3 video layers at once, a size over 1920×1080 and an unknown kind", async () => {
-    const four = [0, 1, 2, 3].map((i) => ({ kind: "video", source: "a", start: 0, end: 5, srcStart: i, box: [0, 0, 32, 18], z: i }));
-    await expect(parseManifest(manifest({ layers: four }), round)).rejects.toThrow(/at most 3 video layers/);
+  it("refuses more than 4 video layers at once (3 people + the screen), a size over 1920×1080 and an unknown kind", async () => {
+    const five = [0, 1, 2, 3, 4].map((i) => ({ kind: "video", source: "a", start: 0, end: 5, srcStart: i, box: [0, 0, 32, 18], z: i }));
+    await expect(parseManifest(manifest({ layers: five.slice(0, 4) }), round)).resolves.toBeTruthy();
+    await expect(parseManifest(manifest({ layers: five }), round)).rejects.toThrow(/at most 4 video layers/);
     await expect(parseManifest(manifest({ size: [3840, 2160] }), round)).rejects.toThrow(/size/);
     await expect(parseManifest(manifest({ layers: [{ kind: "text", start: 0, end: 1 }] }), round)).rejects.toThrow(/kind/);
   });
@@ -613,4 +614,90 @@ describe.skipIf(!ffmpeg)("a round folder as a version of the normal review page 
       await s.close();
     }
   }, 60_000);
+});
+
+describe.skipIf(!ffmpeg)("drawing animated boxes, one decoder per source (BL-169 C2)", () => {
+  const ff = (...a: string[]) => execFileSync(ffmpeg!, ["-v", "error", "-y", ...a]);
+  /** Compose a round's first segments with the real command; returns a function reading one RGB pixel at time t. */
+  const compose = async (r: LiveRound, last: number) => {
+    const out = await fs.mkdtemp(path.join(tmp, "draw-"));
+    const args = buildArgs(r, 0, last, out, { encoder: "libx264" });
+    execFileSync(ffmpeg!, args, { stdio: ["ignore", "ignore", "pipe"] });
+    const list = Array.from({ length: last }, (_, i) => `file '${path.join(out, `${i}.ts`)}'`).join("\n");
+    await fs.writeFile(path.join(out, "list.txt"), list);
+    ff("-f", "concat", "-safe", "0", "-i", path.join(out, "list.txt"), "-c", "copy", path.join(out, "all.ts"));
+    return {
+      // by frame number (the round's fps), so container seeking never blurs the moment
+      pixel: (t: number, x: number, y: number) => [...ff("-i", path.join(out, "all.ts"), "-vf", `select='eq(n,${Math.round(t * r.fps)})',crop=2:2:${x}:${y}`, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1")].slice(0, 3),
+      frame: (t: number) => ff("-i", path.join(out, "all.ts"), "-vf", `select='eq(n,${Math.round(t * r.fps)})',scale=80:45`, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"),
+    };
+  };
+  const diff = (a: Buffer, b: Buffer) => a.reduce((s, v, i) => s + Math.abs(v - b[i]), 0) / a.length;
+
+  it("consecutive jump cuts of one source read it once (split and trim in the graph), at the right source time", async () => {
+    const cuts = [[0, 3, 1], [3, 6, 4.5], [6, 9, 8], [9, 12, 11.2]].map(([start, end, srcStart]) => ({ kind: "video", source: "a", start, end, srcStart, box: [0, 0, 320, 180] }));
+    const r = await parseManifest(manifest({ audio: undefined, layers: cuts }), round);
+    const args = buildArgs(r, 0, 12, "/tmp/x", { encoder: "libx264" });
+    expect(args.filter((a) => a.endsWith("cams/a.mp4"))).toHaveLength(1);
+    expect(args[args.indexOf("-filter_complex") + 1]).toMatch(/split=4/);
+    expect(inputCount(r, 0, 12)).toBe(1);
+    // a cut that goes back in the source opens its own reading
+    const back = await parseManifest(manifest({ audio: undefined, layers: [cuts[0], { ...cuts[1], srcStart: 0.5 }] }), round);
+    expect(inputCount(back, 0, 6)).toBe(2);
+    // the picture at 7.5 s is the source at 8 + 1.5
+    const { frame } = await compose(r, 9);
+    const src = ff("-ss", "9.5", "-i", path.join(round, "cams/a.mp4"), "-frames:v", "1", "-vf", "scale=80:45", "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1");
+    const wrong = ff("-ss", "8.5", "-i", path.join(round, "cams/a.mp4"), "-frames:v", "1", "-vf", "scale=80:45", "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1");
+    const got = frame(7.5);
+    expect(diff(got, src)).toBeLessThan(diff(got, wrong));
+    expect(diff(got, src)).toBeLessThan(6);
+  }, 60_000);
+
+  it("a box that moves, with round corners and opacity: before, after, and the corners", async () => {
+    ff("-f", "lavfi", "-i", "color=c=red:s=320x180:r=10:d=20", "-c:v", "libx264", "-pix_fmt", "yuv420p", path.join(round, "cams/red.mp4"));
+    const layer = {
+      kind: "video", source: "r", start: 0, end: 6, srcStart: 0, fit: "cover", radius: 20,
+      keys: [{ t: 0, box: [0, 40, 100, 100] }, { t: 2, box: [0, 40, 100, 100] }, { t: 3, box: [200, 40, 100, 100], opacity: 0.5 }],
+    };
+    const r = await parseManifest(manifest({ audio: undefined, sources: { r: { path: "cams/red.mp4" } }, layers: [layer] }), round);
+    const graph = buildArgs(r, 0, 6, "/tmp/x", { encoder: "libx264" })[buildArgs(r, 0, 6, "/tmp/x", { encoder: "libx264" }).indexOf("-filter_complex") + 1];
+    expect(graph).toMatch(/eval=frame/);
+    expect(graph).toMatch(/^[\w[\]=:;,.()'*+/@-]+$/);
+    const { pixel } = await compose(r, 6);
+    const red = (p: number[]) => p[0] > 150 && p[1] < 90;
+    const black = (p: number[]) => p[0] < 40 && p[1] < 40 && p[2] < 40;
+    expect(red(pixel(1, 50, 90))).toBe(true); // still, at the first box
+    expect(black(pixel(1, 250, 90))).toBe(true);
+    expect(black(pixel(1, 1, 41))).toBe(true); // a round corner: outside the arc
+    expect(red(pixel(1, 50, 41))).toBe(true); // the top edge, away from the corner
+    expect(black(pixel(4, 50, 90))).toBe(true); // after the move: gone from the first box
+    const half = pixel(4, 250, 90); // at the second box, at half opacity
+    expect(half[0]).toBeGreaterThan(80);
+    expect(half[0]).toBeLessThan(180);
+    const mid = pixel(2.5, 150, 90); // halfway (inOut): the box covers the middle
+    expect(mid[0]).toBeGreaterThan(80);
+  }, 60_000);
+
+  it("a graphic that fades out: its own alpha times the opacity, per frame", async () => {
+    const pill = { kind: "image", id: "pill", path: "g/pill.png", start: 0, end: 3, box: [100, 60, 40, 40], keys: [{ t: 0, box: [100, 60, 40, 40] }, { t: 1, box: [100, 60, 40, 40] }, { t: 2, box: [100, 60, 40, 40], opacity: 0 }] };
+    const r = await parseManifest(manifest({ audio: undefined, layers: [pill] }), round);
+    expect(buildArgs(r, 0, 3, "/tmp/x", { encoder: "libx264" }).join(" ")).not.toMatch(/alpha\(X,Y\)/); // never per pixel
+    const { pixel } = await compose(r, 3);
+    const yellow = (p: number[]) => p[0] > 180 && p[1] > 180 && p[2] < 90;
+    expect(yellow(pixel(0.5, 120, 80))).toBe(true);
+    const mid = pixel(1.5, 120, 80);
+    expect(mid[0]).toBeGreaterThan(40);
+    expect(mid[0]).toBeLessThan(200);
+    expect(pixel(2.5, 120, 80)[0]).toBeLessThan(40);
+  }, 60_000);
+
+  it("a viewer who seeks goes first: other viewers' read-ahead pauses", () => {
+    const sessions = [
+      { viewer: "a", lastN: 10, run: { next: 18 } }, // composing ahead of what it watches
+      { viewer: "b", lastN: 30, run: { next: 31 } }, // composing what it waits for
+      { viewer: "c", lastN: 5 }, // idle
+    ];
+    expect(readAheadToPause(sessions, "b")).toEqual(["a"]);
+    expect(readAheadToPause(sessions, "a")).toEqual([]);
+  });
 });
