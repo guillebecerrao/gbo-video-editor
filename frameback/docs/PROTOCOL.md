@@ -38,7 +38,7 @@ lock with `seq = last seq + 1` (starting at 1).
              "duration": 2412.48, "fps": 24, "width": 1920, "height": 1080,   // filled when known
              "fingerprint": { "size": 81920000, "mtimeMs": 1794200000000, "hash": "<sha1 of first+last 64 KB>" } },  // optional; set on open
   "timeline": { "file": "timeline.json", "origin": "sidecar", "sourceFile": "../../final_v2.timeline.json",
-                "sourceMtime": "…", "sourceHash": "<sha1 of the sidecar>", "level": 2 },   // optional; or null (sourceHash: BL-119, §8.10; level: BL-118)
+                "sourceMtime": "…", "sourceHash": "<sha1 of the sidecar>", "level": 2, "displayHash": "<sha1>" },   // optional; or null (sourceHash: BL-119, §8.10; level: BL-118; displayHash: BL-161)
   "script": { "file": "script.json", "sourceFile": "../../final_v2.script.json", "sourceMtime": "…",
               "status": "ok", "warnings": [], "scriptId": "demo-video", "version": 2 },  // optional; or null — see §8
   "state": "reviewing",                   // reviewing | submitted | processing | delivered | closed
@@ -810,10 +810,18 @@ an old one. Frameback compares the sidecars next to the video with what the revi
 - `GET /api/reviews/:rid/sidecars` → `{ timeline, script, available }`, each `{ state, file, mtime? }` with `state`
   `none` (no sidecar, or the review uses an explicit `--timeline`/`--script` file chosen elsewhere: never replaced),
   `same`, `new` (nothing frozen, or the timeline was built from `edl.json`) or `changed` (the bytes differ from
-  `sourceHash`; reviews frozen before BL-119 have no hash, so a different mtime counts as changed). The timeline is
-  also `changed` when an older freezer dropped part of it: `review.timeline.level` records what the freezer kept (2 =
-  keeps `multicam` and `speakers`; absent = older), and a sidecar with either key whose frozen copy lacks it counts as
-  changed even with the same bytes, so "Load it" brings it in. `file` is a name, never a path. `frameback open` on an existing review prints a warning when one is new or changed.
+  `sourceHash`; reviews frozen before BL-119 have no hash, so a different mtime counts as changed). `file` is a name,
+  never a path. `frameback open` on an existing review prints a warning when one is new or changed.
+- **Lanes and speakers need no "Load it"** (BL-161). `multicam` and `speakers` only show things (lanes, names,
+  colours) and move no comment, so they follow the review's own timeline sidecar: when the review is opened (the
+  bundle) or its sidecars are checked, they are copied from the sidecar into the frozen copy, nothing else is, and no
+  comment or event is written. When everything else in the sidecar equals the frozen copy (keys in any order), the
+  sidecar is recorded as the frozen one (`sourceMtime`, `sourceHash`) and counts as `same`; so only words, cuts or the
+  script ask for "Load it". This also covers reviews frozen by an older freezer that dropped those keys
+  (`review.timeline.level` absent or below 2). `review.timeline.displayHash` changes with them, so open pages and the
+  lanes cache take the new ones. Only the `<stem>.timeline.json` the review was frozen from; an explicit `--timeline`
+  file chosen elsewhere is never followed. The UI remembers "Later" per review on the device until a sidecar is written
+  again.
 - `POST /api/reviews/:rid/sidecars/reload` re-freezes the new/changed ones **for this review** (same resolution and
   limits as 8.1 and §6; an invalid sidecar is reported and nothing changes). The script is also re-resolved when only
   the timeline changed and the frozen script came from the sidecar (its `beats` may place differently). The video did

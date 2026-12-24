@@ -58,6 +58,7 @@ import {
   checkAspect,
   stripRatio,
   sidecarsStatus,
+  syncSidecarDisplay,
   reloadSidecars,
   type SidecarsStatus,
   type ReloadSidecarsResult,
@@ -466,6 +467,7 @@ export function createApp(opts: AppOptions): express.Express {
     const scope = scopeOf(res);
     // BL-141: the agent may have given the review back from its own process: a cover change queued meanwhile goes in now
     if (res.locals.principal !== "reviewer") await applyQueuedFor(entry);
+    await syncSidecarDisplay(entry.reviewDir); // BL-161: lanes and speakers of the sidecar, without "Load it"
     const seq = await lastSeq(entry.reviewDir); // before the data: the bundle holds at least every change up to `lastSeq`
     const [review, timeline, script, comments] = await Promise.all([
       readReview(entry.reviewDir),
@@ -792,9 +794,13 @@ export function createApp(opts: AppOptions): express.Express {
   app.use("/media", (_req, _res, next) => next(new HttpError(404, "not found")));
   if (opts.webDir) {
     const webDir = opts.webDir;
-    // in share mode, keep the no-store set for remote peers
-    app.use(express.static(webDir, { index: false, cacheControl: !share }));
-    app.get("*", (_req, res) => res.sendFile(path.join(webDir, "index.html")));
+    // BL-161: after an update the browser must take the new page. index.html is revalidated every time; the files
+    // under assets/ carry a content hash in their name, so they never change. In share mode remote peers keep no-store.
+    const assetsDir = path.join(webDir, "assets") + path.sep;
+    const cacheOf = (res: Response, file: string) =>
+      String(res.getHeader("Cache-Control") ?? (file.startsWith(assetsDir) ? "public, max-age=31536000, immutable" : "no-cache"));
+    app.use(express.static(webDir, { index: false, cacheControl: false, setHeaders: (res, file) => res.setHeader("Cache-Control", cacheOf(res as unknown as Response, file)) }));
+    app.get("*", (_req, res) => res.sendFile(path.join(webDir, "index.html"), { headers: { "Cache-Control": cacheOf(res, "") } }));
   } else {
     app.get("*", (_req, res) => {
       res

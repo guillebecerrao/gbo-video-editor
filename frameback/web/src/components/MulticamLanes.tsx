@@ -24,8 +24,11 @@ const styleOf = (styles: Map<string, SpeakerStyle>, lane: MulticamLaneView): Spe
 
 const FILM_KEY = "__film";
 
-/** The resolved lanes of a review that declares `multicam` (null while loading or when there are none). */
-export function useMulticam(rid: string | undefined, declared: boolean): MulticamView | null {
+/**
+ * The resolved lanes of a review that declares `multicam` (null while loading or when there are none). `declared` is the
+ * timeline's `multicam` block: a new block (BL-161, the sidecar's lanes changed) resolves them again.
+ */
+export function useMulticam(rid: string | undefined, declared: object | null | undefined): MulticamView | null {
   const [view, setView] = useState<MulticamView | null>(null);
   useEffect(() => {
     setView(null);

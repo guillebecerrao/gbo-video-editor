@@ -146,6 +146,11 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Fixed
 
+- After a Frameback update the browser takes the new page without a manual reload (BL-161): `index.html` is revalidated every time and the
+  hashed files are immutable. A page from the older build (a restored tab, the back cache, a tab left open) reloads by itself when it is
+  shown again or out of sight with nothing being written, and otherwise offers "Reload"; it never reloads over a half-written comment.
+- The lanes and the names and colours of the speakers show without "Load it" (BL-161), also in reviews frozen before they were kept: they move
+  no comment. "Load it" is only for words, cuts or the script, and "Later" is remembered until the file is written again. PROTOCOL §8.10.
 - The list of reviews no longer fails whole when one review cannot be read (BL-162, e.g. it lost its `review.json`): that one is left out, logged,
   and named in the `X-Frameback-Skipped` header; the others are listed.
 - What is approved as final is what was on screen: if the file changes under the same name between looking at it and confirming, or another cover is chosen meanwhile,

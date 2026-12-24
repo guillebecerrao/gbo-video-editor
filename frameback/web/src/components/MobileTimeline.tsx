@@ -123,7 +123,7 @@ export function MobileTimeline(p: Props) {
   const pps = userPps != null ? clampPps(userPps, width, duration) : defaultPps(width, duration);
   const ppsRef = useRef(pps);
   ppsRef.current = pps;
-  const multicam = useMulticam(p.rid, !!timeline?.multicam);
+  const multicam = useMulticam(p.rid, timeline?.multicam);
   const reels = useReelUsage(p.rid, timeline);
 
   useEffect(() => { if (video.playing) { setHighlight(null); setAnimSel(null); } }, [video.playing]);
