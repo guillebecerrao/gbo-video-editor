@@ -583,14 +583,16 @@ describe.skipIf(!ffmpeg)("a round folder as a version of the normal review page 
     });
     const owner = `${ownerCookieName(s.share!)}=${s.share!.ownerKey}`;
     const reviewer = `${shareCookieName(s.share!)}=${s.share!.key}`;
+    await fs.cp(round, path.join(root, "trial", "demo_x_yt_v01.round"), { recursive: true });
+    const dir = "trial/demo_x_yt_v01.round";
     try {
-      expect((await call("POST", "/api/live/review?dir=trial/v1", reviewer)).status).toBe(403);
-      const opened = await call("POST", "/api/live/review?dir=trial/v1", owner);
+      expect((await call("POST", `/api/live/review?dir=${dir}`, reviewer)).status).toBe(403);
+      const opened = await call("POST", `/api/live/review?dir=${dir}`, owner);
       expect(opened.status).toBe(200);
       const { rid } = JSON.parse(String(opened.body)) as { rid: string };
-      expect(rid).toBe("v1");
+      expect(rid).toBe("demo_x_yt_v01");
       // the same folder twice is the same version
-      expect(JSON.parse(String((await call("POST", "/api/live/review?dir=trial/v1", owner)).body)).rid).toBe(rid);
+      expect(JSON.parse(String((await call("POST", `/api/live/review?dir=${dir}`, owner)).body)).rid).toBe(rid);
 
       const b = JSON.parse(String((await call("GET", `/api/reviews/${rid}`, owner)).body));
       expect(b.live).toMatchObject({ segment: LIVE_LIMITS.segment });
@@ -614,6 +616,32 @@ describe.skipIf(!ffmpeg)("a round folder as a version of the normal review page 
       await s.close();
     }
   }, 60_000);
+});
+
+describe.skipIf(!ffmpeg)("a round never takes over another video's review (BL-169 review finding 1)", () => {
+  const post = (s: RunningServer, dir: string) => fetch(`${s.url}/api/live/review?dir=${encodeURIComponent(dir)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  it("refuses a folder that is not named _vNN.round, and one whose review folder belongs to a video", async () => {
+    const { openReview } = await import("../core/index.js");
+    const piece = path.join(root, "proj");
+    await fs.mkdir(piece, { recursive: true });
+    await fs.cp(round, path.join(piece, "piece_v02.round"), { recursive: true });
+    await fs.cp(round, path.join(piece, "notround"), { recursive: true });
+    const mp4 = path.join(piece, "piece_v02.mp4");
+    await fs.copyFile(path.join(round, "cams/a.mp4"), mp4);
+    const review = await openReview(mp4, { videoInfo: { duration: 30, fps: 10, width: 320, height: 180 } });
+    const before = await fs.readFile(path.join(review.dir, "review.json"), "utf8");
+    const s = await startServer({ port: 0, serveWeb: false, root, liveTrial: true });
+    try {
+      const clash = await post(s, "proj/piece_v02.round");
+      expect(clash.status).toBe(409);
+      expect(((await clash.json()) as { error: string }).error).toMatch(/already holds the review/);
+      expect(await fs.readFile(path.join(review.dir, "review.json"), "utf8")).toBe(before); // frozen timeline untouched
+      expect((await post(s, "proj/notround")).status).toBe(400);
+      expect((await post(s, "proj/notround/")).status).toBe(400);
+    } finally {
+      await s.close();
+    }
+  }, 30_000);
 });
 
 describe.skipIf(!ffmpeg)("drawing animated boxes, one decoder per source (BL-169 C2)", () => {

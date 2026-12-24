@@ -1,4 +1,5 @@
 /** The set of reviews a running server is willing to serve. Nothing outside it is ever readable over HTTP. */
+import { promises as fs } from "node:fs";
 import path from "node:path";
 import { fromReview, locateMovedReview, reviewDirForVideo, reviewExists, reviewableAssetName } from "../core/index.js";
 import { assertVideoFile, prepareReview, realPathSync, type PrepareOptions, type PreparedReview } from "./prepare.js";
@@ -107,6 +108,22 @@ export class Registry {
     const entry: RegistryEntry = { rid, videoPath: video, reviewDir: reviewDirForVideo(video) };
     this.entries.set(rid, entry);
     return { entry, prepared };
+  }
+
+  /**
+   * BL-169: true when the review folder a round would use is already held by something else: a registered entry, or a
+   * review on disk whose video is not this round folder (`piece_v02.round` and `piece_v02.mp4` share `review/piece_v02`).
+   */
+  async reviewOwner(dirAbs: string): Promise<boolean> {
+    const reviewDir = reviewDirForVideo(dirAbs);
+    const real = realPathSync(dirAbs);
+    if (this.list().some((e) => e.reviewDir === reviewDir && realPathSync(e.videoPath) !== real)) return true;
+    try {
+      const file = (JSON.parse(await fs.readFile(path.join(reviewDir, "review.json"), "utf8")) as { video?: { file?: unknown } }).video?.file;
+      return typeof file === "string" && path.resolve(reviewDir, file) !== path.resolve(dirAbs);
+    } catch {
+      return false; // no review there yet (or unreadable: openReview decides)
+    }
   }
 
   /** BL-169 C1: a round folder (`<piece>_vNN.round`) as a version; `open` creates or refreshes its review. */

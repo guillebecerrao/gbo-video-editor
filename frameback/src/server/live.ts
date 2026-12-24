@@ -1132,6 +1132,7 @@ export interface LiveRouteOptions {
 export interface LiveInfo { fp: string; playlist: string; segment: number; warnings: string[] }
 
 const FP = /^[a-f0-9]{24}$/;
+const ROUND_FOLDER = /^.+_v\d{2,4}\.round$/;
 const VIEWER = /^[a-f0-9]{16}$/;
 
 export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngine {
@@ -1241,9 +1242,14 @@ export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngin
     const registry = opts.registry;
     app.post("/api/live/review", route(async (req, res) => {
       const rel = dirOf(req);
+      // only `<series>_vNN.round` is a version; anything else would take a review folder by its name
+      if (!ROUND_FOLDER.test(path.posix.basename(rel))) return bad(res, 400, "the folder must be named <name>_vNN.round");
       const got = await load(rel);
       if (!("round" in got)) return res.status(got.status).json({ error: got.error, ...(got.problems ? { problems: got.problems } : {}) });
       const { round } = got;
+      // `piece_v02.round` and `piece_v02.mp4` share one review folder: never overwrite the video's review
+      const owner = await registry.reviewOwner(round.dir);
+      if (owner) return bad(res, 409, "another video already holds the review of this version; rename the round folder");
       const entry = await registry.registerRound(round.dir, () => openReview(round.dir, {
         timeline: { timeline: timelineOfRound(round), origin: "round", sourceFile: path.join(round.dir, "manifest.json") }, refreshTimeline: true,
         videoInfo: { duration: round.duration, fps: round.fps, width: round.size[0], height: round.size[1] },
