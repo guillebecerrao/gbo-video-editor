@@ -75,7 +75,8 @@ export async function resolveReviewDir(arg: string): Promise<string> {
   const abs = path.resolve(arg);
   if (path.basename(abs) === REVIEW_FILE) return path.dirname(abs);
   const st = await fs.stat(abs).catch(() => null);
-  if (st?.isDirectory()) return abs;
+  // BL-169: a live version is a folder, and its review is next to it like a video's
+  if (st?.isDirectory()) return (await isLiveFolder(abs)) ? reviewDirForVideo(abs) : abs;
   if (st?.isFile()) return reviewDirForVideo(abs);
   // does not exist: a path with a video-like extension is a video, otherwise a review dir
   return path.extname(abs) ? reviewDirForVideo(abs) : abs;

@@ -1361,6 +1361,17 @@ The agent may deliver review rounds in low resolution and render in full quality
 A live version (`<base>_vNN.round/`, only with `--live-trial`) is a draft by nature: it never goes to `final/`. The owner
 approves it from its page (reviewers cannot see it), and from there on it is §9.9.2 with the differences below.
 
+**Delivery by the editing session.**
+
+1. Write `<base>_vNN.round/` (manifest.json and its media) and, beside it, its sidecars `<base>_vNN.timeline.json` and
+   `<base>_vNN.script.json`.
+2. `frameback open <…_vNN.round> --no-open [--port <n>]`. It attaches to a running server whose `--root` holds the folder
+   and that was started with `--live-trial` (ports `--port` to `--port`+10, default 4747), prints the address and the
+   review dir, and exits 0. It never starts a server: without one that covers the folder, or with one without
+   `--live-trial`, it exits 1 and says which is missing. The guards are those of `POST /api/live/review`; `--edl`,
+   `--timeline`, `--script`, `--no-script`, `--no-carry`, `--force`, `--share` and `--webhook` are refused.
+3. `frameback watch`, `list`, `show`, `update`, `reply` and `state` take the folder or its review dir, as with a video.
+
 **One version counter.** Videos and live versions share `_vNN`. `…_v04.round` is reviewed in `review/…_v04/`, so no
 video may be named `…_v04.mp4`: its full-quality render takes the next free number (`…_v05.mp4`), else `not_newer`.
 

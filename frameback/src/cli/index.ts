@@ -188,7 +188,7 @@ program
 program
   .command("open")
   .argument("<video>", "video file to review, or a cover/thumb image (`<piece>_cover-9x16_b_v02.jpg`) or post text (`<piece>_post_v01.md`): its asset review opens with every variant of that version")
-  .description("start the review UI for a video (or attach to a running Frameback server)")
+  .description("start the review UI for a video (or attach to a running Frameback server); a live version folder (…_vNN.round) only attaches, to a server started with --live-trial")
   .option("--port <n>", "preferred port; the next 10 are tried if it is taken", intArg("port"), DEFAULT_PORT)
   .option("--no-open", "do not open a browser")
   .option("--edl <path>", "edl.json to build the timeline from")

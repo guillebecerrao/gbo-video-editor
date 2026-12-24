@@ -499,6 +499,18 @@ export function createApp(opts: AppOptions): express.Express {
 
   app.post("/api/reviews", json, route(async (req, res) => {
     const body = RegisterBody.parse(req.body);
+    // BL-169: `frameback open <…_vNN.round>` attaches here; the same guards as POST /api/live/review
+    const folder = path.resolve(body.video);
+    if (folder.endsWith(".round") && (await fs.stat(folder).then((st) => st.isDirectory(), () => false))) {
+      const real = await fs.realpath(folder);
+      const base = opts.root ? await fs.realpath(opts.root) : null;
+      if (!base || !real.startsWith(base + path.sep)) return void res.status(404).json({ error: "this server's projects folder does not hold that live version", code: "not_covered" });
+      if (!rounds) return void res.status(409).json({ error: "this server does not play live versions: it was started without --live-trial", code: "live_off" });
+      const got = await openRound(real);
+      if (!("entry" in got)) return void res.status(got.status).json({ error: [got.error, ...(got.problems ?? [])].join(": "), code: "invalid_live_version" });
+      const opened: RegisterReviewResponse = { ...(await summary(got.entry)), carried: got.carried, warnings: got.info.warnings };
+      return void res.json(opened);
+    }
     const { entry, prepared } = await registry.register(body.video, { edlPath: body.edl, timelinePath: body.timeline, scriptPath: body.script, noScript: body.noScript, carry: body.carry, force: body.force });
     const response: RegisterReviewResponse = { ...(await summary(entry)), carried: prepared.carried, warnings: redactWarnings(prepared.warnings, !!res.locals.remote) };
     res.json(response);

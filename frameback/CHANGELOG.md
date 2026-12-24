@@ -11,6 +11,8 @@ versioning follows [SemVer](https://semver.org/).
   (`review.final_requested`, then `frameback final deliver`); the render is checked (same montage, same length, larger)
   and opened with the comments, and becomes final only when the owner approves it. A newer live version can be announced
   on the page of the previous one.
+- Live versions (BL-169): `frameback open <…_vNN.round>` opens one on the running server that covers it, and `watch`,
+  `update` and the other commands take the folder. It never starts a server.
 
 ### Fixed
 

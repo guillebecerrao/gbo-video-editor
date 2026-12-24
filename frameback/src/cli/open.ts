@@ -167,7 +167,42 @@ async function assertAssetFile(file: string): Promise<string> {
   return abs;
 }
 
+/**
+ * BL-169: `frameback open <…_vNN.round>`. A live version is played by a server that was started for it (over a projects
+ * folder, with `--live-trial`), so it only attaches: it never starts one.
+ */
+async function openLive(folder: string, opts: OpenCommandOptions): Promise<void> {
+  const unused = Object.entries({ "--edl": opts.edl, "--timeline": opts.timeline, "--script": opts.script, "--no-script": opts.noScript, "--no-carry": !opts.carry, "--force": opts.force, "--share": opts.share, "--webhook": opts.webhook, "--dev": opts.dev })
+    .filter(([, v]) => !!v).map(([flag]) => flag);
+  if (unused.length) throw new Error(`${unused.join(", ")} cannot be used with a live version: it reads the sidecars beside its folder, and the running server decides how it is reached`);
+  if (!(await fsp.stat(path.join(folder, "manifest.json")).catch(() => null))?.isFile()) throw new Error(`live version not found: ${folder} (a <name>_vNN.round folder with its manifest.json)`);
+
+  let off: number | null = null;
+  for (let port = opts.port; port <= opts.port + PORT_SPAN; port++) {
+    if ((await probePort(port)) !== "frameback") continue;
+    const res = await fetch(`http://${HOST}:${port}/api/reviews`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ video: folder }) });
+    const body = (await res.json().catch(() => null)) as (RegisterReviewResponse & { error?: string; code?: string }) | null;
+    if (res.ok && body) {
+      announce(port, body.rid, body.reviewDir);
+      report(body.carried, body.warnings);
+      if (opts.open) await openBrowser(`http://${HOST}:${port}/?r=${encodeURIComponent(body.rid)}`);
+      return;
+    }
+    if (body?.code === "live_off") off = port;
+    else if (body?.code === "invalid_live_version") throw new Error(body.error);
+    // otherwise: another folder's server (or an older one): look further
+  }
+  const how = "frameback serve --root <folder that holds the project> --live-trial";
+  throw new Error(
+    off !== null
+      ? `the Frameback server on port ${off} covers this folder but does not play live versions. Start it with --live-trial (${how}), then run this again`
+      : `no running Frameback server on ports ${opts.port}–${opts.port + PORT_SPAN} covers this live version. Start one (${how}), or name its port with --port`,
+  );
+}
+
 export async function openCommand(videoArg: string, opts: OpenCommandOptions): Promise<void> {
+  const folder = path.resolve(videoArg);
+  if (folder.endsWith(".round")) return openLive(folder, opts);
   if (opts.share) {
     // refuse before touching the video or any port: see shareBindConflict
     const conflict = shareBindConflict(process.env.FRAMEBACK_BIND);
