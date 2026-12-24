@@ -477,12 +477,14 @@ export function shapeOfRound(round: LiveRound): RoundShape {
  * images by id. Lanes, "what changed" and carry-over then work as for any version.
  */
 export function timelineOfRound(round: LiveRound): Timeline {
-  const shape = shapeOfRound(round);
+  // independent of BL-168 (shapeOfRound): one cut per video layer, one item per graphic
   const r3 = (n: number) => Math.round(n * 1000) / 1000;
-  const cuts = shape.pieces.map((p, i) => ({ id: `layer:${i}`, type: "cut", start: r3(p.start), end: r3(p.end), source: { name: p.name, start: r3(p.srcStart), end: r3(p.srcEnd) } }));
-  const graphics = round.layers.filter((l) => l.kind !== "video").map((l, i) => ({
-    id: l.ref, type: l.kind, start: r3(shape.graphics[i].start), end: r3(shape.graphics[i].end), ...(l.label ? { label: l.label } : {}),
-  }));
+  const shown = round.layers.map((l) => ({ l, start: Math.max(0, l.start), end: Math.min(round.duration, l.end) })).filter((x) => x.end > x.start);
+  const cuts = shown.filter((x) => x.l.kind === "video").map(({ l, start, end }, i) => {
+    const srcStart = l.srcStart! + (start - l.start) * round.speed;
+    return { id: `layer:${i}`, type: "cut", start: r3(start), end: r3(end), source: { name: l.ref, start: r3(srcStart), end: r3(srcStart + (end - start) * round.speed) } };
+  });
+  const graphics = shown.filter((x) => x.l.kind !== "video").map(({ l, start, end }) => ({ id: l.ref, type: l.kind, start: r3(start), end: r3(end), ...(l.label ? { label: l.label } : {}) }));
   return {
     schemaVersion: SCHEMA_VERSION, duration: round.duration, origin: "round",
     tracks: [{ id: "cuts", label: "Cuts", kind: "segments", items: cuts }, { id: "graphics", label: "Graphics", kind: "segments", items: graphics }],
