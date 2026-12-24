@@ -7,6 +7,11 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Security
 
+- Live rounds (BL-169 review): opening a round folder only takes folders named `<name>_vNN.round` and refuses (409) when a video
+  already holds the same review folder, so a round no longer replaces that video's frozen timeline. One ffmpeg run no longer
+  splits a decoder across time: a layer with keys is one chain, an ffmpeg run weighs at most about 600 MB (it was 2-3 GB), and
+  its window shrinks where animated inputs are many. A graphic that moves and fades at once no longer fails the run. A run stuck
+  past 3 times its window is killed; `srcStart` is checked against the source's duration; MP4 remuxes count in the process cap.
 - Publishing (BL-135), before its first release: the publication records of a project are signed with a secret of this computer. One that was
   forged, changed, copied or made on another computer is shown as "Not made by this Frameback" and does nothing; it only counts as a possible
   duplicate. Retry shows the text, options, connection and account before the button that sends them. The Zernio adapter cancels or repeats a post only when Zernio confirms it is

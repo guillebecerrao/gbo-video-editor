@@ -247,6 +247,62 @@ describe.skipIf(!ffmpeg)("engine", () => {
   }, 60_000);
 });
 
+describe.skipIf(!ffmpeg)("small hardening (BL-169 review finding 4)", () => {
+  it("srcStart is capped at its source's duration; no 'Infinity' ever reaches -ss", async () => {
+    for (const bad of [1e308, 1e15, 31]) {
+      const err = await parseManifest(manifest({ layers: [{ kind: "video", source: "a", start: 0, end: 2, srcStart: bad, box: [0, 0, 320, 180] }] }), round).catch((e) => e as ManifestError);
+      expect(err, String(bad)).toBeInstanceOf(ManifestError);
+      expect((err as ManifestError).problems.join()).toMatch(/srcStart is past the end of its source/);
+    }
+    const ok = await parseManifest(manifest({ layers: [{ kind: "video", source: "a", start: 0, end: 2, srcStart: 29.5, box: [0, 0, 320, 180] }] }), round);
+    expect(ok.layers[0].srcStart).toBe(29.5);
+    // the command refuses a time that is not a number, whatever got past validation
+    const forged = { ...ok, layers: ok.layers.map((l) => ({ ...l, srcStart: 1e308 })) };
+    expect(() => buildArgs(forged, 0, 2, "/tmp/x", { encoder: "libx264" })).toThrow(/not a number/);
+  });
+
+  it("a stuck ffmpeg is killed at its wall-clock limit and frees the viewer's place", async () => {
+    const r = await parseManifest(manifest(), round);
+    const seen: number[] = [];
+    const engine = new LiveEngine({ cacheDir: path.join(tmp, "cache-stuck"), idleMs: 60_000, runTimeout: (s) => (seen.push(s), 20) });
+    engine.register(r);
+    try {
+      await expect(engine.segment(r.fp, "d".repeat(16), 0)).rejects.toThrow(/timed out/);
+      expect(seen[0]).toBeGreaterThan(0);
+      await vi.waitFor(() => expect(engine.stats.runs).toBe(0), { timeout: 5_000 });
+      expect(engine.stats.sessions).toBe(0);
+    } finally {
+      engine.close();
+    }
+    // by default: 3 times the seconds it composes, at least 10 s (a real run finishes far before)
+    const real = new LiveEngine({ cacheDir: path.join(tmp, "cache-nostuck"), idleMs: 60_000 });
+    real.register(r);
+    try {
+      await expect(real.segment(r.fp, "e".repeat(16), 0)).resolves.toMatch(/0\.ts$/);
+    } finally {
+      real.close();
+    }
+  }, 60_000);
+
+  it("MP4 remuxes count in the process cap", async () => {
+    const r = await parseManifest(manifest(), round);
+    const engine = new LiveEngine({ cacheDir: path.join(tmp, "cache-remux"), idleMs: 60_000, maxProcs: 2 });
+    engine.register(r);
+    try {
+      const ts = await Promise.all([0, 1, 2, 3].map((n) => engine.segment(r.fp, "f".repeat(16), n)));
+      await vi.waitFor(() => expect(engine.stats.runs).toBe(0), { timeout: 10_000 });
+      const base = engine.stats.peakRuns;
+      const out = await Promise.all(ts.map((f) => engine.remux(f)));
+      expect(out.every((f) => f.endsWith(".mp4"))).toBe(true);
+      expect(engine.stats.peakRuns).toBe(2); // two at a time, never four; before: not counted at all (peak stayed at the compose's)
+      expect(engine.stats.peakRuns).toBeGreaterThan(base - 1);
+      expect(engine.stats.runs).toBe(0);
+    } finally {
+      engine.close();
+    }
+  }, 60_000);
+});
+
 describe.skipIf(!ffmpeg)("engine — resource limits", () => {
   it("30 parallel requests from one viewer never run more than one ffmpeg; every request settles", async () => {
     const r = await parseManifest(manifest({ duration: 30, layers: [{ kind: "video", source: "a", start: 0, end: 30, srcStart: 0, box: [0, 0, 320, 180], z: 1 }] }), round);

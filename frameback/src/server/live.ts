@@ -33,6 +33,8 @@ export const LIVE_LIMITS = {
   /** memory of one ffmpeg run, in 1080p decoders (a moving one ~50 MB, a still one ~30 MB, on ~190 MB): 8 keeps it near 600 MB */
   runCost: 8,
   /** BL-169 C2: keys per layer and in all, layers moving at one moment, shortest transition (s), corner radius (px) */
+  /** a source clock second no real recording passes (also the cap when its container has no duration) */
+  srcMax: 1e6,
   keysPerLayer: 8, keys: 20_000, animated: 4, transition: 0.2, radius: 2000,
 } as const;
 
@@ -41,8 +43,9 @@ const filesOf = new WeakMap<LiveRound, [string, string][]>();
 /** Counters for tests and the log: ffprobe runs and manifest validations. */
 export const liveStats = { probes: 0, parses: 0 };
 
-/** Display size of a file, read without trusting its name: the PNG header, or ffprobe with the demuxer forced. */
-const sizes = new Map<string, Promise<[number, number] | null>>();
+/** Display size (and duration, when the container says) of a file, read without trusting its name: the PNG header, or ffprobe with the demuxer forced. */
+interface Info { size: [number, number]; duration: number | null }
+const sizes = new Map<string, Promise<Info | null>>();
 const SIZES_MAX = 2 * LIVE_LIMITS.files + 1000;
 // one cap for every ffprobe of every request (a manifest names up to 4000 files)
 const PROBE_SLOTS = 4;
@@ -58,15 +61,16 @@ async function probeSlot<T>(fn: () => Promise<T>): Promise<T> {
     probeQueue.shift()?.();
   }
 }
-async function mediaSize(abs: string, demux: string, identity: string): Promise<[number, number] | null> {
+function mediaInfo(abs: string, demux: string, identity: string): Promise<Info | null> {
   let hit = sizes.get(identity);
   if (!hit) {
-    hit = demux === "image2" ? pngSize(abs) : probeSlot(() => probeSize(abs, demux));
+    hit = demux === "image2" ? pngSize(abs).then((s) => (s ? { size: s, duration: null } : null)) : probeSlot(() => probeSize(abs, demux));
     sizes.set(identity, hit);
     while (sizes.size > SIZES_MAX) sizes.delete(sizes.keys().next().value as string);
   }
   return hit;
 }
+const mediaSize = async (abs: string, demux: string, identity: string): Promise<[number, number] | null> => (await mediaInfo(abs, demux, identity))?.size ?? null;
 async function pngSize(abs: string): Promise<[number, number] | null> {
   const fh = await fs.open(abs, "r");
   try {
@@ -78,14 +82,17 @@ async function pngSize(abs: string): Promise<[number, number] | null> {
     await fh.close();
   }
 }
-async function probeSize(abs: string, demux: string): Promise<[number, number] | null> {
+async function probeSize(abs: string, demux: string): Promise<Info | null> {
   const ffprobe = await findBinary("ffprobe");
   if (!ffprobe) return null;
   liveStats.probes++;
-  const args = ["-v", "error", "-protocol_whitelist", "file", "-f", demux, "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", `file:${abs}`];
+  const args = ["-v", "error", "-protocol_whitelist", "file", "-f", demux, "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration", "-of", "csv=p=0", `file:${abs}`];
   return new Promise((resolve) => execFile(ffprobe, args, { timeout: 15_000, maxBuffer: 1 << 16, env: childEnv() }, (err, out) => {
-    const m = /^(\d+),(\d+)/.exec(String(out ?? "").trim());
-    resolve(!err && m ? [Number(m[1]), Number(m[2])] : null);
+    // the stream line is "w,h", the format line "duration" (or "N/A")
+    const lines = String(out ?? "").trim().split("\n");
+    const m = /^(\d+),(\d+)/.exec(lines[0] ?? "");
+    const d = Number(lines[1]);
+    resolve(!err && m ? { size: [Number(m[1]), Number(m[2])], duration: Number.isFinite(d) && d > 0 ? d : null } : null);
   }));
 }
 
@@ -355,6 +362,8 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
   }
 
   const sources = new Map<string, string>();
+  /** seconds each source's file lasts (when its container says) */
+  const durations = new Map<string, number>();
   const clocks = new Map<string, number>();
   const rawSources = m.sources && typeof m.sources === "object" && !Array.isArray(m.sources) ? (m.sources as Record<string, unknown>) : (problems.push("sources must be an object"), {});
   if (Object.keys(rawSources).length > LIVE_LIMITS.sources) problems.push(`at most ${LIVE_LIMITS.sources} sources`);
@@ -373,7 +382,11 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
     else clocks.set(id, (S.at as number | undefined) ?? 0);
     const abs = await file(S.path, `source ${id}`);
     if (abs && !VIDEO_EXT[ext(abs)]) problems.push(`source ${id}: use .mp4, .mov, .m4v, .mkv or .webm`);
-    else if (abs && (await sized(abs, VIDEO_EXT[ext(abs)], `source ${id}`))) sources.set(id, abs);
+    else if (abs && (await sized(abs, VIDEO_EXT[ext(abs)], `source ${id}`))) {
+      sources.set(id, abs);
+      const dur = (await mediaInfo(abs, VIDEO_EXT[ext(abs)], `${VIDEO_EXT[ext(abs)]}\u0000${abs}\u0000${idOf.get(abs)}`))?.duration;
+      if (dur) durations.set(id, dur);
+    }
   }
 
   const layers: LiveLayer[] = [];
@@ -401,8 +414,10 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
       const src = typeof L.source === "string" ? sources.get(L.source) : undefined;
       if (!src) problems.push(`${where}: unknown source`);
       const at = typeof L.source === "string" ? clocks.get(L.source) ?? 0 : 0;
+      const room = typeof L.source === "string" ? durations.get(L.source) ?? null : null;
       if (!num(L.srcStart) || L.srcStart < 0) problems.push(`${where}: srcStart must be >= 0`);
       else if (L.srcStart < at) problems.push(`${where}: srcStart is before its source's proxy starts (at ${at})`);
+      else if (L.srcStart > at + (room ?? LIVE_LIMITS.srcMax)) problems.push(`${where}: srcStart is past the end of its source (${room ? `${f(at + room)} s` : `${LIVE_LIMITS.srcMax} s`})`);
       const b = L.box === undefined && mo.keys?.length ? mo.keys[0].box : box(L.box, `${where} box`, problems);
       const crop = L.crop === undefined ? undefined : box(L.crop, `${where} crop`, problems, 0) ?? undefined;
       const wh = src && !problems.length ? await mediaSize(src, VIDEO_EXT[ext(src)], `${VIDEO_EXT[ext(src)]}\u0000${src}\u0000${idOf.get(src)}`) : null;
@@ -534,7 +549,11 @@ export async function previousRoundDir(root: string, rel: string): Promise<strin
 
 // ------------------------------------------------------------------ command --
 
-const f = (n: number) => (Math.round(n * 1000) / 1000).toFixed(3);
+const f = (n: number) => {
+  const r = Math.round(n * 1000) / 1000;
+  if (!Number.isFinite(r)) throw new RangeError("a time that is not a number reached the command");
+  return r.toFixed(3);
+};
 
 /** The segments of a round: count and the duration of each one. */
 export function segmentsOf(round: Pick<LiveRound, "duration">, seg: number = LIVE_LIMITS.segment): number[] {
@@ -859,6 +878,8 @@ interface Run {
   next: number;
   dir: string;
   killed: boolean;
+  /** killed by the wall-clock limit (a stuck ffmpeg) */
+  timedOut: boolean;
   closed: Promise<void>;
 }
 interface Session {
@@ -876,6 +897,8 @@ export interface LiveEngineOptions {
   /** ffmpeg processes at once, every viewer together (default LIVE_LIMITS.procs) */
   maxProcs?: number;
   idleMs?: number;
+  /** wall-clock limit of one run, from the seconds it composes (default: 3 times that, at least 10 s) */
+  runTimeout?: (windowSeconds: number) => number;
   keepRounds?: number;
   now?: () => number;
 }
@@ -1056,7 +1079,15 @@ export class LiveEngine {
       if (proc.pid) os.setPriority(proc.pid, asked ? 10 : 14); // renders go first, then what a viewer waits for
     } catch { /* not allowed: keep the default */ }
     let closed!: () => void;
-    const run: Run = { proc, fp: round.fp, first, last, next: first, dir, killed: false, closed: new Promise((r) => (closed = r)) };
+    const run: Run = { proc, fp: round.fp, first, last, next: first, dir, killed: false, timedOut: false, closed: new Promise((r) => (closed = r)) };
+    // a stuck ffmpeg never keeps its place: killed after ~3 times the seconds it composes, however the player retries
+    const seconds = Math.min(round.duration, last * LIVE_LIMITS.segment) - first * LIVE_LIMITS.segment;
+    const limit = this.opts.runTimeout ? this.opts.runTimeout(seconds) : Math.max(10_000, 3000 * seconds);
+    const watchdog = setTimeout(() => {
+      run.timedOut = true;
+      proc.kill("SIGKILL");
+    }, limit);
+    watchdog.unref();
     session.run = run;
     this.stats.runs++;
     this.stats.peakRuns = Math.max(this.stats.peakRuns, this.stats.runs);
@@ -1082,13 +1113,14 @@ export class LiveEngine {
       }
     });
     proc.on("close", (code) => {
+      clearTimeout(watchdog);
       this.stats.runs--;
       void fs.rm(dir, { recursive: true, force: true });
       if (run.killed) {
         // superseded by a seek: whoever still waits for its segments asks again (503, Retry-After)
         for (let n = run.next; n < run.last; n++) this.settle(round.fp, n, new BusyError("superseded"));
       } else if (code !== 0) {
-        const failed = new Error(`compose failed: ${err.split("\n").filter(Boolean).slice(-1)[0] ?? code}`);
+        const failed = new Error(run.timedOut ? "compose timed out" : `compose failed: ${err.split("\n").filter(Boolean).slice(-1)[0] ?? code}`);
         for (let n = run.next; n < run.last; n++) this.settle(round.fp, n, failed);
         session.run = undefined;
         this.drop(session); // a failed composition frees the viewer's place at once
@@ -1121,6 +1153,41 @@ export class LiveEngine {
     this.stats.sessions = this.sessions.size;
   }
 
+  /**
+   * A segment as fragmented MP4 (stream copy, next to the .ts, made once). It is an ffmpeg process like the others: it
+   * counts in the cap (it waits a moment for a place, then asks the player to try again).
+   */
+  remux(ts: string): Promise<string> {
+    const out = ts.replace(/\.ts$/, ".mp4");
+    let p = this.remuxing.get(out);
+    if (!p) {
+      p = (async () => {
+        if (await this.exists(out)) return out;
+        const ffmpeg = await findBinary("ffmpeg");
+        if (!ffmpeg) throw new Error("ffmpeg is not available");
+        for (let waited = 0; this.stats.runs >= this.maxProcs; waited += 25) {
+          if (waited >= 5000) throw new BusyError("the Mac is composing enough already");
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        this.stats.runs++;
+        this.stats.peakRuns = Math.max(this.stats.peakRuns, this.stats.runs);
+        try {
+          const tmp = `${out}.${randomBytes(4).toString("hex")}.part`;
+          const args = ["-hide_banner", "-nostdin", "-v", "error", "-y", "-protocol_whitelist", "file", "-f", "mpegts", "-i", `file:${ts}`, "-map", "0", "-c", "copy", "-bsf:a", "aac_adtstoasc",
+            "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", `file:${tmp}`];
+          await new Promise<void>((resolve, reject) => execFile(ffmpeg, args, { timeout: 20_000, env: childEnv() }, (err) => (err ? reject(new Error("remux failed")) : resolve())));
+          await fs.rename(tmp, out);
+        } finally {
+          this.stats.runs--;
+        }
+        return out;
+      })().finally(() => this.remuxing.delete(out));
+      this.remuxing.set(out, p);
+    }
+    return p;
+  }
+  private remuxing = new Map<string, Promise<string>>();
+
   /** Keeps the newest `keepRounds` round folders of the cache. */
   private async prune(): Promise<void> {
     const keep = this.opts.keepRounds ?? 8;
@@ -1137,28 +1204,6 @@ export class LiveEngine {
 }
 
 // ------------------------------------------------------------------- routes --
-
-/** A segment as fragmented MP4 (stream copy, next to the .ts, made once). */
-const remuxing = new Map<string, Promise<string>>();
-function remuxed(ts: string): Promise<string> {
-  const out = ts.replace(/\.ts$/, ".mp4");
-  let p = remuxing.get(out);
-  if (!p) {
-    p = (async () => {
-      if (await fs.stat(out).then(() => true, () => false)) return out;
-      const ffmpeg = await findBinary("ffmpeg");
-      if (!ffmpeg) throw new Error("ffmpeg is not available");
-      const tmp = `${out}.${randomBytes(4).toString("hex")}.part`;
-      const args = ["-hide_banner", "-nostdin", "-v", "error", "-y", "-protocol_whitelist", "file", "-f", "mpegts", "-i", `file:${ts}`, "-map", "0", "-c", "copy", "-bsf:a", "aac_adtstoasc",
-        "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", `file:${tmp}`];
-      await new Promise<void>((resolve, reject) => execFile(ffmpeg, args, { timeout: 20_000, env: childEnv() }, (err) => (err ? reject(new Error("remux failed")) : resolve())));
-      await fs.rename(tmp, out);
-      return out;
-    })().finally(() => remuxing.delete(out));
-    remuxing.set(out, p);
-  }
-  return p;
-}
 
 export interface LiveRouteOptions {
   root: string;
@@ -1315,7 +1360,7 @@ export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngin
     try {
       const ts = await engine.segment(fp, viewer, Number(m[1]));
       // BL-169 C1: browsers without native HLS (desktop Chrome) append fragmented MP4 to MSE; the same segment, remuxed
-      const abs = m[2] === "mp4" ? await remuxed(ts) : ts;
+      const abs = m[2] === "mp4" ? await engine.remux(ts) : ts;
       res.setHeader("Content-Type", m[2] === "mp4" ? "video/mp4" : "video/mp2t");
       res.setHeader("Cache-Control", "private, max-age=3600");
       res.send(await fs.readFile(abs));
