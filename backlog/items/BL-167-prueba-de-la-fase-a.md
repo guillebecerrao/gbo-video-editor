@@ -56,6 +56,11 @@ Luego, en el teléfono emparejado: `http://<nombre del Mac en Tailscale>:4760/li
 - [x] Nada del manifiesto entra como texto al comando: el grafo se arma solo con números validados y plantillas propias
       (prueba con un archivo llamado como un filtro); sin shell.
 - [x] Máximo 2 espectadores a la vez (el tercero recibe 503); el armado se corta a los 30 s sin pedidos.
+- [x] Límites de recursos (revisión de seguridad): las decisiones de cada espectador van de a una, con un solo ffmpeg
+      por espectador y como máximo 3 en total; el que queda reemplazado por un salto se mata y sus pedidos reciben 503
+      (reintentar). Una composición que falla libera el lugar del espectador en el acto. `box` se limita al lienzo y
+      `crop` al tamaño de la fuente; cada entrada mide como máximo 3840×2160 (el PNG se lee por su cabecera, el video con
+      ffprobe y el demuxer forzado); como máximo 16 capas en pantalla a la vez y 40 entradas por proceso de ffmpeg.
 - [x] Caché por huella de ronda bajo la carpeta de caché de Frameback (`cache/live/`), nunca en el proyecto; guarda las 8 rondas más recientes.
 - [x] Solo el dueño: un enlace de revisor no llega a ninguna ruta (`/api/live`, `/media/live/…`, `/live`).
 - [x] Claves desconocidas: aviso y se ignoran. Capas vacías o fuera de la ronda: aviso y se ignoran.
@@ -79,6 +84,9 @@ cada perfil. «Carga» = el render largo de la otra sesión corriendo (carga ~5�
 - Velocidad de armado del capítulo real con carga: 20 s en ~6 s (~3,3× el tiempo real), primer segmento en ~1 s.
 - Con segmentos de 2 s el salto daba 2,2–2,9 s (el reproductor pide 1 a 4 segmentos antes del punto); con 1 s, la mitad.
 - El armado corre con prioridad baja (los renders van primero): con carga alta el salto se acerca a 2 s.
+- Después de poner los límites de recursos (con carga, en el capítulo real): salto en 0,68–1,49 s, ronda en 7,0–7,2 s,
+  igual de fluido. El primer cuadro al abrir pasa a 1,5–1,7 s, porque la primera apertura lee el tamaño de cada archivo;
+  después ese dato queda en caché.
 
 ## Fuera de alcance
 

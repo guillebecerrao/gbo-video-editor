@@ -25,7 +25,54 @@ import { LIVE_PAGE, LIVE_SCRIPT } from "./live-page.js";
 export const LIVE_LIMITS = {
   duration: 900, layers: 200, sources: 16, simultaneous: 3, width: 1920, height: 1080,
   manifestBytes: 1 << 20, segment: 1, firstWindow: 4, window: 20, ahead: 60,
+  /** layers on screen at one moment, decoded pixels of one input, inputs of one ffmpeg run, ffmpeg processes in all */
+  onScreen: 16, inputPixels: 3840 * 2160, runInputs: 40, procs: 3,
 } as const;
+
+/** Display size of a file, read without trusting its name: the PNG header, or ffprobe with the demuxer forced. */
+const sizes = new Map<string, Promise<[number, number] | null>>();
+async function mediaSize(abs: string, demux: string, identity: string): Promise<[number, number] | null> {
+  let hit = sizes.get(identity);
+  if (!hit) {
+    hit = demux === "image2" ? pngSize(abs) : probeSize(abs, demux);
+    sizes.set(identity, hit);
+    while (sizes.size > 2000) sizes.delete(sizes.keys().next().value as string);
+  }
+  return hit;
+}
+async function pngSize(abs: string): Promise<[number, number] | null> {
+  const fh = await fs.open(abs, "r");
+  try {
+    const b = Buffer.alloc(24);
+    const { bytesRead } = await fh.read(b, 0, 24, 0);
+    if (bytesRead < 24 || b.readUInt32BE(0) !== 0x89504e47 || b.toString("ascii", 12, 16) !== "IHDR") return null;
+    return [b.readUInt32BE(16), b.readUInt32BE(20)];
+  } finally {
+    await fh.close();
+  }
+}
+async function probeSize(abs: string, demux: string): Promise<[number, number] | null> {
+  const ffprobe = await findBinary("ffprobe");
+  if (!ffprobe) return null;
+  const args = ["-v", "error", "-protocol_whitelist", "file", "-f", demux, "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", `file:${abs}`];
+  return new Promise((resolve) => execFile(ffprobe, args, { timeout: 15_000, maxBuffer: 1 << 16, env: childEnv() }, (err, out) => {
+    const m = /^(\d+),(\d+)/.exec(String(out ?? "").trim());
+    resolve(!err && m ? [Number(m[1]), Number(m[2])] : null);
+  }));
+}
+
+/** A box kept on the canvas: at most the canvas size, and at least partly inside it. */
+function clampBox(b: Box, W: number, H: number): Box {
+  const w = Math.min(b[2], W);
+  const h = Math.min(b[3], H);
+  return [Math.min(Math.max(b[0], -w + 2), W - 2), Math.min(Math.max(b[1], -h + 2), H - 2), w, h];
+}
+/** A crop kept inside the source. */
+function clampCrop(c: Box, sw: number, sh: number): Box {
+  const x = Math.min(c[0], sw - 2);
+  const y = Math.min(c[1], sh - 2);
+  return [x, y, Math.max(2, Math.min(c[2], sw - x)), Math.max(2, Math.min(c[3], sh - y))];
+}
 
 type Box = [number, number, number, number];
 export interface LiveLayer {
@@ -114,8 +161,19 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
       return null;
     }
     const st = await fs.stat(c.abs);
-    identities.push(`${c.rel}\u0000${st.size}\u0000${Math.floor(st.mtimeMs)}`);
+    const identity = `${c.rel}\u0000${st.size}\u0000${Math.floor(st.mtimeMs)}`;
+    identities.push(identity);
+    idOf.set(c.abs, identity);
     return c.abs;
+  };
+  const idOf = new Map<string, string>();
+  /** the size of an input, refused when unreadable or larger than LIVE_LIMITS.inputPixels */
+  const sized = async (abs: string, demux: string, what: string): Promise<[number, number] | null> => {
+    const wh = await mediaSize(abs, demux, `${demux}\u0000${abs}\u0000${idOf.get(abs)}`);
+    if (!wh || wh[0] < 1 || wh[1] < 1) problems.push(`${what}: can't read its size`);
+    else if (wh[0] * wh[1] > LIVE_LIMITS.inputPixels) problems.push(`${what}: too large (${wh[0]}×${wh[1]}; at most 3840×2160 pixels)`);
+    else return wh;
+    return null;
   };
   const ext = (p: string) => path.extname(p).toLowerCase();
 
@@ -148,7 +206,7 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
     keys(s as Record<string, unknown>, ["path"], `source ${id}`, warnings);
     const abs = await file((s as Record<string, unknown>).path, `source ${id}`);
     if (abs && !VIDEO_EXT[ext(abs)]) problems.push(`source ${id}: use .mp4, .mov, .m4v, .mkv or .webm`);
-    else if (abs) sources.set(id, abs);
+    else if (abs && (await sized(abs, VIDEO_EXT[ext(abs)], `source ${id}`))) sources.set(id, abs);
   }
 
   const layers: LiveLayer[] = [];
@@ -177,8 +235,9 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
       if (!num(L.srcStart) || L.srcStart < 0) problems.push(`${where}: srcStart must be >= 0`);
       const b = box(L.box, `${where} box`, problems);
       const crop = L.crop === undefined ? undefined : box(L.crop, `${where} crop`, problems, 0) ?? undefined;
-      if (problems.length === before && src && b) {
-        layers.push({ kind, start: L.start as number, end: L.end as number, z, box: b, file: src, srcStart: L.srcStart as number, crop, demux: VIDEO_EXT[ext(src)] });
+      const wh = src ? await mediaSize(src, VIDEO_EXT[ext(src)], `${VIDEO_EXT[ext(src)]}\u0000${src}\u0000${idOf.get(src)}`) : null;
+      if (problems.length === before && src && b && wh) {
+        layers.push({ kind, start: L.start as number, end: L.end as number, z, box: clampBox(b, size[0], size[1]), file: src, srcStart: L.srcStart as number, crop: crop && clampCrop(crop, wh[0], wh[1]), demux: VIDEO_EXT[ext(src)] });
       }
     } else if (kind === "clip" || kind === "image") {
       keys(L, ["kind", "id", "path", "start", "end", "box", "z"], where, warnings);
@@ -188,18 +247,21 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
       const e = abs ? ext(abs) : "";
       if (abs && kind === "clip" && e !== ".mov" && e !== ".webm") problems.push(`${where}: a clip is a .mov (ProRes 4444) or a .webm (VP9)`);
       if (abs && kind === "image" && e !== ".png") problems.push(`${where}: an image is a .png`);
-      if (problems.length === before && abs && b) {
-        layers.push({ kind, start: L.start as number, end: L.end as number, z, box: b, file: abs, demux: kind === "image" ? "image2" : e === ".webm" ? "matroska" : "mov", vp9: e === ".webm" });
+      const demux = kind === "image" ? "image2" : e === ".webm" ? "matroska" : "mov";
+      if (problems.length === before && abs && b && (await sized(abs, demux, where))) {
+        layers.push({ kind, start: L.start as number, end: L.end as number, z, box: clampBox(b, size[0], size[1]), file: abs, demux, vp9: e === ".webm" });
       }
     } else problems.push(`${where}: kind must be video, clip or image`);
   }
-  // at most N video sources on screen at once
-  const edges = layers.filter((l) => l.kind === "video").flatMap((l) => [[l.start, 1], [l.end, -1]] as const).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  let on = 0;
-  for (const [, d] of edges) if ((on += d) > LIVE_LIMITS.simultaneous) {
-    problems.push(`at most ${LIVE_LIMITS.simultaneous} video layers at the same time`);
-    break;
-  }
+  // at most N video sources, and M layers in all, on screen at once
+  const peak = (ls: LiveLayer[]) => {
+    const edges = ls.flatMap((l) => [[l.start, 1], [l.end, -1]] as const).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    let on = 0, max = 0;
+    for (const [, d] of edges) max = Math.max(max, (on += d));
+    return max;
+  };
+  if (peak(layers.filter((l) => l.kind === "video")) > LIVE_LIMITS.simultaneous) problems.push(`at most ${LIVE_LIMITS.simultaneous} video layers at the same time`);
+  if (peak(layers) > LIVE_LIMITS.onScreen) problems.push(`at most ${LIVE_LIMITS.onScreen} layers on screen at the same time`);
   if (problems.length) throw new ManifestError(problems.slice(0, 50));
   // stable order: lower z first; equal z keeps the manifest order (later on top)
   const ordered = layers.map((l, i) => ({ l, i })).sort((a, b) => a.l.z - b.l.z || a.i - b.i).map((x) => x.l);
@@ -306,17 +368,23 @@ interface Run {
   /** next segment index this run will print */
   next: number;
   dir: string;
+  killed: boolean;
+  closed: Promise<void>;
 }
 interface Session {
   viewer: string;
   seen: number;
   lastN: number;
   run?: Run;
+  /** decisions of one viewer run one at a time: parallel requests never start parallel encoders */
+  lock: Promise<void>;
 }
 
 export interface LiveEngineOptions {
   cacheDir: string;
   maxSessions?: number;
+  /** ffmpeg processes at once, every viewer together (default LIVE_LIMITS.procs) */
+  maxProcs?: number;
   idleMs?: number;
   keepRounds?: number;
   now?: () => number;
@@ -326,6 +394,7 @@ export interface LiveEngineOptions {
 export interface LiveStats {
   sessions: number;
   runs: number;
+  peakRuns: number;
   started: number;
   segmentsMade: number;
 }
@@ -336,13 +405,15 @@ export class LiveEngine {
   private waiters = new Map<string, { resolve: (f: string) => void; reject: (e: Error) => void }[]>();
   private choice: Promise<EncodeChoice | null> | null = null;
   private timer: NodeJS.Timeout;
-  readonly stats: LiveStats = { sessions: 0, runs: 0, started: 0, segmentsMade: 0 };
+  readonly stats: LiveStats = { sessions: 0, runs: 0, peakRuns: 0, started: 0, segmentsMade: 0 };
   private readonly max: number;
+  private readonly maxProcs: number;
   private readonly idle: number;
   private readonly now: () => number;
 
   constructor(private opts: LiveEngineOptions) {
     this.max = opts.maxSessions ?? 2;
+    this.maxProcs = opts.maxProcs ?? LIVE_LIMITS.procs;
     this.idle = opts.idleMs ?? 30_000;
     this.now = opts.now ?? Date.now;
     this.timer = setInterval(() => this.sweep(), Math.min(5_000, this.idle / 2));
@@ -369,6 +440,12 @@ export class LiveEngine {
     return fs.stat(p).then((s) => s.isFile(), () => false);
   }
 
+  private serial<T>(s: Session, job: () => Promise<T>): Promise<T> {
+    const p = s.lock.then(job, job);
+    s.lock = p.then(() => undefined, () => undefined);
+    return p;
+  }
+
   /** The cached file of segment `n`, composing it (and what follows) if needed. */
   async segment(fp: string, viewer: string, n: number): Promise<string> {
     const round = this.rounds.get(fp);
@@ -379,12 +456,15 @@ export class LiveEngine {
     session.lastN = n;
     const file = this.segFile(fp, n);
     if (await this.exists(file)) {
-      if (session.run && session.run.fp === fp && session.run.next >= session.run.last) this.continueAfter(session, round);
+      this.continueAfter(session, round);
       return file;
     }
-    const run = session.run;
-    const coming = run && run.fp === fp && n >= run.first && n < run.last && n <= run.next + 1;
-    if (!coming) await this.start(session, round, n, LIVE_LIMITS.firstWindow);
+    await this.serial(session, async () => {
+      if (await this.exists(file)) return;
+      const run = session.run;
+      const coming = run && run.fp === fp && n >= run.first && n < run.last && n <= run.next + 3;
+      if (!coming) await this.start(session, round, n, LIVE_LIMITS.firstWindow);
+    });
     return this.wait(fp, n);
   }
 
@@ -392,22 +472,26 @@ export class LiveEngine {
     let s = this.sessions.get(viewer);
     if (s) return s;
     this.sweep();
-    if (this.sessions.size >= this.max) throw new BusyError("too many viewers");
-    s = { viewer, seen: this.now(), lastN: 0 };
+    if (this.sessions.size >= this.max) throw new BusyError("two viewers are already watching");
+    s = { viewer, seen: this.now(), lastN: 0, lock: Promise.resolve() };
     this.sessions.set(viewer, s);
     this.stats.sessions = this.sessions.size;
     return s;
   }
 
-  private wait(fp: string, n: number): Promise<string> {
+  private async wait(fp: string, n: number): Promise<string> {
     const key = `${fp}/${n}`;
-    return new Promise((resolve, reject) => {
+    const p = new Promise<string>((resolve, reject) => {
       const list = this.waiters.get(key) ?? [];
       const timeout = setTimeout(() => reject(new Error("segment timed out")), 30_000);
       timeout.unref();
       list.push({ resolve: (v) => (clearTimeout(timeout), resolve(v)), reject: (e) => (clearTimeout(timeout), reject(e)) });
       this.waiters.set(key, list);
     });
+    // it may have landed between the decision and now
+    const file = this.segFile(fp, n);
+    if (await this.exists(file)) this.settle(fp, n, file);
+    return p;
   }
 
   private settle(fp: string, n: number, file: string | Error): void {
@@ -426,32 +510,51 @@ export class LiveEngine {
     return this.choice;
   }
 
-  private stop(session: Session): void {
+  /** Kills the viewer's encoder and resolves once the process is gone (so the process count is real). */
+  private stop(session: Session): Promise<void> {
     const run = session.run;
-    if (!run) return;
+    if (!run) return Promise.resolve();
     session.run = undefined;
+    run.killed = true;
     run.proc.kill("SIGKILL");
+    return run.closed;
   }
 
+  /** Releases a viewer: its encoder stops and its place is free. */
+  private drop(session: Session): void {
+    void this.stop(session);
+    if (this.sessions.get(session.viewer) === session) this.sessions.delete(session.viewer);
+    this.stats.sessions = this.sessions.size;
+  }
+
+  /** Call only inside `serial(session)`. */
   private async start(session: Session, round: LiveRound, first: number, window: number): Promise<void> {
-    this.stop(session);
+    await this.stop(session);
+    if (this.sessions.get(session.viewer) !== session) return;
     const total = segmentsOf(round).length;
     while (first < total && (await this.exists(this.segFile(round.fp, first)))) first++;
     if (first >= total) return;
-    const last = Math.min(total, first + Math.ceil(window / LIVE_LIMITS.segment));
+    let last = Math.min(total, first + Math.ceil(window / LIVE_LIMITS.segment));
+    // a bounded number of inputs per ffmpeg run: a shorter window where the layers are dense
+    const inputs = (a: number, b: number) => round.layers.filter((l) => Math.min(l.end, b * LIVE_LIMITS.segment) - Math.max(l.start, a * LIVE_LIMITS.segment) > 1e-3).length;
+    while (last > first + 1 && inputs(first, last) > LIVE_LIMITS.runInputs) last--;
+    if (this.stats.runs >= this.maxProcs) throw new BusyError("the Mac is composing enough already");
     const ffmpeg = await findBinary("ffmpeg");
     const choice = await this.encoder();
     if (!ffmpeg || !choice) throw new Error("ffmpeg is not available");
     const dir = path.join(this.opts.cacheDir, "runs", randomBytes(6).toString("hex"));
     await fs.mkdir(dir, { recursive: true });
     await fs.mkdir(path.join(this.opts.cacheDir, round.fp), { recursive: true });
+    if (this.stats.runs >= this.maxProcs) throw new BusyError("the Mac is composing enough already");
     const proc = spawn(ffmpeg, buildArgs(round, first, last, dir, choice), { env: childEnv(), stdio: ["ignore", "pipe", "pipe"] });
     try {
       if (proc.pid) os.setPriority(proc.pid, 10); // renders go first
     } catch { /* not allowed: keep the default */ }
-    const run: Run = { proc, fp: round.fp, first, last, next: first, dir };
+    let closed!: () => void;
+    const run: Run = { proc, fp: round.fp, first, last, next: first, dir, killed: false, closed: new Promise((r) => (closed = r)) };
     session.run = run;
     this.stats.runs++;
+    this.stats.peakRuns = Math.max(this.stats.peakRuns, this.stats.runs);
     this.stats.started++;
     let buf = "";
     let err = "";
@@ -476,29 +579,38 @@ export class LiveEngine {
     proc.on("close", (code) => {
       this.stats.runs--;
       void fs.rm(dir, { recursive: true, force: true });
-      const failed = code !== 0 && session.run === run ? new Error(`compose failed: ${err.split("\n").filter(Boolean).slice(-1)[0] ?? code}`) : null;
-      for (let n = run.next; n < run.last; n++) if (failed) this.settle(round.fp, n, failed);
-      if (session.run === run) {
+      if (run.killed) {
+        // superseded by a seek: whoever still waits for its segments asks again (503, Retry-After)
+        for (let n = run.next; n < run.last; n++) this.settle(round.fp, n, new BusyError("superseded"));
+      } else if (code !== 0) {
+        const failed = new Error(`compose failed: ${err.split("\n").filter(Boolean).slice(-1)[0] ?? code}`);
+        for (let n = run.next; n < run.last; n++) this.settle(round.fp, n, failed);
         session.run = undefined;
-        if (code === 0) this.continueAfter(session, round, run.last);
+        this.drop(session); // a failed composition frees the viewer's place at once
+      } else if (session.run === run) {
+        session.run = undefined;
+        this.continueAfter(session, round, run.last);
       }
+      closed();
     });
   }
 
   /** Keeps composing ahead while the viewer watches, up to LIVE_LIMITS.ahead seconds past the last asked segment. */
   private continueAfter(session: Session, round: LiveRound, from?: number): void {
-    if (session.run && session.run.next < session.run.last) return;
-    if (this.now() - session.seen > this.idle || !this.sessions.has(session.viewer)) return;
+    if (session.run) return;
+    if (this.now() - session.seen > this.idle || this.sessions.get(session.viewer) !== session) return;
     const next = from ?? session.lastN + 1;
     if ((next - session.lastN) * LIVE_LIMITS.segment > LIVE_LIMITS.ahead) return;
-    void this.start(session, round, next, LIVE_LIMITS.window).catch(() => undefined);
+    void this.serial(session, async () => {
+      if (!session.run) await this.start(session, round, next, LIVE_LIMITS.window);
+    }).catch(() => undefined);
   }
 
   /** Drops viewers that asked for nothing for `idleMs` (their encoder stops). */
   sweep(): void {
     const t = this.now();
     for (const [id, s] of this.sessions) if (t - s.seen > this.idle) {
-      this.stop(s);
+      void this.stop(s);
       this.sessions.delete(id);
     }
     this.stats.sessions = this.sessions.size;
@@ -514,7 +626,7 @@ export class LiveEngine {
 
   close(): void {
     clearInterval(this.timer);
-    for (const s of this.sessions.values()) this.stop(s);
+    for (const s of this.sessions.values()) void this.stop(s);
     this.sessions.clear();
   }
 }
@@ -582,7 +694,7 @@ export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngin
       res.setHeader("Cache-Control", "private, max-age=3600");
       res.send(await fs.readFile(abs));
     } catch (e) {
-      if (e instanceof BusyError) return res.status(503).setHeader("Retry-After", "5").json({ error: "two viewers are already watching" });
+      if (e instanceof BusyError) return res.status(503).setHeader("Retry-After", "1").json({ error: e.message });
       if (e instanceof RangeError) return bad(res, 404, "not found");
       return bad(res, 500, (e as Error).message.slice(0, 300));
     }

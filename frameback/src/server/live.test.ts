@@ -58,7 +58,7 @@ afterAll(async () => {
   await fs.rm(tmp, { recursive: true, force: true });
 });
 
-describe("parseManifest", () => {
+describe.skipIf(!ffmpeg)("parseManifest", () => {
   it("accepts the agreed shape, warns on unknown keys and ignores empty layers", async () => {
     const m = manifest({ extra: 1 });
     (m.layers as object[]).push({ kind: "image", id: "empty", path: "g/pill.png", start: 3, end: 3, z: 1 });
@@ -107,7 +107,43 @@ describe("parseManifest", () => {
   });
 });
 
-describe("buildArgs — nothing from the manifest enters the command as text", () => {
+describe.skipIf(!ffmpeg)("parseManifest — resource limits", () => {
+  it("clamps a box to the canvas and a crop to the source size", async () => {
+    const m = manifest({ layers: [
+      { kind: "video", source: "a", start: 0, end: 5, srcStart: 0, box: [-9000, 9000, 8000, 8000], crop: [300, 100, 8000, 8000], z: 1 },
+      { kind: "image", id: "big", path: "g/pill.png", start: 0, end: 5, box: [0, 0, 8000, 8000], z: 2 },
+    ] });
+    const r = await parseManifest(m, round);
+    const [v, img] = r.layers;
+    expect(v.box[2]).toBeLessThanOrEqual(320);
+    expect(v.box[3]).toBeLessThanOrEqual(180);
+    expect(v.box[0]).toBeGreaterThanOrEqual(-320);
+    expect(v.box[1]).toBeLessThanOrEqual(180);
+    expect(v.crop![0] + v.crop![2]).toBeLessThanOrEqual(320); // the source is 320×180
+    expect(v.crop![1] + v.crop![3]).toBeLessThanOrEqual(180);
+    expect(img.box).toEqual([0, 0, 320, 180]);
+  });
+
+  it("refuses an image larger than 3840×2160 (decoded pixels per layer are bounded)", async () => {
+    // a PNG header that claims 20000×20000: refused before anything decodes it
+    const ihdr = Buffer.alloc(33);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(ihdr, 0);
+    ihdr.writeUInt32BE(13, 8);
+    ihdr.write("IHDR", 12, "ascii");
+    ihdr.writeUInt32BE(20000, 16);
+    ihdr.writeUInt32BE(20000, 20);
+    await fs.writeFile(path.join(round, "g/huge.png"), ihdr);
+    const m = manifest({ layers: [{ kind: "image", id: "huge", path: "g/huge.png", start: 0, end: 2, z: 1 }] });
+    await expect(parseManifest(m, round)).rejects.toThrow(/too large/);
+  });
+
+  it("refuses more than 16 layers on screen at the same moment", async () => {
+    const many = Array.from({ length: 17 }, (_, i) => ({ kind: "image", id: `i${i}`, path: "g/pill.png", start: 0, end: 3, box: [i, 0, 20, 20], z: i }));
+    await expect(parseManifest(manifest({ layers: many }), round)).rejects.toThrow(/at most 16 layers/);
+  });
+});
+
+describe.skipIf(!ffmpeg)("buildArgs — nothing from the manifest enters the command as text", () => {
   it("only fixed words, numbers, and file: paths after -i", async () => {
     // a file name that looks like a filter and an id that looks like an option never reach the graph
     const odd = "g/x;movie=evil'[o].png";
@@ -210,6 +246,52 @@ describe.skipIf(!ffmpeg)("engine", () => {
   }, 60_000);
 });
 
+describe.skipIf(!ffmpeg)("engine — resource limits", () => {
+  it("30 parallel requests from one viewer never run more than one ffmpeg; every request settles", async () => {
+    const r = await parseManifest(manifest({ duration: 30, layers: [{ kind: "video", source: "a", start: 0, end: 30, srcStart: 0, box: [0, 0, 320, 180], z: 1 }] }), round);
+    const engine = new LiveEngine({ cacheDir: path.join(tmp, "cache-par"), idleMs: 60_000 });
+    engine.register(r);
+    try {
+      const all = await Promise.allSettled(Array.from({ length: 30 }, (_, n) => engine.segment(r.fp, "4".repeat(16), n)));
+      expect(engine.stats.peakRuns).toBe(1);
+      expect(all.length).toBe(30);
+      expect(all.filter((x) => x.status === "fulfilled").length).toBeGreaterThan(0);
+      for (const x of all) if (x.status === "rejected") expect(x.reason).toBeInstanceOf(BusyError); // 503: try again
+    } finally {
+      engine.close();
+    }
+  }, 120_000);
+
+  it("a global cap on ffmpeg processes across viewers", async () => {
+    const r = await parseManifest(manifest(), round);
+    const engine = new LiveEngine({ cacheDir: path.join(tmp, "cache-cap"), idleMs: 60_000, maxSessions: 4, maxProcs: 2 });
+    engine.register(r);
+    try {
+      await Promise.allSettled(["5", "6", "7", "8"].map((v, i) => engine.segment(r.fp, v.repeat(16), i * 3)));
+      expect(engine.stats.peakRuns).toBeLessThanOrEqual(2);
+    } finally {
+      engine.close();
+    }
+  }, 60_000);
+
+  it("a failed composition releases the viewer's place at once", async () => {
+    await fs.writeFile(path.join(round, "cams", "broken.mp4"), "not a video");
+    const engine = new LiveEngine({ cacheDir: path.join(tmp, "cache-fail"), idleMs: 60_000 });
+    const good = await parseManifest(manifest(), round);
+    const bad = { ...good, fp: "b".repeat(24), layers: good.layers.map((l) => (l.kind === "video" ? { ...l, file: path.join(round, "cams", "broken.mp4") } : l)) };
+    engine.register(bad);
+    engine.register(good);
+    try {
+      await expect(engine.segment(bad.fp, "9".repeat(16), 0)).rejects.toThrow(/compose failed/);
+      await expect(engine.segment(bad.fp, "a".repeat(16), 0)).rejects.toThrow(/compose failed/);
+      expect(engine.stats.sessions).toBe(0);
+      await expect(engine.segment(good.fp, "c".repeat(16), 0)).resolves.toMatch(/0\.ts$/);
+    } finally {
+      engine.close();
+    }
+  }, 60_000);
+});
+
 describe.skipIf(!ffmpeg)("HTTP (opt-in)", () => {
   let on: RunningServer;
   let off: RunningServer;
@@ -241,6 +323,14 @@ describe.skipIf(!ffmpeg)("HTTP (opt-in)", () => {
     expect((await seg.arrayBuffer()).byteLength).toBeGreaterThan(1000);
     for (const d of ["../", "..", "/etc", "trial/../.."]) expect((await fetch(`${on.url}/api/live?dir=${encodeURIComponent(d)}`)).status, d).toBeGreaterThanOrEqual(400);
     expect((await fetch(`${on.url}/media/live/${"f".repeat(24)}/${"c".repeat(16)}/0.ts`)).status).toBe(404);
+  }, 60_000);
+
+  it("12 parallel segment requests: each answers 200 or 503 (try again)", async () => {
+    const body = (await (await fetch(`${on.url}/api/live?dir=trial/v1`)).json()) as { playlist: string };
+    const base = `${on.url}${body.playlist.replace("VIEWER", "e".repeat(16)).replace("index.m3u8", "")}`;
+    const codes = await Promise.all(Array.from({ length: 12 }, (_, n) => fetch(`${base}${n}.ts`).then((r) => r.status)));
+    expect(codes.every((c) => c === 200 || c === 503)).toBe(true);
+    expect(codes).toContain(200);
   }, 60_000);
 
   it("a bad manifest answers 422 with its problems", async () => {
