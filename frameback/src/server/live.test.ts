@@ -690,7 +690,7 @@ describe.skipIf(!ffmpeg)("a round never takes over another video's review (BL-16
     try {
       const clash = await post(s, "proj/piece_v02.round");
       expect(clash.status).toBe(409);
-      expect(((await clash.json()) as { error: string }).error).toMatch(/already holds the review/);
+      expect(((await clash.json()) as { error: string }).error).toMatch(/next version number/);
       expect(await fs.readFile(path.join(review.dir, "review.json"), "utf8")).toBe(before); // frozen timeline untouched
       expect((await post(s, "proj/notround")).status).toBe(400);
       expect((await post(s, "proj/notround/")).status).toBe(400);
@@ -852,4 +852,59 @@ describe.skipIf(!ffmpeg)("drawing animated boxes, one decoder per source (BL-169
     expect(readAheadToPause(sessions, "b")).toEqual(["a"]);
     expect(readAheadToPause(sessions, "a")).toEqual([]);
   });
+});
+
+describe.skipIf(!ffmpeg)("N1: a video and a round never share a review folder", () => {
+  let srv: RunningServer;
+  beforeAll(async () => {
+    srv = await startServer({ port: 0, serveWeb: false, root, liveTrial: true });
+  });
+  afterAll(() => srv.close());
+
+  /** `<root>/n1/<stem>.round` and, on demand, `<stem>.mp4` next to it */
+  const pair = async (stem: string) => {
+    const dir = path.join(root, "n1", `${stem}.round`);
+    await fs.cp(round, dir, { recursive: true, verbatimSymlinks: true });
+    await fs.rm(path.join(dir, "cams", "link.mp4"), { force: true });
+    const mp4 = path.join(root, "n1", `${stem}.mp4`);
+    await fs.copyFile(path.join(round, "cams/a.mp4"), mp4);
+    return { dir, mp4, review: path.join(root, "n1", "review", stem) };
+  };
+  const openRound = (stem: string) => fetch(`${srv.url}/api/live/review?dir=${encodeURIComponent(`n1/${stem}.round`)}`, { method: "POST" });
+  const openVideo = (video: string) => fetch(`${srv.url}/api/reviews`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ video }) });
+  const held = async (review: string) => JSON.parse(await fs.readFile(path.join(review, "review.json"), "utf8")) as { video: { file: string }; timeline: unknown };
+
+  it("round first: the video with the same number is refused (409) and the round's review is untouched", async () => {
+    const x = await pair("a_v01");
+    expect((await openRound("a_v01")).status).toBe(200);
+    const before = await held(x.review);
+    const res = await openVideo(x.mp4);
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: string }).error).toMatch(/next version number/);
+    expect(await held(x.review)).toEqual(before);
+    expect((await openRound("a_v01")).status).toBe(200); // the round itself opens again
+  });
+
+  it("video first: the round is refused (409); the video registers again as before", async () => {
+    const x = await pair("b_v01");
+    expect((await openVideo(x.mp4)).status).toBeLessThan(300);
+    const before = await held(x.review);
+    const res = await openRound("b_v01");
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: string }).error).toMatch(/next version number/);
+    expect(await held(x.review)).toEqual(before);
+    expect((await openVideo(x.mp4)).status).toBeLessThan(300);
+  });
+
+  it("asked at the same time, exactly one wins, every time", async () => {
+    for (let i = 1; i <= 8; i++) {
+      const stem = `c${i}_v01`;
+      const x = await pair(stem);
+      // the manifest is validated beforehand, so the round's request arrives while the video is still being probed
+      expect((await fetch(`${srv.url}/api/live?dir=${encodeURIComponent(`n1/${stem}.round`)}`)).status).toBe(200);
+      const video = srv.registry.register(x.mp4).then(() => true, () => false);
+      const results = [(await openRound(stem)).status === 200, await video];
+      expect(results.filter(Boolean), `${stem}: [round, video] = ${results}`).toHaveLength(1);
+    }
+  }, 60_000);
 });

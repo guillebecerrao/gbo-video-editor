@@ -451,6 +451,18 @@ export async function videoPathOf(reviewDir: string): Promise<string> {
 }
 
 /**
+ * BL-169: `piece_v02.mp4` and `piece_v02.round` share `review/piece_v02` (one version counter for both), so whoever
+ * comes second is refused. Videos against videos are not concerned. Call under the review's lock, before any write.
+ */
+async function assertNotSharedWithRound(dir: string, review: Review, arriving: string): Promise<void> {
+  const held = fromReview(dir, review.video.file);
+  if (![held, arriving].some((f) => f.endsWith(".round"))) return;
+  const real = (f: string) => fs.realpath(f).catch(() => path.resolve(f));
+  if ((await real(held)) === (await real(arriving))) return;
+  throw new StoreError("conflict", `review/${path.basename(dir)} already belongs to ${path.basename(held)}: a video and a round cannot share a version number. Use the next version number.`);
+}
+
+/**
  * Create the review for `videoPath` if missing (emits `review.opened`), or return the existing one
  * (merging any new videoInfo). The timeline is frozen only at creation.
  */
@@ -461,6 +473,7 @@ export async function openReview(videoPath: string, opts: OpenReviewOptions = {}
     const freezeScript = (sc: FrozenScript) => freezeScriptInto(dir, sc);
     if (await exists(p.review(dir))) {
       let review = Review.parse(await readJson(p.review(dir)));
+      await assertNotSharedWithRound(dir, review, videoPath);
       if (opts.refreshScript && opts.script) {
         review = { ...review, script: await freezeScript(opts.script), updatedAt: now() };
         await atomicWriteJson(p.review(dir), review);
@@ -1502,7 +1515,11 @@ export async function readOwnerEdit(reviewDir: string): Promise<OwnerEdit | null
  */
 export async function createAssetReview(reviewDir: string, review: Review): Promise<{ review: Review; created: boolean }> {
   return withLock(reviewDir, async () => {
-    if (await exists(p.review(reviewDir))) return { review: Review.parse(await readJson(p.review(reviewDir))), created: false };
+    if (await exists(p.review(reviewDir))) {
+      const held = Review.parse(await readJson(p.review(reviewDir)));
+      await assertNotSharedWithRound(reviewDir, held, fromReview(reviewDir, review.video.file));
+      return { review: held, created: false };
+    }
     const parsed = Review.parse(review);
     await fs.mkdir(p.comments(reviewDir), { recursive: true });
     await atomicWriteJson(p.review(reviewDir), parsed);

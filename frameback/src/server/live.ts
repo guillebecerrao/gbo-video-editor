@@ -1333,9 +1333,7 @@ export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngin
       const got = await load(rel);
       if (!("round" in got)) return res.status(got.status).json({ error: got.error, ...(got.problems ? { problems: got.problems } : {}) });
       const { round } = got;
-      // `piece_v02.round` and `piece_v02.mp4` share one review folder: never overwrite the video's review
-      const owner = await registry.reviewOwner(round.dir);
-      if (owner) return bad(res, 409, "another video already holds the review of this version; rename the round folder");
+      // `piece_v02.round` and `piece_v02.mp4` share one review folder: openReview refuses the second one (409)
       const entry = await registry.registerRound(round.dir, () => openReview(round.dir, {
         timeline: { timeline: timelineOfRound(round), origin: "round", sourceFile: path.join(round.dir, "manifest.json") }, refreshTimeline: true,
         videoInfo: { duration: round.duration, fps: round.fps, width: round.size[0], height: round.size[1] },
