@@ -1,4 +1,5 @@
 /** Express app implementing the HTTP contract in src/core/api.ts. */
+import { readProjectBrands, withSpeakerWarnings, type ProjectBrands } from "../core/brands.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from "express";
@@ -138,14 +139,48 @@ function assertRequestAllowed(res: Response, request: CommentRequest | null | un
   throw new HttpError(403, "asking the agent for assets is not available for this access", "forbidden");
 }
 
+/** BL-165: the brands of the video's project, warning about a persona that is no speaker of the frozen timeline. */
+async function brandsForVideo(videoPath: string, timeline: import("../core/schema.js").Timeline | null): Promise<ProjectBrands | null> {
+  const root = (await chainContext(videoPath).catch(() => null))?.root;
+  const brands = root ? await readProjectBrands(root) : null;
+  if (!brands?.brands.length) return brands;
+  const ids = new Set<string>(timeline?.multicam?.speakers.map((sp) => sp.id) ?? []);
+  for (const t of timeline?.tracks ?? []) for (const it of t.items) if (typeof it.meta?.speaker === "string") ids.add(it.meta.speaker);
+  return withSpeakerWarnings(brands, timeline ? ids : null);
+}
+
 /**
- * BL-105: the cover request of a video is the owner's pending change. A `--share` reviewer cannot edit, resolve or delete
- * it (they could not create it either: `assertRequestAllowed`).
+ * BL-163: an unmute request names a speaker the review knows (a multicam lane or a muted range of its frozen timeline)
+ * and a range inside the video.
+ */
+const UNMUTE_MAX_END = 24 * 3600;
+
+async function assertUnmuteFits(reviewDir: string, review: Review, request: CommentRequest | null | undefined): Promise<void> {
+  if (request?.kind !== "unmute") return;
+  const tl = await readTimeline(reviewDir);
+  const duration = review.video.duration ?? tl?.duration ?? null;
+  if (request.scope === "range" && duration != null && (request.end ?? 0) > duration + 0.05) {
+    throw new HttpError(400, `unmute: the range ends after the video (${duration.toFixed(2)} s)`, "invalid_request");
+  }
+  // without a known duration: no video lasts more than a day
+  if (request.scope === "range" && !(Number.isFinite(request.end) && (request.end ?? 0) <= UNMUTE_MAX_END)) {
+    throw new HttpError(400, "unmute: the range ends too late", "invalid_request");
+  }
+  if (request.speaker) {
+    const known = new Set([...(tl?.multicam?.speakers.map((sp) => sp.id) ?? []), ...(tl?.muted?.map((m) => m.speaker) ?? [])]);
+    if (!known.has(request.speaker)) throw new HttpError(400, `unmute: "${request.speaker}" is not a speaker of this video`, "invalid_request");
+  }
+}
+
+/**
+ * BL-105 / BL-163: the cover request of a video and a "do not mute" request are the owner's pending changes. A `--share`
+ * reviewer cannot edit, clear, resolve or delete them (they could not create them either: `assertRequestAllowed`).
  */
 async function assertNotCoverRequestForReviewer(res: Response, reviewDir: string, id: string): Promise<void> {
   if (res.locals.principal !== "reviewer") return;
   const stored = await readComment(reviewDir, id).catch(() => null);
   if (stored?.request?.kind === "cover") throw new HttpError(403, "the cover of the video is not available for this access", "forbidden");
+  if (stored?.request?.kind === "unmute") throw new HttpError(403, "the owner's request not to mute is not available for this access", "forbidden");
 }
 
 /** Owner / local: the request must point at real things (its request file, its review, its files): PROTOCOL §10.9. */
@@ -479,6 +514,7 @@ export function createApp(opts: AppOptions): express.Express {
     const asset = isAssetReview(review) ? await buildAssetView(entry.rid, entry.reviewDir, review) : null;
     const bundle: ReviewBundle = {
       rid: entry.rid,
+      brands: asset ? null : await brandsForVideo(entry.videoPath, timeline),
       review,
       videoUrl: `/media/${entry.rid}/video`,
       videoName: path.basename(entry.videoPath),
@@ -607,6 +643,7 @@ export function createApp(opts: AppOptions): express.Express {
     // EP-004: image/copy targets only in their asset review, the variant / block must exist; `request` image-set only
     await assertFitsSubject(entry.reviewDir, review, comment.anchor, comment.request ?? null);
     await assertRequestPointers(index, entry.reviewDir, review, comment.request);
+    await assertUnmuteFits(entry.reviewDir, review, comment.request);
     assertAnchorFits(comment.anchor, review.video.duration);
     if (comment.anchor.target && !isAssetReview(review)) await assertTargetExists(entry.reviewDir, comment.anchor.target);
     await sendWritten(res.status(201), entry.reviewDir, await createComment(entry.reviewDir, comment, { snapshot }));
@@ -629,6 +666,7 @@ export function createApp(opts: AppOptions): express.Express {
     // EP-004: a changed anchor must fit the subject (an asset review: its variants / post blocks; a video: no image/copy)
     await assertFitsSubject(entry.reviewDir, review, anchorChanged ? patch.anchor : undefined, patch.request);
     await assertRequestPointers(index, entry.reviewDir, review, patch.request);
+    await assertUnmuteFits(entry.reviewDir, review, patch.request);
     if (targetChanged && !isAssetReview(review)) await assertTargetExists(entry.reviewDir, target!);
     await sendWritten(res, entry.reviewDir, await updateCommentHuman(entry.reviewDir, id, patch));
   }));
@@ -636,6 +674,7 @@ export function createApp(opts: AppOptions): express.Express {
   app.put("/api/reviews/:rid/comments/:id/snapshot", express.raw({ type: "image/jpeg", limit: JSON_LIMIT }), route(async (req, res) => {
     const entry = entryOf(req);
     const id = commentId(req);
+    await assertNotCoverRequestForReviewer(res, entry.reviewDir, id);
     if (!Buffer.isBuffer(req.body) || req.body.length === 0) throw new HttpError(400, "expected an image/jpeg body");
     await sendWritten(res, entry.reviewDir, await setSnapshot(entry.reviewDir, id, assertJpeg(req.body)));
   }));

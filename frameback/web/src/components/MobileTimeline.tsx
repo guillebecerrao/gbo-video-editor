@@ -17,7 +17,8 @@ import {
 import { animationCommentCounts, animationsAt, animEnd, layoutAnimRows, animTitle, knownAnimKind, readAnimRow, saveAnimRow } from "../lib/animations";
 import { AnimKindIcon, ChevronIcon } from "./icons";
 import { ThumbCache } from "../lib/thumbs";
-import { PhoneMulticamLanes, useMulticam } from "./MulticamLanes";
+import { PhoneMulticamLanes, useMulticam, type OnUnmute } from "./MulticamLanes";
+import type { ProjectBrands } from "@core/brands";
 import { PhoneReelsLane, ReelMarks, useReelUsage } from "./ReelsLane";
 import type { ReelUse } from "@core/api";
 import { formatClock, formatTimecode } from "../lib/time";
@@ -55,6 +56,10 @@ interface Props {
   landscape?: boolean;
   onSeek: (t: number) => void;
   onFocusComment: (id: string) => void;
+  /** BL-163: the owner asks not to mute a speaker (absent = muted stretches only shown) */
+  onUnmute?: OnUnmute;
+  /** BL-165: the project's brands */
+  brands?: ProjectBrands | null;
   /** open the composer anchored to a range; `entity` is set when the bounds come from a highlighted cut/caption */
   onComposeRange: (start: number, end: number, entity: EntityRef | null) => void;
   /** BL-079: the script's animations, in time order; empty = no Animations row */
@@ -196,7 +201,7 @@ export function MobileTimeline(p: Props) {
         onZoom={(next) => setUserPps(next)} ppsRef={ppsRef}
       />}
       {open && reels.length > 0 && <PhoneReelsLane rid={p.rid} uses={reels} time={video.time} pps={pps} width={width} duration={duration} onSeek={p.onSeek} />}
-      {open && multicam && <PhoneMulticamLanes rid={p.rid} view={multicam} timeline={timeline} video={video} pps={pps} width={width} landscape={landscape} onSeek={p.onSeek} />}
+      {open && multicam && <PhoneMulticamLanes rid={p.rid} view={multicam} timeline={timeline} video={video} pps={pps} width={width} landscape={landscape} onSeek={p.onSeek} onUnmute={p.onUnmute} brands={p.brands} />}
       {open && animOn && hasAnim && animSel && animPickT != null && (() => {
         const present = animationsAt(animations, animPickT, 22 / Math.max(pps, 1));
         if (present.length < 2) return null;

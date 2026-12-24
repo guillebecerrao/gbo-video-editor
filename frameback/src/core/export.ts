@@ -71,6 +71,11 @@ export function formatRequest(r: CommentRequest | null | undefined): string {
   if (r.kind === "generate") return `generate${art}${comments}`;
   // BL-105: the video should carry this cover (first frame + cover art), or none
   if (r.kind === "cover") return r.basedOn ? `cover${art} use ${r.basedOn} as the video's cover` : `cover${art} no cover`;
+  // BL-163: do not mute a speaker in the whole piece or in a stretch
+  if (r.kind === "unmute") {
+    const who = r.speaker ?? "every speaker";
+    return r.scope === "range" ? `unmute ${who} ${formatSpan({ start: r.start ?? 0, end: r.end ?? null })}` : `unmute ${who} in the whole piece`;
+  }
   return `redo${art} ${r.from === "scratch" ? "from scratch" : `on top of ${r.basedOn ?? "?"}`}${comments}`;
 }
 
@@ -179,7 +184,7 @@ export async function renderComment(reviewDir: string, c: Comment): Promise<stri
     meta.push(`- Script: ${t.kind} ${t.id}${t.label ? ` (${t.label})` : ""}${t.scriptVersion != null ? ` · v${t.scriptVersion}` : ""}${t.missing ? " · missing in this version" : ""}`);
     if (t.quote) meta.push(`- Quote: "${t.quote.replace(/\s+/g, " ").trim()}"`);
   }
-  if (c.request) meta.push(`- Request: ${formatRequest(c.request)}${c.request.kind === "variants" ? " (deliver them as new files of this version's artifact, then reply with the files)" : c.request.kind === "cover" ? " (regenerate the video with this cover; set `cover` and `coverFrames` in its timeline sidecar)" : ""}`);
+  if (c.request) meta.push(`- Request: ${formatRequest(c.request)}${c.request.kind === "variants" ? " (deliver them as new files of this version's artifact, then reply with the files)" : c.request.kind === "cover" ? " (regenerate the video with this cover; set `cover` and `coverFrames` in its timeline sidecar)" : c.request.kind === "unmute" ? " (do not mute that microphone there: render the next version without it and drop it from `muted` in its timeline sidecar)" : ""}`);
   if (c.snapshot) meta.push(`- Snapshot: ${await snapshotPath(reviewDir, c.snapshot)}`);
   meta.push(`- Agent: ${c.agent.status}${c.agent.appliedIn ? ` (applied in ${c.agent.appliedIn})` : ""}`);
   if (c.agent.plan) meta.push(`- Plan: ${c.agent.plan}`);

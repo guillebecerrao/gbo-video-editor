@@ -5,6 +5,7 @@
  *
  * Every path that arrives is relative and goes through `safeResolve`; nothing in a response is absolute.
  */
+import { parseBrands } from "../core/brands.js";
 import { redactWarnings } from "./redact.js";
 import { baseOf, pieceBaseOf } from "./piece-base.js";
 import fsp from "node:fs/promises";
@@ -781,7 +782,7 @@ async function detail(
     .filter((r) => r.review && !r.missing)
     .map((r) => ({ file: r.file, rid: r.rid, state: r.review!.state, counts: r.review!.counts, approvedFinal: !!r.review!.approvedFinal, isFinal: !!r.review!.isFinal }));
 
-  return { project, layout: dp.layout ?? DEFAULT_LAYOUT, manifest: dp.manifest, pieces, unclassified, reviews, reviewables };
+  return { project, layout: dp.layout ?? DEFAULT_LAYOUT, manifest: dp.manifest, pieces, unclassified, reviews, reviewables, brands: parseBrands(dp.manifest) };
 }
 
 // ------------------------------------------------------------------ routes ----

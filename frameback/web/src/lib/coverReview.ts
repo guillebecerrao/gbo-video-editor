@@ -3,6 +3,7 @@
  * the anchors and requests the view sends (PROTOCOL §10.3/§10.5), versions (earlier = read only) and the rows of the
  * Publish section. No DOM, no fetch.
  */
+import { unmuteText } from "./muted";
 import type { ReviewBundle, ReviewableVideo } from "@core/api";
 import type { Anchor, Comment, CommentRequest, Region, ReviewState, ScriptTarget } from "@core/schema";
 import { artifactRatio, type ImageArtifactId } from "./feedPreview";
@@ -67,6 +68,7 @@ export function variantsRequest(count: number, basedOn: string | null = null): V
 
 /** What the request asks, as plain text: "3 more variants · based on B". */
 export function requestText(r: CommentRequest | null | undefined): string | null {
+  if (r?.kind === "unmute") return unmuteText(r); // BL-163
   if (!r || r.kind !== "variants") return null;
   return `${r.count} more variant${r.count === 1 ? "" : "s"}${r.basedOn ? ` · based on ${r.basedOn.toUpperCase()}` : ""}`;
 }

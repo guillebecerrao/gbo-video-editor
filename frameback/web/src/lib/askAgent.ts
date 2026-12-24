@@ -4,6 +4,7 @@
  * state in `<requestId>.status.json`); when an agent is listening, a request-comment with the same id is added as a live
  * notice. Frameback never generates anything; the text the user types is untrusted data for the agent.
  */
+import { unmuteText } from "./muted";
 import type { AgentRequestView, PackageElement, PackageElementKey, ReviewPresence } from "@core/api";
 import type { CommentRequest, ReviewState } from "@core/schema";
 import { clampCount, VARIANTS_DEFAULT } from "./coverReview";
@@ -62,7 +63,7 @@ export function initialForm(el: Pick<PackageElement, "key" | "version" | "status
 
 /** The structured ask (same object as `Comment.request`, §10.5). Throws when the form cannot be an ask. */
 /** The asks Publish can make (BL-101); `cover` (BL-105) is not one of them: it comes from choosing a cover. */
-export type AssetAsk = Exclude<CommentRequest, { kind: "cover" }>;
+export type AssetAsk = Exclude<CommentRequest, { kind: "cover" } | { kind: "unmute" }>;
 
 export function buildRequest(f: AskForm): AssetAsk {
   const reviewId = f.reviewId ? { reviewId: f.reviewId } : {};
@@ -108,6 +109,7 @@ export function fileAsks(list: AgentRequestView[], piece: string, artifact: AskA
 
 /** Short label of a request in the list (the web bundle cannot import core/export.ts: it pulls node modules). */
 export function askLabel(r: CommentRequest): string {
+  if (r.kind === "unmute") return unmuteText(r); // BL-163
   const art = r.artifact ? ` ${r.artifact}` : "";
   if (r.kind === "cover") return r.basedOn ? `cover${art} · use ${r.basedOn}` : `cover${art} · none`;
   if (r.kind === "variants") return `variants x${r.count}${art}${r.basedOn ? ` · on ${r.basedOn}` : ""}`;
@@ -118,6 +120,7 @@ export function askLabel(r: CommentRequest): string {
 /** BL-114: a request's title where it was made, in words ("Generate cover 9:16", "3 variants of thumb 16:9"). */
 export function askTitle(r: CommentRequest | null | undefined): string {
   if (!r) return "Request";
+  if (r.kind === "unmute") return unmuteText(r); // BL-163
   const art = r.artifact ? artifactName(r.artifact) : "the asset";
   if (r.kind === "generate") return `Generate ${art}`;
   if (r.kind === "variants") return `${r.count} ${r.count === 1 ? "variant" : "variants"} of ${art}${r.basedOn ? ` (on ${r.basedOn.match(/_([a-z])_v\d+$/)?.[1]?.toUpperCase() ?? r.basedOn})` : ""}`;

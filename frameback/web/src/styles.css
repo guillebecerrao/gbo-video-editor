@@ -1958,6 +1958,12 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .mc-lane.folded .mc-cover { top: 4px; bottom: 4px; border-radius: 2px; background: color-mix(in srgb, var(--mc-color, #5cc8ff) 55%, #10131a); }
 .mc-tile { position: absolute; top: 0; background-color: transparent; background-repeat: no-repeat; box-shadow: inset -1px 0 0 rgba(0, 0, 0, 0.4); pointer-events: none; }
 .mc-wave { position: absolute; pointer-events: none; }
+/* BL-163: a muted microphone stretch over a speaker lane */
+.mc-muted { position: absolute; top: 0; bottom: 0; z-index: 1; pointer-events: none; border-left: 1px solid rgba(255, 107, 107, 0.9); border-right: 1px solid rgba(255, 107, 107, 0.9); background: repeating-linear-gradient(135deg, rgba(255, 107, 107, 0.38) 0 4px, rgba(255, 107, 107, 0.12) 4px 8px); }
+.mc-muted-mark { position: absolute; top: 2px; z-index: 3; display: grid; place-items: center; width: 18px; height: 18px; margin-left: 1px; padding: 0; border-radius: 4px; border: 1px solid rgba(255, 107, 107, 0.9); background: #2a1519; color: #ffc6c6; cursor: pointer; }
+.mc-plane { position: relative; }
+.mc-unmute-btn { position: absolute; top: 1px; right: 4px; z-index: 3; display: flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 999px; border: 1px solid rgba(255, 107, 107, 0.9); background: #2a1519; color: #ffc6c6; font: inherit; font-size: 11.5px; cursor: pointer; }
+.mc-muted-menu { position: absolute; top: 2px; z-index: 5; display: flex; gap: 6px; padding: 4px; border-radius: 6px; background: var(--bg-4); border: 1px solid var(--line-2); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); white-space: nowrap; }
 .mc-notice { position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; padding: 2px 8px; border-radius: 4px; background: rgba(0, 0, 0, 0.72); color: var(--warn); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 /* phone: lanes under the strip, sliding under the same centered playhead */
 .mc-phone { border-top: 1px solid var(--line); background: var(--bg); }
@@ -2067,3 +2073,15 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .app.is-mobile.sheet-full > .notices { flex-shrink: 0; max-height: 30%; }
 @media (max-height: 460px) { .app.is-mobile.kb-open:not(.is-landscape) { --main-min: 0px; --pic-min: 0px; } }
 @media (max-height: 260px) { .app.is-mobile.is-landscape { --main-min: 0px; --pic-min: 0px; } }
+
+/* BL-165: the brands of the project */
+.brand-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 16px; font-size: 12.5px; border-bottom: 1px solid var(--line); }
+.brand-row.compact { flex-wrap: nowrap; overflow-x: auto; padding: 4px 12px; font-size: 11.5px; scrollbar-width: none; }
+.brand-row.compact > * { flex: none; }
+.brand-row.compact .brand-warn { white-space: nowrap; }
+.brand-title { color: var(--text-2); }
+.brand-chip { padding: 2px 8px; border-radius: 999px; background: var(--bg-3); border: 1px solid var(--line-2); color: var(--text); white-space: nowrap; }
+.brand-chip.principal { border-color: var(--accent, #5a78d6); font-weight: 600; }
+.brand-persona { color: var(--text-2); }
+.brand-warn { color: var(--warn); }
+.mc-brand { margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 10.5px; background: var(--bg-3); border: 1px solid var(--line-2); color: var(--text-2); white-space: nowrap; flex: none; }

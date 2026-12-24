@@ -77,6 +77,18 @@ export const Multicam = z
   })
   .refine((m) => new Set(m.speakers.map((s) => s.id)).size === m.speakers.length, { message: "speaker ids must be unique" });
 
+/** BL-163: at most this many muted ranges in one sidecar. */
+export const MUTED_LIMIT = 2000;
+
+/**
+ * BL-163 — one stretch where the producer muted a speaker's microphone (`muted` of the timeline sidecar, PROTOCOL §6.2),
+ * in deliverable seconds. `speaker` is a `multicam.speakers[].id`.
+ */
+export const MutedRange = z
+  .object({ speaker: Slug, start: NonNeg, end: NonNeg })
+  .refine((m) => m.end > m.start, { message: "end must be greater than start" });
+
+export type MutedRange = z.infer<typeof MutedRange>;
 export type MulticamSegment = z.infer<typeof MulticamSegment>;
 export type MulticamPeaks = z.infer<typeof MulticamPeaks>;
 export type MulticamVideoRef = z.infer<typeof MulticamVideoRef>;
