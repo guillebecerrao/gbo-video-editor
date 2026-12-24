@@ -989,6 +989,8 @@ export interface LiveEngineOptions {
   now?: () => number;
   /** the ffmpeg to run (default: the one found on this computer); tests stand in their own */
   ffmpeg?: string;
+  /** wall-clock limit of one remux to fragmented MP4 (default 20 s) */
+  remuxTimeout?: number;
 }
 
 /** Stats for measurements and tests. */
@@ -1312,8 +1314,15 @@ export class LiveEngine {
           const tmp = `${out}.${randomBytes(4).toString("hex")}.part`;
           const args = ["-hide_banner", "-nostdin", "-v", "error", "-y", "-protocol_whitelist", "file", "-f", "mpegts", "-i", `file:${ts}`, "-map", "0", "-c", "copy", "-bsf:a", "aac_adtstoasc",
             "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", `file:${tmp}`];
-          await new Promise<void>((resolve, reject) => execFile(ffmpeg, args, { timeout: 20_000, env: childEnv() }, (err) => (err ? reject(new Error("remux failed")) : resolve())));
-          await fs.rename(tmp, out);
+          try {
+            // SIGKILL: a process that ignores SIGTERM would keep its place for ever
+            await new Promise<void>((resolve, reject) => {
+              execFile(ffmpeg, args, { timeout: this.opts.remuxTimeout ?? 20_000, killSignal: "SIGKILL", env: childEnv() }, (err) => (err ? reject(new Error("remux failed")) : resolve()));
+            });
+            await fs.rename(tmp, out);
+          } finally {
+            await fs.rm(tmp, { force: true }); // gone already when it was renamed
+          }
         } finally {
           this.stats.runs--;
         }

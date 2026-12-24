@@ -999,3 +999,23 @@ describe.skipIf(!ffmpeg)("N4: what one ffmpeg run can't hold is refused when the
     expect(runCost(big, 0, 1) - runCost(r, 0, 1)).toBeCloseTo(1.5); // three extra 1080p pictures, still input: half each
   });
 });
+
+describe.skipIf(!ffmpeg || process.platform === "win32")("N5: a remux that ignores SIGTERM", () => {
+  it("is killed for good at its limit, frees its place and leaves no .part", async () => {
+    const dir = path.join(tmp, "cache-deaf");
+    await fs.mkdir(dir, { recursive: true });
+    const ts = path.join(dir, "0.ts");
+    await fs.writeFile(ts, "x");
+    const bin = await fakeFfmpeg("deaf", `trap '' TERM; printf half > "\${last#file:}"; exec sleep 8`);
+    const engine = new LiveEngine({ cacheDir: dir, ffmpeg: bin, remuxTimeout: 300 });
+    try {
+      const t = Date.now();
+      await expect(engine.remux(ts)).rejects.toThrow(/remux/);
+      expect(Date.now() - t).toBeLessThan(4_000);
+      expect(engine.stats.runs).toBe(0);
+      expect((await fs.readdir(dir)).sort()).toEqual(["0.ts"]);
+    } finally {
+      await engine.close();
+    }
+  }, 20_000);
+});
