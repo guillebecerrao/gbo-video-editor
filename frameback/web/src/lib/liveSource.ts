@@ -37,6 +37,15 @@ export function toFetch(at: number, count: number, have: Set<number>, ahead: num
   return out;
 }
 
+/**
+ * Native HLS only on Apple's WebKit, or where there is no MSE. Chrome also says it plays HLS now, but its player starts
+ * from the first segment before going where it was, and every segment asked for is composed: after a change late in a
+ * version that is a longer pause.
+ */
+export function nativeHls(canPlay: string, vendor: string, mse: boolean): boolean {
+  return canPlay !== "" && (!mse || vendor.startsWith("Apple"));
+}
+
 const VIEWER_KEY = "frameback.live.viewer";
 
 /**
@@ -67,12 +76,12 @@ const KEEP_BEHIND = 30;
 
 /** Plays `playlist` in `video`; returns the cleanup. */
 export function attachLive(video: HTMLVideoElement, playlist: string): () => void {
-  if (video.canPlayType("application/vnd.apple.mpegurl")) {
+  const MS = window.MediaSource;
+  const type = MS && TYPES.find((t) => MS.isTypeSupported(t));
+  if (nativeHls(video.canPlayType("application/vnd.apple.mpegurl"), navigator.vendor, !!type)) {
     video.src = playlist;
     return () => { video.removeAttribute("src"); video.load(); };
   }
-  const MS = window.MediaSource;
-  const type = MS && TYPES.find((t) => MS.isTypeSupported(t));
   if (!MS || !type) return () => undefined;
   const base = playlist.replace(/index\.m3u8$/, "");
   const ms = new MS();
