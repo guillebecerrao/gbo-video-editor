@@ -187,8 +187,8 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("audio tracks of a live
     await fs.writeFile(all, Buffer.concat(await Promise.all(Array.from({ length: n }, (_, i) => fs.readFile(path.join(dir_, `${i}.ts`))))));
     execFileSync(ffmpeg!, ["-v", "error", "-y", "-i", all, "-map", "0:a", "-f", "f32le", raw]);
     const buf = await fs.readFile(raw);
-    // past the priming packet is second 0
-    return new Float32Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length)).subarray(1024 * 2);
+    // the first packet is second 0 (the priming one is left out)
+    return new Float32Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length));
   }
   const rms = (a: Float32Array, b: Float32Array) => Math.sqrt(a.reduce((sum, v, i) => sum + (v - b[i]!) ** 2, 0) / a.length);
   const encoders = process.platform === "darwin" ? (["libx264", "h264_videotoolbox"] as const) : (["libx264"] as const);
@@ -204,7 +204,7 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("audio tracks of a live
     for (let n = 0; n < 18; n++) {
       const got = ticks(path.join(runs, `${n}.ts`));
       // the packets that start in its second; 1 s of timestamp base = 90000, a packet = 1920
-      const first = n === 0 ? -1 : at(n), after = at(n === 17 ? 17.5 : n + 1);
+      const first = at(n), after = at(n === 17 ? 17.5 : n + 1);
       expect([got[0], got.at(-1), got.length], `segment ${n}`).toEqual([90_000 + first * 1920, 90_000 + (after - 1) * 1920, after - first]);
       expect(ticks(path.join(one, `${n}.ts`)), `segment ${n} of one long run`).toEqual(got);
       if (n >= 7 && n < 12) expect(ticks(path.join(seek, `${n}.ts`)), `segment ${n} after a seek`).toEqual(got);
@@ -229,12 +229,37 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("audio tracks of a live
     const noise = rms(onePass.subarray(0, reference.length), reference);
     for (const t of [3, 7]) expect(rms(around(got, t), around(reference, t)), `join at ${t} s, codec noise ${noise}`).toBeLessThan(noise * 2 + 1e-3);
     // nothing lost or repeated at the start nor at the end
-    for (const [a, b] of [[0, 0.05], [11.95, 12]]) {
+    // the first packet, decoded without the priming one before it, is a 21 ms fade in: compared from there on
+    for (const [a, b] of [[0.025, 0.075], [11.95, 12]]) {
       const cut = (x: Float32Array) => x.subarray(Math.round(a! * RATE) * 2, Math.round(b! * RATE) * 2);
       expect(rms(cut(got), cut(reference)), `from ${a} s`).toBeLessThan(noise * 2 + 1e-3);
     }
     for (const d of [runs, whole]) await fs.rm(d, { recursive: true });
   }, 120_000);
+
+  it("counts each PID of each segment from 0 to 15, so any two follow each other, and loses nothing", async () => {
+    const { evenCounters } = await import("./live-ts.js");
+    const round = await parse({ audio: [voice], options: undefined });
+    const runs = await compose(round, [[0, 4]], "libx264");
+    const packets = (file: string) => execFileSync(path.join(path.dirname(ffmpeg!), "ffprobe"), ["-v", "error", "-show_entries", "packet=codec_type,pts,dts,size,data_hash", "-show_data_hash", "md5", "-of", "csv=p=0", file]).toString();
+    for (let n = 0; n < 4; n++) {
+      const file = path.join(runs, `${n}.ts`);
+      const even = evenCounters(await fs.readFile(file));
+      const counters = new Map<number, number[]>();
+      for (let at = 0; at < even.length; at += 188) {
+        const pid = ((even[at + 1]! & 0x1f) << 8) | even[at + 2]!;
+        if (even[at + 3]! & 0x10) counters.set(pid, [...(counters.get(pid) ?? []), even[at + 3]! & 15]);
+      }
+      expect(counters.size).toBeGreaterThanOrEqual(4); // tables, picture and sound
+      for (const [pid, cc] of counters) {
+        expect(cc.length % 16, `pid ${pid} of ${n}`).toBe(0);
+        expect(cc.every((c, i) => c === i % 16), `pid ${pid} of ${n}`).toBe(true);
+      }
+      await fs.writeFile(path.join(runs, "even.ts"), even);
+      expect(packets(path.join(runs, "even.ts"))).toBe(packets(file));
+    }
+    await fs.rm(runs, { recursive: true });
+  }, 60_000);
 
   it("remuxes each segment so that the page places both tracks at their time", async () => {
     const { LiveEngine } = await import("./live.js");

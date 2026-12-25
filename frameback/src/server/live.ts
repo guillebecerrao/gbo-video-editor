@@ -24,6 +24,7 @@ import {
   readVolumesState, reviewDirForVideo, reviewExists, safeResolve, setOption, setVolume, volumeValue, VOLUME_MAX, VOLUME_MIN,
 } from "../core/index.js";
 import type { LiveTrackView } from "../core/api.js";
+import { evenCounters } from "./live-ts.js";
 import { prepareReview } from "./prepare.js";
 import type { Registry, RegistryEntry } from "./registry.js";
 import { changesView, type RoundChangesView, type RoundShape } from "../core/changes.js";
@@ -767,7 +768,9 @@ function audioSpan(t0: number, t1: number, duration: number, choice: EncodeChoic
   const from = Math.max(0, k0 - LEAD) * AAC_FRAME;
   // the encoder's first packet (priming) is one frame before the first sample: packet k comes this long after it
   const after = (k: number) => String((k * AAC_FRAME - from + AAC_FRAME / 2) / RATE);
-  return { from, to: (k1 + TAIL) * AAC_FRAME, keep: { lo: k0 === 0 ? "-1" : after(k0), hi: after(k1) } };
+  // the priming packet is left out of the first second too: its sound would start before the picture, and a player that
+  // starts its clock there shows every frame of that segment one late
+  return { from, to: (k1 + TAIL) * AAC_FRAME, keep: { lo: after(k0), hi: after(k1) } };
 }
 
 // ------------------------------------------------------------- composing --
@@ -1251,11 +1254,8 @@ function remuxArgs(ts: string, dropPackets: boolean): string[] {
   const movflags = "frag_keyframe+empty_moov+delay_moov+default_base_moof";
   const mp4 = ["-use_editlist", "0", "-movflags"];
   if (!dropPackets) return [...read, ...input, "-bsf:a", "aac_adtstoasc", ...mp4, movflags];
-  const n = Number(path.basename(ts, ".ts"));
-  const start = TS_BASE + n * LIVE_LIMITS.segment;
-  // the priming packet of second 0 would be before the start: MSE takes no negative time
-  const priming = n === 0 ? "noise=drop=eq(n\\,0)," : "";
-  return [...read, "-copyts", ...input, "-bsf:a", `${priming}aac_adtstoasc`, "-output_ts_offset", (-start).toFixed(6),
+  const start = TS_BASE + Number(path.basename(ts, ".ts")) * LIVE_LIMITS.segment;
+  return [...read, "-copyts", ...input, "-bsf:a", "aac_adtstoasc", "-output_ts_offset", (-start).toFixed(6),
     "-avoid_negative_ts", "disabled", ...mp4, `${movflags}+frag_discont`];
 }
 
@@ -1522,7 +1522,9 @@ export class LiveEngine {
       held = null;
       run.next = n + 1;
       const to = this.segFile(round.fp, n);
-      kept = kept.then(() => fs.rename(path.join(dir, `${n}.ts`), to)).then(() => {
+      const made = path.join(dir, `${n}.ts`);
+      // written over in the run's own folder, then moved: `to` is never seen half written
+      kept = kept.then(async () => fs.writeFile(made, evenCounters(await fs.readFile(made)))).then(() => fs.rename(made, to)).then(() => {
         this.stats.segmentsMade++;
         this.settle(round.fp, n, to);
       }, (e: Error) => this.settle(round.fp, n, e));

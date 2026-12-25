@@ -31,6 +31,7 @@ versioning follows [SemVer](https://semver.org/).
 - A moment on screen twice (an excerpt at the start and its place in the conversation) is told apart by what surrounds it.
 - Live versions (BL-178): the audio no longer overlaps by 20-50 ms where one stretch of composing meets the next, and a
   single mixed `audio` read from the middle of an m4a, mp3 or aac file no longer starts up to 21 ms off.
+- Live versions: Safari did not show the last frame of every second, and Chrome showed the first second one frame late.
 - Live versions: the segments for browsers without native HLS had no audio configuration and were refused. With libx264
   they also showed the picture two frames late; live versions are now composed without B-frames.
 - Live versions: when composing a segment fails, the server logs one line with the reason.
