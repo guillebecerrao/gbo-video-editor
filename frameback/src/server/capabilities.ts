@@ -60,6 +60,8 @@ const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
   [["GET"], new RegExp(`^/api/reviews/${SEG}/tracks/${SEG}/waveform/?$`), "review.open"],
   // BL-170: the checkboxes of a live version are the owner's
   [["POST"], new RegExp(`^/api/reviews/${SEG}/options/?$`), "review.open"],
+  // BL-176: and so is the volume of its audio tracks
+  [["POST"], new RegExp(`^/api/reviews/${SEG}/volumes/?$`), "review.open"],
   [["GET"], /^\/api\/project\/files\/?$/, "files.read"],
   [["GET"], /^\/media\/project\/file\/?$/, "files.read"],
   // BL-136: small pictures of covers for the Review list; what the owner saw or settled there (owner and local only)

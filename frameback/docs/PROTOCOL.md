@@ -252,6 +252,7 @@ Every line: `{ "seq": 12, "at": "ISO", "type": "<type>", "review": "<stem>", "co
 | `comment.human_status` | human | verified / reopened / resolved_by_human | `{ status, body, time, agentStatus }` |
 | `comment.agent_status` | agent | status / plan / reply / proposal change | `{ status, plan, reply, appliedIn, proposal, proposalChanged? }` |
 | `review.options_changed` | human | a checkbox of a live version was toggled (§9.14.3) | `{ options }` (every option's value) |
+| `review.volumes_changed` | human | the volume of an audio track of a live version was set (§9.14.5) | `{ volumes }` (every track's value, dB) |
 | `comment.proposal_accepted` | human | the reviewer accepted the agent's script change proposal (§8.7) | `{ revision, target, before, after, body, time }` |
 | `thread.message` | human\|agent | message appended | `{ message, author, text, asks?, attachments?, about?, opened?, scope? }` (`asks` on agent messages: true = question; `attachments` / `about` §3.2; `opened: true, scope: "video"` when the agent opened its own message with `reply --general`) |
 | `review.submitted` | human | **Process review** pressed | `{ counts: { total, open, … } }` |
@@ -1645,6 +1646,7 @@ holds paths or anything of a project.
 | `live.approve` | lets the owner approve one and takes its full-quality render (§9.9.3) |
 | `live.options` | reads `group` and `options` and shows the checkboxes (§9.14.3) |
 | `live.audio-tracks` | reads `audio` as a list of tracks, sums them while composing and checks the render's `audioTracks` (§9.14.5) |
+| `live.track-volume` | lets the owner set the volume of each track (§9.14.5) |
 
 ### 9.14.5 Audio tracks of a live version (BL-174)
 
@@ -1696,9 +1698,27 @@ sidecar, copied from the manifest (`path` as it appears there):
 
 Only the tracks the approved options leave on, in any order. A missing `gain` is `[]`, a missing `master` is 0. Loudness
 normalisation (-14 LUFS) and the limiter (-1 dBTP) come after the sum and are not declared. When the owner approves,
-Frameback freezes the tracks and `master` of that moment; `frameback final deliver` compares the declaration with them,
+Frameback freezes the tracks, `master` and volumes of that moment; `frameback final deliver` compares the declaration with them,
 value by value (numbers within 1e-6), and refuses it with `audio_tracks_differ`. A change of the manifest after the
 approval does not change what is asked: approve again. Frameback compares the declaration, not the sound.
+
+**Volume per track (BL-176).** The owner can turn a whole track up or down: whole dB from -24 to +12, default 0, added to
+the producer's `gain` (where the gain is -60, silence, it stays silence). Muting is the checkbox's job.
+`POST /api/reviews/:rid/volumes {"id":"music","db":-6}` (owner and local only; never a reviewer) answers the new `live`,
+whose tracks carry `volume`; 400 without that track, so also with a single `audio`. It is stored in
+`review/<stem>/volumes.json`, never in the manifest, and is part of the composition fingerprint. The waveform of a track
+shows its own `gain`, not the volume.
+
+A new live version takes the volumes of the nearest earlier version of its series that stored any, so a version with a
+single `audio` or a rendered video in between does not lose them. Values of ids a version does not have are kept and
+carried on (at most 64 ids).
+
+**For the editing session: do not fold the owner's volume into your `gain`.** It stays set on the next version and would
+be applied twice. `frameback show` and `list` give `volumes: {"<id>": dB}`: one per track of the version; with a single
+`audio`, the carried ones, so you can bake them into that one mix (the page cannot change them there and they do not
+change its sound). Each change is the event `review.volumes_changed` `{ volumes }` (actor `human`), and
+`review.final_requested` carries `volumes` for a version with tracks. The render sums `gain` plus the volume and
+declares it as `audioTracks.tracks[].volume` (missing = 0); a different value is `audio_tracks_differ`.
 
 ### 9.15 Free up the space of a finished piece (BL-146)
 

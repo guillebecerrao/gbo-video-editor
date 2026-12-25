@@ -5,10 +5,11 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { findBinary } from "../core/probe.js";
+import { readEvents, readVolumesState, volumeValues } from "../core/store.js";
 import { deliverFullRenderAt } from "./finals.js";
 import { startServer, type RunningServer } from "./index.js";
 import { amplitude, gainAt, planAudio } from "./live-audio.js";
-import { buildArgs, montageOfRound, parseManifest, withOptions, type LiveRound } from "./live.js";
+import { buildArgs, montageOfRound, parseManifest, withOptions, withVolumes, type LiveRound } from "./live.js";
 
 const ffmpeg = await findBinary("ffmpeg");
 const STEM = "topic_talk_yt_16x9";
@@ -201,8 +202,8 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("audio tracks of a live
   it("lists the tracks, toggles them and draws the waveform of each", async () => {
     const opened = await api(`/api/live/review?dir=${encodeURIComponent(`proj/${STEM}_v01.round`)}`, {});
     expect(opened.body.tracks, JSON.stringify(opened.body)).toEqual([
-      { id: "voice", label: "Voice", on: true, waveform: true, clips: voice.clips.map((c) => ({ start: c.start, end: c.end })) },
-      { id: "music", label: "Music", on: true, waveform: true, clips: [{ start: 0.5, end: 12 }] },
+      { id: "voice", label: "Voice", on: true, waveform: true, volume: 0, clips: voice.clips.map((c) => ({ start: c.start, end: c.end })) },
+      { id: "music", label: "Music", on: true, waveform: true, volume: 0, clips: [{ start: 0.5, end: 12 }] },
     ]);
     const rid = opened.body.rid as string;
     const off = await api(`/api/reviews/${rid}/options`, { id: "music", value: false });
@@ -227,6 +228,72 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("audio tracks of a live
     expect((await api("/api/health")).body.supports).toContain("live.audio-tracks");
   }, 60_000);
 
+  it("adds the owner's volume to a track, and silence stays silence", async () => {
+    const round = await parse({ audio: [music], options: undefined, master: -2 });
+    expect(withVolumes(round, { music: 0, other: 3 })).toBe(round);
+    const louder = withVolumes(round, { music: 6 });
+    expect(louder.fp).not.toBe(round.fp);
+    const [was, now] = [await pcm(round, 0, 12), await pcm(louder, 0, 12)];
+    // along the ramp, on the held level and between: the same 6 dB
+    for (const t of [1.75, 3.5, 5, 6]) expect(20 * Math.log10(peak(now, t, t + 0.01) / peak(was, t, t + 0.01))).toBeCloseTo(6, 1);
+    const silent = await parse({ audio: [{ ...music, gain: [[0, -60], [6, -60], [8, -12]] }], options: undefined });
+    expect(peak(await pcm(withVolumes(silent, { music: 12 }), 0, 12), 0, 6)).toBe(0);
+    const single = await parse({ audio: { path: "voice.wav" }, options: undefined });
+    expect(withVolumes(single, { voice: 6 })).toBe(single);
+  }, 60_000);
+
+  it("keeps the volume across versions, one of them with a single mix, and tells it", async () => {
+    const place = path.join(tmp, "series");
+    const round = async (n: number, m: unknown) => {
+      const d = path.join(place, `${STEM}_v0${n}.round`);
+      await fs.mkdir(d, { recursive: true });
+      for (const f of ["cam.mp4", "voice.wav", "music.m4a"]) await fs.copyFile(path.join(dir, f), path.join(d, f));
+      await fs.writeFile(path.join(d, "manifest.json"), JSON.stringify(m));
+      const opened = await api(`/api/live/review?dir=${encodeURIComponent(`series/${STEM}_v0${n}.round`)}`, {});
+      expect(opened.status, JSON.stringify(opened.body)).toBe(200);
+      return { ...opened.body, review: path.join(place, "review", `${STEM}_v0${n}`) };
+    };
+    const volumes = async (reviewDir: string) => volumeValues(await readVolumesState(reviewDir));
+    const cli = (...a: string[]) => execFileSync(process.execPath, ["--import", "tsx", path.resolve("src/cli/index.ts"), ...a], { encoding: "utf8" });
+
+    const one = await round(1, manifest());
+    expect(one.tracks.map((t: any) => t.volume)).toEqual([0, 0]);
+    const set = await api(`/api/reviews/${one.rid}/volumes`, { id: "music", db: 3 });
+    expect(set.body.tracks?.map((t: any) => t.volume), JSON.stringify(set.body)).toEqual([0, 3]);
+    expect(set.body.fp).not.toBe(one.fp);
+    await api(`/api/reviews/${one.rid}/volumes`, { id: "music", db: 3 }); // the same again: nothing new
+    for (const body of [{ id: "nope", db: 1 }, { id: "constructor", db: 1 }, { id: "music", db: 13 }, { id: "music", db: -25 }, { id: "music", db: 1.5 }, { id: "music" }]) {
+      expect((await api(`/api/reviews/${one.rid}/volumes`, body)).status, JSON.stringify(body)).toBe(400);
+    }
+    expect((await readEvents(one.review)).filter((e) => e.type === "review.volumes_changed").map((e) => e.data)).toEqual([{ volumes: { voice: 0, music: 3 } }]);
+    expect(await volumes(one.review)).toEqual({ voice: 0, music: 3 });
+
+    const mixed = await round(2, manifest({ audio: { path: "voice.wav" }, options: undefined }));
+    expect(mixed.tracks).toBeUndefined();
+    expect(await volumes(mixed.review)).toEqual({ music: 3 });
+    expect(JSON.parse(cli("list", mixed.review, "--json")).volumes).toEqual({ music: 3 });
+    expect(cli("list", mixed.review)).toContain("volumes: music=3dB");
+    expect((await api(`/api/reviews/${mixed.rid}/volumes`, { id: "music", db: 0 })).status).toBe(400);
+    // the same picture and sound as without any volume
+    const plain = await parseManifest(manifest({ audio: { path: "voice.wav" }, options: undefined }), path.join(place, `${STEM}_v02.round`));
+    expect(mixed.fp).toBe(plain.fp);
+
+    const back = await round(3, manifest({ audio: [voice, { ...music, id: "music" }] }));
+    expect(back.tracks.map((t: any) => t.volume)).toEqual([0, 3]);
+    // a version without that track keeps the value, without listing it, and hands it on
+    const without = await round(4, manifest({ audio: [voice], options: undefined }));
+    expect(await volumes(without.review)).toEqual({ voice: 0 });
+    expect((await readVolumesState(without.review)).volumes).toEqual({ music: 3 });
+    // and back to 0 in one touch is a value like any other: the next version takes it, not the older 3
+    const last = await round(5, manifest());
+    expect((await api(`/api/reviews/${last.rid}/volumes`, { id: "music", db: 0 })).body.tracks[1].volume).toBe(0);
+    expect((await round(6, manifest())).tracks[1].volume).toBe(0);
+    const { mayCall } = await import("./capabilities.js");
+    expect(mayCall("reviewer", "POST", `/api/reviews/${STEM}_v01/volumes`)).toBe(false);
+    expect(mayCall("owner", "POST", `/api/reviews/${STEM}_v01/volumes`)).toBe(true);
+    expect((await api("/api/health")).body.supports).toContain("live.track-volume");
+  }, 120_000);
+
   it("takes only a render that declares the approved audio", async () => {
     await fs.writeFile(path.join(proj, "proyecto.json"), JSON.stringify({ kind: "frameback.project", schemaVersion: 1, name: "Proj", pieces: [{ id: "yt" }] }));
     const yt = path.join(proj, "entregas", "yt");
@@ -239,15 +306,19 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("audio tracks of a live
     const file = `entregas/yt/${STEM}_v02.round`;
     const opened = await api(`/api/live/review?dir=${encodeURIComponent(`proj/${file}`)}`, {});
     expect(opened.status, JSON.stringify(opened.body)).toBe(200);
+    await api(`/api/reviews/${opened.body.rid}/volumes`, { id: "music", db: -6 });
     const dry = await api("/api/project/final", { path: "proj", file, dryRun: true });
     const done = await api("/api/project/final", { path: "proj", file, seen: dry.body.seen });
     expect(done.body, JSON.stringify(done.body)).toMatchObject({ requested: true });
-    // the audio changes after the approval: what was approved is what counts
+    const requested = (await readEvents(path.join(yt, "review", `${STEM}_v02`))).find((e) => e.type === "review.final_requested")!;
+    expect(requested.data!.volumes).toEqual({ voice: 0, music: -6, sfx: 0 });
+    // the audio and the volume change after the approval: what was approved is what counts
     await fs.writeFile(path.join(round, "manifest.json"), JSON.stringify({ ...approved, audio: [voice, { ...music, gain: [[0, 0]] }, sfx] }));
+    await api(`/api/reviews/${opened.body.rid}/volumes`, { id: "music", db: 5 });
 
     const render = path.join(yt, `${STEM}_v03.mp4`);
     execFileSync(ffmpeg!, ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=blue:s=320x180:r=10:d=12", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", render]);
-    const declared = { id: "music", path: music.path, clips: music.clips, gain: music.gain };
+    const declared = { id: "music", path: music.path, clips: music.clips, gain: music.gain, volume: -6 };
     const spoken = { id: "voice", path: voice.path, clips: voice.clips };
     const deliver = async (audioTracks?: unknown) => {
       await fs.writeFile(render.replace(".mp4", ".timeline.json"), JSON.stringify({ schemaVersion: 1, video: path.basename(render), duration: 12, tracks: [], renderOf: `${STEM}_v02.round`, options: { music: true, sfx: false }, ...(audioTracks ? { audioTracks } : {}) }));
@@ -262,6 +333,8 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("audio tracks of a live
       [{ master: -2, tracks: [spoken, { ...declared, gain: [[0, 0]] }] }, /track 'music': its gain/],
       [{ master: -2, tracks: [spoken, { ...declared, gain: undefined }] }, /track 'music': its gain/],
       [{ master: -2, tracks: [{ ...spoken, path: "other.wav" }, declared] }, /track 'voice': path/],
+      [{ master: -2, tracks: [spoken, { ...declared, volume: undefined }] }, /track 'music': volume should be -6/],
+      [{ master: -2, tracks: [spoken, { ...declared, volume: 5 }] }, /track 'music': volume should be -6/],
       [{ master: -2, tracks: [{ ...spoken, clips: [...voice.clips.slice(0, 2), { ...voice.clips[2], srcStart: 0.3 }] }, declared] }, /track 'voice': its clips/],
     ];
     for (const [audioTracks, why] of refused) {
@@ -273,5 +346,21 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("audio tracks of a live
     expect(await deliver({ master: -2.0000001, tracks: [{ ...declared, gain: music.gain.map(([t, db]) => [t! + 5e-7, db]) }, { ...spoken, clips: [...voice.clips].reverse(), gain: [] }] })).toBe("delivered");
     const state = JSON.parse(await fs.readFile(path.join(proj, ".frameback", "drafts.json"), "utf8"));
     expect(state.requests.yt.audioTracks, "kept while the request is open").toBeDefined();
+
+    // a version with a single mix: the carried volume is shown, not asked for, and nothing about audio is compared
+    const next = path.join(yt, `${STEM}_v04.round`);
+    await fs.cp(dir, next, { recursive: true });
+    await fs.writeFile(path.join(next, "manifest.json"), JSON.stringify(manifest({ audio: { path: "voice.wav" }, options: undefined })));
+    const mixed = `entregas/yt/${STEM}_v04.round`;
+    expect((await api(`/api/live/review?dir=${encodeURIComponent(`proj/${mixed}`)}`, {})).status).toBe(200);
+    const look = await api("/api/project/final", { path: "proj", file: mixed, dryRun: true });
+    expect((await api("/api/project/final", { path: "proj", file: mixed, seen: look.body.seen })).body).toMatchObject({ requested: true });
+    const review = path.join(yt, "review", `${STEM}_v04`);
+    expect(volumeValues(await readVolumesState(review))).toEqual({ music: 5 });
+    expect((await readEvents(review)).find((e) => e.type === "review.final_requested")!.data).not.toHaveProperty("volumes");
+    const final = path.join(yt, `${STEM}_v05.mp4`);
+    await fs.copyFile(render, final);
+    await fs.writeFile(final.replace(".mp4", ".timeline.json"), JSON.stringify({ schemaVersion: 1, video: path.basename(final), duration: 12, tracks: [], renderOf: `${STEM}_v04.round` }));
+    await expect(deliverFullRenderAt(final)).resolves.toMatchObject({ ready: true });
   }, 60_000);
 });

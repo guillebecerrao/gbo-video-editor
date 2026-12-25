@@ -473,7 +473,7 @@ export function createApp(opts: AppOptions): express.Express {
 
   app.get("/api/health", (_req, res) => {
     // only what is really on here (the version does not tell): never a path or anything of a project (PROTOCOL §9.14.4)
-    const supports = rounds ? ["live", "live.approve", "live.options", "live.audio-tracks"] : [];
+    const supports = rounds ? ["live", "live.approve", "live.options", "live.audio-tracks", "live.track-volume"] : [];
     const health: Health = { app: "frameback", version: VERSION, pid: process.pid, ...(share ? { share: true } : {}), ...(supports.length ? { supports } : {}) };
     res.json(health);
   });

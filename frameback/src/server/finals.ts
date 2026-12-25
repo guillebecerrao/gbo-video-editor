@@ -80,6 +80,8 @@ import {
   appendDraftEvent,
   optionValue,
   readOptionsState,
+  readVolumesState,
+  volumeValue,
   carryComments,
   setReviewState,
   markDraft,
@@ -95,7 +97,7 @@ import { baseOf, pieceBaseOf } from "./piece-base.js";
 import { HashCache } from "./publish/approved.js";
 import { SEEN_HASH_MAX, seenToken, statToken } from "./seen-file.js";
 import { can, type Principal } from "./capabilities.js";
-import { ROUND_FOLDER, loadRound, montageOfRound, withOptions } from "./live.js";
+import { ROUND_FOLDER, loadRound, montageOfRound, withOptions, withVolumes } from "./live.js";
 import { declarationDiffers, declarationOf } from "./live-audio.js";
 import { draftStateOf, isOpenRequest, readDraftsState, writeDraftsState, type DraftRequest } from "./drafts.js";
 import { resolveProject, type ProjectIndex } from "./projects.js";
@@ -869,8 +871,11 @@ async function approveDraft(plan: Plan, ds: Awaited<ReturnType<typeof draftState
   const chosen = round?.options ? (await readOptionsState(ds.reviewAbs)).chosen : {};
   const options = round?.options ? Object.fromEntries(round.options.map((o) => [o.id, optionValue(chosen, o.id, o.default)])) : null;
   // BL-174: the montage says nothing of the audio: what was approved of it is frozen here
-  const summed = round?.tracks ? withOptions(round, options) : null;
+  const set = round?.tracks ? (await readVolumesState(ds.reviewAbs)).volumes : {};
+  const summed = round?.tracks ? withVolumes(withOptions(round, options), set) : null;
   const audioTracks = summed ? declarationOf(summed.tracks!, summed.master ?? 0) : null;
+  // BL-176: told to the session that renders: every track of the version, on or off
+  const volumes = round?.tracks ? Object.fromEntries(round.tracks.map((t) => [t.id, volumeValue(set, t.id)])) : null;
   const req: DraftRequest = { piece: plan.piece, file: plan.fromRel, at, montage, ...(cuts ? { cuts } : {}), ...(options ? { options } : {}), ...(audioTracks ? { audioTracks } : {}), principal: input.principal, draft: { width: m.width, height: m.height, duration: m.duration }, state: "requested" };
   const replaced = await withProjectLock(plan.projectReal, async (fbDir) => {
     const state = await readDraftsState(plan.projectReal);
@@ -886,7 +891,7 @@ async function approveDraft(plan: Plan, ds: Awaited<ReturnType<typeof draftState
     const rd = await reviewOfRel(plan.projectReal, replaced.file);
     if (rd) await appendDraftEvent(rd, "review.final_request_cancelled", "human", { draft: replaced.file, file: plan.fromRel, at }).catch(() => undefined);
   }
-  await appendDraftEvent(ds.reviewAbs, "review.final_requested", "human", { file: plan.fromRel, montage, at, ...(options ? { options } : {}) });
+  await appendDraftEvent(ds.reviewAbs, "review.final_requested", "human", { file: plan.fromRel, montage, at, ...(options ? { options } : {}), ...(volumes ? { volumes } : {}) });
   return { requested: true, piece: plan.piece, artifact: plan.artifact, from: plan.fromRel, montage, at };
 }
 

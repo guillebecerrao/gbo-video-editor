@@ -35,6 +35,8 @@ export interface LiveTrack {
   demux: string;
   /** the group an option turns on and off */
   group?: string;
+  /** BL-176: dB the owner added to the whole track; not part of the manifest */
+  volume?: number;
   /** sorted by start, never overlapping */
   clips: LiveClip[];
   gain: GainKey[];
@@ -243,7 +245,10 @@ export function audioGraph(tracks: LiveTrack[], master: number, t0: number, t1: 
       const at = `0*st(1,(n+${head.at})/${RATE})+`;
       const e = gainExpr(track.gain, a, b);
       ops.push(`aeval=exprs='val(0)*(${at}${e})|val(1)*(${at}${e})':c=same`, "aformat=sample_fmts=fltp");
-    } else if (lo !== 0) ops.push(`volume=${n9(amplitude(lo))}:precision=float`);
+    }
+    // the owner's volume (BL-176) is a factor on top: where the producer's gain is silence it stays silence
+    const level = (lo === hi ? amplitude(lo) : 1) * 10 ** ((track.volume ?? 0) / 20);
+    if (level !== 1) ops.push(`volume=${n9(level)}:precision=float`);
     if (head.at > start) ops.push(`adelay=${head.at - start}S:all=1`);
     chains.push(`${ops.join(",")}[m${i}]`);
     mixed.push(`[m${i}]`);
@@ -260,11 +265,11 @@ export function audioGraph(tracks: LiveTrack[], master: number, t0: number, t1: 
 /** What an approval freezes and a render declares back in `audioTracks` of its sidecar. */
 export interface AudioDeclaration {
   master: number;
-  tracks: { id: string; path: string; clips: LiveClip[]; gain: GainKey[] }[];
+  tracks: { id: string; path: string; clips: LiveClip[]; gain: GainKey[]; volume?: number }[];
 }
 
 export function declarationOf(tracks: LiveTrack[], master: number): AudioDeclaration {
-  return { master, tracks: tracks.map(({ id, path, clips, gain }) => ({ id, path, clips, gain })) };
+  return { master, tracks: tracks.map(({ id, path, clips, gain, volume }) => ({ id, path, clips, gain, volume: volume ?? 0 })) };
 }
 
 const near = (a: unknown, b: number) => num(a) && Math.abs(a - b) <= 1e-6;
@@ -290,6 +295,7 @@ export function declarationDiffers(approved: AudioDeclaration, declared: unknown
     if (!Array.isArray(gain) || gain.length !== want.gain.length || !want.gain.every(([at, db], i) => Array.isArray(gain[i]) && gain[i].length === 2 && near(gain[i][0], at) && near(gain[i][1], db))) {
       return `track '${id}': its gain is not the approved one`;
     }
+    if (!near(t.volume ?? 0, want.volume ?? 0)) return `track '${id}': volume should be ${want.volume ?? 0} dB`;
   }
   const missing = left.keys().next().value;
   return missing === undefined ? null : `track '${missing}' is missing`;

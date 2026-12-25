@@ -49,6 +49,8 @@ export const EVENT_TYPES = [
   "review.final_requested",
   /** BL-170: the owner toggled a checkbox of a live version (PROTOCOL §9.14.3) */
   "review.options_changed",
+  /** BL-176: the owner set the volume of an audio track of a live version (PROTOCOL §9.14.5) */
+  "review.volumes_changed",
   /** BL-164: the full-quality render of that draft was checked and copied to final/ */
   "review.final_delivered",
   /** BL-164: another version of the piece was approved (or another draft): this request ends without a render */

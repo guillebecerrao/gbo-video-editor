@@ -20,8 +20,8 @@ import os from "node:os";
 import path from "node:path";
 import express, { type Express, type Request, type RequestHandler, type Response } from "express";
 import {
-  checkAttachment, childEnv, declareOptions, findBinary, findPreviousReviewBySeries, fromReview, optionValues, readOptionsState, readReview,
-  reviewDirForVideo, reviewExists, safeResolve, setOption,
+  checkAttachment, childEnv, declareOptions, declareVolumes, findBinary, findPreviousReviewBySeries, fromReview, optionValues, readOptionsState, readReview,
+  readVolumesState, reviewDirForVideo, reviewExists, safeResolve, setOption, setVolume, volumeValue, VOLUME_MAX, VOLUME_MIN,
 } from "../core/index.js";
 import type { LiveTrackView } from "../core/api.js";
 import { prepareReview } from "./prepare.js";
@@ -575,6 +575,36 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
   const out = { ...round, fp };
   filesOf.set(out, [...idOf.entries()]);
   return out;
+}
+
+/**
+ * BL-176: the round with the owner's volumes. Only those of the tracks it sums change the sound, and then it has its own
+ * fingerprint; a single mixed `audio` is never touched.
+ */
+export function withVolumes(round: LiveRound, volumes: Record<string, number>): LiveRound {
+  if (!round.tracks) return round;
+  const set = round.tracks.flatMap((t) => { const db = volumeValue(volumes, t.id); return db ? [[t.id, db] as const] : []; }).sort(([a], [b]) => (a < b ? -1 : 1));
+  if (!set.length) return round;
+  const fp = createHash("sha256").update(JSON.stringify([round.fp, set])).digest("hex").slice(0, 24);
+  return { ...round, tracks: round.tracks.map((t) => { const db = volumeValue(volumes, t.id); return db ? { ...t, volume: db } : t; }), fp };
+}
+
+/**
+ * BL-176: the volumes of the nearest earlier version of the series that stored any. Versions without tracks (a single
+ * mix, a render) in between do not lose them.
+ */
+async function volumesBefore(roundDir: string): Promise<Record<string, number> | undefined> {
+  let video = roundDir;
+  for (let i = 0; i < 100; i++) {
+    const dir = await findPreviousReviewBySeries(video);
+    if (!dir) return undefined;
+    const { volumes } = await readVolumesState(dir);
+    if (Object.keys(volumes).length) return volumes;
+    const review = await readReview(dir).catch(() => null);
+    if (!review) return undefined;
+    video = fromReview(dir, review.video.file);
+  }
+  return undefined;
 }
 
 /** BL-170: what was chosen on the nearest earlier version of the series that had options (renders have none). */
@@ -1772,17 +1802,18 @@ export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngin
     const stored = await readOptionsState(reviewDir);
     const state = JSON.stringify(stored.declared) === JSON.stringify(declared) ? stored : await declareOptions(reviewDir, declared);
     const values = optionValues(state);
-    const variant = withOptions(round, values);
+    const { volumes } = await declareVolumes(reviewDir, round.tracks?.map((t) => t.id) ?? null);
+    const variant = withVolumes(withOptions(round, values), volumes);
     engine.register(variant);
     const options = round.options ? { options: round.options.map((o) => ({ id: o.id, label: o.label, value: values![o.id]! })) } : {};
-    return { ...info(variant), ...options, ...(round.tracks ? { tracks: await trackViews(round, variant) } : {}) };
+    return { ...info(variant), ...options, ...(round.tracks ? { tracks: await trackViews(round, variant, volumes) } : {}) };
   };
   /** BL-174: the tracks as the page lists them: all of them, `on` when the choice sums it */
-  const trackViews = async (round: LiveRound, variant: LiveRound): Promise<LiveTrackView[]> => {
+  const trackViews = async (round: LiveRound, variant: LiveRound, volumes: Record<string, number>): Promise<LiveTrackView[]> => {
     const waveform = (await findBinary("ffmpeg")) !== null;
     const summed = new Set(variant.tracks!.map((t) => t.id));
     return round.tracks!.map((t) => ({
-      id: t.id, label: t.label, on: summed.has(t.id), waveform,
+      id: t.id, label: t.label, on: summed.has(t.id), waveform, volume: volumeValue(volumes, t.id),
       clips: t.clips.filter((c) => c.start < round.duration).map((c) => ({ start: c.start, end: Math.min(c.end, round.duration) })),
     }));
   };
@@ -1816,6 +1847,8 @@ export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngin
         carried = (await prepareReview(round.dir, { round: { duration: round.duration, fps: round.fps, width: round.size[0], height: round.size[1], manifest, timeline: timelineOfRound(round) } })).carried;
         // BL-170: a new version starts with what was chosen on the one before it
         if (first && round.options) await declareOptions(reviewDir, Object.fromEntries(round.options.map((o) => [o.id, o.default])), await chosenBefore(round.dir));
+        // BL-176: and with the volumes set before it, whatever its own audio is
+        if (first) await declareVolumes(reviewDir, round.tracks?.map((t) => t.id) ?? null, await volumesBefore(round.dir));
       });
       return { entry, carried, info: await chosenInfo(round, entry.reviewDir) };
     };
@@ -1842,6 +1875,21 @@ export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngin
       if (!got.round.options?.some((o) => o.id === id)) return bad(res, 400, "this version has no such option");
       await chosenInfo(got.round, entry.reviewDir);
       await setOption(entry.reviewDir, id, value);
+      res.json(await chosenInfo(got.round, entry.reviewDir));
+    }));
+    // BL-176: the owner's volume of one track
+    app.post("/api/reviews/:rid/volumes", express.json({ limit: "4kb" }), route(async (req, res) => {
+      const entry = registry.get((req.params as { rid: string }).rid);
+      if (!entry || !entry.videoPath.endsWith(".round")) return bad(res, 404, "not a live version");
+      const { id, db } = (req.body ?? {}) as { id?: unknown; db?: unknown };
+      if (typeof id !== "string" || typeof db !== "number" || !Number.isInteger(db) || db < VOLUME_MIN || db > VOLUME_MAX) {
+        return bad(res, 400, `id and db (a whole number from ${VOLUME_MIN} to ${VOLUME_MAX}) are required`);
+      }
+      const got = await load(await relOf(entry.videoPath));
+      if (!("round" in got)) return bad(res, got.status, got.error);
+      if (!got.round.tracks?.some((t) => t.id === id)) return bad(res, 400, "this version has no such track");
+      await chosenInfo(got.round, entry.reviewDir);
+      await setVolume(entry.reviewDir, id, db);
       res.json(await chosenInfo(got.round, entry.reviewDir));
     }));
     app.post("/api/live/review", route(async (req, res) => {
