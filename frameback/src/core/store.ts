@@ -716,10 +716,15 @@ export async function readOptionsState(reviewDir: string): Promise<OptionsState>
   return { declared: flagsOf(raw.declared), chosen: flagsOf(raw.chosen) };
 }
 
+/** An option's value: what was toggled, else its default. Own keys only: `constructor` and `toString` are valid ids. */
+export function optionValue(chosen: Record<string, boolean>, id: string, fallback: boolean): boolean {
+  return Object.hasOwn(chosen, id) ? chosen[id]! : fallback;
+}
+
 /** The value of every option of the review's version; null when it has none. */
 export function optionValues(state: OptionsState): Record<string, boolean> | null {
   const ids = Object.keys(state.declared);
-  return ids.length ? Object.fromEntries(ids.map((id) => [id, state.chosen[id] ?? state.declared[id]!])) : null;
+  return ids.length ? Object.fromEntries(ids.map((id) => [id, optionValue(state.chosen, id, state.declared[id]!)])) : null;
 }
 
 /** Records what the manifest declares (and, carried from the previous version, what was chosen). Writes only a change. */

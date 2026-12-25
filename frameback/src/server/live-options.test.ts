@@ -115,6 +115,9 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("options of a live vers
     const yt = path.join(proj, "entregas", "yt");
     await fs.mkdir(yt, { recursive: true });
     await fs.cp(dirOf(1), path.join(yt, `${STEM}_v03.round`), { recursive: true });
+    // ids that every object inherits are options like any other (H2)
+    const inherited = ["constructor", "toString"].map((id) => ({ id, label: id, groups: [id], default: true }));
+    await fs.writeFile(path.join(yt, `${STEM}_v03.round`, "manifest.json"), JSON.stringify(manifest({ layers: [video, card, ...inherited.map((o, i) => ({ ...card, id: `x${i}`, group: o.id }))], options: [option, ...inherited] })));
     const opened = await api(`/api/live/review?dir=${encodeURIComponent(`proj/entregas/yt/${STEM}_v03.round`)}`, {});
     await api(`/api/reviews/${opened.body.rid}/options`, { id: "pill", value: false });
     const file = `entregas/yt/${STEM}_v03.round`;
@@ -122,7 +125,7 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("options of a live vers
     const done = await api("/api/project/final", { path: "proj", file, seen: dry.body.seen });
     expect(done.body, JSON.stringify(done.body)).toMatchObject({ requested: true });
     const events = await readEvents(path.join(yt, "review", `${STEM}_v03`));
-    expect(events.find((e) => e.type === "review.final_requested")!.data).toMatchObject({ options: { pill: false } });
+    expect(events.find((e) => e.type === "review.final_requested")!.data!.options).toStrictEqual({ pill: false, constructor: true, toString: true });
 
     const render = path.join(yt, `${STEM}_v04.mp4`);
     execFileSync(ffmpeg!, ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=blue:s=320x180:r=10:d=6", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", render]);
@@ -132,7 +135,8 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("options of a live vers
     };
     expect(await deliver()).toBe("options_differ");
     expect(await deliver({ pill: true })).toBe("options_differ");
-    expect(await deliver({ pill: false })).toBe("delivered");
+    expect(await deliver({ pill: false })).toBe("options_differ"); // the inherited ids are missing
+    expect(await deliver({ pill: false, constructor: true, toString: true })).toBe("delivered");
   }, 60_000);
 
   it("is not for a reviewer", async () => {
