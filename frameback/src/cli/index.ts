@@ -5,6 +5,8 @@ import path from "node:path";
 import { Command, InvalidArgumentError } from "commander";
 import { ZodError } from "zod";
 import {
+  optionValues,
+  readOptionsState,
   AGENT_STATUSES,
   AgentStatus,
   HumanStatus,
@@ -418,17 +420,20 @@ program
       const live = everything.filter((c) => c.human.status !== "deleted");
       const deleted = everything.filter((c) => c.human.status === "deleted");
       const comments = (showDeleted ? everything : live).filter(keep);
+      const options = optionValues(await readOptionsState(dir)); // BL-170: the checkboxes of a live version
       if (o.json) {
         await noteDelivered(dir, comments.map(givenOf));
         // `deleted` is listed (compact) so a resumed agent can undo work it staged for a comment deleted since
         return printJson({
           lastSeq: seq,
           review,
+          ...(options ? { options } : {}),
           comments: await (async () => { const root = await rootOrNull(dir); return comments.map((c) => withSnapshotPath(c, dir, root)); })(),
           deleted: showDeleted ? undefined : deleted.map((c) => ({ id: c.id, body: c.body, time: c.anchor.time, agentStatus: c.agent.status })),
         });
       }
       out(`${review.id} · ${review.state} · round ${review.round} · ${comments.length} comment(s)${!showDeleted && deleted.length ? ` · ${deleted.length} deleted (use --all)` : ""} · lastSeq ${seq}`);
+      if (options) out(`options: ${Object.entries(options).map(([id, on]) => `${id}=${on ? "on" : "off"}`).join(" ")}`);
       for (const c of comments) out(formatCommentRow(c, dir));
     }),
   );
@@ -444,8 +449,10 @@ program
       const dir = await existingReviewDir(target);
       const [comment] = await withSourceTimes(dir, [await readComment(dir, commentIdArg(id))]);
       await noteDelivered(dir, [givenOf(comment)]);
-      if (o.json) return printJson(withSnapshotPath(comment, dir, await rootOrNull(dir)));
+      const options = optionValues(await readOptionsState(dir));
+      if (o.json) return printJson({ ...withSnapshotPath(comment, dir, await rootOrNull(dir)), ...(options ? { options } : {}) });
       out((await renderComment(dir, comment)).join("\n"));
+      if (options) out(`options of this version: ${Object.entries(options).map(([id, on]) => `${id}=${on ? "on" : "off"}`).join(" ")}`);
     }),
   );
 

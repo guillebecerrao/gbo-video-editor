@@ -101,6 +101,15 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("options of a live vers
     expect(opened.body.options.map((o: any) => [o.id, o.value])).toEqual([["pill", false], ["subs", false]]);
   }, 60_000);
 
+  it("is told by the CLI and the watch line", async () => {
+    const cli = (...a: string[]) => execFileSync(process.execPath, ["--import", "tsx", path.resolve("src/cli/index.ts"), ...a], { encoding: "utf8" });
+    expect(JSON.parse(cli("list", reviewOf(1), "--json")).options).toEqual({ pill: false });
+    expect(cli("list", reviewOf(1))).toContain("options: pill=off");
+    const event = (await readEvents(reviewOf(1))).find((e) => e.type === "review.options_changed")!;
+    const { formatEventText } = await import("../cli/format.js");
+    expect(formatEventText(event, reviewOf(1))).toContain("pill=off");
+  }, 60_000);
+
   it("is approved with the choice, and the render must declare it", async () => {
     await fs.writeFile(path.join(proj, "proyecto.json"), JSON.stringify({ kind: "frameback.project", schemaVersion: 1, name: "Proj", pieces: [{ id: "yt" }] }));
     const yt = path.join(proj, "entregas", "yt");
