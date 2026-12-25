@@ -22,6 +22,11 @@ const REUSE_GAP = 3;
 /** How much earlier than the first wanted sample a file is opened. */
 const PREROLL = 0.3;
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
+/**
+ * Every source as stereo. Mono goes to both channels at gain 1 (a player plays it so), not at the -3 dB of ffmpeg's own
+ * upmix; more than two channels take ffmpeg's standard downmix. `pan` reads a channel the input lacks as silence.
+ */
+const STEREO = "aformat=sample_fmts=fltp:channel_layouts=mono|stereo,pan=stereo|c0=FL+FC|c1=FR+FC";
 
 export interface LiveClip { start: number; end: number; srcStart: number }
 export type GainKey = [t: number, db: number];
@@ -228,7 +233,7 @@ export function audioGraph(tracks: LiveTrack[], master: number, t0: number, t1: 
     const split = pieces.length > 1 ? `,asplit=${pieces.length}` : "";
     const read = pieces.map((_, j) => `[a${i}_${j}]`);
     // `first_pts`: a seek into AAC in MP4 starts at the next packet and says so in its timestamps; sample 0 here is `ss`
-    chains.push(`[${k}:a:0]aresample=${RATE}:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=N/SR/TB${split}${read.join("")}`);
+    chains.push(`[${k}:a:0]aresample=${RATE}:first_pts=0,${STEREO},asetpts=N/SR/TB${split}${read.join("")}`);
     let done = head.at;
     pieces.forEach((p, j) => {
       const skip = p.from - sample(ss);

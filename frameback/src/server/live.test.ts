@@ -152,7 +152,7 @@ describe.skipIf(!ffmpeg)("buildArgs — nothing from the manifest enters the com
     const args = buildArgs(r, 0, 3, path.join(tmp, "out"), { encoder: "libx264" });
     const graph = args[args.indexOf("-filter_complex") + 1];
     expect(graph).not.toMatch(/movie|evil|pill|card|\.png|\.mov|\.mp4/);
-    expect(graph).toMatch(/^[\w[\]=:;,.()'*+/@-]+$/);
+    expect(graph).toMatch(/^[\w[\]=:;,.()'*+/@|-]+$/);
     expect(args).not.toContain("-filter_complex-filter_complex");
     args.forEach((a, i) => {
       if (a.startsWith("file:")) {
@@ -755,7 +755,7 @@ describe.skipIf(!ffmpeg)("drawing animated boxes, one decoder per source (BL-169
     const r = await parseManifest(manifest({ audio: undefined, sources: { r: { path: "cams/red.mp4" } }, layers: [layer] }), round);
     const graph = buildArgs(r, 0, 6, "/tmp/x", { encoder: "libx264" })[buildArgs(r, 0, 6, "/tmp/x", { encoder: "libx264" }).indexOf("-filter_complex") + 1];
     expect(graph).toMatch(/eval=frame/);
-    expect(graph).toMatch(/^[\w[\]=:;,.()'*+/@-]+$/);
+    expect(graph).toMatch(/^[\w[\]=:;,.()'*+/@|-]+$/);
     const { pixel } = await compose(r, 6);
     const red = (p: number[]) => p[0] > 150 && p[1] < 90;
     const black = (p: number[]) => p[0] < 40 && p[1] < 40 && p[2] < 40;

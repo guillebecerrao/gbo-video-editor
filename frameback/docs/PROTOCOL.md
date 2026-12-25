@@ -1701,6 +1701,10 @@ ask first, and send one mixed `audio` when it is missing.
 | `gain` | `[t, dB]`, `t` in the clock of the layers and strictly increasing, dB from -60 to +12. Linear in dB between keys, ends held, -60 is silence. Without `gain`: 0 dB |
 | `master` | dB from -60 to +12, default 0; only with a list (ignored, with a warning, beside an object) |
 
+**Channels.** The sum is stereo at 48 kHz. A mono file goes to both channels at gain 1 (not at -3 dB): **the render must
+do the same**, for tracks and for a single `audio`. A stereo file is taken as it is; a file with more than two channels
+takes ffmpeg's standard downmix.
+
 At most 500 clips and 5000 gain keys in all. One second of the live version may need at most 32 audio inputs of
 ffmpeg: clips of one track that move forward through their file (skipping at most 3 s) share one, so only hundreds of
 clips that jump around get there (422). Live, there is no loudness normalisation and no limiter. A clip that runs past

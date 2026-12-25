@@ -134,10 +134,24 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("audio tracks of a live
     expect(worst(got, track)).toBe(0);
     expect(peak(got, 0, 0.99)).toBe(0);
     expect(peak(got, 1, 1.1)).toBeGreaterThan(0.05);
-    // the same level as the file itself (mono into stereo keeps the 0.707 it always had)
-    expect(peak(got, 2, 3) / 0.125).toBeCloseTo(Math.SQRT1_2, 2);
+    // the level of the file itself, on both channels
+    expect(peak(got, 2, 3) / 0.125).toBeCloseTo(1, 2);
     expect((await parse({ audio: { path: "voice.wav" }, master: -3, options: undefined })).warnings.join()).toContain("master");
   });
+
+  it("plays a mono source on both channels at its own level, like the same sound in stereo", async () => {
+    execFileSync(ffmpeg!, ["-v", "error", "-y", "-i", path.join(dir, "voice.wav"), "-af", "pan=stereo|c0=c0|c1=c0", path.join(dir, "twin.wav")]);
+    execFileSync(ffmpeg!, ["-v", "error", "-y", "-i", path.join(dir, "voice.wav"), "-af", "pan=5.1|FL=c0|FR=c0|FC=c0", path.join(dir, "six.wav")]);
+    const as = async (audio: unknown) => pcm(await parse({ audio, options: undefined }), 0, 4);
+    const track = (file: string) => [{ ...voice, path: file, clips: [{ start: 0, end: 4, srcStart: 1 }] }];
+    const [mono, stereo] = [await as(track("voice.wav")), await as(track("twin.wav"))];
+    expect(worst(mono, stereo)).toBeLessThan(1e-4);
+    expect(worst(await as({ path: "voice.wav" }), await as({ path: "twin.wav" }))).toBeLessThan(1e-4);
+    // more channels: ffmpeg's standard downmix (front left plus 0.707 of the centre, scaled)
+    const six = await as(track("six.wav"));
+    expect(six.every((v, i) => i % 2 === 1 || Math.abs(v - six[i + 1]!) < 1e-6)).toBe(true);
+    expect(peak(six, 1, 2)).toBeGreaterThan(0.05);
+  }, 60_000);
 
   it("keeps the audio out of the montage and in the fingerprint", async () => {
     const round = await parse();
