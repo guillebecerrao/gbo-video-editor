@@ -12,7 +12,7 @@ valor: {estrategico: null, urgencia: null, habilita: null}
 tamano: null          # XS | S | M | L
 riesgo: null          # bajo | medio | alto
 puntaje: null
-toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
+toca: ["frameback/src/server/live.ts", "frameback/docs/PROTOCOL.md", "frameback/web/src/components/Timeline.tsx", "frameback/web/src/components/MobileTimeline.tsx"]              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: []
 asignacion: {carril: null, agente: null, worktree: null, rama: null}
 lote: null
@@ -37,14 +37,52 @@ Hoy la versión en vivo recibe un solo audio ya mezclado: cambiar la música obl
 
 ## Resultado esperado
 
+Al revisar una versión en vivo, voz y música suenan juntas y se ven como carriles distintos; cambiar la música no obliga a mezclar antes de revisar.
+
+## Contrato (borrador 1, 2026-12-25; pasa a PROTOCOL §9.14 al construirse)
+
+```jsonc
+"audio": [
+  { "id": "voz", "label": "Voz", "path": "a/voz.wav",
+    "clips": [{ "start": 0, "end": 2880, "srcStart": 0 }] },
+  { "id": "musica", "label": "Música", "path": "a/musica.m4a", "group": "musica",
+    "clips": [{ "start": 12, "end": 95.5, "srcStart": 30 }],
+    "gain": [[12, -60], [14, -18], [93, -18], [95.5, -60]] }
+],
+"master": -2,
+"options": [{ "id": "musica", "label": "Música", "groups": ["musica"], "default": true }]
+```
+
+- `audio` como objeto `{path, start}` sigue igual. Una lista es la forma nueva; un servidor sin la capacidad la rechaza (422), por eso se consulta antes `live.audio-tracks`.
+- `id`: mismo formato que `group`, único. `label`: 1 a 80 caracteres. `path`: mismas extensiones y guarda de ruta que hoy.
+- `clips`: segundos, `start`/`end` en el reloj de las capas y `srcStart` en el del archivo. 0 <= start < end; `srcStart` >= 0. Los clips de una pista no se solapan (para un cruce, dos pistas).
+- `gain`: `[t, dB]` en el reloj de las capas, `t` estrictamente creciente, dB de -60 a +12. Lineal en dB entre claves, extremos mantenidos, -60 o menos = silencio. Sin `gain`: 0 dB.
+- `master`: dB, de -60 a +12, por defecto 0; solo con lista. En vivo no hay normalización de volumen ni limitador.
+- Topes: 8 pistas, 500 clips y 5000 claves en total, 8 clips sonando a la vez.
+- `group` de una pista cumple las reglas de `layers[].group`; una opción puede nombrar grupos de capas, de pistas o de ambos. Pista apagada = no se suma.
+- Todo lo del audio entra en la huella de composición (caché), no en la de montaje.
+- Sidecar del render: `"audioTracks": [{ "id", "path", "clips", "gain", "master" }]` queda por fijar: basta con ids y una huella si ambos lados la calculan igual. Pregunta abierta con video-method.
+
 ## Criterios de aceptación
 
-- [ ]
+- [ ] Una versión con voz y música suena con las dos y muestra un carril por pista, en computador y teléfono.
+- [ ] La casilla «Música» la quita y la devuelve sin recargar; la elección pasa a la siguiente versión.
+- [ ] Sin clics en las uniones entre tramos: la suma por tramos coincide con la de una sola pasada.
+- [ ] Un manifiesto con `audio` único se comporta igual que antes.
+- [ ] Manifiesto fuera de topes o con ruta fuera de la carpeta: rechazado con el motivo.
+- [ ] La entrega del render se rechaza si las pistas declaradas no son las pedidas.
+- [ ] `live.audio-tracks` aparece en `supports` solo cuando funciona.
 
 ## Fuera de alcance
 
+Control de volumen en la página (segunda fase). Volumen final exacto en vivo.
+
 ## Preguntas abiertas
+
+- Confirmación directa de Guillermo: el sí llegó relatado por video-method (2026-12-25), no aquí.
+- Forma de la declaración de pistas en el sidecar del render.
 
 ## Registro
 
 - 2026-12-25 — creado (Guillermo, 2026-12-25, vía la sesión del EP03 (relatado por un par; confirmar con él alcance y prioridad)).
+- 2026-12-25 — contrato en borrador; aprobación relatada por video-method, falta confirmarla aquí.
