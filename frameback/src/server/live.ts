@@ -827,7 +827,8 @@ export function scaledSize(l: Pick<LiveLayer, "box" | "keys" | "fit" | "crop" | 
 
 /**
  * What the decoders of a window [t0, t1) weigh, in 1080p decoders: a moving input counts by its pixels, a still one half,
- * an image almost nothing; a picture scaled past 1080p adds its extra pixels. The engine shortens a window until this
+ * an image by its pixels too (0.2 while still, 0.4 while it moves and is scaled frame by frame: measured, ~35 MB and
+ * ~150 MB for a 4K PNG); a picture scaled past 1080p adds its extra pixels. The engine shortens a window until this
  * stays under LIVE_LIMITS.runCost, and a round where one segment alone passes it is refused.
  */
 export function runCost(round: LiveRound, t0: number, t1: number): number {
@@ -848,7 +849,7 @@ function weigh(groups: Group[]): number {
     const [w, h] = g.l.size ?? [1920, 1080];
     const moving = g.pieces.some((p) => p.moving);
     const scaled = Math.max(...g.pieces.map((p) => scaledArea(p.l)));
-    return n + (w * h) / full * (g.l.kind === "image" ? 0.1 : moving ? 1 : 0.5) + Math.max(0, scaled / full - 1) * (moving ? 1 : 0.5);
+    return n + (w * h) / full * (g.l.kind === "image" ? (moving ? 0.4 : 0.2) : moving ? 1 : 0.5) + Math.max(0, scaled / full - 1) * (moving ? 1 : 0.5);
   }, 0);
 }
 
@@ -934,13 +935,13 @@ export function buildArgs(round: LiveRound, first: number, last: number, outDir:
     args.push("-protocol_whitelist", "file");
     // one decoder thread (two for clips and for pictures above 1080p): a threaded decoder keeps a dozen frames in flight,
     // 50-100 MB per 1080p input, and a window may open dozens of inputs
-    if (l.kind !== "image") args.push("-threads", l.kind === "clip" || (l.size && l.size[0] * l.size[1] > 1920 * 1080) ? "2" : "1");
+    args.push("-threads", l.kind === "clip" || (l.kind === "video" && l.size && l.size[0] * l.size[1] > 1920 * 1080) ? "2" : "1");
     const read = ["-f", l.demux, "-ss", f(ss), "-t", f(g.ss + g.dur - ss + 0.1), "-i", `file:${l.file}`];
     if (l.kind === "video") args.push(...read);
     else if (l.kind === "clip") {
       if (l.vp9) args.push("-c:v", "libvpx-vp9");
       args.push(...read);
-    } else args.push("-f", "image2", "-pattern_type", "none", "-loop", "1", "-framerate", String(fps), "-t", f((len || g.dur) + 0.1), "-i", `file:${l.file}`);
+    } else args.push("-f", "image2", "-pattern_type", "none", "-framerate", String(fps), "-i", `file:${l.file}`);
     const parts = g.pieces.reduce((n, p) => n + p.parts.length, 0);
     if (l.kind === "image") return void labelOf.set(g.pieces[0], `${k}:v:0`);
     const speed = l.kind === "video" ? round.speed : 1;
@@ -971,8 +972,9 @@ export function buildArgs(round: LiveRound, first: number, last: number, outDir:
     const len = (after - first) / fps;
     const enable = `enable='gte(t,${n6((first - 0.5) / fps)})*lt(t,${n6((after - 0.5) / fps)})'`;
     const next = `b${j + 1}`;
-    // video and clips are already on their output frames; a looped picture starts at 0
-    const head = l.kind === "image" ? [place(first, fps)] : [];
+    // video and clips are already on their output frames. A picture is decoded once and that frame is repeated (reading
+    // the file again for every frame, with a threaded decoder, kept dozens of them in memory: 2 GB for five 4K ones)
+    const head = l.kind === "image" ? ["loop=loop=-1:size=1", `trim=end_frame=${Math.ceil((p.b - p.a + 0.1) * fps)}`, place(first, fps)] : [];
     const A = animate(p, t0, "t");
     const [bx, by, bw, bh] = A.box;
     const masked = l.kind === "video" && (!!l.fit || (l.radius ?? 0) > 0 || A.op !== "1");

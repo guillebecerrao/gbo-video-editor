@@ -1546,7 +1546,8 @@ be `<name>_vNN.round`, and its review folder must not lead out of the root (403)
 final render does). A `box` may leave the canvas (a zoom): only the part inside is drawn, at the box's own scale.
 
 **Refused when validated (422).** A second of the live version that one ffmpeg run cannot hold (more than 40 inputs, or
-pictures weighing more than 8: a moving 1920×1080 input weighs 1, a still one 0.5, plus the pixels scaled past 1080p),
+pictures weighing more than 8: a moving 1920×1080 video input weighs 1, a still one 0.5, an image of that size 0.4 while
+it moves and 0.2 while still, plus the pixels scaled past 1080p),
 and a layer whose picture would be scaled past 3840×2160 pixels or 8192 per side. A layer shorter than one frame is a
 warning.
 

@@ -1002,6 +1002,24 @@ describe.skipIf(!ffmpeg)("N4: what one ffmpeg run can't hold is refused when the
     await expect(parseManifest(manifest({ sources, layers: [video({ source: "s" })] }), round)).resolves.toBeTruthy();
   });
 
+  it("an image is decoded once, with one thread, and weighs by its pixels (memory of one run)", async () => {
+    const run = (size: string, file: string) => execFileSync(ffmpeg!, ["-v", "error", "-y", "-f", "lavfi", "-i", `color=c=red:s=${size},format=rgba`, "-frames:v", "1", path.join(round, "g", file)]);
+    run("1920x1080", "hd.png");
+    run("3840x2160", "uhd.png");
+    const image = (path: string, over: Record<string, unknown> = {}) => ({ kind: "image", id: "i", path, start: 0, end: 4, box: [0, 0, 320, 180], ...over });
+    const still = await parseManifest(manifest({ layers: [image("g/hd.png")] }), round);
+    const big = await parseManifest(manifest({ layers: [image("g/uhd.png")] }), round);
+    const moving = await parseManifest(manifest({ layers: [image("g/uhd.png", { box: undefined, keys: [{ t: 0, box: [0, 0, 320, 180] }, { t: 2, box: [20, 20, 320, 180] }] })] }), round);
+    expect(runCost(still, 0, 1)).toBeCloseTo(0.2);
+    expect(runCost(big, 0, 1)).toBeCloseTo(0.8);
+    expect(runCost(moving, 0, 1)).toBeCloseTo(1.6);
+    const args = buildArgs(big, 0, 4, "/tmp/x", { encoder: "libx264" });
+    expect(args).not.toContain("-loop"); // read again for every frame, by as many threads as cores: gigabytes
+    const input = args.indexOf(args.find((a) => a.endsWith("uhd.png"))!);
+    expect(args.slice(args.lastIndexOf("-protocol_whitelist", input), input).join(" ")).toContain("-threads 1");
+    expect(args[args.indexOf("-filter_complex") + 1]).toContain("loop=loop=-1:size=1,trim=end_frame=");
+  });
+
   it("the scaled picture counts in the weight of a run", async () => {
     const r = await parseManifest(manifest({ layers: [video()] }), round);
     const big: LiveRound = { ...r, layers: [{ ...r.layers[0], box: [0, 0, 3840, 2160] }] };
