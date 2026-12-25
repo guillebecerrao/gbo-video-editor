@@ -60,3 +60,4 @@ Volumen distinto por momentos (curvas dibujadas en la página).
 
 - 2026-12-25 — creado (Guillermo, 2026-12-25, en esta sesión).
 - 2026-12-25 — motor construido en feat/audio-tracks (c52a764). Donde el `gain` es silencio (-60), el volumen del dueño no lo sube. Falta la pantalla.
+- 2026-12-25 — control en pantalla construido en feat/audio-lanes (2a40a3b), leído y visto en capturas, probado en Chromium y WebKit con sonido real: la reproducción se retoma en el mismo momento en 0,3 a 0,6 s (una vez 1,2 s). En curso: que mover el volumen no cuente como comentario sin leer, y acortar la pausa en Chrome lejos del inicio.
