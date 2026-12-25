@@ -47,6 +47,8 @@ export const EVENT_TYPES = [
   "review.sidecars_reloaded",
   /** BL-164: the owner approved a draft: the agent renders the same montage in full quality (PROTOCOL §9.9.2) */
   "review.final_requested",
+  /** BL-170: the owner toggled a checkbox of a live version (PROTOCOL §9.14.3) */
+  "review.options_changed",
   /** BL-164: the full-quality render of that draft was checked and copied to final/ */
   "review.final_delivered",
   /** BL-164: another version of the piece was approved (or another draft): this request ends without a render */
@@ -713,6 +715,8 @@ export const Timeline = z.object({
   multicam: Multicam.optional(),
   /** BL-163: stretches where a speaker's microphone is muted (PROTOCOL §6.2); invalid entries are dropped with a warning */
   muted: z.array(MutedRange).max(MUTED_LIMIT).optional(),
+  /** BL-170: the options of a live version this render applied (PROTOCOL §9.14.3) */
+  options: z.record(z.string().max(64), z.boolean()).optional(),
   /** BL-164: `draft` (any case) = a low-resolution render for review; it never becomes final (PROTOCOL §9.9.2) */
   quality: z.string().max(40).optional(),
   /** BL-164: the file name of the draft (same folder) this file is the full-quality render of */

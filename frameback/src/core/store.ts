@@ -690,6 +690,62 @@ export async function isLiveFolder(abs: string): Promise<boolean> {
   return /_v\d{2,4}\.round$/.test(path.basename(abs)) && (await fs.stat(path.join(abs, "manifest.json")).then((s) => s.isFile(), () => false));
 }
 
+// BL-170: the checkboxes of a live version. `declared` = id and default of each, as the manifest says them now (so the
+// review dir alone tells the choice); `chosen` = what the owner toggled.
+const OPTIONS_FILE = "options.json";
+
+export interface OptionsState {
+  declared: Record<string, boolean>;
+  chosen: Record<string, boolean>;
+}
+
+const flagsOf = (v: unknown): Record<string, boolean> =>
+  v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter((e): e is [string, boolean] => typeof e[1] === "boolean").slice(0, 64)) : {};
+
+export async function readOptionsState(reviewDir: string): Promise<OptionsState> {
+  const file = path.join(reviewDir, OPTIONS_FILE);
+  const st = await fs.lstat(file).catch(() => null);
+  let raw: Record<string, unknown> = {};
+  if (st?.isFile() && st.size <= 64 * 1024) {
+    try {
+      raw = (JSON.parse(await fs.readFile(file, "utf8")) ?? {}) as Record<string, unknown>;
+    } catch {
+      /* unreadable: the defaults */
+    }
+  }
+  return { declared: flagsOf(raw.declared), chosen: flagsOf(raw.chosen) };
+}
+
+/** The value of every option of the review's version; null when it has none. */
+export function optionValues(state: OptionsState): Record<string, boolean> | null {
+  const ids = Object.keys(state.declared);
+  return ids.length ? Object.fromEntries(ids.map((id) => [id, state.chosen[id] ?? state.declared[id]!])) : null;
+}
+
+/** Records what the manifest declares (and, carried from the previous version, what was chosen). Writes only a change. */
+export async function declareOptions(reviewDir: string, declared: Record<string, boolean>, carried?: Record<string, boolean>): Promise<OptionsState> {
+  return withLock(reviewDir, async () => {
+    const was = await readOptionsState(reviewDir);
+    const next: OptionsState = { declared, chosen: { ...carried, ...was.chosen } };
+    if (JSON.stringify(next) !== JSON.stringify(was)) await atomicWriteJson(path.join(reviewDir, OPTIONS_FILE), next);
+    return next;
+  });
+}
+
+/** The owner's toggle of one declared option. The same value again writes nothing. */
+export async function setOption(reviewDir: string, id: string, value: boolean): Promise<OptionsState> {
+  return withLock(reviewDir, async () => {
+    const was = await readOptionsState(reviewDir);
+    if (!Object.hasOwn(was.declared, id)) throw new StoreError("invalid", "this version has no such option");
+    if (optionValues(was)![id] === value) return was;
+    const next: OptionsState = { ...was, chosen: { ...was.chosen, [id]: value } };
+    await atomicWriteJson(path.join(reviewDir, OPTIONS_FILE), next);
+    const r = Review.parse(await readJson(p.review(reviewDir)));
+    await appendEventLocked(reviewDir, { type: "review.options_changed", review: r.id, actor: "human", data: { options: optionValues(next) } });
+    return next;
+  });
+}
+
 /** Agent/system review state transitions: processing | delivered | closed. */
 export async function setReviewState(
   reviewDir: string,

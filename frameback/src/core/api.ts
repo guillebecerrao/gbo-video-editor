@@ -272,7 +272,7 @@ export interface ReviewBundle {
   review: Review;
   videoUrl: string; // "/media/<rid>/video"
   /** BL-169 C1: a round version, played as HLS (owner and local only; never for a reviewer) */
-  live?: { fp: string; playlist: string; segment: number; warnings: string[] };
+  live?: { fp: string; playlist: string; segment: number; warnings: string[]; /** BL-170: the checkboxes, with their value now */ options?: { id: string; label: string; value: boolean }[] };
   videoName: string;
   timeline: Timeline | null;
   /** the frozen (resolved) script of this version; null when the review has none (the UI may derive an auto-script) */

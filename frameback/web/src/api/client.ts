@@ -107,6 +107,9 @@ export const api = {
   reopenFinal: (body: FinalReopenRequest) => request<FinalReopenResponse>("POST", "/api/project/final/reopen", body),
   keepFinal: (body: FinalReopenRequest) => request<FinalReopenResponse>("POST", "/api/project/final/keep", body),
   /** BL-164: approving a draft answers ApproveDraftResponse (nothing copied; the agent renders it in full quality) */
+  /** BL-170: toggle a checkbox of a live version; answers how to play it now */
+  setLiveOption: (rid: string, id: string, value: boolean) =>
+    request<NonNullable<ReviewBundle["live"]>>("POST", `/api/reviews/${encodeURIComponent(rid)}/options`, { id, value }),
   approveFinal: (body: Omit<ApproveFinalRequest, "dryRun">) => request<ApproveFinalResponse | ApproveDraftResponse>("POST", "/api/project/final", body),
   /** BL-137: the newest version of the post text, and saving the owner's next one (owner / local only: a reviewer gets 403). */
   postText: (rid: string) => request<PostTextState>("GET", `${r(rid)}/post-text`),

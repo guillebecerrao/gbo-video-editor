@@ -18,8 +18,11 @@ import { createHash, randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { Express, Request, RequestHandler, Response } from "express";
-import { checkAttachment, childEnv, findBinary, reviewDirForVideo, safeResolve } from "../core/index.js";
+import express, { type Express, type Request, type RequestHandler, type Response } from "express";
+import {
+  checkAttachment, childEnv, declareOptions, findBinary, findPreviousReviewBySeries, fromReview, optionValues, readOptionsState, readReview,
+  reviewDirForVideo, reviewExists, safeResolve, setOption,
+} from "../core/index.js";
 import { prepareReview } from "./prepare.js";
 import type { Registry, RegistryEntry } from "./registry.js";
 import { changesView, type RoundChangesView, type RoundShape } from "../core/changes.js";
@@ -27,7 +30,7 @@ import { SCHEMA_VERSION, type Timeline } from "../core/schema.js";
 import { LIVE_PAGE, LIVE_SCRIPT } from "./live-page.js";
 
 export const LIVE_LIMITS = {
-  duration: 10_800, layers: 5000, sources: 16, simultaneous: 4, width: 1920, height: 1080, files: 4000, label: 200,
+  duration: 10_800, layers: 5000, sources: 16, simultaneous: 4, width: 1920, height: 1080, files: 4000, label: 200, options: 16, optionLabel: 80,
   manifestBytes: 4 << 20, segment: 1, firstWindow: 4, window: 12, ahead: 60,
   /** layers on screen at one moment, decoded pixels of one input, inputs of one ffmpeg run, ffmpeg processes in all */
   onScreen: 16, inputPixels: 3840 * 2160, runInputs: 40, procs: 3,
@@ -211,6 +214,15 @@ export interface LiveLayer {
   /** forced demuxer (and decoder for VP9 with alpha) */
   demux: "mov" | "matroska" | "image2";
   vp9?: boolean;
+  /** BL-170: the group an option turns on and off */
+  group?: string;
+}
+/** BL-170: a checkbox of the live version (PROTOCOL §9.14.3). */
+export interface LiveOption {
+  id: string;
+  label: string;
+  groups: string[];
+  default: boolean;
 }
 export interface LiveRound {
   dir: string;
@@ -222,6 +234,8 @@ export interface LiveRound {
   layers: LiveLayer[];
   warnings: string[];
   fp: string;
+  /** BL-170: absent when the manifest has none */
+  options?: LiveOption[];
 }
 
 export class ManifestError extends Error {
@@ -285,13 +299,65 @@ function structure(m: Record<string, unknown>, duration: number, problems: strin
   if (peak(all) > LIVE_LIMITS.onScreen) problems.push(`at most ${LIVE_LIMITS.onScreen} layers on screen at the same time`);
 }
 
+function groupOf(L: Record<string, unknown>, where: string, problems: string[]): { group?: string } {
+  if (L.group === undefined) return {};
+  if (typeof L.group === "string" && ID.test(L.group)) return { group: L.group };
+  problems.push(`${where}: group must be 1 to 64 letters, digits, _ . -`);
+  return {};
+}
+
+/** BL-170: the `options` of a manifest, checked against the groups its layers carry. */
+function parseOptions(raw: unknown, layers: LiveLayer[], problems: string[], warnings: string[]): LiveOption[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw) || raw.length > LIVE_LIMITS.options) {
+    problems.push(`options must be a list of at most ${LIVE_LIMITS.options}`);
+    return [];
+  }
+  const carried = new Set(layers.flatMap((l) => (l.group ? [l.group] : [])));
+  const out: LiveOption[] = [];
+  const ids = new Set<string>();
+  const owned = new Set<string>();
+  for (const [i, o] of raw.entries()) {
+    const where = `options[${i}]`;
+    const O = (o && typeof o === "object" ? o : {}) as Record<string, unknown>;
+    keys(O, ["id", "label", "groups", "default"], where, warnings);
+    const before = problems.length;
+    if (typeof O.id !== "string" || !ID.test(O.id) || ids.has(O.id)) problems.push(`${where}: id is required and unique (letters, digits, _ . -)`);
+    else ids.add(O.id);
+    if (typeof O.label !== "string" || !O.label.trim() || O.label.length > LIVE_LIMITS.optionLabel || /[\p{Cc}\p{Bidi_Control}]/u.test(O.label)) problems.push(`${where}: label must be 1 to ${LIVE_LIMITS.optionLabel} characters of plain text`);
+    if (typeof O.default !== "boolean") problems.push(`${where}: default must be true or false`);
+    const groups = Array.isArray(O.groups) && O.groups.length >= 1 && O.groups.length <= LIVE_LIMITS.options ? (O.groups as unknown[]) : null;
+    if (!groups) problems.push(`${where}: groups must list 1 to ${LIVE_LIMITS.options} groups`);
+    for (const g of groups ?? []) {
+      if (typeof g !== "string" || !carried.has(g)) problems.push(`${where}: no layer carries the group '${String(g).slice(0, 64)}'`);
+      else if (owned.has(g)) problems.push(`${where}: the group '${g}' already belongs to an option`);
+      else owned.add(g);
+    }
+    if (problems.length === before) out.push({ id: O.id as string, label: O.label as string, groups: groups as string[], default: O.default as boolean });
+  }
+  const loose = [...carried].filter((g) => !owned.has(g));
+  if (loose.length) warnings.push(`no option names the group '${loose[0]}'${loose.length > 1 ? ` (and ${loose.length - 1} more)` : ""}: always drawn`);
+  return out;
+}
+
+/**
+ * BL-170: the round as composed for a choice: without the layers of the options that are off. It has its own
+ * fingerprint (so its own cached segments); with everything drawn it is the round itself.
+ */
+export function withOptions(round: LiveRound, values: Record<string, boolean> | null): LiveRound {
+  const off = new Set((round.options ?? []).flatMap((o) => ((values && Object.hasOwn(values, o.id) ? values[o.id] : o.default) ? [] : o.groups)));
+  if (!off.size) return round;
+  const fp = createHash("sha256").update(JSON.stringify([round.fp, [...off].sort()])).digest("hex").slice(0, 24);
+  return { ...round, layers: round.layers.filter((l) => !l.group || !off.has(l.group)), fp };
+}
+
 export async function parseManifest(raw: unknown, dir: string): Promise<LiveRound> {
   const problems: string[] = [];
   const warnings: string[] = [];
   const identities: string[] = [];
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new ManifestError(["the manifest must be an object"]);
   const m = raw as Record<string, unknown>;
-  keys(m, ["version", "duration", "fps", "size", "speed", "audio", "sources", "layers"], "manifest", warnings);
+  keys(m, ["version", "duration", "fps", "size", "speed", "audio", "sources", "layers", "options"], "manifest", warnings);
   if (m.version !== 1) problems.push("version must be 1");
   const duration = num(m.duration) && m.duration > 0 && m.duration <= LIVE_LIMITS.duration ? m.duration : (problems.push(`duration must be > 0 and <= ${LIVE_LIMITS.duration}`), 0);
   const fps = num(m.fps) && m.fps >= 10 && m.fps <= 60 ? m.fps : (problems.push("fps must be between 10 and 60"), 30);
@@ -419,7 +485,7 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
     const z = L.z === undefined ? 0 : num(L.z) && Math.abs(L.z) <= 1000 ? L.z : (problems.push(`${where}: z must be a number`), 0);
     const full: Box = [0, 0, size[0], size[1]];
     if (kind === "video") {
-      keys(L, ["kind", "source", "start", "end", "srcStart", "box", "crop", "z", "keys", "fit", "focus", "radius", "opacity"], where, warnings);
+      keys(L, ["kind", "source", "start", "end", "srcStart", "box", "crop", "z", "keys", "fit", "focus", "radius", "opacity", "group"], where, warnings);
       const mo = motion(L, where, (L.end as number) - (L.start as number), true, problems);
       const src = typeof L.source === "string" ? sources.get(L.source) : undefined;
       if (!src) problems.push(`${where}: unknown source`);
@@ -432,10 +498,10 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
       const crop = L.crop === undefined ? undefined : box(L.crop, `${where} crop`, problems, 0) ?? undefined;
       const wh = src && !problems.length ? await mediaSize(src, VIDEO_EXT[ext(src)], `${VIDEO_EXT[ext(src)]}\u0000${src}\u0000${idOf.get(src)}`) : null;
       if (problems.length === before && src && b && wh) {
-        indexOf.set(layers[layers.length] = { kind, start: L.start as number, end: L.end as number, z, box: b, file: src, ref: L.source as string, identity: idOf.get(src) ?? "", srcStart: L.srcStart as number, ...(at ? { at } : {}), crop: crop && clampCrop(crop, wh[0], wh[1]), demux: VIDEO_EXT[ext(src)], size: wh, ...mo }, i);
+        indexOf.set(layers[layers.length] = { kind, start: L.start as number, end: L.end as number, z, box: b, file: src, ref: L.source as string, identity: idOf.get(src) ?? "", ...groupOf(L, where, problems), srcStart: L.srcStart as number, ...(at ? { at } : {}), crop: crop && clampCrop(crop, wh[0], wh[1]), demux: VIDEO_EXT[ext(src)], size: wh, ...mo }, i);
       }
     } else if (kind === "clip" || kind === "image") {
-      keys(L, ["kind", "id", "label", "path", "start", "end", "box", "z", "keys", "radius", "opacity"], where, warnings);
+      keys(L, ["kind", "id", "label", "path", "start", "end", "box", "z", "keys", "radius", "opacity", "group"], where, warnings);
       const mo = motion(L, where, (L.end as number) - (L.start as number), false, problems);
       if (L.label !== undefined && (typeof L.label !== "string" || L.label.length > LIVE_LIMITS.label)) problems.push(`${where}: label must be text of at most ${LIVE_LIMITS.label} characters`);
       if (typeof L.id !== "string" || !ID.test(L.id)) problems.push(`${where}: id is required (letters, digits, _ . -)`);
@@ -447,7 +513,7 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
       const demux = kind === "image" ? "image2" : e === ".webm" ? "matroska" : "mov";
       const wh = problems.length === before && abs && b ? await sized(abs, demux, where) : null;
       if (wh && abs && b) {
-        indexOf.set(layers[layers.length] = { size: wh, kind, start: L.start as number, end: L.end as number, z, box: b, file: abs, ref: L.id as string, identity: idOf.get(abs) ?? "", ...(typeof L.label === "string" && L.label ? { label: L.label } : {}), demux, vp9: e === ".webm", ...mo }, i);
+        indexOf.set(layers[layers.length] = { size: wh, kind, start: L.start as number, end: L.end as number, z, box: b, file: abs, ref: L.id as string, identity: idOf.get(abs) ?? "", ...(typeof L.label === "string" && L.label ? { label: L.label } : {}), ...groupOf(L, where, problems), demux, vp9: e === ".webm", ...mo }, i);
       }
     } else problems.push(`${where}: kind must be video, clip or image`);
   }
@@ -483,16 +549,33 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
     warnings.push(`${short.length} ${short.length === 1 ? "layer is" : "layers are"} shorter than one frame and may never show: ${short.length === 1 ? "layer" : "layers"} ${named}`);
   }
   if (new Set(identities).size > LIVE_LIMITS.files) problems.push(`at most ${LIVE_LIMITS.files} distinct files`);
+  // BL-170: every limit above and below is checked with all the options on
+  const options = parseOptions(m.options, layers, problems, warnings);
   if (problems.length) throw new ManifestError(problems.slice(0, 50));
   // stable order: lower z first; equal z keeps the manifest order (later on top)
   const ordered = layers.map((l, i) => ({ l, i })).sort((a, b) => a.l.z - b.l.z || a.i - b.i).map((x) => x.l);
   problems.push(...tooDense({ duration, fps, speed, layers: ordered }));
   if (problems.length) throw new ManifestError(problems);
-  const round = { dir, duration, fps, size, speed, audio, layers: ordered, warnings };
+  const round = { dir, duration, fps, size, speed, audio, layers: ordered, warnings, ...(options.length ? { options } : {}) };
   const fp = createHash("sha256").update(JSON.stringify({ compose: COMPOSE_VERSION, round, files: identities.sort() })).digest("hex").slice(0, 24);
   const out = { ...round, fp };
   filesOf.set(out, [...idOf.entries()]);
   return out;
+}
+
+/** BL-170: what was chosen on the nearest earlier version of the series that had options (renders have none). */
+async function chosenBefore(roundDir: string): Promise<Record<string, boolean> | undefined> {
+  let video = roundDir;
+  for (let i = 0; i < 10; i++) {
+    const dir = await findPreviousReviewBySeries(video);
+    if (!dir) return undefined;
+    const state = await readOptionsState(dir);
+    if (Object.keys(state.declared).length) return state.chosen;
+    const review = await readReview(dir).catch(() => null);
+    if (!review) return undefined;
+    video = fromReview(dir, review.video.file);
+  }
+  return undefined;
 }
 
 // ------------------------------------------------------------ approval (C4) --
@@ -514,8 +597,9 @@ export async function loadRound(dirAbs: string): Promise<LiveRound | null> {
  */
 export function montageOfRound(round: LiveRound): string {
   const r3 = (n: number) => Math.round(n * 1000) / 1000;
-  const layers = round.layers.map((l) => [l.kind, l.ref, r3(l.start), r3(l.end), l.srcStart === undefined ? null : r3(l.srcStart)]);
-  return createHash("sha256").update(JSON.stringify({ duration: round.duration, speed: round.speed, layers })).digest("hex");
+  const layers = round.layers.map((l) => [l.kind, l.ref, r3(l.start), r3(l.end), l.srcStart === undefined ? null : r3(l.srcStart), ...(l.group ? [l.group] : [])]);
+  const options = round.options?.map((o) => [o.id, o.groups]);
+  return createHash("sha256").update(JSON.stringify({ duration: round.duration, speed: round.speed, layers, ...(options ? { options } : {}) })).digest("hex");
 }
 
 // ------------------------------------------------------------ what changed --
@@ -1539,7 +1623,7 @@ export interface LiveRounds {
 export interface OpenedRound { entry: RegistryEntry; carried: number; info: LiveInfo }
 export interface RefusedRound { status: number; error: string; problems?: string[] }
 /** What the review page needs to play a round version. */
-export interface LiveInfo { fp: string; playlist: string; segment: number; warnings: string[] }
+export interface LiveInfo { fp: string; playlist: string; segment: number; warnings: string[]; options?: { id: string; label: string; value: boolean }[] }
 
 const FP = /^[a-f0-9]{24}$/;
 export const ROUND_FOLDER = /^.+_v\d{2,4}\.round$/;
@@ -1618,7 +1702,7 @@ export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngin
   app.get("/api/live", route(async (req, res) => {
     const got = await load(dirOf(req));
     if (!("round" in got)) return res.status(got.status).json({ error: got.error, ...(got.problems ? { problems: got.problems } : {}) });
-    const { round } = got;
+    const round = withOptions(got.round, null); // the trial page has no checkboxes: the defaults
     engine.register(round);
     res.setHeader("Cache-Control", "no-store");
     res.json({ fp: round.fp, duration: round.duration, size: round.size, fps: round.fps, segment: LIVE_LIMITS.segment, playlist: `/media/live/${round.fp}/VIEWER/index.m3u8`, warnings: round.warnings });
@@ -1642,12 +1726,21 @@ export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngin
   // paths under the root are real ones: compare them with the real root (it may be reached through a link)
   const relOf = async (abs: string) => path.relative(await fs.realpath(opts.root), abs).split(path.sep).join("/");
   const info = (round: LiveRound): LiveInfo => ({ fp: round.fp, playlist: `/media/live/${round.fp}/VIEWER/index.m3u8`, segment: LIVE_LIMITS.segment, warnings: round.warnings });
+  /** BL-170: the picture of the round for the choice stored with its review, registered to be played */
+  const chosenInfo = async (round: LiveRound, reviewDir: string): Promise<LiveInfo> => {
+    const declared = Object.fromEntries((round.options ?? []).map((o) => [o.id, o.default]));
+    const stored = await readOptionsState(reviewDir);
+    const state = JSON.stringify(stored.declared) === JSON.stringify(declared) ? stored : await declareOptions(reviewDir, declared);
+    const values = optionValues(state);
+    const variant = withOptions(round, values);
+    engine.register(variant);
+    return { ...info(variant), ...(round.options ? { options: round.options.map((o) => ({ id: o.id, label: o.label, value: values![o.id]! })) } : {}) };
+  };
   opts.onBundle?.(async (entry) => {
     if (!(await fs.stat(entry.videoPath).then((st) => st.isDirectory(), () => false))) return null;
     const got = await load(await relOf(entry.videoPath));
     if (!("round" in got)) return null;
-    engine.register(got.round);
-    return info(got.round);
+    return chosenInfo(got.round, entry.reviewDir);
   });
   if (opts.registry) {
     const registry = opts.registry;
@@ -1668,11 +1761,13 @@ export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngin
       // the same preparation as a video's: sidecars beside the folder, script, comments of the previous version
       let carried = 0;
       const entry = await registry.registerRound(round.dir, async () => {
+        const first = !(await reviewExists(reviewDir));
         const manifest = path.join(round.dir, "manifest.json");
         carried = (await prepareReview(round.dir, { round: { duration: round.duration, fps: round.fps, width: round.size[0], height: round.size[1], manifest, timeline: timelineOfRound(round) } })).carried;
+        // BL-170: a new version starts with what was chosen on the one before it
+        if (first && round.options) await declareOptions(reviewDir, Object.fromEntries(round.options.map((o) => [o.id, o.default])), await chosenBefore(round.dir));
       });
-      engine.register(round);
-      return { entry, carried, info: info(round) };
+      return { entry, carried, info: await chosenInfo(round, entry.reviewDir) };
     };
     opts.onRounds?.({
       open,
@@ -1681,6 +1776,19 @@ export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngin
         return "round" in got && got.round.audio?.start === 0 ? got.round.audio.file : null;
       },
     });
+    // BL-170: the owner's toggle (owner and local: the capability check and `route` both refuse a reviewer)
+    app.post("/api/reviews/:rid/options", express.json({ limit: "4kb" }), route(async (req, res) => {
+      const entry = registry.get((req.params as { rid: string }).rid);
+      if (!entry || !entry.videoPath.endsWith(".round")) return bad(res, 404, "not a live version");
+      const { id, value } = (req.body ?? {}) as { id?: unknown; value?: unknown };
+      if (typeof id !== "string" || typeof value !== "boolean") return bad(res, 400, "id and value (true or false) are required");
+      const got = await load(await relOf(entry.videoPath));
+      if (!("round" in got)) return bad(res, got.status, got.error);
+      if (!got.round.options?.some((o) => o.id === id)) return bad(res, 400, "this version has no such option");
+      await chosenInfo(got.round, entry.reviewDir);
+      await setOption(entry.reviewDir, id, value);
+      res.json(await chosenInfo(got.round, entry.reviewDir));
+    }));
     app.post("/api/live/review", route(async (req, res) => {
       const got = await open(dirOf(req));
       if (!("entry" in got)) return res.status(got.status).json({ error: got.error, ...(got.problems ? { problems: got.problems } : {}) });

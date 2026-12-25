@@ -7,6 +7,9 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- Live versions (BL-170): the producer can mark layers with a `group` and declare `options`; the page shows a checkbox
+  for each and the picture changes at once, keeping the moment. The owner's choice is kept with that version and carried
+  to the next one.
 - Live versions (BL-169): the owner can approve one. It asks the agent for the full-quality render of the same edit
   (`review.final_requested`, then `frameback final deliver`); the render is checked (same montage, same length, larger)
   and opened with the comments, and becomes final only when the owner approves it. A newer live version can be announced

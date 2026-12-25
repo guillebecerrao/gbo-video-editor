@@ -59,9 +59,29 @@ export function Player(p: PlayerProps) {
   const [viewer] = useState(viewerId);
   const attach = video.attach;
   const setVideoEl = useCallback((el: HTMLVideoElement | null) => { videoEl.current = el; attach(el); }, [attach]);
+  // BL-170: another picture of the same version (a checkbox) goes on from where it was, playing or not
+  const resume = useRef<{ at: number; playing: boolean } | null>(null);
   useEffect(() => {
-    if (!p.live || !videoEl.current) return;
-    return attachLive(videoEl.current, p.live.replace("VIEWER", viewer));
+    const el = videoEl.current;
+    if (!p.live || !el) return;
+    const detach = attachLive(el, p.live.replace("VIEWER", viewer));
+    const was = resume.current;
+    resume.current = null;
+    const restore = () => {
+      if (!was) return;
+      if (Math.abs(el.currentTime - was.at) > 0.25) el.currentTime = was.at;
+      if (was.playing) void el.play()?.catch(() => undefined);
+    };
+    if (was) {
+      el.currentTime = was.at; // before any metadata this is where playback starts
+      el.addEventListener("loadedmetadata", restore, { once: true });
+    }
+    return () => {
+      el.removeEventListener("loadedmetadata", restore);
+      // not loaded yet (two quick toggles): where it was going still holds
+      resume.current = el.readyState > 0 ? { at: el.currentTime, playing: !el.paused } : was;
+      detach();
+    };
   }, [p.live, viewer]);
 
   const frame = containedRect(stage.w, stage.h, video.size.w, video.size.h);
