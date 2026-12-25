@@ -199,13 +199,12 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("audio tracks of a live
     const runs = await compose(round, [[0, 4], [4, 8], [8, 9], [9, 18]], encoder);
     const seek = await compose(round, [[7, 12]], encoder);
     const one = await compose(round, [[0, 18]], encoder);
-    const delay = encoder === "libx264" ? 0.2 : 0; // two frames at 10 fps
     const at = (t: number) => Math.ceil((t * RATE) / 1024 - 1e-6);
     const all: number[] = [];
     for (let n = 0; n < 18; n++) {
       const got = ticks(path.join(runs, `${n}.ts`));
-      // the packets that start in its second (less the reorder delay); 1 s of timestamp base = 90000, a packet = 1920
-      const first = n === 0 ? -1 : at(n - delay), after = at(n === 17 ? 17.5 : n + 1 - delay);
+      // the packets that start in its second; 1 s of timestamp base = 90000, a packet = 1920
+      const first = n === 0 ? -1 : at(n), after = at(n === 17 ? 17.5 : n + 1);
       expect([got[0], got.at(-1), got.length], `segment ${n}`).toEqual([90_000 + first * 1920, 90_000 + (after - 1) * 1920, after - first]);
       expect(ticks(path.join(one, `${n}.ts`)), `segment ${n} of one long run`).toEqual(got);
       if (n >= 7 && n < 12) expect(ticks(path.join(seek, `${n}.ts`)), `segment ${n} after a seek`).toEqual(got);
@@ -243,14 +242,15 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("audio tracks of a live
     for (const encoder of encoders) {
       const runs = await compose(round, [[0, 4]], encoder);
       const engine = new LiveEngine({ cacheDir: path.join(tmp, "cache-remux") });
-      // the encoder decides where frame reordering puts the start: the same for both tracks
-      const delay = encoder === "libx264" ? 0.2 : 0;
       for (const n of [0, 1, 3]) {
         const mp4 = await engine.remux(path.join(runs, `${n}.ts`));
-        const starts = tfdt(await fs.readFile(mp4));
+        const bytes = await fs.readFile(mp4);
+        // the header carries the AAC config (LC, 48 kHz, stereo): without it desktop Chrome refuses the first segment
+        expect(bytes.includes(Buffer.from([0x05, 0x80, 0x80, 0x80, 0x02, 0x11, 0x90])), `${encoder} ${n}`).toBe(true);
+        const starts = tfdt(bytes);
         expect(starts.video, `${encoder} ${n}`).toBeCloseTo(0, 3);
-        const first = n === 0 ? (delay ? -1024 : 0) : Math.ceil(((n - delay) * RATE) / 1024) * 1024 - n * RATE;
-        expect(starts.audio, `${encoder} ${n}`).toBeCloseTo(first / RATE + delay, 4);
+        const first = Math.ceil((n * RATE) / 1024) * 1024 - n * RATE;
+        expect(starts.audio, `${encoder} ${n}`).toBeCloseTo(first / RATE, 4);
         await fs.rm(mp4);
       }
       await engine.close();

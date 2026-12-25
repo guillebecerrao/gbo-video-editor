@@ -52,7 +52,7 @@ export const LIVE_LIMITS = {
 } as const;
 
 /** Bumped when the same manifest composes into different pictures: part of the fingerprint, so of the cache. */
-const COMPOSE_VERSION = 5;
+const COMPOSE_VERSION = 6;
 /** The files a validated round depends on, with their identity (path, size, mtime) when it was checked. */
 const filesOf = new WeakMap<LiveRound, [string, string][]>();
 /** Counters for tests and the log: ffprobe runs and manifest validations. */
@@ -749,7 +749,7 @@ export interface EncodeChoice {
 // ------------------------------------------------------- the AAC packet grid --
 
 const AAC_FRAME = 1024, RATE = 48_000;
-/** The timestamp of second 0 in every segment: room for the encoder's priming and the frame reordering, never negative. */
+/** The timestamp of second 0 in every segment: room for the encoder's priming, never negative. */
 export const TS_BASE = 1;
 /** AAC frames each run encodes before and after the ones it keeps: the encoder settles on real audio. */
 const LEAD = 4, TAIL = 4;
@@ -757,14 +757,13 @@ const LEAD = 4, TAIL = 4;
 /**
  * BL-178: which audio a run of segments [t0, t1) encodes and which of its packets it keeps. One grid for the whole version:
  * packet k holds samples [k×1024, (k+1)×1024), so any run makes the same segments. A segment takes the packets that start
- * in its second, less the video's reorder delay (the muxer orders by dts: that is what a longer run puts there).
+ * in its second.
  */
-function audioSpan(t0: number, t1: number, duration: number, fps: number, choice: EncodeChoice) {
+function audioSpan(t0: number, t1: number, duration: number, choice: EncodeChoice) {
   if (choice.dropPackets === false) return { from: Math.round(t0 * RATE), to: Math.round(t1 * RATE), keep: null };
-  const delay = choice.encoder === "libx264" ? 2 / fps : 0;
   const frame = (t: number) => Math.ceil((t * RATE) / AAC_FRAME - 1e-6);
-  const k0 = t0 === 0 ? 0 : frame(t0 - delay);
-  const k1 = frame(t1 >= duration - 1e-6 ? duration : t1 - delay);
+  const k0 = frame(t0);
+  const k1 = frame(Math.min(t1, duration));
   const from = Math.max(0, k0 - LEAD) * AAC_FRAME;
   // the encoder's first packet (priming) is one frame before the first sample: packet k comes this long after it
   const after = (k: number) => String((k * AAC_FRAME - from + AAC_FRAME / 2) / RATE);
@@ -1142,7 +1141,7 @@ export function buildArgs(round: LiveRound, first: number, last: number, outDir:
     base = next;
   });
   chains.push(`[${base}]format=yuv420p[vout]`);
-  const span = audioSpan(t0, t1, round.duration, fps, choice);
+  const span = audioSpan(t0, t1, round.duration, choice);
   chains.push(`anullsrc=r=${RATE}:cl=stereo,atrim=end_sample=${span.to - span.from}[sil]`);
   // a single mixed `audio` is summed like a track (one the page does not list), so it is read to the sample as well
   const single = round.audio && round.audio.start < round.duration ? round.audio : null;
@@ -1158,7 +1157,8 @@ export function buildArgs(round: LiveRound, first: number, last: number, outDir:
   if (span.keep) args.push("-bsf:a", `noise=drop=lt((pts-startpts)*tb\\,${span.keep.lo})+gte((pts-startpts)*tb\\,${span.keep.hi})`);
   else args.push("-t", f(D));
   if (choice.encoder === "h264_videotoolbox") args.push("-c:v", "h264_videotoolbox", "-realtime", "1", "-b:v", `${bitrate}k`);
-  else args.push("-c:v", "libx264", "-preset", "veryfast", "-b:v", `${bitrate}k`, "-sc_threshold", "0");
+  // no B-frames: a reordered picture decodes before its time, and the MP4 for MSE would show the video that much later
+  else args.push("-c:v", "libx264", "-preset", "veryfast", "-bf", "0", "-b:v", `${bitrate}k`, "-sc_threshold", "0");
   args.push("-g", String(gop), "-force_key_frames", `expr:gte(t,n_forced*${seg})`, "-pix_fmt", "yuv420p");
   args.push("-c:a", "aac", "-b:a", "128k", "-ac", "2", "-ar", "48000");
   args.push("-output_ts_offset", f(t0 + TS_BASE), "-muxdelay", "0", "-muxpreload", "0");
@@ -1239,39 +1239,30 @@ export interface LiveStats {
 /** a viewer silent for this long may be replaced when both places are taken */
 const QUIET_MS = 6_000;
 
-/** The first video dts (seconds) of one of our MPEG-TS segments, read from its PES header; null when not found. */
-export function firstVideoDts(ts: Buffer): number | null {
-  for (let at = 0; at + 188 <= ts.length; at += 188) {
-    // a payload that starts a unit
-    if (ts[at] !== 0x47 || !(ts[at + 1] & 0x40) || !(ts[at + 3] & 0x10)) continue;
-    const p = at + 4 + (ts[at + 3] & 0x20 ? 1 + ts[at + 4] : 0);
-    if (p + 19 > at + 188 || ts.readUIntBE(p, 3) !== 1 || (ts[p + 3] & 0xf0) !== 0xe0 || !(ts[p + 7] & 0x80)) continue;
-    const q = p + (ts[p + 7] & 0x40 ? 14 : 9);
-    return (((ts[q] >> 1) & 7) * 2 ** 30 + (ts.readUInt16BE(q + 1) >> 1) * 2 ** 15 + (ts.readUInt16BE(q + 3) >> 1)) / 90_000;
-  }
-  return null;
-}
-
 /**
  * A segment as fragmented MP4 for Media Source Extensions, placed by the page at its second (`timestampOffset`): each
- * track keeps its own start relative to it (BL-178). With frame reordering the muxer shows the video that much later
- * (its first decode time is the first picture's), so the audio moves with it, the same in every segment. Without
- * `noise=drop` it is remuxed as before, from its own first timestamp.
+ * track keeps its own start relative to it (BL-178). Without `noise=drop` it is remuxed from its own first timestamp.
  */
-async function remuxArgs(ts: string, dropPackets: boolean): Promise<string[]> {
+function remuxArgs(ts: string, dropPackets: boolean): string[] {
   const read = ["-hide_banner", "-nostdin", "-v", "error", "-y"];
   const input = ["-protocol_whitelist", "file", "-f", "mpegts", "-i", `file:${ts}`, "-map", "0", "-c", "copy"];
-  const movflags = "frag_keyframe+empty_moov+default_base_moof";
-  if (!dropPackets) return [...read, ...input, "-bsf:a", "aac_adtstoasc", "-movflags", movflags];
+  // delay_moov: the AAC config only exists once the first packet is read, and MSE refuses a header without it.
+  // No edit list (MSE players differ on them): the timestamps alone say where each track starts.
+  const movflags = "frag_keyframe+empty_moov+delay_moov+default_base_moof";
+  const mp4 = ["-use_editlist", "0", "-movflags"];
+  if (!dropPackets) return [...read, ...input, "-bsf:a", "aac_adtstoasc", ...mp4, movflags];
   const n = Number(path.basename(ts, ".ts"));
   const start = TS_BASE + n * LIVE_LIMITS.segment;
-  const dts = firstVideoDts(await fs.readFile(ts));
-  const delay = dts === null ? 0 : Math.max(0, start - dts);
   // the priming packet of second 0 would be before the start: MSE takes no negative time
-  const priming = n === 0 && delay < AAC_FRAME / RATE ? "noise=drop=eq(n\\,0)," : "";
-  const later = delay > 0 ? `setts=ts=TS+${delay.toFixed(6)}/TB,` : "";
-  return [...read, "-copyts", ...input, "-bsf:a", `${priming}${later}aac_adtstoasc`, "-output_ts_offset", (-start).toFixed(6),
-    "-avoid_negative_ts", "disabled", "-movflags", `${movflags}+frag_discont`];
+  const priming = n === 0 ? "noise=drop=eq(n\\,0)," : "";
+  return [...read, "-copyts", ...input, "-bsf:a", `${priming}aac_adtstoasc`, "-output_ts_offset", (-start).toFixed(6),
+    "-avoid_negative_ts", "disabled", ...mp4, `${movflags}+frag_discont`];
+}
+
+/** ffmpeg's last line without its folders: what goes to the log and the answer. */
+function lastLine(stderr: string): string {
+  const line = stderr.split("\n").map((l) => l.trim()).filter(Boolean).at(-1) ?? "no message";
+  return line.replace(/(?:file:)?(?<![\w.])\/.*\//g, "").slice(0, 200);
 }
 
 export class LiveEngine {
@@ -1573,7 +1564,7 @@ export class LiveEngine {
         // superseded by a seek: whoever still waits for its segments asks again (503, Retry-After)
         for (let n = run.next; n < run.last; n++) this.settle(round.fp, n, new BusyError("superseded"));
       } else if (code !== 0) {
-        const failed = run.timedOut ? new BusyError("compose timed out") : new Error(`compose failed: ${err.split("\n").filter(Boolean).slice(-1)[0] ?? code}`);
+        const failed = run.timedOut ? new BusyError("compose timed out") : new Error(`compose failed (exit ${code ?? proc.signalCode}): ${lastLine(err)}`);
         for (let n = run.next; n < run.last; n++) this.settle(round.fp, n, failed);
         session.run = undefined;
         this.drop(session); // a failed composition frees the viewer's place at once
@@ -1636,15 +1627,15 @@ export class LiveEngine {
         this.stats.peakRuns = Math.max(this.stats.peakRuns, this.stats.runs);
         try {
           const tmp = `${out}.${randomBytes(4).toString("hex")}.part`;
-          const args = [...(await remuxArgs(ts, choice?.dropPackets === true)), "-f", "mp4", `file:${tmp}`];
+          const args = [...remuxArgs(ts, choice?.dropPackets === true), "-f", "mp4", `file:${tmp}`];
           try {
             // SIGKILL: a process that ignores SIGTERM would keep its place for ever
             await new Promise<void>((resolve, reject) => {
               if (this.closed) return reject(new BusyError("closing"));
-              const proc = execFile(ffmpeg, args, { timeout: this.opts.remuxTimeout ?? 20_000, killSignal: "SIGKILL", env: childEnv() }, (err) => {
+              const proc = execFile(ffmpeg, args, { timeout: this.opts.remuxTimeout ?? 20_000, killSignal: "SIGKILL", env: childEnv() }, (err, _out, stderr) => {
                 this.remuxers.delete(proc);
                 if (!err) resolve();
-                else reject(err.killed ? new BusyError("remux timed out") : new Error("remux failed"));
+                else reject(err.killed ? new BusyError("remux timed out") : new Error(`remux failed (exit ${err.code ?? err.signal}): ${lastLine(String(stderr))}`));
               });
               this.remuxers.add(proc);
             });
@@ -1985,7 +1976,9 @@ export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngin
     } catch (e) {
       if (e instanceof BusyError) return res.status(503).setHeader("Retry-After", "1").json({ error: e.message });
       if (e instanceof RangeError) return bad(res, 404, "not found");
-      return bad(res, 500, (e as Error).message.slice(0, 300));
+      const why = lastLine((e as Error).message);
+      process.stderr.write(`frameback: live segment ${file}: ${why}\n`);
+      return bad(res, 500, why);
     }
   }));
 

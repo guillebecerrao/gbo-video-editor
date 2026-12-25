@@ -347,7 +347,8 @@ describe.skipIf(!ffmpeg)("engine — resource limits", () => {
     engine.register(bad);
     engine.register(good);
     try {
-      await expect(engine.segment(bad.fp, "9".repeat(16), 0)).rejects.toThrow(/compose failed/);
+      // the reason is kept for the log: exit code and ffmpeg's last line, without folders
+      await expect(engine.segment(bad.fp, "9".repeat(16), 0)).rejects.toSatisfy((e: Error) => /^compose failed \(exit \d+\): \S/.test(e.message) && !e.message.includes(tmp));
       await expect(engine.segment(bad.fp, "a".repeat(16), 0)).rejects.toThrow(/compose failed/);
       expect(engine.stats.sessions).toBe(0);
       await expect(engine.segment(good.fp, "c".repeat(16), 0)).resolves.toMatch(/0\.ts$/);

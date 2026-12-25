@@ -31,6 +31,9 @@ versioning follows [SemVer](https://semver.org/).
 - A moment on screen twice (an excerpt at the start and its place in the conversation) is told apart by what surrounds it.
 - Live versions (BL-178): the audio no longer overlaps by 20-50 ms where one stretch of composing meets the next, and a
   single mixed `audio` read from the middle of an m4a, mp3 or aac file no longer starts up to 21 ms off.
+- Live versions: the segments for browsers without native HLS had no audio configuration and were refused. With libx264
+  they also showed the picture two frames late; live versions are now composed without B-frames.
+- Live versions: when composing a segment fails, the server logs one line with the reason.
 - Live versions: a mono audio file plays on both channels at its own level; it sounded 3 dB lower.
 - Live versions: a manifest with many problems of the harmless kind lists 50 warnings and how many more there are.
 - Sharing: the timeline a reviewer receives no longer says which live version a render comes from, nor its options.
