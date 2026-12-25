@@ -143,7 +143,7 @@ export function ApproveFinalDialog({ projectPath, file, seen = null, onClose, on
   const dirOf = (rel: string) => (rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : rel);
 
   return (
-    <Modal title="Approve as final" onClose={onClose}>
+    <Modal title={preview?.draft || file.endsWith(".round") ? "Approve · request full quality" : "Approve as final"} onClose={onClose}>
       <div className="modal-body final-dialog">
         {done && "requested" in done ? (
           <p className="ok-box" role="status" data-final-requested>
@@ -204,7 +204,7 @@ export function ApproveFinalDialog({ projectPath, file, seen = null, onClose, on
           <>
             <button className="btn" onClick={onClose}>Cancel</button>
             <button className="btn primary" onClick={() => void confirm()} disabled={!preview || !ready || busy || mustOpen} autoFocus>
-              {busy ? (preview?.draft ? "Approving…" : "Copying…") : open > 0 || otherChosen ? "Approve anyway" : isLive ? "Approve live version" : preview?.draft ? "Approve draft" : "Approve as final"}
+              {busy ? (preview?.draft ? "Requesting…" : "Copying…") : preview?.draft ? (open > 0 ? "Approve anyway · request full quality" : "Request full quality") : open > 0 || otherChosen ? "Approve anyway" : "Approve as final"}
             </button>
           </>
         )}

@@ -283,6 +283,8 @@ export function approvalFileOf(reviewFile: string | null, bundle: ReviewBundle):
   return { file: `${i >= 0 ? reviewFile.slice(0, i + 1) : ""}${v.name}`, needsChoice: false };
 }
 
+const REQUEST_FULL_QUALITY = "Approve · request full quality";
+
 function useApproveFinal(bundle: ReviewBundle) {
   const frame = useFrame();
   const [open, setOpen] = useState(false);
@@ -295,7 +297,9 @@ function useApproveFinal(bundle: ReviewBundle) {
   const dialog = open && project && file ? (
     <ApproveFinalDialog projectPath={project.path} file={file} seen={seen} onClose={() => setOpen(false)} onApproved={() => frame?.refresh?.()} />
   ) : null;
-  return { available, enabled, hint, open: () => setOpen(true), dialog };
+  // approving a live version or a draft does not make it final: it asks for the full-quality render (BL-164, BL-169)
+  const asks = !!bundle.live || bundle.timeline?.quality?.trim().toLowerCase() === "draft";
+  return { available, enabled, hint, asks, label: asks ? REQUEST_FULL_QUALITY : "Approve as final", open: () => setOpen(true), dialog };
 }
 
 /** Also the cover-variants view's own control (BL-105 r2), outside any top bar. */
@@ -308,8 +312,8 @@ export function ApproveFinalButton({ bundle, instead }: { bundle: ReviewBundle; 
   return (
     <>
       {instead !== undefined ? instead : approved ? <span className="approved-final-note" role="status">{APPROVED_AS_FINAL}</span> : (
-        <button className="btn ok big approve-final" onClick={a.open} disabled={!a.enabled} title={a.enabled ? "Copy this version to the project's final folder" : a.hint}>
-          Approve as final
+        <button className="btn ok big approve-final" onClick={a.open} disabled={!a.enabled} title={!a.enabled ? a.hint : a.asks ? "Ask the agent for the full-quality render of this edit" : "Copy this version to the project's final folder"}>
+          {a.label}
         </button>
       )}
       {a.dialog}
@@ -386,7 +390,7 @@ function CompactTopBar({ bundle, review, comments, counts, live, onHelp, presenc
             )}
             {approve.available && !approvedAsFinal && !reopen.action && (
               <button className="menu-item" role="menuitem" disabled={!approve.enabled} onClick={() => { setOpen(false); approve.open(); }} title={approve.enabled ? undefined : approve.hint}>
-                ✓ {approve.enabled ? "Approve as final" : `Approve as final · ${approve.hint}`}
+                ✓ {approve.enabled ? approve.label : `${approve.label} · ${approve.hint}`}
               </button>
             )}
             {!touch && (

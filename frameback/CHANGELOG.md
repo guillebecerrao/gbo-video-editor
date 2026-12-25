@@ -16,6 +16,8 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Fixed
 
+- Approving a live version or a draft no longer reads as "Approve as final": the button and its confirmation say
+  "Approve · request full quality", which is what it does.
 - Carried comments (BL-171): a comment on a stretch with no recording (a title card) stays on the card, at its distance
   from the neighbouring cut, instead of being marked lost at the start of that cut.
 - Live versions (BL-169): a jump on an iPhone or in Safari is about twice as fast. The player was asked to start a few
