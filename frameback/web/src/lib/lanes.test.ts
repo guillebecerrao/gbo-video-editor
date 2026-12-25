@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { foldId, groupOfTrack, LANE_GROUPS, withFolded } from "./lanes";
+import { broadestFirst, foldId, foldPlan, groupOfTrack, LANE_GROUPS, withFolded } from "./lanes";
 import { readCollapsed, saveCollapsed } from "./multicam";
 
 const track = (id: string, ...types: string[]) => ({ id, items: types.map((type) => ({ type })) });
@@ -27,6 +27,18 @@ describe("timeline lane groups and folds", () => {
     expect([...next].sort()).toEqual(["host", "lane:comments", "track:gone"]);
     expect([...withFolded(next, ["host", foldId.comments], false)]).toEqual(["track:gone"]);
     expect([...saved]).toEqual(["host", "track:gone"]);
+  });
+
+  it("folds a group as one, a lone lane by itself, and unfolds both", () => {
+    const plan = foldPlan([{ id: "review", lanes: ["lane:comments", "lane:changes"] }, { id: "audio", lanes: ["lane:audio"] }, { id: "text", lanes: [] }]);
+    expect(plan.fold).toEqual(["group:review", "lane:audio"]);
+    expect(plan.unfold).toEqual(["group:review", "lane:comments", "lane:changes", "group:audio", "lane:audio"]);
+  });
+
+  it("draws the lanes that cover the most first on a shared strip", () => {
+    const film = [{ start: 0, end: 100 }];
+    const animations = [{ start: 10, end: 20 }, { start: 50, end: 55 }];
+    expect(broadestFirst([animations, film])).toEqual([...film, ...animations]);
   });
 
   it("starts unfolded, keeps the speakers' saved folds and survives a broken or missing storage", () => {

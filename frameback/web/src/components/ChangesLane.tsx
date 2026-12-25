@@ -11,6 +11,17 @@ import { FoldLabel } from "./FoldLabel";
 import { changeTitle, changesSummary, nextChange } from "../lib/changes";
 import "./ChangesLane.css";
 
+/**
+ * BL-175: the change under the playhead (where "Next change" lands, give or take a frame), by position; -1 = none or `off`.
+ * Marked on a folded strip, where it has nothing else to show itself by.
+ */
+export function useChangeHere(view: RoundChangesView | null, time: TimeStore, on: boolean): number {
+  return useSyncExternalStore(time.subscribe, () => {
+    const t = time.get();
+    return on && view ? view.spans.findIndex((s) => t >= s.start - 0.1 && t < Math.max(s.end, s.start + 0.1)) : -1;
+  });
+}
+
 /** The changes against the previous version; null while unknown, without a previous version or a timeline. */
 export function useChanges(rid: string | undefined, previous: string | null | undefined): RoundChangesView | null {
   const [view, setView] = useState<RoundChangesView | null>(null);
@@ -24,7 +35,7 @@ export function useChanges(rid: string | undefined, previous: string | null | un
   return view;
 }
 
-const kindClass = (s: ChangeSpan) => `chg k-${s.kinds.includes("graphic") && s.kinds.length === 1 ? "graphic" : s.kinds.includes("layout") && !s.kinds.includes("cut") ? "layout" : "cut"}`;
+export const kindClass = (s: ChangeSpan) => `chg k-${s.kinds.includes("graphic") && s.kinds.length === 1 ? "graphic" : s.kinds.includes("layout") && !s.kinds.includes("cut") ? "layout" : "cut"}`;
 
 export function NextChange({ view, time, onSeek, compact }: { view: RoundChangesView; time: TimeStore; onSeek: (t: number) => void; compact?: boolean }) {
   // right after a jump the player may still report a frame from before it: count from the jump for a moment
@@ -48,11 +59,7 @@ export function NextChange({ view, time, onSeek, compact }: { view: RoundChanges
 export function DesktopChangesLane({ view, time, pps, t0, t1, gutter, onSeek, folded, onToggle }: {
   view: RoundChangesView; time: TimeStore; pps: number; t0: number; t1: number; gutter: number; onSeek: (t: number) => void; folded: boolean; onToggle: () => void;
 }) {
-  // BL-175: folded, the change under the playhead (where "Next change" lands, give or take a frame) is marked on the strip
-  const here = useSyncExternalStore(time.subscribe, () => {
-    const t = time.get();
-    return folded ? view.spans.findIndex((s) => t >= s.start - 0.1 && t < Math.max(s.end, s.start + 0.1)) : -1;
-  });
+  const here = useChangeHere(view, time, folded);
   return (
     <div className={`lane lane-changes${folded ? " folded" : ""}`} data-changes style={folded ? { height: FOLDED_H } : undefined}>
       <FoldLabel name="Changes" title={changesSummary(view)} folded={folded} onToggle={onToggle}><span className="lane-count">{view.spans.length}</span></FoldLabel>

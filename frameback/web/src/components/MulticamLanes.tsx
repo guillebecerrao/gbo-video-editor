@@ -196,6 +196,8 @@ interface DesktopProps {
   /** BL-165: the project's brands */
   brands?: ProjectBrands | null;
   folds: Folds;
+  /** BL-175: its group is folded: nothing drawn or fetched, the waveforms it has are kept */
+  hidden?: boolean;
 }
 
 const FILM_H = 40;
@@ -207,10 +209,11 @@ export function DesktopMulticamLanes(p: DesktopProps) {
   const styles = useMemo(() => speakerStyles(p.timeline), [p.timeline]);
   const { folded, toggle } = p.folds;
   const buckets = waveBuckets(p.view.duration, p.pps);
-  const waves = useLaneWaves(p.rid, lanes, buckets, (id) => !folded(id));
+  const waves = useLaneWaves(p.rid, lanes, buckets, (id) => !p.hidden && !folded(id));
   const film = useMemo(() => deliverableSources(p.view.duration), [p.view.duration]);
   const visibleW = Math.max(0, Math.min(p.viewWidth - p.gutter, p.view.duration * p.pps - p.viewLeft));
   const common = { ...p, visibleW };
+  if (p.hidden) return null;
   return (
     <div className="mc-desktop" data-multicam>
       {p.view.film !== false && <DesktopLane {...common} id={FILM_KEY} label="Filmstrip" color={null} speaker={null} sources={film} collapsed={folded(FILM_KEY)} onToggle={toggle} wave={null} hasWave={false} />}

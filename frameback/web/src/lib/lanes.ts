@@ -35,6 +35,8 @@ export const foldId = {
   wave: "lane:audio",
   track: (id: string) => `track:${id}`,
   audio: (id: string) => `audio:${id}`,
+  /** a folded group is one row of its own; each lane keeps its own fold underneath */
+  group: (id: GroupId) => `group:${id}`,
 };
 
 /** `folded` with `ids` folded or unfolded; every other id (also one this video does not have) is left as it was. */
@@ -42,4 +44,21 @@ export function withFolded(folded: ReadonlySet<string>, ids: readonly string[], 
   const next = new Set(folded);
   for (const id of ids) if (value) next.add(id); else next.delete(id);
   return next;
+}
+
+/**
+ * What "Fold all" and "Unfold all" act on, given the lanes each group has: a group with a header (more than one lane)
+ * folds as a whole, a lone lane folds by itself. Unfolding opens both the groups and every lane.
+ */
+export function foldPlan(groups: readonly { id: GroupId; lanes: readonly string[] }[]): { fold: string[]; unfold: string[] } {
+  return {
+    fold: groups.flatMap((g) => (g.lanes.length > 1 ? [foldId.group(g.id)] : [...g.lanes])),
+    unfold: groups.flatMap((g) => (g.lanes.length ? [foldId.group(g.id), ...g.lanes] : [])),
+  };
+}
+
+/** The marks of several lanes on one strip: those that cover the most go first, so the sparse ones stay on top. */
+export function broadestFirst<T extends { start: number; end: number }>(layers: readonly (readonly T[])[]): T[] {
+  const covered = (l: readonly T[]) => l.reduce((n, m) => n + (m.end - m.start), 0);
+  return [...layers].sort((a, b) => covered(b) - covered(a)).flat();
 }

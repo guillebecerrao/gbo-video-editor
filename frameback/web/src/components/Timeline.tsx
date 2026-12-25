@@ -9,13 +9,18 @@ import { isResolved, spanOf } from "../lib/comments";
 import { AnimKindIcon } from "./icons";
 import { DesktopAudioLanes } from "./AudioTrackLanes";
 import { FoldedLane, FoldLabel } from "./FoldLabel";
-import { useFolds, type Folds } from "../hooks/useFolds";
-import { FOLDED_H, foldId, groupOfTrack, LANE_GROUPS, type GroupId } from "../lib/lanes";
-import { orderedLanes } from "../lib/multicam";
+import { useFolds } from "../hooks/useFolds";
+import { broadestFirst, FOLDED_H, foldId, foldPlan, groupOfTrack, LANE_GROUPS, type GroupId } from "../lib/lanes";
+import { coverage, deliverableSources, orderedLanes } from "../lib/multicam";
+import { soundRuns } from "../lib/audioTracks";
+import { changeTitle } from "../lib/changes";
+import { speakerStyles } from "../lib/speakers";
+import { reelHue, reelRuns } from "../lib/reelUsage";
 import { DesktopMulticamLanes, FILM_KEY, useMulticam, type OnUnmute } from "./MulticamLanes";
 import type { ProjectBrands } from "@core/brands";
 import { DesktopReelsLane, useReelUsage } from "./ReelsLane";
-import { DesktopChangesLane, NextChange, useChanges } from "./ChangesLane";
+import { GroupLane, type GroupMark } from "./GroupLane";
+import { DesktopChangesLane, kindClass, NextChange, useChangeHere, useChanges } from "./ChangesLane";
 import { clamp, formatClock, formatSpan } from "../lib/time";
 import { isCoarsePointer } from "../lib/touch";
 import {
@@ -188,50 +193,120 @@ export function Timeline(p: TimelineProps) {
   const sliderValue = fit >= MAX_PPS ? 0 : Math.log(pps / fit) / Math.log(MAX_PPS / fit);
   const warnings = p.timelineInfo?.warnings ?? [];
 
-  // BL-175: every lane there is, with its group and its fold id(s); LANE_GROUPS decides the order of the groups
-  const blocks: { key: string; group: GroupId; ids: string[]; node: ReactNode }[] = [];
-  const add = (group: GroupId, ids: string[], node: ReactNode, key = ids[0]) => { if (ids.length) blocks.push({ key, group, ids, node }); };
+  // BL-175: every lane there is, with its group and its fold id(s); LANE_GROUPS decides the order of the groups.
+  // `node(hidden)` is the lane (hidden = its group is folded), `marks` what it puts on the folded group's strip.
+  const blocks: { key: string; group: GroupId; ids: string[]; node: (hidden: boolean) => ReactNode; marks: () => GroupMark[] }[] = [];
+  const add = (group: GroupId, ids: string[], node: (hidden: boolean) => ReactNode, marks: () => GroupMark[], key = ids[0]) => {
+    if (ids.length) blocks.push({ key, group, ids, node, marks });
+  };
   const fold = (id: string) => ({ folded: folds.folded(id), onToggle: () => folds.toggle(id) });
-  add("review", [foldId.comments], <CommentsLane comments={p.comments} pps={pps} focusId={p.focusId} onFocus={p.onFocusComment} t0={t0} t1={t1} {...fold(foldId.comments)} />);
+  const onScreen = (start: number, end: number) => end >= t0 && start <= t1;
+  /** plain marks of one lane: the stretches on screen */
+  const stretches = (key: string, spans: { start: number; end: number }[], extra: Partial<GroupMark> = {}): GroupMark[] =>
+    spans.filter((s) => onScreen(s.start, s.end)).map((s) => ({ className: "fold-mark", ...extra, key: `${key}:${s.start}`, start: s.start, end: s.end }));
+  const reviewFolded = folds.folded(foldId.group("review"));
+  const changeHere = useChangeHere(changes, time, reviewFolded);
+
+  add("review", [foldId.comments],
+    (hidden) => (hidden ? null : <CommentsLane comments={p.comments} pps={pps} focusId={p.focusId} onFocus={p.onFocusComment} t0={t0} t1={t1} {...fold(foldId.comments)} />),
+    () => p.comments.flatMap((c) => {
+      const { start, end } = spanOf(c);
+      if (!onScreen(start, end)) return [];
+      return [{
+        key: c.id, start, end,
+        className: `cm st-${c.agent.status}${isResolved(c) ? " resolved" : ""}${end > start ? " range" : " point"}${c.id === p.focusId ? " focus" : ""}`,
+        onClick: () => p.onFocusComment(c.id), title: `Comment ${c.id}`,
+      }];
+    }));
   if (changes && changes.spans.length > 0) {
-    add("review", [foldId.changes], <DesktopChangesLane view={changes} time={time} pps={pps} t0={t0} t1={t1} gutter={GUTTER} onSeek={p.onSeek} {...fold(foldId.changes)} />);
+    add("review", [foldId.changes],
+      (hidden) => (hidden ? null : <DesktopChangesLane view={changes} time={time} pps={pps} t0={t0} t1={t1} gutter={GUTTER} onSeek={p.onSeek} {...fold(foldId.changes)} />),
+      () => changes.spans.flatMap((s, i) => (onScreen(s.start, s.end + 4 / pps) ? [{
+        key: `chg:${s.start}`, start: s.start, end: s.end, className: `${kindClass(s)}${i === changeHere ? " focus" : ""}`, onClick: () => p.onSeek(s.start), title: `Change ${changeTitle(s)}`,
+      }] : [])));
   }
   if (reels.length > 0 && p.rid) {
-    add("review", [foldId.reels], <DesktopReelsLane rid={p.rid} uses={reels} time={time} pps={pps} t0={t0} t1={t1} gutter={GUTTER} viewLeft={view.left} timeAt={timeAt} onSeek={p.onSeek} {...fold(foldId.reels)} />);
+    const rid = p.rid;
+    add("review", [foldId.reels],
+      (hidden) => (hidden ? null : <DesktopReelsLane rid={rid} uses={reels} time={time} pps={pps} t0={t0} t1={t1} gutter={GUTTER} viewLeft={view.left} timeAt={timeAt} onSeek={p.onSeek} {...fold(foldId.reels)} />),
+      () => reelRuns(reels, pps, 3).runs.flatMap((r) => stretches(`reel:${r.use.piece}`, [r], { className: "fold-mark gm-reel", hue: reelHue(reels, r.use.piece) })));
   }
   if (multicam && p.rid) {
-    add("picture", [...(multicam.film !== false ? [FILM_KEY] : []), ...orderedLanes(multicam).map((l) => l.id)], (
-      <DesktopMulticamLanes
-        rid={p.rid} view={multicam} timeline={p.timeline} pps={pps} t0={t0} t1={t1} viewLeft={view.left} viewWidth={view.width} gutter={GUTTER} timeAt={timeAt} onSeek={p.onSeek} onUnmute={p.onUnmute} brands={p.brands} folds={folds}
-      />
-    ), "multicam");
+    const rid = p.rid;
+    const lanes = orderedLanes(multicam);
+    const film = multicam.film !== false;
+    add("picture", [...(film ? [FILM_KEY] : []), ...lanes.map((l) => l.id)],
+      (hidden) => (
+        <DesktopMulticamLanes
+          rid={rid} view={multicam} timeline={p.timeline} pps={pps} t0={t0} t1={t1} viewLeft={view.left} viewWidth={view.width} gutter={GUTTER} timeAt={timeAt} onSeek={p.onSeek} onUnmute={p.onUnmute} brands={p.brands} folds={folds} hidden={hidden}
+        />
+      ),
+      () => {
+        const styles = speakerStyles(p.timeline);
+        return broadestFirst([
+          ...(film ? [stretches("film", coverage(deliverableSources(multicam.duration), t0, t1).map((c) => ({ start: c.outStart, end: c.outEnd })), { color: "#39415a" })] : []),
+          ...lanes.map((l) => stretches(`lane:${l.id}`, coverage(l.sources, t0, t1).map((c) => ({ start: c.outStart, end: c.outEnd })), { color: styles.get(l.id)?.color ?? "#5cc8ff" })),
+        ]);
+      }, "multicam");
   }
   if (animations.length > 0) {
-    add("picture", [foldId.animations], (
-      <AnimationsLane
-        animations={animations} counts={animCounts} pps={pps} t0={t0} t1={t1} fps={p.fps}
-        selected={p.animationId ?? null} touchSelected={touchAnim} onPick={pickAnim}
-        onComment={(a) => p.onPickAnimation?.(a)} timeAt={timeAt} onSeek={p.onSeek} {...fold(foldId.animations)}
-      />
-    ));
+    add("picture", [foldId.animations],
+      (hidden) => (hidden ? null : (
+        <AnimationsLane
+          animations={animations} counts={animCounts} pps={pps} t0={t0} t1={t1} fps={p.fps}
+          selected={p.animationId ?? null} touchSelected={touchAnim} onPick={pickAnim}
+          onComment={(a) => p.onPickAnimation?.(a)} timeAt={timeAt} onSeek={p.onSeek} {...fold(foldId.animations)}
+        />
+      )),
+      () => animations.flatMap((a) => stretches(a.id, [{ start: a.start, end: animEnd(a) ?? a.start }], {
+        className: `fold-mark gm-anim k-${knownAnimKind(a.kind)}${p.animationId === a.id || touchAnim === a.id ? " focus" : ""}`,
+      })));
   }
   if (p.audioTracks?.length && p.rid) {
-    add("audio", p.audioTracks.map((t) => foldId.audio(t.id)), (
-      <DesktopAudioLanes
-        rid={p.rid} tracks={p.audioTracks} duration={duration} pps={pps} t0={t0} t1={t1} viewLeft={view.left} viewWidth={view.width} gutter={GUTTER} timeAt={timeAt} onSeek={p.onSeek} folds={folds}
-      />
-    ), "audio");
+    const rid = p.rid;
+    const tracks = p.audioTracks;
+    add("audio", tracks.map((t) => foldId.audio(t.id)),
+      (hidden) => (
+        <DesktopAudioLanes
+          rid={rid} tracks={tracks} duration={duration} pps={pps} t0={t0} t1={t1} viewLeft={view.left} viewWidth={view.width} gutter={GUTTER} timeAt={timeAt} onSeek={p.onSeek} folds={folds} hidden={hidden}
+        />
+      ),
+      () => stretches("audio", soundRuns(tracks), { className: "fold-mark gm-audio" }), "audio");
   } else if (p.waveform) {
-    add("audio", [foldId.wave], <WaveformLane wave={p.waveform} duration={duration} pps={pps} view={view} timeAt={timeAt} onSeek={p.onSeek} {...fold(foldId.wave)} />);
+    const wave = p.waveform;
+    add("audio", [foldId.wave],
+      (hidden) => (hidden ? null : <WaveformLane wave={wave} duration={duration} pps={pps} view={view} timeAt={timeAt} onSeek={p.onSeek} {...fold(foldId.wave)} />),
+      () => stretches("wave", [{ start: 0, end: duration }], { className: "fold-mark gm-audio" }));
   }
   for (const idx of indexed) {
     const id = foldId.track(idx.track.id);
-    add(groupOfTrack(idx.track), [id], (
-      <TrackLane idx={idx} pps={pps} t0={t0} t1={t1} fps={p.fps} entity={p.entity} touchPick={touchPick} timeAt={timeAt} onSeek={p.onSeek} onPick={pick} {...fold(id)} />
-    ));
+    add(groupOfTrack(idx.track), [id],
+      (hidden) => (hidden ? null : <TrackLane idx={idx} pps={pps} t0={t0} t1={t1} fps={p.fps} entity={p.entity} touchPick={touchPick} timeAt={timeAt} onSeek={p.onSeek} onPick={pick} {...fold(id)} />),
+      () => {
+        const items = visibleItems(idx, t0, t1);
+        const type = idx.track.items[0]?.type ?? "range";
+        // speakers keep their own hue while there are few enough to tell apart; anything denser is merged
+        const spans = type === "speaker" && items.length <= DENSE_MIN_ITEMS
+          ? items.map((it) => ({ start: it.start, end: itemEnd(it), hue: hueOf(String(it.meta?.speaker ?? it.label ?? it.id)) }))
+          : mergeRuns(items, 2 / pps).map((r) => ({ ...r, hue: undefined }));
+        const picked = items.filter((it) => (p.entity?.track === idx.track.id && p.entity.id === it.id) || (touchPick?.track === idx.track.id && touchPick.id === it.id));
+        return [
+          ...spans.map((s, i) => ({ key: `${id}:${i}`, start: s.start, end: s.end, hue: s.hue, className: `fold-mark gm-${type}` })),
+          ...picked.map((it) => ({ key: `${id}:${it.id}`, start: it.start, end: itemEnd(it), className: "fold-mark focus" })),
+        ];
+      });
   }
-  const laneIds = blocks.flatMap((b) => b.ids);
-  const allFolded = laneIds.every(folds.folded);
+  const groups = LANE_GROUPS.map((g) => {
+    const mine = blocks.filter((b) => b.group === g.id);
+    const ids = mine.flatMap((b) => b.ids);
+    // a group with a single lane has no header, so nothing folds it but the lane itself
+    const header = ids.length > 1;
+    return { ...g, blocks: mine, ids, header, folded: header && folds.folded(foldId.group(g.id)) };
+  });
+  const plan = foldPlan(groups.map((g) => ({ id: g.id, lanes: g.ids })));
+  const allFolded = plan.fold.every(folds.folded);
+  const animGroup = groups.find((g) => g.ids.includes(foldId.animations));
+  const animShown = !folds.folded(foldId.animations) && !animGroup?.folded;
 
   return (
     <section className="timeline" style={{ height: p.height }} aria-label="Timeline">
@@ -252,12 +327,13 @@ export function Timeline(p: TimelineProps) {
         {changes && <NextChange view={changes} time={time} onSeek={p.onSeek} />}
         {animations.length > 0 && (
           <button
-            className={`chip tl-toggle${folds.folded(foldId.animations) ? "" : " on"}`} aria-pressed={!folds.folded(foldId.animations)}
-            onClick={() => folds.toggle(foldId.animations)}
-            title={folds.folded(foldId.animations) ? "Show the Animations row" : "Fold the Animations row"}
+            className={`chip tl-toggle${animShown ? " on" : ""}`} aria-pressed={animShown}
+            // shown = the lane and its group are both open; showing it opens whichever is folded
+            onClick={() => folds.set(animShown ? [foldId.animations] : [foldId.animations, foldId.group(animGroup!.id)], animShown)}
+            title={animShown ? "Fold the Animations row" : "Show the Animations row"}
           >Animations</button>
         )}
-        <button className="btn small" data-fold-all onClick={() => folds.set(laneIds, !allFolded)}>{allFolded ? "Unfold all" : "Fold all"}</button>
+        <button className="btn small" data-fold-all onClick={() => folds.set(allFolded ? plan.unfold : plan.fold, !allFolded)}>{allFolded ? "Unfold all" : "Fold all"}</button>
         <label className="zoom">
           Zoom
           <input
@@ -285,16 +361,17 @@ export function Timeline(p: TimelineProps) {
             duration={duration} pps={pps} t0={t0} t1={t1}
             timeAt={timeAt} onSeek={p.onSeek} onRange={p.onRange} interacting={interacting}
           />
-          {LANE_GROUPS.map((g) => {
-            const mine = blocks.filter((b) => b.group === g.id);
-            const ids = mine.flatMap((b) => b.ids);
-            return (
-              <Fragment key={g.id}>
-                {ids.length > 1 && <GroupHeader id={g.id} label={g.label} ids={ids} folds={folds} />}
-                {mine.map((b) => <Fragment key={b.key}>{b.node}</Fragment>)}
-              </Fragment>
-            );
-          })}
+          {groups.map((g) => (
+            <Fragment key={g.id}>
+              {g.header && (
+                <GroupLane
+                  id={g.id} label={g.label} folded={g.folded} onToggle={() => folds.set([foldId.group(g.id)], !g.folded)} gutter={GUTTER} pps={pps}
+                  marks={g.folded ? broadestFirst(g.blocks.map((b) => b.marks())) : []} onSeek={(x) => p.onSeek(timeAt(x))}
+                />
+              )}
+              {g.blocks.map((b) => <Fragment key={b.key}>{b.node(g.folded)}</Fragment>)}
+            </Fragment>
+          ))}
           {p.selection && <SelectionOverlay start={p.selection.start} end={p.selection.end} pps={pps} />}
           <Playhead time={time} pps={pps} />
         </div>
@@ -400,16 +477,6 @@ function Ruler({ duration, pps, t0, t1, timeAt, onSeek, onRange, interacting }: 
         })}
         {drag && <div className="ruler-drag" style={{ left: Math.min(drag.a, drag.b) * pps, width: Math.abs(drag.b - drag.a) * pps }} />}
       </div>
-    </div>
-  );
-}
-
-/** BL-175: the header of a group of lanes; folds them all, or unfolds them all once every one is folded. */
-function GroupHeader({ id, label, ids, folds }: { id: GroupId; label: string; ids: string[]; folds: Folds }) {
-  const folded = ids.every(folds.folded);
-  return (
-    <div className="lane lane-group" data-group={id}>
-      <FoldLabel name={label} what={`${label} group`} folded={folded} onToggle={() => folds.set(ids, !folded)} />
     </div>
   );
 }

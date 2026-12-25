@@ -31,12 +31,15 @@ interface DesktopProps {
   viewLeft: number; viewWidth: number; gutter: number;
   timeAt: (clientX: number) => number; onSeek: (t: number) => void;
   folds: Folds;
+  /** its group is folded: nothing drawn or fetched, the waveforms it has are kept */
+  hidden?: boolean;
 }
 
 export function DesktopAudioLanes(p: DesktopProps) {
   const { folded, toggle } = p.folds;
-  const waves = useTrackWaves(p.rid, p.tracks.filter((t) => !folded(foldId.audio(t.id))), waveBuckets(p.duration, p.pps));
+  const waves = useTrackWaves(p.rid, p.tracks.filter((t) => !p.hidden && !folded(foldId.audio(t.id))), waveBuckets(p.duration, p.pps));
   const visibleW = Math.max(0, Math.min(p.viewWidth - p.gutter, p.duration * p.pps - p.viewLeft));
+  if (p.hidden) return null;
   return (
     <>
       {p.tracks.map((t) => (

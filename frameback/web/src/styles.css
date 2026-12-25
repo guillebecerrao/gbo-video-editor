@@ -2121,3 +2121,18 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .lane-reels .fold-mark { background: hsl(var(--hue, 200) 45% 45%); }
 .chg.focus { opacity: 1; z-index: 1; }
 .lane-audio.folded .mc-cover, .at-row.folded .mc-cover { top: 4px; bottom: 4px; background: color-mix(in srgb, var(--mc-color) 55%, #10131a); }
+/* a folded group is its header row: the marks of its lanes on one strip. Review keeps three bands apart: comments, changes, reels */
+.lane-group.folded-group { height: 20px; }
+.lane-group .fold-mark { --mark-color: #5c6fae; background: var(--mark-color); }
+.lane-group .fold-mark.gm-reel { top: 16px; bottom: 1px; background: hsl(var(--hue, 200) 45% 45%); }
+.lane-group .fold-mark.gm-audio { background: #5a78d6; }
+.lane-group .fold-mark.gm-anim { top: 6px; bottom: 6px; background: var(--ak, var(--accent-2)); }
+.lane-group .fold-mark.gm-speaker { background: hsl(var(--hue, 200) 36% 42%); }
+.lane-group .fold-mark.gm-caption { background: hsl(270 32% 46%); }
+.lane-group .fold-mark.gm-word { background: hsl(215 14% 40%); }
+.lane-group .fold-mark.gm-broll { background: hsl(168 42% 34%); }
+.lane-group .fold-mark.focus { top: 2px; bottom: 2px; }
+.lane-group .cm { top: 2px; height: 8px; }
+.lane-group .cm.focus { outline: 2px solid #ffd166; outline-offset: 0; }
+.lane-group .chg { top: 11px; bottom: auto; height: 4px; }
+.lane-group .chg.focus { top: 10px; height: 6px; outline: 2px solid #ffd166; outline-offset: 0; }
