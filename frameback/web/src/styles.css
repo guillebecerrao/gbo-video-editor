@@ -2153,3 +2153,14 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .vol-pop.phone { left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); width: auto; gap: 10px; padding: 14px 16px; font-size: 14px; }
 .vol-pop.phone input { height: 44px; touch-action: none; }
 .vol-pop.phone .btn { min-height: 44px; min-width: 72px; }
+
+/* phone, portrait: where the transport row has no room for the time, it takes a line of its own instead of running under
+   the speed button. With the full screen button the row is one target longer. */
+@media (max-width: 389px) {
+  .app:not(.is-landscape) .controls.compact { flex-wrap: wrap; }
+  .app:not(.is-landscape) .controls.compact .timecode { order: -1; flex-basis: 100%; justify-content: center; margin: 0; }
+}
+@media (max-width: 440px) {
+  .app:not(.is-landscape) .controls.compact:has(.fs) { flex-wrap: wrap; }
+  .app:not(.is-landscape) .controls.compact:has(.fs) .timecode { order: -1; flex-basis: 100%; justify-content: center; margin: 0; }
+}
