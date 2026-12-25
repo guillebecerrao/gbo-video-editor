@@ -52,7 +52,7 @@ export const LIVE_LIMITS = {
 } as const;
 
 /** Bumped when the same manifest composes into different pictures: part of the fingerprint, so of the cache. */
-const COMPOSE_VERSION = 4;
+const COMPOSE_VERSION = 5;
 /** The files a validated round depends on, with their identity (path, size, mtime) when it was checked. */
 const filesOf = new WeakMap<LiveRound, [string, string][]>();
 /** Counters for tests and the log: ffprobe runs and manifest validations. */
@@ -742,6 +742,33 @@ export function segmentsOf(round: Pick<LiveRound, "duration">, seg: number = LIV
 
 export interface EncodeChoice {
   encoder: "h264_videotoolbox" | "libx264";
+  /** false when this ffmpeg cannot drop packets by their time (`noise=drop`): runs then meet as they are (BL-178) */
+  dropPackets?: boolean;
+}
+
+// ------------------------------------------------------- the AAC packet grid --
+
+const AAC_FRAME = 1024, RATE = 48_000;
+/** The timestamp of second 0 in every segment: room for the encoder's priming and the frame reordering, never negative. */
+export const TS_BASE = 1;
+/** AAC frames each run encodes before and after the ones it keeps: the encoder settles on real audio. */
+const LEAD = 4, TAIL = 4;
+
+/**
+ * BL-178: which audio a run of segments [t0, t1) encodes and which of its packets it keeps. One grid for the whole version:
+ * packet k holds samples [k×1024, (k+1)×1024), so any run makes the same segments. A segment takes the packets that start
+ * in its second, less the video's reorder delay (the muxer orders by dts: that is what a longer run puts there).
+ */
+function audioSpan(t0: number, t1: number, duration: number, fps: number, choice: EncodeChoice) {
+  if (choice.dropPackets === false) return { from: Math.round(t0 * RATE), to: Math.round(t1 * RATE), keep: null };
+  const delay = choice.encoder === "libx264" ? 2 / fps : 0;
+  const frame = (t: number) => Math.ceil((t * RATE) / AAC_FRAME - 1e-6);
+  const k0 = t0 === 0 ? 0 : frame(t0 - delay);
+  const k1 = frame(t1 >= duration - 1e-6 ? duration : t1 - delay);
+  const from = Math.max(0, k0 - LEAD) * AAC_FRAME;
+  // the encoder's first packet (priming) is one frame before the first sample: packet k comes this long after it
+  const after = (k: number) => String((k * AAC_FRAME - from + AAC_FRAME / 2) / RATE);
+  return { from, to: (k1 + TAIL) * AAC_FRAME, keep: { lo: k0 === 0 ? "-1" : after(k0), hi: after(k1) } };
 }
 
 // ------------------------------------------------------------- composing --
@@ -1115,28 +1142,26 @@ export function buildArgs(round: LiveRound, first: number, last: number, outDir:
     base = next;
   });
   chains.push(`[${base}]format=yuv420p[vout]`);
-  chains.push(`anullsrc=r=48000:cl=stereo,atrim=duration=${f(D)}[sil]`);
-  let input = groups.length;
-  if (round.tracks) {
-    const mix = audioGraph(round.tracks, round.master ?? 0, t0, t1, input, "sil");
-    args.push(...mix.args);
-    chains.push(...mix.chains);
-  } else if (round.audio && t1 > round.audio.start) {
-    const k = input++;
-    const from = Math.max(0, t0 - round.audio.start);
-    const delay = Math.max(0, round.audio.start - t0);
-    args.push("-protocol_whitelist", "file", "-f", round.audio.demux, "-ss", f(from), "-t", f(D - delay + 0.1), "-i", `file:${round.audio.file}`);
-    chains.push(`[${k}:a:0]aresample=48000,aformat=channel_layouts=stereo,adelay=${Math.round(delay * 1000)}:all=1[aud]`);
-    chains.push(`[aud][sil]amix=inputs=2:duration=longest:normalize=0,atrim=duration=${f(D)}[aout]`);
-  } else chains.push("[sil]anull[aout]");
+  const span = audioSpan(t0, t1, round.duration, fps, choice);
+  chains.push(`anullsrc=r=${RATE}:cl=stereo,atrim=end_sample=${span.to - span.from}[sil]`);
+  // a single mixed `audio` is summed like a track (one the page does not list), so it is read to the sample as well
+  const single = round.audio && round.audio.start < round.duration ? round.audio : null;
+  const tracks: LiveTrack[] = round.tracks ?? (single ? [{ id: "", label: "", path: "", file: single.file, demux: single.demux, clips: [{ start: single.start, end: round.duration, srcStart: 0 }], gain: [] }] : []);
+  // the audio is on the video's clock, where the window starts at t0: what is encoded ahead of it comes before
+  const mix = audioGraph(tracks, round.master ?? 0, span.from / RATE, span.to / RATE, groups.length, "sil", Math.round(t0 * RATE) - span.from);
+  args.push(...mix.args);
+  chains.push(...mix.chains);
   const gop = Math.round(fps * seg);
   const bitrate = Math.max(300, Math.round((W * H * fps * 0.08) / 1000));
-  args.push("-filter_complex", chains.join(";"), "-map", "[vout]", "-map", "[aout]", "-t", f(D));
+  args.push("-filter_complex", chains.join(";"), "-map", "[vout]", "-map", "[aout]");
+  // the audio runs past both ends and is cut by packets; `-t` would cut it by time
+  if (span.keep) args.push("-bsf:a", `noise=drop=lt((pts-startpts)*tb\\,${span.keep.lo})+gte((pts-startpts)*tb\\,${span.keep.hi})`);
+  else args.push("-t", f(D));
   if (choice.encoder === "h264_videotoolbox") args.push("-c:v", "h264_videotoolbox", "-realtime", "1", "-b:v", `${bitrate}k`);
   else args.push("-c:v", "libx264", "-preset", "veryfast", "-b:v", `${bitrate}k`, "-sc_threshold", "0");
   args.push("-g", String(gop), "-force_key_frames", `expr:gte(t,n_forced*${seg})`, "-pix_fmt", "yuv420p");
   args.push("-c:a", "aac", "-b:a", "128k", "-ac", "2", "-ar", "48000");
-  args.push("-output_ts_offset", f(t0), "-muxdelay", "0", "-muxpreload", "0");
+  args.push("-output_ts_offset", f(t0 + TS_BASE), "-muxdelay", "0", "-muxpreload", "0");
   args.push("-f", "segment", "-segment_time", String(seg), "-segment_format", "mpegts", "-segment_start_number", String(first));
   args.push("-reset_timestamps", "0", "-segment_list", "pipe:1", "-segment_list_type", "flat", path.join(outDir, "%d.ts"));
   return args;
@@ -1213,6 +1238,41 @@ export interface LiveStats {
 
 /** a viewer silent for this long may be replaced when both places are taken */
 const QUIET_MS = 6_000;
+
+/** The first video dts (seconds) of one of our MPEG-TS segments, read from its PES header; null when not found. */
+export function firstVideoDts(ts: Buffer): number | null {
+  for (let at = 0; at + 188 <= ts.length; at += 188) {
+    // a payload that starts a unit
+    if (ts[at] !== 0x47 || !(ts[at + 1] & 0x40) || !(ts[at + 3] & 0x10)) continue;
+    const p = at + 4 + (ts[at + 3] & 0x20 ? 1 + ts[at + 4] : 0);
+    if (p + 19 > at + 188 || ts.readUIntBE(p, 3) !== 1 || (ts[p + 3] & 0xf0) !== 0xe0 || !(ts[p + 7] & 0x80)) continue;
+    const q = p + (ts[p + 7] & 0x40 ? 14 : 9);
+    return (((ts[q] >> 1) & 7) * 2 ** 30 + (ts.readUInt16BE(q + 1) >> 1) * 2 ** 15 + (ts.readUInt16BE(q + 3) >> 1)) / 90_000;
+  }
+  return null;
+}
+
+/**
+ * A segment as fragmented MP4 for Media Source Extensions, placed by the page at its second (`timestampOffset`): each
+ * track keeps its own start relative to it (BL-178). With frame reordering the muxer shows the video that much later
+ * (its first decode time is the first picture's), so the audio moves with it, the same in every segment. Without
+ * `noise=drop` it is remuxed as before, from its own first timestamp.
+ */
+async function remuxArgs(ts: string, dropPackets: boolean): Promise<string[]> {
+  const read = ["-hide_banner", "-nostdin", "-v", "error", "-y"];
+  const input = ["-protocol_whitelist", "file", "-f", "mpegts", "-i", `file:${ts}`, "-map", "0", "-c", "copy"];
+  const movflags = "frag_keyframe+empty_moov+default_base_moof";
+  if (!dropPackets) return [...read, ...input, "-bsf:a", "aac_adtstoasc", "-movflags", movflags];
+  const n = Number(path.basename(ts, ".ts"));
+  const start = TS_BASE + n * LIVE_LIMITS.segment;
+  const dts = firstVideoDts(await fs.readFile(ts));
+  const delay = dts === null ? 0 : Math.max(0, start - dts);
+  // the priming packet of second 0 would be before the start: MSE takes no negative time
+  const priming = n === 0 && delay < AAC_FRAME / RATE ? "noise=drop=eq(n\\,0)," : "";
+  const later = delay > 0 ? `setts=ts=TS+${delay.toFixed(6)}/TB,` : "";
+  return [...read, "-copyts", ...input, "-bsf:a", `${priming}${later}aac_adtstoasc`, "-output_ts_offset", (-start).toFixed(6),
+    "-avoid_negative_ts", "disabled", "-movflags", `${movflags}+frag_discont`];
+}
 
 export class LiveEngine {
   private rounds = new Map<string, LiveRound>();
@@ -1376,7 +1436,11 @@ export class LiveEngine {
           resolve(String(out ?? ""));
         });
       }).catch(() => ((this.choice = null), ""));
-      return { encoder: /h264_videotoolbox/.test(list) && os.platform() === "darwin" ? "h264_videotoolbox" : "libx264" };
+      // BL-178: `noise=drop` is not in every ffmpeg (and before it the filter damaged packets): ask
+      const noise = await new Promise<string>((resolve) => {
+        execFile(ffmpeg, ["-hide_banner", "-h", "bsf=noise"], { env: childEnv() }, (_e, out) => resolve(String(out ?? "")));
+      }).catch(() => "");
+      return { encoder: /h264_videotoolbox/.test(list) && os.platform() === "darwin" ? "h264_videotoolbox" : "libx264", dropPackets: /^\s*-drop\s/m.test(noise) };
     })();
     return this.choice;
   }
@@ -1563,6 +1627,7 @@ export class LiveEngine {
         if (await this.used(out)) return out;
         const ffmpeg = await this.binary();
         if (!ffmpeg) throw new Error("ffmpeg is not available");
+        const choice = await this.encoder();
         for (let waited = 0; this.stats.runs >= this.maxProcs; waited += 25) {
           if (waited >= 5000) throw new BusyError("the Mac is composing enough already");
           await new Promise((r) => setTimeout(r, 25));
@@ -1571,8 +1636,7 @@ export class LiveEngine {
         this.stats.peakRuns = Math.max(this.stats.peakRuns, this.stats.runs);
         try {
           const tmp = `${out}.${randomBytes(4).toString("hex")}.part`;
-          const args = ["-hide_banner", "-nostdin", "-v", "error", "-y", "-protocol_whitelist", "file", "-f", "mpegts", "-i", `file:${ts}`, "-map", "0", "-c", "copy", "-bsf:a", "aac_adtstoasc",
-            "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", `file:${tmp}`];
+          const args = [...(await remuxArgs(ts, choice?.dropPackets === true)), "-f", "mp4", `file:${tmp}`];
           try {
             // SIGKILL: a process that ignores SIGTERM would keep its place for ever
             await new Promise<void>((resolve, reject) => {

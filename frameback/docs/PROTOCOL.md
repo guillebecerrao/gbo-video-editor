@@ -1586,6 +1586,13 @@ Viewers: at most 2 at once (a reload keeps its place; with both taken, a viewer 
 without one the answer is 503). A viewer who seeks goes first, and other viewers' read-ahead pauses until they ask again. Read-ahead
 windows are 12 s, and a graph over 100 KB is passed from a file.
 
+**One audio stream (BL-178).** The AAC packets of a version lie on one grid, packet k holding samples
+[k×1024, (k+1)×1024) at 48 kHz, whichever run made them: each run encodes a few frames before and after its window and
+keeps only its own, so joined segments neither overlap nor leave a gap. A segment holds the packets that start in its
+second (with libx264, whose pictures are reordered, two frames earlier). Every `.ts` segment counts its time from 1 s,
+and each `<n>.mp4` from second n, for the page to place it there. This needs an ffmpeg whose `noise` bitstream filter has
+`drop`; without it the runs are encoded as they are and overlap by about 20 ms where they meet.
+
 ### 9.14.3 Options of a live version — `group` and `options` (BL-170)
 
 The producer marks which layers the owner may turn on and off (the chapter pill, the subtitles…). Because the Mac
@@ -1668,7 +1675,7 @@ holds paths or anything of a project.
 ### 9.14.5 Audio tracks of a live version (BL-174)
 
 `audio` may be a list of tracks (voice, music…) that the Mac sums while it composes, so changing the music needs no new
-mix. The object form `{ path, start }` behaves as before. A server without `live.audio-tracks` refuses a list (422):
+mix. The object form `{ path, start }` means what it did. A server without `live.audio-tracks` refuses a list (422):
 ask first, and send one mixed `audio` when it is missing.
 
 ```jsonc

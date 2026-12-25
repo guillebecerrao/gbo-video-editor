@@ -29,6 +29,8 @@ versioning follows [SemVer](https://semver.org/).
   the commented content is.
 - A comment on a removed sentence lands on the join it left, not on a neighbouring cut tens of seconds away.
 - A moment on screen twice (an excerpt at the start and its place in the conversation) is told apart by what surrounds it.
+- Live versions (BL-178): the audio no longer overlaps by 20-50 ms where one stretch of composing meets the next, and a
+  single mixed `audio` read from the middle of an m4a, mp3 or aac file no longer starts up to 21 ms off.
 - Live versions: a manifest with many problems of the harmless kind lists 50 warnings and how many more there are.
 - Sharing: the timeline a reviewer receives no longer says which live version a render comes from, nor its options.
 - Live versions: large PNG layers no longer make composing take gigabytes of memory (five 4K ones: 2.2 GB, now 0.35 GB),
