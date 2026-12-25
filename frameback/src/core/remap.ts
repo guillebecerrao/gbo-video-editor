@@ -8,7 +8,7 @@
  * Primary track: the track with id `cuts` if it has `range` items carrying `source`; otherwise the first track
  * that has such items. Both the EDL adapter and the gbo-video sidecar name it `cuts`.
  */
-import type { Anchor, Script, Timeline, TimelineItem, TimeSpan } from "./schema.js";
+import type { Anchor, Script, ScriptAnimation, Timeline, TimelineItem, TimeSpan } from "./schema.js";
 import { findTarget, resolveTargetTime, sectionAt } from "./script.js";
 
 export type RemapMethod = "source" | "identity" | "target";
@@ -92,7 +92,64 @@ export function sourceAt(tl: Timeline | null | undefined, t: number): SourceHint
   return c ? { name: c.name, time: r3(toSrc(c, t)) } : null;
 }
 
-/** Candidates are ordered by closeness to the original position (cut index, then output time). */
+/** Output seconds on each side of a moment that tell its occurrences apart (BL-177). */
+const CONTEXT_S = 60;
+/** Occurrences whose shared context differs by less than this (source seconds) are equally good. */
+const CONTEXT_TIE_S = 5;
+
+type SourceRange = { name: string; a: number; b: number };
+
+/** The source on screen between output times `lo` and `hi`. Cuts are in output order and do not overlap. */
+function onScreen(cuts: Cut[], lo: number, hi: number): SourceRange[] {
+  let first = 0;
+  for (let top = cuts.length; first < top; ) {
+    const mid = (first + top) >> 1;
+    if (cuts[mid].end <= lo) first = mid + 1;
+    else top = mid;
+  }
+  const out: SourceRange[] = [];
+  for (let i = first; i < cuts.length && cuts[i].start < hi; i++) {
+    const c = cuts[i];
+    out.push({ name: c.name, a: toSrc(c, Math.max(lo, c.start)), b: toSrc(c, Math.min(hi, c.end)) });
+  }
+  return out;
+}
+
+/** Source seconds of `old` that `now` also shows, counted once however many times `now` repeats them. */
+function shared(old: SourceRange[], now: SourceRange[]): number {
+  let total = 0;
+  for (const p of old) {
+    let done = p.a;
+    for (const q of now.filter((x) => x.name === p.name).sort((x, y) => x.a - y.a)) {
+      const lo = Math.max(done, q.a), hi = Math.min(p.b, q.b);
+      if (hi > lo) {
+        total += hi - lo;
+        done = hi;
+      }
+    }
+  }
+  return total;
+}
+
+/**
+ * BL-177: a moment can be on screen twice (an excerpt at the start and its place in the conversation). Keeps the
+ * candidates with most of what surrounded it, comparing what came before with what comes before and the same after.
+ * `srcT` is the source moment they share and `oldT` where the old version showed it. All of them when the old cuts
+ * cannot say.
+ */
+function sameSurroundings<T extends { c: Cut }>(list: T[], srcT: number, oldCuts: Cut[] | null, newCuts: Cut[], oldT: number): T[] {
+  if (list.length < 2 || !oldCuts) return list;
+  const before = onScreen(oldCuts, oldT - CONTEXT_S, oldT);
+  const after = onScreen(oldCuts, oldT, oldT + CONTEXT_S);
+  const scores = list.map(({ c }) => {
+    const t = toOut(c, srcT);
+    return shared(before, onScreen(newCuts, t - CONTEXT_S, t)) + shared(after, onScreen(newCuts, t, t + CONTEXT_S));
+  });
+  const best = Math.max(...scores);
+  return list.filter((_, i) => scores[i] >= best - CONTEXT_TIE_S);
+}
+
+/** Among equally good candidates, the closest to the original position (cut index, then output time). */
 function nearestBy<T extends { c: Cut }>(list: T[], from: Cut | null, fromT: number): T | null {
   if (list.length === 0) return null;
   const rank = (x: T) => [from ? Math.abs(x.c.index - from.index) : 0, Math.abs(x.c.start - (from?.start ?? fromT))];
@@ -110,29 +167,49 @@ interface Piece {
   len: number;
 }
 
-/** Where the source range [a, b] of `name` lives in the new cuts (best candidate near the original position). */
-function findPiece(newCuts: Cut[], name: string, a: number, b: number, near: Cut | null, nearT: number): Piece | null {
-  const cands = newCuts
+/** The parts of the source range [a, b] of `name` that the new cuts show. */
+const piecesOf = (newCuts: Cut[], name: string, a: number, b: number) =>
+  newCuts
     .filter((c) => c.name === name)
     .map((c) => ({ c, lo: Math.max(a, c.srcStart), hi: Math.min(b, c.srcEnd) }))
     .filter((x) => x.hi - x.lo > EPS);
-  const best = nearestBy(cands, near, nearT);
+
+/** Where the source range [a, b] of `name` lives in the new cuts (the occurrence with the same surroundings). */
+function findPiece(oldCuts: Cut[] | null, newCuts: Cut[], name: string, a: number, b: number, near: Cut | null, nearT: number): Piece | null {
+  const oldT = near ? toOut(near, a) : nearT;
+  const best = nearestBy(sameSurroundings(piecesOf(newCuts, name, a, b), a, oldCuts, newCuts, oldT), near, nearT);
   if (!best) return null;
   return { from: toOut(best.c, best.lo), to: toOut(best.c, best.hi), len: best.hi - best.lo };
 }
 
-/** Time in the new timeline closest to a lost moment: the end of the nearest surviving earlier content, else the start of later content. */
-function neighbour(oldCuts: Cut[], newCuts: Cut[], lost: Cut | null, t: number): number {
-  const others = oldCuts.filter((c) => c !== lost);
-  const before = others.filter((c) => c.end <= t + EPS).sort((a, b) => b.end - a.end);
-  const after = others.filter((c) => c.start >= t - EPS).sort((a, b) => a.start - b.start);
-  for (const c of before) {
-    const p = findPiece(newCuts, c.name, c.srcStart, c.srcEnd, c, c.start);
-    if (p) return r3(p.to);
+/**
+ * The output time, in the new cuts, of the last (`end`) or first (`start`) thing that survives of the source range
+ * [a, b] of the old cut `c`; null when nothing does. A new version may have split that range in several pieces.
+ */
+function survivingEdge(oldCuts: Cut[], newCuts: Cut[], c: Cut, a: number, b: number, side: "start" | "end"): number | null {
+  if (b - a <= EPS) return null;
+  const srcT = side === "end" ? b : a;
+  const list = sameSurroundings(piecesOf(newCuts, c.name, a, b), srcT, oldCuts, newCuts, toOut(c, srcT));
+  if (list.length === 0) return null;
+  const edgeOf = (x: (typeof list)[number]) => (side === "end" ? x.hi : x.lo);
+  const edge = (side === "end" ? Math.max : Math.min)(...list.map(edgeOf));
+  const best = nearestBy(list.filter((x) => Math.abs(edgeOf(x) - edge) <= EPS), c, c.start)!;
+  return toOut(best.c, edge);
+}
+
+/**
+ * Time in the new timeline closest to a lost moment: the end of what survives before it (the same cut first, then the
+ * earlier ones), else the start of what survives after it.
+ */
+function neighbour(oldCuts: Cut[], newCuts: Cut[], t: number): number {
+  for (let i = oldCuts.length - 1; i >= 0; i--) {
+    const c = oldCuts[i];
+    const at = survivingEdge(oldCuts, newCuts, c, c.srcStart, Math.min(c.srcEnd, toSrc(c, t)), "end");
+    if (at !== null) return r3(at);
   }
-  for (const c of after) {
-    const p = findPiece(newCuts, c.name, c.srcStart, c.srcEnd, c, c.start);
-    if (p) return r3(p.from);
+  for (const c of oldCuts) {
+    const at = survivingEdge(oldCuts, newCuts, c, Math.max(c.srcStart, toSrc(c, t)), c.srcEnd, "start");
+    if (at !== null) return r3(at);
   }
   return 0;
 }
@@ -146,20 +223,19 @@ const MIN_STAY = 0.04;
  */
 function inGap(oldCuts: Cut[], newCuts: Cut[], newDuration: number | null | undefined, s: number, e: number): MappedSpan | null {
   if (locate(oldCuts, s) || oldCuts.some((c) => Math.min(e, c.end) - Math.max(s, c.start) > EPS)) return null;
-  const survives = (c: Cut) => findPiece(newCuts, c.name, c.srcStart, c.srcEnd, c, c.start);
-  const first = (list: Cut[]) => {
+  const first = (list: Cut[], side: "start" | "end") => {
     for (const cut of list) {
-      const piece = survives(cut);
-      if (piece) return { cut, piece };
+      const at = survivingEdge(oldCuts, newCuts, cut, cut.srcStart, cut.srcEnd, side);
+      if (at !== null) return { cut, at };
     }
     return null;
   };
-  const prev = first(oldCuts.filter((c) => c.end <= s + EPS).reverse());
-  const next = first(oldCuts.filter((c) => c.start >= e - EPS));
+  const prev = first(oldCuts.filter((c) => c.end <= s + EPS).reverse(), "end");
+  const next = first(oldCuts.filter((c) => c.start >= e - EPS), "start");
   if (!prev && !next) return null;
   const onPrev = !!prev && (!next || s - prev.cut.end <= next.cut.start - s);
-  const at = onPrev ? prev!.piece.to + (s - prev!.cut.end) : next!.piece.from - (next!.cut.start - s);
-  const edge = onPrev ? prev!.piece.to : next!.piece.from;
+  const at = onPrev ? prev!.at + (s - prev!.cut.end) : next!.at - (next!.cut.start - s);
+  const edge = onPrev ? prev!.at : next!.at;
   const lo = onPrev ? edge : Math.max(0, ...newCuts.filter((c) => c.end <= edge + EPS).map((c) => c.end));
   const hi = onPrev ? Math.min(newDuration ?? Infinity, ...newCuts.filter((c) => c.start >= edge - EPS).map((c) => c.start)) : edge;
   const len = e - s;
@@ -185,9 +261,10 @@ export function mapTime(oldTl: Timeline | null | undefined, newTl: Timeline | nu
   if (gap) return { time: gap.time.start, method: gap.method, status: gap.status };
   const from = oldCuts ? locate(oldCuts, t) : null;
   const key = from ? { name: from.name, time: toSrc(from, t) } : hint;
-  const lost = (): MappedTime => ({ time: oldCuts ? neighbour(oldCuts, newCuts, from, t) : t, method: "source", status: "lost" });
+  const lost = (): MappedTime => ({ time: oldCuts ? neighbour(oldCuts, newCuts, t) : t, method: "source", status: "lost" });
   if (!key) return lost();
-  const best = nearestBy(newCuts.filter((c) => c.name === key.name && containsSrc(c, key.time)).map((c) => ({ c })), from, t);
+  const occurrences = newCuts.filter((c) => c.name === key.name && containsSrc(c, key.time)).map((c) => ({ c }));
+  const best = nearestBy(sameSurroundings(occurrences, key.time, oldCuts, newCuts, t), from, t);
   if (!best) return lost();
   return { time: r3(Math.max(best.c.start, toOut(best.c, key.time))), method: "source", status: "exact" };
 }
@@ -223,15 +300,14 @@ export function mapSpan(oldTl: Timeline | null | undefined, newTl: Timeline | nu
   /** seconds of the OLD version that survive */
   let covered = 0;
   for (const x of src) {
-    const p = findPiece(newCuts, x.name, x.a, x.b, x.cut, s);
+    const p = findPiece(oldCuts, newCuts, x.name, x.a, x.b, x.cut, s);
     if (p) {
       pieces.push(p);
       covered += p.len / (x.cut?.rate ?? p.len / (p.to - p.from));
     }
   }
   if (pieces.length === 0) {
-    const lostCut = oldCuts ? locate(oldCuts, s) : null;
-    return { time: { start: oldCuts ? neighbour(oldCuts, newCuts, lostCut, s) : s }, method: "source", status: "lost" };
+    return { time: { start: oldCuts ? neighbour(oldCuts, newCuts, s) : s }, method: "source", status: "lost" };
   }
   const start = pieces[0].from;
   let end = pieces[pieces.length - 1].to;
@@ -275,23 +351,83 @@ export function remapAnchor(
 /** Item types whose ids are positions (cuts, words…): never followed by id. */
 const POSITIONAL = new Set(["range", "cut", "word", "speaker", "transition"]);
 
+/** Where the commented content is in the new version; null when it is gone or the cuts cannot say. */
+function contentOf(oldTl: Timeline | null | undefined, newTl: Timeline | null | undefined, anchor: Anchor): TimeSpan | null {
+  if (!anchor.time) return null;
+  const m = mapSpan(oldTl, newTl, anchor.time, anchor.source ?? null);
+  return m.method === "source" && m.status !== "lost" ? m.time : null;
+}
+
+type Placed = { start: number; end?: number | null };
+
+/** How much an object shares with the commented content; negative when they are apart. */
+const overlap = (content: TimeSpan, o: Placed) => Math.min(content.end ?? content.start, o.end ?? o.start) - Math.max(content.start, o.start);
+
+/** The object is where the content is: they share half of the shorter one; a point only has to touch. */
+function isThere(content: TimeSpan, o: Placed): boolean {
+  const len = Math.min((content.end ?? content.start) - content.start, (o.end ?? o.start) - o.start);
+  return len > EPS ? overlap(content, o) >= len / 2 : overlap(content, o) >= -EPS;
+}
+
+/**
+ * BL-177: producers that number their objects give an id to another one when they insert one before it. Of the objects
+ * that look like the commented one (`twins`), the one that is where the content now is, unless `same` (the one that
+ * kept the id) is there too. Null to stay with the id.
+ */
+function twinAt<T extends Placed>(content: TimeSpan | null, same: T, twins: T[]): T | null {
+  if (!content || isThere(content, same)) return null;
+  const off = (o: T) => Math.abs(o.start - content.start);
+  return twins.filter((o) => isThere(content, o)).sort((a, b) => overlap(content, b) - overlap(content, a) || off(a) - off(b))[0] ?? null;
+}
+
 /**
  * BL-169 C3: a comment on a graphic follows the graphic with the same id, type and label in the new version, at the same
- * distance from its start (clamped to it). Null when there is no such graphic: the time is carried as before.
+ * distance from its start (clamped to it). When that one is not where the commented content is and another of the same
+ * type and label is, it follows that one (BL-177). Null when there is no such graphic: the time is carried as before.
  */
 function byGraphicId(oldTl: Timeline | null | undefined, newTl: Timeline | null | undefined, anchor: Anchor, from: TimeSpan): RemappedAnchor | null {
   const ref = anchor.entity;
   if (!ref || POSITIONAL.has(ref.type)) return null;
-  const find = (tl: Timeline | null | undefined) => tl?.tracks.find((t) => t.id === ref.track)?.items.find((i) => i.id === ref.id && i.type === ref.type);
-  const was = find(oldTl);
-  const now = find(newTl);
-  if (!was || !now || (was.label ?? "") !== (now.label ?? "")) return null;
+  const itemsOf = (tl: Timeline | null | undefined) => tl?.tracks.find((t) => t.id === ref.track)?.items.filter((i) => i.type === ref.type) ?? [];
+  const was = itemsOf(oldTl).find((i) => i.id === ref.id);
+  const items = itemsOf(newTl);
+  const same = items.find((i) => i.id === ref.id);
+  if (!was || !same) return null;
+  const alike = (i: TimelineItem) => (i.label ?? "") === (was.label ?? "");
+  const twin = twinAt(contentOf(oldTl, newTl, anchor), same, items.filter((i) => i !== same && alike(i)));
+  const now = twin ?? (alike(same) ? same : null);
+  if (!now) return null;
   const end = now.end ?? now.start;
   const at = (t: number) => r3(Math.min(Math.max(now.start + (t - was.start), now.start), Math.max(end, now.start)));
   const time = from.end != null ? { start: at(from.start), end: at(from.end) } : { start: at(from.start) };
-  const next: Anchor = { ...anchor, time, entity: { ...ref, ...(now.label ? { label: now.label } : {}) } };
+  const next: Anchor = { ...anchor, time, entity: { ...ref, id: now.id, ...(now.label ? { label: now.label } : {}) } };
   if (anchor.frame !== undefined) delete next.frame;
   return { anchor: next, from, remap: { method: "target", status: "exact" } };
+}
+
+/** `target.label` of an animation as the UI writes it ("Lower third · Name"): the only trace of the old object. */
+function animationLabel(a: ScriptAnimation): string {
+  const kind = a.kind.replace(/[_-]+/g, " ").replace(/^./, (c) => c.toUpperCase());
+  const label = `${kind} · ${a.label}`.replace(/\s+/g, " ").trim();
+  return label.length <= 200 ? label : `${label.slice(0, 199).trimEnd()}…`;
+}
+
+/**
+ * BL-177: the id of the animation a target means in the new script, `same` being the one that has its id. It is another
+ * one when that is where the commented content is, and null when the id has another label, elsewhere, and no other one
+ * matches: the object cannot be told. `label` is the target's own, the only trace of the old object.
+ */
+function sameAnimation(
+  content: TimeSpan | null,
+  label: string | null | undefined,
+  same: ScriptAnimation,
+  script: Script,
+): string | null {
+  const alike = (a: ScriptAnimation) => (label ? animationLabel(a) === label || a.label === label : a.kind === same.kind && a.label === same.label);
+  const twin = twinAt(content, same, script.animations.filter((a) => a !== same && alike(a)));
+  if (twin) return twin.id;
+  // relabelled in place, or moved with its label: the id still names it
+  return !content || alike(same) || isThere(content, same) ? same.id : null;
 }
 
 function remapByTime(oldTl: Timeline | null | undefined, newTl: Timeline | null | undefined, anchor: Anchor, fps?: number | null): RemappedAnchor {
@@ -337,6 +473,7 @@ function remapByTarget(
   fps?: number | null,
 ): RemappedAnchor {
   const obj = findTarget(script, t);
+  const id = obj?.kind === "animation" ? sameAnimation(contentOf(oldTl, newTl, anchor), t.label, obj.animation, script) : t.id;
 
   if (t.kind === "transcript" && obj) {
     // spoken words move with the media: remap through source, then point at the section that now holds them
@@ -347,7 +484,7 @@ function remapByTarget(
     return { ...r, anchor: { ...r.anchor, target } };
   }
 
-  if (!obj) {
+  if (!obj || id === null) {
     // the object is gone in this version: keep what the time says, flag the target
     const target = { ...t, missing: true };
     if (!anchor.time) return { anchor: { ...anchor, target }, remap: { method: "target", status: "lost" } };
@@ -356,9 +493,9 @@ function remapByTarget(
   }
 
   const from = anchor.time;
-  const span = resolveTargetTime(script, t, { timeline: newTl });
+  const span = resolveTargetTime(script, { ...t, id }, { timeline: newTl });
   const next: Anchor = { ...anchor };
-  const target = { ...t, scriptVersion: script.version };
+  const target = { ...t, id, scriptVersion: script.version };
   delete target.missing;
   let status: RemapStatus = "exact";
 
