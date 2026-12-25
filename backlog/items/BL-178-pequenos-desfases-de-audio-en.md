@@ -51,3 +51,4 @@ El render final: no pasa por este motor.
 
 - 2026-12-25 — creado (Hallazgo del agente del motor al construir BL-174, 2026-12-25).
 - 2026-12-25 — medido en una versión de prueba de 90 s con música continua: en cada unión entre corridas (4, 16, 28… s) hay 32 ms de audio repetido (53 ms en la primera). Se corrige antes de entregar las pistas.
+- 2026-12-25 — corregido en feat/audio-tracks (a322c2b): 90 s sin solapes ni huecos, también empezando en el segundo 50. Mismo video y misma velocidad. En curso: una pista mono sonaba 3 dB más baja que en la mezcla de referencia, y comprobar que Safari muestra el cuadro exacto. Falta escucharlo en un iPhone real.
