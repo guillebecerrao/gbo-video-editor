@@ -6,6 +6,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { findBinary } from "../core/probe.js";
 import { readEvents, readOptionsState, optionValues } from "../core/store.js";
+import { deliverFullRenderAt } from "./finals.js";
 import { startServer, type RunningServer } from "./index.js";
 import { montageOfRound, parseManifest, withOptions } from "./live.js";
 
@@ -98,6 +99,31 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("options of a live vers
     await version(2, manifest({ layers: [video, card, subs], options: [option, { id: "subs", label: "Subtitles", groups: ["subs"], default: false }] }));
     const opened = await open(2);
     expect(opened.body.options.map((o: any) => [o.id, o.value])).toEqual([["pill", false], ["subs", false]]);
+  }, 60_000);
+
+  it("is approved with the choice, and the render must declare it", async () => {
+    await fs.writeFile(path.join(proj, "proyecto.json"), JSON.stringify({ kind: "frameback.project", schemaVersion: 1, name: "Proj", pieces: [{ id: "yt" }] }));
+    const yt = path.join(proj, "entregas", "yt");
+    await fs.mkdir(yt, { recursive: true });
+    await fs.cp(dirOf(1), path.join(yt, `${STEM}_v03.round`), { recursive: true });
+    const opened = await api(`/api/live/review?dir=${encodeURIComponent(`proj/entregas/yt/${STEM}_v03.round`)}`, {});
+    await api(`/api/reviews/${opened.body.rid}/options`, { id: "pill", value: false });
+    const file = `entregas/yt/${STEM}_v03.round`;
+    const dry = await api("/api/project/final", { path: "proj", file, dryRun: true });
+    const done = await api("/api/project/final", { path: "proj", file, seen: dry.body.seen });
+    expect(done.body, JSON.stringify(done.body)).toMatchObject({ requested: true });
+    const events = await readEvents(path.join(yt, "review", `${STEM}_v03`));
+    expect(events.find((e) => e.type === "review.final_requested")!.data).toMatchObject({ options: { pill: false } });
+
+    const render = path.join(yt, `${STEM}_v04.mp4`);
+    execFileSync(ffmpeg!, ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=blue:s=320x180:r=10:d=6", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", render]);
+    const deliver = async (options?: Record<string, boolean>) => {
+      await fs.writeFile(render.replace(".mp4", ".timeline.json"), JSON.stringify({ schemaVersion: 1, video: path.basename(render), duration: 6, tracks: [], renderOf: `${STEM}_v03.round`, ...(options ? { options } : {}) }));
+      return deliverFullRenderAt(render).then(() => "delivered", (e) => (e as { code: string }).code);
+    };
+    expect(await deliver()).toBe("options_differ");
+    expect(await deliver({ pill: true })).toBe("options_differ");
+    expect(await deliver({ pill: false })).toBe("delivered");
   }, 60_000);
 
   it("is not for a reviewer", async () => {

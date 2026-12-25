@@ -78,6 +78,7 @@ import {
   qualityWarning,
   probeVideo,
   appendDraftEvent,
+  readOptionsState,
   carryComments,
   setReviewState,
   markDraft,
@@ -860,7 +861,10 @@ async function approveDraft(plan: Plan, ds: Awaited<ReturnType<typeof draftState
   const at = (opts.now ?? (() => new Date()))().toISOString();
   const montage = round ? montageOfRound(round) : montageOf(ds.live!.timeline);
   const cuts = round && sidecar ? cutList(ds.live!.timeline) : null;
-  const req: DraftRequest = { piece: plan.piece, file: plan.fromRel, at, montage, ...(cuts ? { cuts } : {}), principal: input.principal, draft: { width: m.width, height: m.height, duration: m.duration }, state: "requested" };
+  // BL-170: what was chosen on its page; an option never toggled has the manifest's default
+  const chosen = round?.options ? (await readOptionsState(ds.reviewAbs)).chosen : {};
+  const options = round?.options ? Object.fromEntries(round.options.map((o) => [o.id, chosen[o.id] ?? o.default])) : null;
+  const req: DraftRequest = { piece: plan.piece, file: plan.fromRel, at, montage, ...(cuts ? { cuts } : {}), ...(options ? { options } : {}), principal: input.principal, draft: { width: m.width, height: m.height, duration: m.duration }, state: "requested" };
   const replaced = await withProjectLock(plan.projectReal, async (fbDir) => {
     const state = await readDraftsState(plan.projectReal);
     const prev = state.requests[plan.piece];
@@ -875,7 +879,7 @@ async function approveDraft(plan: Plan, ds: Awaited<ReturnType<typeof draftState
     const rd = await reviewOfRel(plan.projectReal, replaced.file);
     if (rd) await appendDraftEvent(rd, "review.final_request_cancelled", "human", { draft: replaced.file, file: plan.fromRel, at }).catch(() => undefined);
   }
-  await appendDraftEvent(ds.reviewAbs, "review.final_requested", "human", { file: plan.fromRel, montage, at });
+  await appendDraftEvent(ds.reviewAbs, "review.final_requested", "human", { file: plan.fromRel, montage, at, ...(options ? { options } : {}) });
   return { requested: true, piece: plan.piece, artifact: plan.artifact, from: plan.fromRel, montage, at };
 }
 
@@ -921,6 +925,9 @@ export async function deliverFullRender(projectAbs: string, dp: DiscoveredProjec
     const differs = req.cuts ? cutsDiffer(req.cuts, cutList(ds.live!.timeline)) : null;
     if (differs) throw new FinalError(409, "montage_differs", `its cuts are not the approved ones (${differs}): nothing was made final`);
   } else if (montageOf(ds.live!.timeline) !== req.montage) throw new FinalError(409, "montage_differs", "its timeline is not the montage that was approved: nothing was made final");
+  // BL-170: Frameback compares what the render says it applied; it does not look at the picture
+  const wrong = Object.entries(req.options ?? {}).filter(([id, value]) => ds.live!.timeline.options?.[id] !== value);
+  if (wrong.length) throw new FinalError(409, "options_differ", `its sidecar must declare the approved options in "options": ${wrong.map(([id, value]) => `${id}=${value}`).join(", ")}; nothing was made final`);
   const seen = await seenNow(plan.srcAbs);
   const full = await (opts.probe ?? probeVideo)(plan.srcAbs).catch(() => null);
   if (!full?.duration || !full.width || !full.height) throw new FinalError(409, "cannot_check", "cannot measure the render (is ffprobe installed?): nothing was made final");
