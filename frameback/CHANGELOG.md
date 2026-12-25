@@ -25,6 +25,10 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Fixed
 
+- A carried comment no longer follows a reused animation or graphic id to another moment: it follows the one that is where
+  the commented content is.
+- A comment on a removed sentence lands on the join it left, not on a neighbouring cut tens of seconds away.
+- A moment on screen twice (an excerpt at the start and its place in the conversation) is told apart by what surrounds it.
 - Live versions: a manifest with many problems of the harmless kind lists 50 warnings and how many more there are.
 - Sharing: the timeline a reviewer receives no longer says which live version a render comes from, nor its options.
 - Live versions: large PNG layers no longer make composing take gigabytes of memory (five 4K ones: 2.2 GB, now 0.35 GB),

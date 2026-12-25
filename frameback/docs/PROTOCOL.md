@@ -558,19 +558,28 @@ While `reviewing`, a comment of the human that the agent `applied` in this same 
 **Carry-over remap** (`src/core/remap.ts`): a re-cut moves content in output time, so carried anchors are remapped through
 source time using the two frozen timelines. The primary track is the `cuts` track (every item of it that carries `source`, whatever its
 `type`: `range`, `cut`…; else the first track with `range` items that carry `source`). Output time `t` → the old cut containing `t` → `(source, srcT)`, where `srcT` follows the cut's own speed,
-`(source.end − source.start) / (end − start)` (BL-171; `anchor.source` is used only when the cuts cannot say) → the new cut with the same source name whose source range contains `srcT` (nearest in cut order if several)
-→ new output time. Spans map both ends; a partly surviving span is clamped to the surviving part.
+`(source.end − source.start) / (end − start)` (BL-171; `anchor.source` is used only when the cuts cannot say) → the new cut with the same source name whose source range contains `srcT`
+→ new output time. When several do (an excerpt at the start and its place in the conversation), the one that shares most of
+what was on screen within 60 s of output before and after the moment wins, comparing before with before and after with after;
+cut order only breaks ties (BL-177). Spans map both ends; a partly surviving span is clamped to the surviving part.
 `carriedFrom.remap.method` is `source`, or `identity` (times kept as-is) when either timeline has no cuts with source info
 or the anchor has no time (including general comments, `scope: "video"`, §3.1: always `identity`/`exact`), or `target` when the anchor was moved through its script target (§8.8).
 `status` is `exact`; `clamped` (part of the span was cut or reordered); or `lost` (the content was removed: `anchor.time`
-then holds the nearest surviving neighbour position and `anchor.entity` is dropped). `carriedFrom.time` keeps the original
+then holds the join it left and `anchor.entity` is dropped). The join is found walking back in the old output order from the
+removed moment (the part of the same cut before it first, then earlier cuts): the end of the last source that survives; else
+forwards, the start of the first one (BL-177). `carriedFrom.time` keeps the original
 anchor time. `anchor.source.time` is told (UI, API, CLI, MCP, export) as the frozen cuts give it for `anchor.time`,
 whatever was stored; files are not rewritten. Speaker lanes place a sped-up cut at the same speed. `anchor.frame` is recomputed from the review's fps when known, else dropped; `region` is untouched; `entity` is
 re-pointed to the new item at the mapped time (same track and type), or dropped. Remap never changes agent fields.
 **By graphic id first (BL-169).** A comment whose `entity` is a graphic (any item type but `range`, `cut`, `word`, `speaker`
 and `transition`, whose ids are positions) follows the item of the new version with the same track, id, type and label:
 same distance from its start, clamped to it, `method: "target"`, `status: "exact"`. Without such an item (gone, or the id
-now names another text) the time is carried through source as above. Producers keep a graphic's id across versions.
+now names another text) the time is carried through source as above. Producers should keep a graphic's id across versions.
+**Content before id (BL-177).** Ids that are positions get reused. When the commented content survives and the item with
+that id is not where it now is, but another one of the same track, type and label is, the comment follows that one (its `id`
+in `anchor.entity`), also when the id now names another text. An item "is there" when it shares at least half of the shorter
+of its span and the content's (a point only has to touch). With no such other item, the same id and label is followed
+wherever the producer moved it.
 **Cover frames (BL-105).** Sidecar times are file times with the cover frames included, so comments stay anchored in file time
 as always. When the remap goes through source time the cut items already sit after the cover and nothing extra is applied.
 When it is `identity` (no cuts with source info) and the two timelines declare a different `coverFrames` (none → 1, 1 → none, 1 → 3),
@@ -819,7 +828,15 @@ to 280 characters.
 When a comment with a `target` is carried from vN to vN+1 and an object with the same `kind` and `id` exists in
 vN+1's frozen script: `carriedFrom.remap.method = "target"`, `anchor.time` is re-derived from the object in vN+1 and
 `scriptVersion` updated. For `text` the `quote` is searched again in the same field: found → `exact` with new
-offsets; not found → offsets dropped, anchored to the section, `clamped`. When the object no longer exists: the time
+offsets; not found → offsets dropped, anchored to the section, `clamped`.
+
+An `animation` id is checked against the content first (BL-177, "there" as in §7): when the commented content survives
+and the object with that id is not there, but another with the label of the target is (`target.label` as
+`<Kind> · <label>` or the bare label; without it, the kind and label of the object with that id), `target.id` becomes
+that one. With no such other, the id is kept if the label still matches (the producer moved it) or the object is still
+there (relabelled in place); otherwise it counts as gone, below.
+
+When the object no longer exists: the time
 is remapped through source time as in §7 (when there is a time), `target.missing = true`, and the status is `lost`
 if there is no time either. `transcript` targets use the source remap and their `id` is re-pointed to the vN+1
 section containing the new time (`target.missing = true` if none does). Targets on the auto-script are always remapped by
