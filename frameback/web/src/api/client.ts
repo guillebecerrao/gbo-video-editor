@@ -81,6 +81,17 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
 const r = (rid: string) => `/api/reviews/${encodeURIComponent(rid)}`;
 const c = (rid: string, id: string) => `${r(rid)}/comments/${id}`;
 
+/**
+ * Changes to a live version go one at a time (checkboxes, volumes): each answer is the whole `live`, so the last one to
+ * arrive must be the last one asked.
+ */
+let liveChanges: Promise<unknown> = Promise.resolve();
+function inTurn<T>(change: () => Promise<T>): Promise<T> {
+  const next = liveChanges.then(change, change);
+  liveChanges = next.catch(() => {});
+  return next;
+}
+
 export const api = {
   /** Owner / local only: a reviewer link answers 403 (that is how the UI knows not to draw the project frame). */
   projects: (opts: { q?: string; cursor?: string | null } = {}) => {
@@ -109,7 +120,10 @@ export const api = {
   /** BL-164: approving a draft answers ApproveDraftResponse (nothing copied; the agent renders it in full quality) */
   /** BL-170: toggle a checkbox of a live version; answers how to play it now */
   setLiveOption: (rid: string, id: string, value: boolean) =>
-    request<NonNullable<ReviewBundle["live"]>>("POST", `/api/reviews/${encodeURIComponent(rid)}/options`, { id, value }),
+    inTurn(() => request<NonNullable<ReviewBundle["live"]>>("POST", `${r(rid)}/options`, { id, value })),
+  /** BL-176: the owner's volume of one audio track, in whole dB; answers how to play it now */
+  setLiveVolume: (rid: string, id: string, db: number) =>
+    inTurn(() => request<NonNullable<ReviewBundle["live"]>>("POST", `${r(rid)}/volumes`, { id, db })),
   approveFinal: (body: Omit<ApproveFinalRequest, "dryRun">) => request<ApproveFinalResponse | ApproveDraftResponse>("POST", "/api/project/final", body),
   /** BL-137: the newest version of the post text, and saving the owner's next one (owner / local only: a reviewer gets 403). */
   postText: (rid: string) => request<PostTextState>("GET", `${r(rid)}/post-text`),

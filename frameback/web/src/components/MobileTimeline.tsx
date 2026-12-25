@@ -19,6 +19,7 @@ import { AnimKindIcon, ChevronIcon } from "./icons";
 import { ThumbCache } from "../lib/thumbs";
 import { PhoneAudioRows, phoneAudioHeight } from "./AudioTrackLanes";
 import { useFolds, type Folds } from "../hooks/useFolds";
+import type { Volumes } from "../hooks/useVolumes";
 import { PhoneMulticamLanes, useMulticam, type OnUnmute } from "./MulticamLanes";
 import type { ProjectBrands } from "@core/brands";
 import { PhoneReelsLane, ReelMarks, useReelUsage } from "./ReelsLane";
@@ -66,6 +67,8 @@ interface Props {
   onFocusComment: (id: string) => void;
   /** BL-174: the audio tracks of a live version; when there are any, the Audio choice shows one row each */
   audioTracks?: LiveTrackView[];
+  /** BL-176: the owner's volume of each of them */
+  volumes: Volumes;
   /** BL-163: the owner asks not to mute a speaker (absent = muted stretches only shown) */
   onUnmute?: OnUnmute;
   /** BL-165: the project's brands */
@@ -556,7 +559,7 @@ function Strip(p: StripProps) {
         {/* waveform is drawn for the window on screen, not translated with the content */}
         {audioTracks && (
           <PhoneAudioRows
-            rid={p.rid} tracks={audioTracks} duration={duration} now={now} pps={pps} width={width} landscape={p.landscape} top={TICK_H + CM_H + FILM_H} folds={p.folds}
+            rid={p.rid} tracks={audioTracks} duration={duration} now={now} pps={pps} width={width} landscape={p.landscape} top={TICK_H + CM_H + FILM_H} folds={p.folds} volumes={p.volumes}
           />
         )}
         {choice === "audio" && !audioTracks && p.wave && (
