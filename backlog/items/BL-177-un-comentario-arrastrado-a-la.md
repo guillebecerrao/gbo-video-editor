@@ -5,7 +5,7 @@ tipo: fix
 via: evidencia
 acepta: null
 padre: null
-estado: en-revision
+estado: en-validacion
 creado: 2026-12-25
 actualizado: 2026-12-25
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -26,6 +26,7 @@ historial:
   - {estado: aprobado, fecha: 2026-12-25T17:32, por: "Guillermo (dueño de gbo-video, antes gbo-style)"}
   - {estado: en-curso, fecha: 2026-12-25T17:32}
   - {estado: en-revision, fecha: 2026-12-25T17:37}
+  - {estado: en-validacion, fecha: 2026-12-25T17:42}
 ---
 
 ## Problema / intención
