@@ -239,7 +239,8 @@ service
   .requiredOption("--root <dir>", "folder that holds the projects")
   .option("--share <network>", "reach it from your other devices: `tailscale` (retries until Tailscale is up) or `lan` (all private networks)", serviceShareArg)
   .option("--port <n>", `preferred port (default ${DEFAULT_PORT}); the next 10 are tried if it is taken`, servicePortArg)
-  .action(action(async (o: { root: string; share?: "tailscale" | "lan"; port?: number }) => installService(o, await systemEnv())));
+  .option("--live-trial", "the service composes live versions (as `serve --live-trial`); installing again without it turns it off")
+  .action(action(async (o: { root: string; share?: "tailscale" | "lan"; port?: number; liveTrial?: boolean }) => installService(o, await systemEnv())));
 
 service
   .command("status")

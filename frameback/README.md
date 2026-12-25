@@ -300,7 +300,7 @@ Want Frameback to keep running without a terminal or an open Claude session, so 
 with one command (nothing is installed otherwise, and it never needs `sudo`):
 
 ```sh
-frameback service install --root ~/projects --share tailscale   # [--share tailscale|lan] [--port 4747]
+frameback service install --root ~/projects --share tailscale   # [--share tailscale|lan] [--port 4747] [--live-trial]
 frameback service status      # installed? running? port, root, where the logs are
 frameback service uninstall   # stop it and remove the service file
 ```
@@ -309,7 +309,8 @@ It registers `frameback serve` as a service of **your user**: a launchd LaunchAg
 (`~/Library/LaunchAgents/dev.frameback.serve.plist`) or a `systemd --user` unit on Linux
 (`~/.config/systemd/user/frameback.service`). It starts when you log in and restarts if it stops. The file holds absolute
 paths to `node` and to `frameback`, so reinstall after moving or upgrading either (running `install` again updates the
-service instead of adding a second one). Other systems get a clear message and nothing is installed.
+service instead of adding a second one). `--live-trial` lets the service compose live versions; it is kept in the
+service file, shown by `status`, and installing again without it turns it off. Other systems get a clear message and nothing is installed.
 
 - **Enter with a paired device.** A service has no terminal, so it does **not** print YOUR link (its logs, `0600` in a
   `0700` folder, never hold a credential). Pair once with `frameback devices pair` (see above) and open Frameback from
@@ -461,7 +462,7 @@ Run `frameback <command> --help` for every option. Targets (`<target>`) are a vi
 | `script <reviewDir> [--json]` / `script --check <file>` | Print the frozen script of a review / validate a script sidecar |
 | `check-name <file>... [--json]` | Check names against the naming convention (name only, files need not exist). Exit 0 all valid, 1 some invalid (`code` + `reason` each), 2 usage error; `--json` returns `[{name, ok, parsed?, code?, reason?}]` |
 | `serve [--root dir] [--port] [--no-open] [--share [tailscale]] [--share-ttl <h>]` | Start the server over a projects root, without a video; `--share` prints only YOUR link |
-| `service install --root dir [--share tailscale\|lan] [--port n]` / `service status` / `service uninstall` | Run `serve` as a per-user service that starts at login and restarts (launchd / systemd --user) |
+| `service install --root dir [--share tailscale\|lan] [--port n] [--live-trial]` / `service status` / `service uninstall` | Run `serve` as a per-user service that starts at login and restarts (launchd / systemd --user) |
 | `devices pair [--name n] [--days n] [--port n] [--network tailscale\|lan]` | Print a one-time pairing link (stderr, 10 min) for one of your devices |
 | `devices list [--json]` / `devices revoke <id>\|--all` | List / remove paired devices (removal applies on the next request) |
 | `publish connect <provider> --name <connection> [--replace]` / `publish list [--json]` / `publish disconnect <connection>` | Publishing connections (optional); the key is asked for, never an argument |

@@ -7,6 +7,7 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- `frameback service install --live-trial`: the service composes live versions; `service status` says so.
 - Live versions (BL-170): the producer can mark layers with a `group` and declare `options`; the page shows a checkbox
   for each and the picture changes at once, keeping the moment. The owner's choice is kept with that version and carried
   to the next one.

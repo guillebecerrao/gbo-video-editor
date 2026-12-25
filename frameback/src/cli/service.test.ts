@@ -191,6 +191,24 @@ describe("installService", () => {
     expect(calls).toEqual(["systemctl --user daemon-reload", "systemctl --user enable frameback.service", "systemctl --user restart frameback.service"]);
   });
 
+  it("--live-trial is kept in the service file, shown by status, and a reinstall without it removes it", async () => {
+    for (const platform of ["darwin", "linux"] as const) {
+      const { env, lines, home } = fake(platform);
+      const { file } = servicePaths(platform, home);
+      await installService({ root, liveTrial: true }, env);
+      expect(readFileSync(file, "utf8")).toContain("--live-trial");
+      expect(parseServiceFile(platform, readFileSync(file, "utf8")).liveTrial).toBe(true);
+      lines.length = 0;
+      await printStatus(env);
+      expect(lines.join("\n")).toMatch(/live:\s+on/);
+      await installService({ root }, env);
+      expect(readFileSync(file, "utf8")).not.toContain("--live-trial");
+      lines.length = 0;
+      await printStatus(env);
+      expect(lines.join("\n")).toMatch(/live:\s+off/);
+    }
+  });
+
   it("tightens an existing world-readable log", async () => {
     const { env, home } = fake("darwin");
     const { logFile } = servicePaths("darwin", home);

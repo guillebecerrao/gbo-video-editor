@@ -23,6 +23,8 @@ export interface ServiceSpec {
   root: string;
   port: number;
   share?: ServiceShare;
+  /** BL-167/169: compose live versions (`serve --live-trial`) */
+  liveTrial?: boolean;
   logFile: string;
   /** directories prepended to PATH (the service does not get the login shell's), so `tailscale` is found */
   pathDirs: string[];
@@ -49,6 +51,7 @@ export interface InstallOptions {
   root?: string;
   share?: ServiceShare;
   port?: number;
+  liveTrial?: boolean;
 }
 
 export const defaultRunner: Runner = (cmd, args) =>
@@ -108,9 +111,10 @@ export function servicePaths(platform: NodeJS.Platform, home: string): { file: s
 }
 
 /** Arguments after the entry point. */
-export function serveArgs(spec: Pick<ServiceSpec, "root" | "port" | "share">): string[] {
+export function serveArgs(spec: Pick<ServiceSpec, "root" | "port" | "share" | "liveTrial">): string[] {
   const args = ["serve", "--root", spec.root, "--port", String(spec.port), "--no-open"];
   if (spec.share) args.push("--share", ...(spec.share === "tailscale" ? ["tailscale"] : []));
+  if (spec.liveTrial) args.push("--live-trial");
   return args;
 }
 
@@ -213,9 +217,10 @@ export interface InstalledConfig {
   root?: string;
   port?: number;
   share?: ServiceShare;
+  liveTrial?: boolean;
 }
 
-/** Reads root, port and share back from a file this module wrote. */
+/** Reads root, port, share and the live trial back from a file this module wrote. */
 export function parseServiceFile(platform: NodeJS.Platform, text: string): InstalledConfig {
   let words: string[];
   if (platform === "darwin") {
@@ -237,6 +242,7 @@ export function parseServiceFile(platform: NodeJS.Platform, text: string): Insta
     root: value("--root"),
     port: Number.isInteger(port) && port > 0 ? port : undefined,
     share: shareAt < 0 ? undefined : args[shareAt + 1] === "tailscale" ? "tailscale" : "lan",
+    ...(args.includes("--live-trial") ? { liveTrial: true } : {}),
   };
 }
 
@@ -274,7 +280,7 @@ export async function installService(opts: InstallOptions, env: ServiceEnv): Pro
   assertSafePath("the frameback path", env.entry);
   const { file, logFile } = servicePaths(env.platform, env.home);
   assertSafePath("the log path", logFile);
-  const spec: ServiceSpec = { node: env.node, entry: env.entry, root, port, share, logFile, pathDirs: [path.dirname(env.node)] };
+  const spec: ServiceSpec = { node: env.node, entry: env.entry, root, port, share, liveTrial: !!opts.liveTrial, logFile, pathDirs: [path.dirname(env.node)] };
   const existed = await fs.stat(file).then(() => true, () => false);
 
   await prepareLog(logFile);
@@ -292,7 +298,7 @@ export async function installService(opts: InstallOptions, env: ServiceEnv): Pro
     }
   }
   say(env, `Frameback service ${existed ? "updated" : "installed"} and started.`);
-  for (const line of describe(env.platform, { file, logFile }, { root, port, share })) say(env, line);
+  for (const line of describe(env.platform, { file, logFile }, { root, port, share, liveTrial: spec.liveTrial })) say(env, line);
   say(env, "It starts at login and restarts if it stops. Pair your phone once with `frameback devices pair` (the service does not print the owner link).");
   if (share === "tailscale") say(env, `With --share tailscale it keeps retrying every ${RESTART_DELAY_SECONDS}s until Tailscale is up; it never falls back to your local network.`);
 }
@@ -302,6 +308,7 @@ function describe(platform: NodeJS.Platform, p: { file: string; logFile: string 
     `  root:    ${c.root ?? "?"}`,
     `  port:    ${c.port ?? "?"} (the next 10 are tried if taken)`,
     `  share:   ${c.share ?? "off (this computer only)"}`,
+    `  live:    ${c.liveTrial ? "on (--live-trial: live versions are composed here)" : "off"}`,
     `  ${platform === "darwin" ? "plist" : "unit"}:    ${p.file}`,
     `  logs:    ${p.logFile}`,
   ];
