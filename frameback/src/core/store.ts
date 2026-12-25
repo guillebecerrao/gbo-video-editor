@@ -751,6 +751,83 @@ export async function setOption(reviewDir: string, id: string, value: boolean): 
   });
 }
 
+// BL-176: the owner's volume of each audio track of a live version, in whole dB added to the track's own gain.
+const VOLUMES_FILE = "volumes.json";
+export const VOLUME_MIN = -24, VOLUME_MAX = 12;
+/** Ids kept for later versions, this version's own first. */
+const VOLUME_IDS = 64;
+
+export interface VolumesState {
+  /** the ids of this version's tracks; null when its audio is one mix (or none) */
+  tracks: string[] | null;
+  /** what the owner set, also for ids this version does not have: they are carried on */
+  volumes: Record<string, number>;
+}
+
+const volumesOf = (v: unknown): Record<string, number> =>
+  v && typeof v === "object"
+    ? Object.fromEntries(Object.entries(v).filter((e): e is [string, number] => Number.isInteger(e[1]) && (e[1] as number) >= VOLUME_MIN && (e[1] as number) <= VOLUME_MAX).slice(0, VOLUME_IDS))
+    : {};
+
+export async function readVolumesState(reviewDir: string): Promise<VolumesState> {
+  const file = path.join(reviewDir, VOLUMES_FILE);
+  const st = await fs.lstat(file).catch(() => null);
+  let raw: Record<string, unknown> = {};
+  if (st?.isFile() && st.size <= 64 * 1024) {
+    try {
+      raw = (JSON.parse(await fs.readFile(file, "utf8")) ?? {}) as Record<string, unknown>;
+    } catch {
+      /* unreadable: nothing set */
+    }
+  }
+  const tracks = Array.isArray(raw.tracks) ? raw.tracks.filter((id): id is string => typeof id === "string").slice(0, VOLUME_IDS) : null;
+  return { tracks, volumes: volumesOf(raw.volumes) };
+}
+
+/** A track's volume: what was set, else 0. Own keys only: `constructor` is a valid id. */
+export function volumeValue(volumes: Record<string, number>, id: string): number {
+  return Object.hasOwn(volumes, id) ? volumes[id]! : 0;
+}
+
+/**
+ * The volumes to tell of a review's version: one for each of its tracks; with a single mix, the ones carried from earlier
+ * versions (the producer bakes them in). Null when there is nothing to tell.
+ */
+export function volumeValues(state: VolumesState): Record<string, number> | null {
+  if (state.tracks) return Object.fromEntries(state.tracks.map((id) => [id, volumeValue(state.volumes, id)]));
+  return Object.keys(state.volumes).length ? state.volumes : null;
+}
+
+/** Records the version's tracks (and, carried from an earlier version, its volumes). Writes only a change. */
+export async function declareVolumes(reviewDir: string, tracks: string[] | null, carried?: Record<string, number>): Promise<VolumesState> {
+  return withLock(reviewDir, async () => {
+    const was = await readVolumesState(reviewDir);
+    const all = { ...carried, ...was.volumes };
+    const first = (tracks ?? []).filter((id) => Object.hasOwn(all, id));
+    const ids = [...first, ...Object.keys(all).filter((id) => !first.includes(id))].slice(0, VOLUME_IDS);
+    const next: VolumesState = { tracks, volumes: Object.fromEntries(ids.map((id) => [id, all[id]!])) };
+    if (JSON.stringify(next) !== JSON.stringify(was)) await atomicWriteJson(path.join(reviewDir, VOLUMES_FILE), next);
+    return next;
+  });
+}
+
+/** The owner's volume of one track of the version. The same value again writes nothing. */
+export async function setVolume(reviewDir: string, id: string, db: number): Promise<VolumesState> {
+  return withLock(reviewDir, async () => {
+    const was = await readVolumesState(reviewDir);
+    if (!was.tracks?.includes(id)) throw new StoreError("invalid", "this version has no such track");
+    if (!Number.isInteger(db) || db < VOLUME_MIN || db > VOLUME_MAX) throw new StoreError("invalid", `db must be a whole number from ${VOLUME_MIN} to ${VOLUME_MAX}`);
+    if (volumeValue(was.volumes, id) === db) return was;
+    // first: it is kept when the ids pass their cap
+    const rest = Object.entries(was.volumes).filter(([other]) => other !== id).slice(0, VOLUME_IDS - 1);
+    const next: VolumesState = { ...was, volumes: { [id]: db, ...Object.fromEntries(rest) } };
+    await atomicWriteJson(path.join(reviewDir, VOLUMES_FILE), next);
+    const r = Review.parse(await readJson(p.review(reviewDir)));
+    await appendEventLocked(reviewDir, { type: "review.volumes_changed", review: r.id, actor: "human", data: { volumes: volumeValues(next) } });
+    return next;
+  });
+}
+
 /** Agent/system review state transitions: processing | delivered | closed. */
 export async function setReviewState(
   reviewDir: string,

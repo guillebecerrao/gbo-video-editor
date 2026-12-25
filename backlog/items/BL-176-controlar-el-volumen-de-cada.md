@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: null
 padre: null
-estado: aprobado
+estado: en-curso
 creado: 2026-12-25
 actualizado: 2026-12-25
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -14,7 +14,7 @@ riesgo: null          # bajo | medio | alto
 puntaje: null
 toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: [BL-174]
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "sonnet", worktree: "../frameback-motor", rama: "feat/audio-tracks"}
 lote: null
 trazabilidad: {objetivo: null, origen: "Guillermo, 2026-12-25, en esta sesión", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -24,6 +24,7 @@ resultado: {senal: null, revisar: null, observado: null, experimento: null}   # 
 historial:
   - {estado: propuesto, fecha: 2026-12-25T17:19}
   - {estado: aprobado, fecha: 2026-12-25T17:19, por: "Guillermo (dueño de gbo-video, antes gbo-style)"}
+  - {estado: en-curso, fecha: 2026-12-25T17:34}
 ---
 
 ## Problema / intención
@@ -38,7 +39,7 @@ El dueño sube o baja una pista en la versión en vivo, lo oye y el render final
 
 - Un ajuste por pista completa, en dB enteros de -24 a +12, por defecto 0, que se **suma** al `gain` del productor. Silenciar es cosa de la casilla.
 - `POST /api/reviews/:rid/volumes {id, db}` (dueño y local) → `live` nuevo. Se guarda en `review/<stem>/volumes.json`, nunca en el manifiesto; entra en la huella de composición.
-- La versión siguiente conserva el ajuste de las pistas con el mismo `id`. El productor **no** lo incorpora a su `gain`: se sumaría dos veces.
+- La versión siguiente conserva el ajuste de las pistas con el mismo `id`, tomado de la versión anterior más cercana que lo tenga (aunque en medio haya una con audio único o un video). Con audio único se muestra en `volumes` para que la skill lo mezcle, pero no se puede mover ni se compara al entregar. El productor **no** lo incorpora a su `gain`: se sumaría dos veces.
 - Evento `review.volumes_changed {volumes}`; `frameback show` y `list` dan `volumes`; `review.final_requested` lleva `volumes`.
 - El render suma `gain` + ajuste y lo declara en `audioTracks.tracks[].volume` (sin él, 0). Frameback lo compara.
 - Capacidad `live.track-volume`.
@@ -58,3 +59,4 @@ Volumen distinto por momentos (curvas dibujadas en la página).
 ## Registro
 
 - 2026-12-25 — creado (Guillermo, 2026-12-25, en esta sesión).
+- 2026-12-25 — motor construido en feat/audio-tracks (c52a764). Donde el `gain` es silencio (-60), el volumen del dueño no lo sube. Falta la pantalla.

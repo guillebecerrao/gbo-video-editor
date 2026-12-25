@@ -7,6 +7,11 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- Live versions (BL-174): `audio` can be a list of tracks (voice, music…) with their clips and volume curves, summed
+  while composing, so changing the music needs no new mix. An option can turn a track off, the page gets each track and
+  its waveform, and the full-quality render declares the tracks it applied (`audioTracks`, checked on delivery).
+- Live versions (BL-176): the owner can set the volume of each audio track. It is heard at once, kept for the next
+  versions, told to the producer (`volumes`) and checked on the full-quality render.
 - `frameback service install --live-trial`: the service composes live versions; `service status` says so.
 - Live versions (BL-170): the producer can mark layers with a `group` and declare `options`; the page shows a checkbox
   for each and the picture changes at once, keeping the moment. The owner's choice is kept with that version and carried
@@ -20,6 +25,10 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Fixed
 
+- A carried comment no longer follows a reused animation or graphic id to another moment: it follows the one that is where
+  the commented content is.
+- A comment on a removed sentence lands on the join it left, not on a neighbouring cut tens of seconds away.
+- A moment on screen twice (an excerpt at the start and its place in the conversation) is told apart by what surrounds it.
 - Live versions: a manifest with many problems of the harmless kind lists 50 warnings and how many more there are.
 - Sharing: the timeline a reviewer receives no longer says which live version a render comes from, nor its options.
 - Live versions: large PNG layers no longer make composing take gigabytes of memory (five 4K ones: 2.2 GB, now 0.35 GB),

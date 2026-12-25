@@ -62,7 +62,7 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("approving a live versi
 
   it("says in /api/health what it supports, and nothing about its projects", async () => {
     const health = (await api("/api/health")).body;
-    expect(health.supports).toEqual(["live", "live.approve", "live.options"]);
+    expect(health.supports).toEqual(["live", "live.approve", "live.options", "live.audio-tracks", "live.track-volume"]);
     expect(JSON.stringify(health)).not.toContain(tmp);
     const plain = await startServer({ port: 0, serveWeb: false, root: tmp });
     try {

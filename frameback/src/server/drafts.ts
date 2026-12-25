@@ -12,6 +12,7 @@
 import { promises as fsp } from "node:fs";
 import path from "node:path";
 import { FRAMEBACK_DIR, REVIEW_DIR_NAME, Timeline, atomicWriteJson, hasDraftMark, isDraftTimeline, readEvents, readReview, resolveTimeline, reviewExists, type FrozenTimeline } from "../core/index.js";
+import type { AudioDeclaration } from "./live-audio.js";
 
 const MAX_SIDECAR = 64 * 1024 ** 2;
 const MAX_STATE = 4 * 1024 ** 2;
@@ -28,6 +29,8 @@ export interface DraftRequest {
   cuts?: [string, number, number, number, number][];
   /** BL-170: the value of every option of the live version when it was approved */
   options?: Record<string, boolean>;
+  /** BL-174: the audio tracks those options left on, as approved; kept while the request is open */
+  audioTracks?: AudioDeclaration;
   principal: string;
   /** the draft as measured when it was approved: the render must be larger, and as long */
   draft: { width: number; height: number; duration: number };
