@@ -251,6 +251,7 @@ Every line: `{ "seq": 12, "at": "ISO", "type": "<type>", "review": "<stem>", "co
 | `comment.deleted` | human | soft delete | `{ status, body, time, agentStatus }` |
 | `comment.human_status` | human | verified / reopened / resolved_by_human | `{ status, body, time, agentStatus }` |
 | `comment.agent_status` | agent | status / plan / reply / proposal change | `{ status, plan, reply, appliedIn, proposal, proposalChanged? }` |
+| `review.options_changed` | human | a checkbox of a live version was toggled (§9.14.3) | `{ options }` (every option's value) |
 | `comment.proposal_accepted` | human | the reviewer accepted the agent's script change proposal (§8.7) | `{ revision, target, before, after, body, time }` |
 | `thread.message` | human\|agent | message appended | `{ message, author, text, asks?, attachments?, about?, opened?, scope? }` (`asks` on agent messages: true = question; `attachments` / `about` §3.2; `opened: true, scope: "video"` when the agent opened its own message with `reply --general`) |
 | `review.submitted` | human | **Process review** pressed | `{ counts: { total, open, … } }` |
@@ -1562,6 +1563,68 @@ split and trimmed in the graph. Continuing cuts with the same box and look are c
 may set `opacity` for the whole layer when it has no keys. At most 4 video layers and 4 moving layers show at once.
 Viewers: a viewer who seeks goes first, and other viewers' read-ahead pauses until they ask again. Read-ahead
 windows are 12 s, and a graph over 100 KB is passed from a file.
+
+### 9.14.3 Options of a live version — `group` and `options` (BL-170)
+
+The producer marks which layers the owner may turn on and off (the chapter pill, the subtitles…). Because the Mac
+composes a live version, the change is seen at once, without the agent.
+
+```jsonc
+{
+  "version": 1,
+  // …as before…
+  "layers": [
+    { "kind": "image", "id": "pildora-03", "path": "g/pill-03.png", "start": 12, "end": 18, "box": [60, 40, 420, 90],
+      "group": "chapter-pill" },
+    { "kind": "image", "id": "sub-0042", "path": "s/0042.png", "start": 41.2, "end": 43, "box": [120, 640, 1040, 110],
+      "group": "subtitles" }
+  ],
+  "options": [
+    { "id": "chapter-pill", "label": "Chapter pill", "groups": ["chapter-pill"], "default": true },
+    { "id": "subtitles", "label": "Subtitles", "groups": ["subtitles"], "default": false }
+  ]
+}
+```
+
+**Manifest.** Both keys are optional; a manifest without `options` behaves as before (`version` stays 1, and a reader
+that predates them ignores both, with a warning, and draws every layer).
+
+| Key | Rule |
+|-----|------|
+| `layers[].group` | any layer kind. 1 to 64 of letters, digits, `_ . -`, starting with a letter or digit. A group no option names is always drawn (a warning) |
+| `options` | at most 16 |
+| `options[].id` | same format as `group`; unique |
+| `options[].label` | the text of the checkbox: 1 to 80 characters, plain text |
+| `options[].groups` | 1 to 16 groups, no repeats, each carried by at least one layer; **a group belongs to one option only** |
+| `options[].default` | `true` or `false`, required |
+
+A layer is drawn when it has no group, when no option names its group, or when its option is on. An option turns
+pictures on and off only: the audio mix does not change. Every limit (layers, files, how dense a second may be) is
+checked **with all options on**, whatever the defaults are. Anything else wrong in these keys refuses the manifest (422).
+
+**The choice.** One checkbox per option on the version's page, desktop and phone. Only the owner (and local) sees and
+changes it. It is stored with the review of that version (`review/<stem>/options.json`), never in the manifest; only
+what the owner toggled is stored, the rest follows `default`. The next version of the series keeps the stored values of
+the options whose `id` it still has; new ones take their `default`. The choice is part of the composition fingerprint,
+so each combination has its own cached segments.
+
+**For the editing session.** `frameback show` and `list` give `options: {"<id>": true|false}` (every option of the
+version, as it is now), and each change is the event `review.options_changed` `{ options }` (actor `human`). Start the
+next version from that choice; the `default` you write for an existing `id` does not override what the owner chose.
+
+**Approval and the full-quality render (§9.9.3).** `review.final_requested` carries `options` with the value of every
+option at that moment (absent when the manifest has none). The sidecar of the render declares what it applied:
+
+```json
+{ "renderOf": "talk_yt_v04.round", "options": { "chapter-pill": true, "subtitles": false } }
+```
+
+`frameback final deliver` refuses it (`options_differ`, naming the options) when a requested value is missing or
+different; nothing is written and the request stays open. **Frameback does not check the picture**: it compares the
+declaration, and the owner watches the render. A checkbox changed after approving does not change the open request:
+approve again. `group` of each layer and the `groups` of each option are part of the montage (`montage_differs`).
+
+A rendered video (MP4) has no instant checkboxes.
 
 ### 9.15 Free up the space of a finished piece (BL-146)
 
