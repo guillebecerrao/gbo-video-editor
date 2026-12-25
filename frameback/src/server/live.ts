@@ -1151,6 +1151,9 @@ export interface LiveStats {
   segmentsMade: number;
 }
 
+/** a viewer silent for this long may be replaced when both places are taken */
+const QUIET_MS = 6_000;
+
 export class LiveEngine {
   private rounds = new Map<string, LiveRound>();
   private sessions = new Map<string, Session>();
@@ -1265,6 +1268,11 @@ export class LiveEngine {
     let s = this.sessions.get(viewer);
     if (s) return s;
     this.sweep();
+    if (this.sessions.size >= this.max) {
+      // a viewer that has asked for nothing in a while (tab closed, paused and filled up) gives up its place
+      const quiet = [...this.sessions.values()].filter((o) => this.now() - o.seen > QUIET_MS).sort((a, b) => a.seen - b.seen)[0];
+      if (quiet) this.drop(quiet);
+    }
     if (this.sessions.size >= this.max) throw new BusyError("two viewers are already watching");
     s = { viewer, seen: this.now(), lastN: 0, lock: Promise.resolve() };
     this.sessions.set(viewer, s);

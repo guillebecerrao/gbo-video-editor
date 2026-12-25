@@ -37,8 +37,25 @@ export function toFetch(at: number, count: number, have: Set<number>, ahead: num
   return out;
 }
 
-/** A random viewer id for this tab (the server keeps one composition per viewer). */
+const VIEWER_KEY = "frameback.live.viewer";
+
+/**
+ * A random viewer id for this tab (the server keeps one composition per viewer). A reload keeps it, so the tab does not
+ * take a second place of the two. It is handed over at pagehide, so a duplicated tab gets its own.
+ */
 export function viewerId(): string {
+  try {
+    const kept = sessionStorage.getItem(VIEWER_KEY);
+    sessionStorage.removeItem(VIEWER_KEY);
+    const id = kept && /^[0-9a-f]{16}$/.test(kept) ? kept : randomId();
+    addEventListener("pagehide", () => sessionStorage.setItem(VIEWER_KEY, id), { once: true });
+    return id;
+  } catch {
+    return randomId();
+  }
+}
+
+function randomId(): string {
   const b = new Uint8Array(8);
   crypto.getRandomValues(b);
   return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");

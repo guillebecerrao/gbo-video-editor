@@ -19,6 +19,8 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Fixed
 
+- Live versions: reloading a page no longer takes a second of the two viewer places, and a closed tab gives its place up,
+  so the next page does not stay black for half a minute.
 - Approving a live version or a draft no longer reads as "Approve as final": the button and its confirmation say
   "Approve · request full quality", which is what it does.
 - Carried comments (BL-171): a comment on a stretch with no recording (a title card) stays on the card, at its distance

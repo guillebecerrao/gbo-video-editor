@@ -244,6 +244,15 @@ describe.skipIf(!ffmpeg)("engine", () => {
     await vi.waitFor(() => expect(engine.stats.runs).toBe(0), { timeout: 5_000 }); // the encoders were killed
     await expect(engine.segment(r.fp, "3".repeat(16), 2)).resolves.toMatch(/2\.ts$/);
   }, 60_000);
+
+  it("with both places taken, a viewer silent for a while gives up its place (a closed tab)", async () => {
+    now = 100_001;
+    await engine.segment(r.fp, "4".repeat(16), 0);
+    await expect(engine.segment(r.fp, "5".repeat(16), 0)).rejects.toBeInstanceOf(BusyError);
+    now = 110_000;
+    await expect(engine.segment(r.fp, "5".repeat(16), 0)).resolves.toMatch(/0\.ts$/);
+    expect(engine.stats.sessions).toBe(2);
+  }, 60_000);
 });
 
 describe.skipIf(!ffmpeg)("small hardening (BL-169 review finding 4)", () => {
