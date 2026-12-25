@@ -38,7 +38,7 @@ El dueño sube o baja una pista en la versión en vivo, lo oye y el render final
 
 - Un ajuste por pista completa, en dB enteros de -24 a +12, por defecto 0, que se **suma** al `gain` del productor. Silenciar es cosa de la casilla.
 - `POST /api/reviews/:rid/volumes {id, db}` (dueño y local) → `live` nuevo. Se guarda en `review/<stem>/volumes.json`, nunca en el manifiesto; entra en la huella de composición.
-- La versión siguiente conserva el ajuste de las pistas con el mismo `id`. El productor **no** lo incorpora a su `gain`: se sumaría dos veces.
+- La versión siguiente conserva el ajuste de las pistas con el mismo `id`, tomado de la versión anterior más cercana que lo tenga (aunque en medio haya una con audio único o un video). Con audio único se muestra en `volumes` para que la skill lo mezcle, pero no se puede mover ni se compara al entregar. El productor **no** lo incorpora a su `gain`: se sumaría dos veces.
 - Evento `review.volumes_changed {volumes}`; `frameback show` y `list` dan `volumes`; `review.final_requested` lleva `volumes`.
 - El render suma `gain` + ajuste y lo declara en `audioTracks.tracks[].volume` (sin él, 0). Frameback lo compara.
 - Capacidad `live.track-volume`.
