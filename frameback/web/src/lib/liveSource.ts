@@ -108,7 +108,7 @@ export function attachLive(video: HTMLVideoElement, playlist: string): () => voi
     if (behind <= 0 || !b.buffered.length || b.buffered.start(0) >= behind) return;
     b.remove(0, behind);
     await done(b);
-    for (const i of [...have]) if (list.starts[i] + 1 < behind) have.delete(i);
+    for (const i of [...have]) if (list.starts[i] < behind) have.delete(i);
   };
   const pump = async () => {
     if (closed || busy || !sb) return;

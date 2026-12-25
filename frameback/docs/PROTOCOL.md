@@ -543,7 +543,8 @@ version (`_v(N+1)`) instead. A review without a fingerprint adopts the current f
   link may call it. The UI shows it as "Agent listening · read up to your last comment", "No agent listening" or a
   warning ("Agent hasn't read your submit"). A `review.state` written by the agent proves that it read the submit before it,
   also without a consumer (BL-141): `unread` and `attention` count from there; `readSeq` does not change. Closing a message the agent opened, or
-  opening it again (§3.2), is in the events but never in `unread` nor `attention` (BL-158). On a version
+  opening it again (§3.2), is in the events but never in `unread` nor `attention` (BL-158); the same goes for a checkbox or a track volume of a live version
+  (`review.options_changed`, `review.volumes_changed`). On a version
   approved as final with a round in flight the UI says both things in one notice and does not show this one.
 
 **Carry-over** never re-triggers work: carried comments keep their agent fields and emit `comment.carried`.
