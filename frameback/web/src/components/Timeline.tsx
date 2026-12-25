@@ -1,14 +1,18 @@
 import {
-  memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent,
+  Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode,
 } from "react";
 import type { LiveTrackView, Waveform } from "@core/api";
 import type { Comment, EntityRef, Review, ScriptAnimation, Timeline as TimelineData, TimelineItem } from "@core/schema";
 import { useTime, type TimeStore } from "../hooks/useVideo";
-import { animationCommentCounts, animEnd, layoutAnimRows, animTitle, knownAnimKind, readAnimRow, saveAnimRow } from "../lib/animations";
+import { animationCommentCounts, animEnd, layoutAnimRows, animTitle, knownAnimKind } from "../lib/animations";
 import { isResolved, spanOf } from "../lib/comments";
 import { AnimKindIcon } from "./icons";
 import { DesktopAudioLanes } from "./AudioTrackLanes";
-import { DesktopMulticamLanes, useMulticam, type OnUnmute } from "./MulticamLanes";
+import { FoldedLane, FoldLabel } from "./FoldLabel";
+import { useFolds, type Folds } from "../hooks/useFolds";
+import { FOLDED_H, foldId, groupOfTrack, LANE_GROUPS, type GroupId } from "../lib/lanes";
+import { orderedLanes } from "../lib/multicam";
+import { DesktopMulticamLanes, FILM_KEY, useMulticam, type OnUnmute } from "./MulticamLanes";
 import type { ProjectBrands } from "@core/brands";
 import { DesktopReelsLane, useReelUsage } from "./ReelsLane";
 import { DesktopChangesLane, NextChange, useChanges } from "./ChangesLane";
@@ -77,7 +81,7 @@ export function Timeline(p: TimelineProps) {
   // Finger: tapping a block only seeks and highlights it; commenting is the explicit Comment action.
   const [touchPick, setTouchPick] = useState<{ track: string; id: string } | null>(null);
   const [touchAnim, setTouchAnim] = useState<string | null>(null);
-  const [animOn, setAnimOn] = useState(readAnimRow);
+  const folds = useFolds();
   const animations = p.animations ?? [];
   const animCounts = useMemo(() => animationCommentCounts(p.comments), [p.comments]);
   const pickAnim = (a: ScriptAnimation) => {
@@ -184,6 +188,51 @@ export function Timeline(p: TimelineProps) {
   const sliderValue = fit >= MAX_PPS ? 0 : Math.log(pps / fit) / Math.log(MAX_PPS / fit);
   const warnings = p.timelineInfo?.warnings ?? [];
 
+  // BL-175: every lane there is, with its group and its fold id(s); LANE_GROUPS decides the order of the groups
+  const blocks: { key: string; group: GroupId; ids: string[]; node: ReactNode }[] = [];
+  const add = (group: GroupId, ids: string[], node: ReactNode, key = ids[0]) => { if (ids.length) blocks.push({ key, group, ids, node }); };
+  const fold = (id: string) => ({ folded: folds.folded(id), onToggle: () => folds.toggle(id) });
+  add("review", [foldId.comments], <CommentsLane comments={p.comments} pps={pps} focusId={p.focusId} onFocus={p.onFocusComment} t0={t0} t1={t1} {...fold(foldId.comments)} />);
+  if (changes && changes.spans.length > 0) {
+    add("review", [foldId.changes], <DesktopChangesLane view={changes} time={time} pps={pps} t0={t0} t1={t1} gutter={GUTTER} onSeek={p.onSeek} {...fold(foldId.changes)} />);
+  }
+  if (reels.length > 0 && p.rid) {
+    add("review", [foldId.reels], <DesktopReelsLane rid={p.rid} uses={reels} time={time} pps={pps} t0={t0} t1={t1} gutter={GUTTER} viewLeft={view.left} timeAt={timeAt} onSeek={p.onSeek} {...fold(foldId.reels)} />);
+  }
+  if (multicam && p.rid) {
+    add("picture", [...(multicam.film !== false ? [FILM_KEY] : []), ...orderedLanes(multicam).map((l) => l.id)], (
+      <DesktopMulticamLanes
+        rid={p.rid} view={multicam} timeline={p.timeline} pps={pps} t0={t0} t1={t1} viewLeft={view.left} viewWidth={view.width} gutter={GUTTER} timeAt={timeAt} onSeek={p.onSeek} onUnmute={p.onUnmute} brands={p.brands} folds={folds}
+      />
+    ), "multicam");
+  }
+  if (animations.length > 0) {
+    add("picture", [foldId.animations], (
+      <AnimationsLane
+        animations={animations} counts={animCounts} pps={pps} t0={t0} t1={t1} fps={p.fps}
+        selected={p.animationId ?? null} touchSelected={touchAnim} onPick={pickAnim}
+        onComment={(a) => p.onPickAnimation?.(a)} timeAt={timeAt} onSeek={p.onSeek} {...fold(foldId.animations)}
+      />
+    ));
+  }
+  if (p.audioTracks?.length && p.rid) {
+    add("audio", p.audioTracks.map((t) => foldId.audio(t.id)), (
+      <DesktopAudioLanes
+        rid={p.rid} tracks={p.audioTracks} duration={duration} pps={pps} t0={t0} t1={t1} viewLeft={view.left} viewWidth={view.width} gutter={GUTTER} timeAt={timeAt} onSeek={p.onSeek} folds={folds}
+      />
+    ), "audio");
+  } else if (p.waveform) {
+    add("audio", [foldId.wave], <WaveformLane wave={p.waveform} duration={duration} pps={pps} view={view} timeAt={timeAt} onSeek={p.onSeek} {...fold(foldId.wave)} />);
+  }
+  for (const idx of indexed) {
+    const id = foldId.track(idx.track.id);
+    add(groupOfTrack(idx.track), [id], (
+      <TrackLane idx={idx} pps={pps} t0={t0} t1={t1} fps={p.fps} entity={p.entity} touchPick={touchPick} timeAt={timeAt} onSeek={p.onSeek} onPick={pick} {...fold(id)} />
+    ));
+  }
+  const laneIds = blocks.flatMap((b) => b.ids);
+  const allFolded = laneIds.every(folds.folded);
+
   return (
     <section className="timeline" style={{ height: p.height }} aria-label="Timeline">
       <ResizeGrip height={p.height} onHeight={p.onHeight} />
@@ -203,11 +252,12 @@ export function Timeline(p: TimelineProps) {
         {changes && <NextChange view={changes} time={time} onSeek={p.onSeek} />}
         {animations.length > 0 && (
           <button
-            className={`chip tl-toggle${animOn ? " on" : ""}`} aria-pressed={animOn}
-            onClick={() => { const next = !animOn; setAnimOn(next); saveAnimRow(next); }}
-            title={animOn ? "Hide the Animations row" : "Show the Animations row"}
+            className={`chip tl-toggle${folds.folded(foldId.animations) ? "" : " on"}`} aria-pressed={!folds.folded(foldId.animations)}
+            onClick={() => folds.toggle(foldId.animations)}
+            title={folds.folded(foldId.animations) ? "Show the Animations row" : "Fold the Animations row"}
           >Animations</button>
         )}
+        <button className="btn small" data-fold-all onClick={() => folds.set(laneIds, !allFolded)}>{allFolded ? "Unfold all" : "Fold all"}</button>
         <label className="zoom">
           Zoom
           <input
@@ -235,34 +285,16 @@ export function Timeline(p: TimelineProps) {
             duration={duration} pps={pps} t0={t0} t1={t1}
             timeAt={timeAt} onSeek={p.onSeek} onRange={p.onRange} interacting={interacting}
           />
-          <CommentsLane comments={p.comments} pps={pps} focusId={p.focusId} onFocus={p.onFocusComment} t0={t0} t1={t1} />
-          {changes && changes.spans.length > 0 && <DesktopChangesLane view={changes} pps={pps} t0={t0} t1={t1} gutter={GUTTER} onSeek={p.onSeek} />}
-          {reels.length > 0 && p.rid && (
-            <DesktopReelsLane rid={p.rid} uses={reels} time={time} pps={pps} t0={t0} t1={t1} gutter={GUTTER} viewLeft={view.left} timeAt={timeAt} onSeek={p.onSeek} />
-          )}
-          {multicam && p.rid && (
-            <DesktopMulticamLanes
-              rid={p.rid} view={multicam} timeline={p.timeline} pps={pps} t0={t0} t1={t1} viewLeft={view.left} viewWidth={view.width} gutter={GUTTER} timeAt={timeAt} onSeek={p.onSeek} onUnmute={p.onUnmute} brands={p.brands}
-            />
-          )}
-          {animOn && animations.length > 0 && (
-            <AnimationsLane
-              animations={animations} counts={animCounts} pps={pps} t0={t0} t1={t1} fps={p.fps}
-              selected={p.animationId ?? null} touchSelected={touchAnim} onPick={pickAnim}
-              onComment={(a) => p.onPickAnimation?.(a)} timeAt={timeAt} onSeek={p.onSeek}
-            />
-          )}
-          {p.audioTracks?.length && p.rid ? (
-            <DesktopAudioLanes
-              rid={p.rid} tracks={p.audioTracks} duration={duration} pps={pps} t0={t0} t1={t1} viewLeft={view.left} viewWidth={view.width} gutter={GUTTER} timeAt={timeAt} onSeek={p.onSeek}
-            />
-          ) : p.waveform && <WaveformLane wave={p.waveform} duration={duration} pps={pps} view={view} timeAt={timeAt} onSeek={p.onSeek} />}
-          {indexed.map((idx) => (
-            <TrackLane
-              key={idx.track.id} idx={idx} pps={pps} t0={t0} t1={t1} fps={p.fps} entity={p.entity} touchPick={touchPick}
-              timeAt={timeAt} onSeek={p.onSeek} onPick={pick}
-            />
-          ))}
+          {LANE_GROUPS.map((g) => {
+            const mine = blocks.filter((b) => b.group === g.id);
+            const ids = mine.flatMap((b) => b.ids);
+            return (
+              <Fragment key={g.id}>
+                {ids.length > 1 && <GroupHeader id={g.id} label={g.label} ids={ids} folds={folds} />}
+                {mine.map((b) => <Fragment key={b.key}>{b.node}</Fragment>)}
+              </Fragment>
+            );
+          })}
           {p.selection && <SelectionOverlay start={p.selection.start} end={p.selection.end} pps={pps} />}
           <Playhead time={time} pps={pps} />
         </div>
@@ -372,7 +404,19 @@ function Ruler({ duration, pps, t0, t1, timeAt, onSeek, onRange, interacting }: 
   );
 }
 
-const CommentsLane = memo(function CommentsLane(p: {
+/** BL-175: the header of a group of lanes; folds them all, or unfolds them all once every one is folded. */
+function GroupHeader({ id, label, ids, folds }: { id: GroupId; label: string; ids: string[]; folds: Folds }) {
+  const folded = ids.every(folds.folded);
+  return (
+    <div className="lane lane-group" data-group={id}>
+      <FoldLabel name={label} what={`${label} group`} folded={folded} onToggle={() => folds.set(ids, !folded)} />
+    </div>
+  );
+}
+
+interface Fold { folded: boolean; onToggle: () => void }
+
+const CommentsLane = memo(function CommentsLane(p: Fold & {
   comments: Comment[]; pps: number; focusId: string | null; onFocus: (id: string) => void; t0: number; t1: number;
 }) {
   const MIN_W_PX = 10;
@@ -381,10 +425,10 @@ const CommentsLane = memo(function CommentsLane(p: {
     return { start, end: Math.max(end, start + MIN_W_PX / p.pps) };
   });
   const { rows, count } = packRows(spans);
-  const height = Math.min(count, 4) * 16 + 8;
+  const height = p.folded ? FOLDED_H : Math.min(count, 4) * 16 + 8;
   return (
-    <div className="lane lane-comments" style={{ height }}>
-      <div className="lane-label">Comments</div>
+    <div className={`lane lane-comments${p.folded ? " folded" : ""}`} style={{ height }}>
+      <FoldLabel name="Comments" folded={p.folded} onToggle={p.onToggle} />
       <div className="lane-track" style={{ left: GUTTER }}>
         {p.comments.map((c, i) => {
           const { start, end } = spanOf(c);
@@ -394,7 +438,7 @@ const CommentsLane = memo(function CommentsLane(p: {
             <button
               key={c.id}
               className={`cm st-${c.agent.status}${isResolved(c) ? " resolved" : ""}${isRange ? " range" : " point"}${c.id === p.focusId ? " focus" : ""}`}
-              style={{ left: start * p.pps, width: isRange ? (end - start) * p.pps : undefined, top: 4 + Math.min(rows[i], 3) * 16 }}
+              style={{ left: start * p.pps, width: isRange ? (end - start) * p.pps : undefined, top: p.folded ? 3 : 4 + Math.min(rows[i], 3) * 16 }}
               onClick={(e) => { e.stopPropagation(); p.onFocus(c.id); }}
               title={`${isResolved(c) ? "Resolved · " : ""}${c.id} · ${c.category} · ${c.body.slice(0, 80)}`}
               aria-label={`Comment ${c.id}`}
@@ -407,7 +451,7 @@ const CommentsLane = memo(function CommentsLane(p: {
 });
 
 /** BL-079: one block per animation of the script. Click seeks and starts a comment on it (finger: select, then Comment). */
-const AnimationsLane = memo(function AnimationsLane(p: {
+const AnimationsLane = memo(function AnimationsLane(p: Fold & {
   animations: ScriptAnimation[]; counts: Map<string, number>; pps: number; t0: number; t1: number; fps: number;
   selected: string | null; touchSelected: string | null;
   onPick: (a: ScriptAnimation) => void; onComment: (a: ScriptAnimation) => void;
@@ -422,17 +466,25 @@ const AnimationsLane = memo(function AnimationsLane(p: {
   const ROW_H = 24;
   const height = shown * ROW_H + 6;
   const touched = p.animations.find((a) => a.id === p.touchSelected);
+  if (p.folded) {
+    return (
+      <FoldedLane name="Animations" className="lane-animations" gutter={GUTTER} onToggle={p.onToggle} onClick={(x) => p.onSeek(p.timeAt(x))}>
+        {p.animations.map((a, i) => (spans[i].end < p.t0 || a.start > p.t1 ? null : (
+          <i key={a.id} className={`fold-mark${p.selected === a.id || p.touchSelected === a.id ? " focus" : ""}`} style={{ left: a.start * p.pps, width: Math.max(3, ((animEnd(a) ?? a.start) - a.start) * p.pps) }} />
+        )))}
+      </FoldedLane>
+    );
+  }
   return (
     <div className="lane lane-animations" style={{ height }}>
-      <div className="lane-label" title="Animations">
-        Animations
+      <FoldLabel name="Animations" folded={false} onToggle={p.onToggle}>
         {touched ? <button className="btn small primary" onClick={() => p.onComment(touched)}>Comment</button> : <span className="lane-count">{p.animations.length}</span>}
         {total > ROW_CAP && (
           <button className="btn small anim-more" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}
             title={expanded ? "Collapse the sub-rows" : `${hidden.length} more overlapping animation${hidden.length === 1 ? "" : "s"}: show all`}
           >{expanded ? "Less" : `+${hidden.length}`}</button>
         )}
-      </div>
+      </FoldLabel>
       <div className="lane-track" style={{ left: GUTTER }} onClick={(e) => p.onSeek(p.timeAt(e.clientX))}>
         {p.animations.map((a, i) => {
           const end = animEnd(a);
@@ -461,12 +513,12 @@ const AnimationsLane = memo(function AnimationsLane(p: {
   );
 });
 
-function WaveformLane({ wave, duration, pps, view, timeAt, onSeek }: {
+function WaveformLane({ wave, duration, pps, view, timeAt, onSeek, folded, onToggle }: Fold & {
   wave: Waveform; duration: number; pps: number; view: View;
   timeAt: (clientX: number) => number; onSeek: (t: number) => void;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const height = 40;
+  const height = folded ? FOLDED_H : 40;
   const width = Math.max(0, Math.min(view.width - GUTTER, Math.max(duration, 1) * pps - view.left));
 
   useEffect(() => {
@@ -489,11 +541,11 @@ function WaveformLane({ wave, duration, pps, view, timeAt, onSeek }: {
       const h = Math.max(1, peak * (height - 6));
       ctx.fillRect(x, (height - h) / 2, 1, h);
     }
-  }, [wave, pps, view.left, width]);
+  }, [wave, pps, view.left, width, height]);
 
   return (
-    <div className="lane lane-wave" style={{ height }}>
-      <div className="lane-label">Audio</div>
+    <div className={`lane lane-wave${folded ? " folded" : ""}`} style={{ height }}>
+      <FoldLabel name="Audio" folded={folded} onToggle={onToggle} />
       <div className="lane-track" style={{ left: GUTTER }} onClick={(e) => onSeek(timeAt(e.clientX))}>
         <canvas ref={ref} style={{ left: view.left, width, height }} />
       </div>
@@ -503,24 +555,36 @@ function WaveformLane({ wave, duration, pps, view, timeAt, onSeek }: {
 
 const hueOf = (s: string) => [...s].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 7);
 
-interface TrackLaneProps {
+interface TrackLaneProps extends Fold {
   idx: IndexedTrack; pps: number; t0: number; t1: number; fps: number; entity: EntityRef | null; touchPick: { track: string; id: string } | null;
   timeAt: (clientX: number) => number;
   onSeek: (t: number) => void;
   onPick: (trackId: string, item: TimelineItem) => void;
 }
 
-const TrackLane = memo(function TrackLane({ idx, pps, t0, t1, fps, entity, touchPick, timeAt, onSeek, onPick }: TrackLaneProps) {
+const TrackLane = memo(function TrackLane({ idx, pps, t0, t1, fps, entity, touchPick, timeAt, onSeek, onPick, folded, onToggle }: TrackLaneProps) {
   const { track } = idx;
   const items = visibleItems(idx, t0, t1);
   const isWords = track.id === "words";
+  if (folded) {
+    const picked = items.filter((it) => (entity?.track === track.id && entity.id === it.id) || (touchPick?.track === track.id && touchPick.id === it.id));
+    const mark = (key: string, start: number, end: number, focus: boolean) => (
+      <i key={key} className={`fold-mark${focus ? " focus" : ""}`} style={{ left: start * pps, width: Math.max(2, (end - start) * pps) }} />
+    );
+    return (
+      <FoldedLane name={track.label} className={`lane-${track.id}`} gutter={GUTTER} onToggle={onToggle} onClick={(x) => onSeek(timeAt(x))}>
+        {mergeRuns(items, 2 / pps).map((r, i) => mark(`r${i}`, r.start, r.end, false))}
+        {picked.map((it) => mark(it.id, it.start, itemEnd(it), true))}
+      </FoldedLane>
+    );
+  }
   // Level of detail: when items are a few pixels apart, draw merged density blocks instead of thousands of buttons.
   const dense = track.kind !== "markers" && items.length > DENSE_MIN_ITEMS && ((t1 - t0) * pps) / items.length < DENSE_PX_PER_ITEM;
   if (dense) {
     const runs = mergeRuns(items, 3 / pps);
     return (
       <div className={`lane lane-${track.id}`} style={{ height: isWords ? 22 : 28 }}>
-        <div className="lane-label" title={track.label}>{track.label}<span className="lane-count">{track.items.length}</span></div>
+        <FoldLabel name={track.label} folded={false} onToggle={onToggle}><span className="lane-count">{track.items.length}</span></FoldLabel>
         <div className="lane-track" style={{ left: GUTTER }} onClick={(e) => onSeek(timeAt(e.clientX))} title="Zoom in to pick individual items">
           {runs.map((r, i) => (
             <span key={i} className="block dense" style={{ left: r.start * pps, width: Math.max(2, (r.end - r.start) * pps) }} />
@@ -533,7 +597,7 @@ const TrackLane = memo(function TrackLane({ idx, pps, t0, t1, fps, entity, touch
   const showWordText = pps >= WORDS_LABEL_MIN_PPS;
   return (
     <div className={`lane lane-${track.id}`} style={{ height }}>
-      <div className="lane-label" title={track.label}>{track.label}<span className="lane-count">{track.items.length}</span></div>
+      <FoldLabel name={track.label} folded={false} onToggle={onToggle}><span className="lane-count">{track.items.length}</span></FoldLabel>
       <div className="lane-track" style={{ left: GUTTER }} onClick={(e) => onSeek(timeAt(e.clientX))}>
         {items.map((it) => {
           const selected = (entity?.track === track.id && entity.id === it.id) || (touchPick?.track === track.id && touchPick.id === it.id);

@@ -18,6 +18,7 @@ import { animationCommentCounts, animationsAt, animEnd, layoutAnimRows, animTitl
 import { AnimKindIcon, ChevronIcon } from "./icons";
 import { ThumbCache } from "../lib/thumbs";
 import { PhoneAudioRows, phoneAudioHeight } from "./AudioTrackLanes";
+import { useFolds, type Folds } from "../hooks/useFolds";
 import { PhoneMulticamLanes, useMulticam, type OnUnmute } from "./MulticamLanes";
 import type { ProjectBrands } from "@core/brands";
 import { PhoneReelsLane, ReelMarks, useReelUsage } from "./ReelsLane";
@@ -140,6 +141,7 @@ export function MobileTimeline(p: Props) {
   const multicam = useMulticam(p.rid, timeline?.multicam);
   const reels = useReelUsage(p.rid, timeline);
   const changes = useChanges(p.rid, p.previous);
+  const folds = useFolds(); // BL-175: the speaker lanes and the audio track rows fold
 
   useEffect(() => { if (video.playing) { setHighlight(null); setAnimSel(null); } }, [video.playing]);
 
@@ -209,10 +211,10 @@ export function MobileTimeline(p: Props) {
       {open && <Strip
         {...p} width={width} pps={pps} choice={choice} wave={wave} highlight={highlight} range={range} setRange={setRange}
         setHighlight={clearHighlight} animOn={animOn && hasAnim} animSel={animSel} setAnimSel={setAnimSel} setAnimPickT={setAnimPickT} onGrow={scrollSlotDown}
-        onZoom={(next) => setUserPps(next)} ppsRef={ppsRef}
+        onZoom={(next) => setUserPps(next)} ppsRef={ppsRef} folds={folds}
       />}
       {open && reels.length > 0 && <PhoneReelsLane rid={p.rid} uses={reels} time={video.time} pps={pps} width={width} duration={duration} onSeek={p.onSeek} />}
-      {open && multicam && <PhoneMulticamLanes rid={p.rid} view={multicam} timeline={timeline} video={video} pps={pps} width={width} landscape={landscape} onSeek={p.onSeek} onUnmute={p.onUnmute} brands={p.brands} />}
+      {open && multicam && <PhoneMulticamLanes rid={p.rid} view={multicam} timeline={timeline} video={video} pps={pps} width={width} landscape={landscape} onSeek={p.onSeek} onUnmute={p.onUnmute} brands={p.brands} folds={folds} />}
       {open && animOn && hasAnim && animSel && animPickT != null && (() => {
         const present = animationsAt(animations, animPickT, 22 / Math.max(pps, 1));
         if (present.length < 2) return null;
@@ -361,6 +363,7 @@ type StripProps = Props & {
   width: number; pps: number; choice: TrackChoice; wave: Waveform | null; highlight: Highlight | null;
   range: RangeDraft | null; setRange: (r: RangeDraft | null) => void; setHighlight: (h: Highlight | null) => void;
   onZoom: (pps: number) => void; ppsRef: React.MutableRefObject<number>;
+  folds: Folds;
   animOn: boolean; animSel: string | null; setAnimSel: (id: string | null) => void; setAnimPickT: (t: number | null) => void; onGrow: () => void;
 };
 
@@ -399,7 +402,7 @@ function Strip(p: StripProps) {
 
   // BL-174: with separate audio tracks the Audio choice is a stack of rows, plus room for the speakers' marks under them
   const audioTracks = choice === "audio" && p.audioTracks?.length ? p.audioTracks : null;
-  const laneH = choice === "none" ? 0 : audioTracks ? phoneAudioHeight(audioTracks, p.landscape) + (laneIdx?.items.length ? SPEAKER_MARKS_H : 0) : LANE_H;
+  const laneH = choice === "none" ? 0 : audioTracks ? phoneAudioHeight(audioTracks, p.folds, p.landscape) + (laneIdx?.items.length ? SPEAKER_MARKS_H : 0) : LANE_H;
 
   // ---- thumbnails
   const [, setThumbVersion] = useState(0);
@@ -553,7 +556,7 @@ function Strip(p: StripProps) {
         {/* waveform is drawn for the window on screen, not translated with the content */}
         {audioTracks && (
           <PhoneAudioRows
-            rid={p.rid} tracks={audioTracks} duration={duration} now={now} pps={pps} width={width} landscape={p.landscape} top={TICK_H + CM_H + FILM_H}
+            rid={p.rid} tracks={audioTracks} duration={duration} now={now} pps={pps} width={width} landscape={p.landscape} top={TICK_H + CM_H + FILM_H} folds={p.folds}
           />
         )}
         {choice === "audio" && !audioTracks && p.wave && (

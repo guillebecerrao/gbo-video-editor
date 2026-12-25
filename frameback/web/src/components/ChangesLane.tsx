@@ -2,10 +2,12 @@
  * BL-168 — what changed since the previous version: a lane on the desktop timeline, marks on the phone's mini-map, and
  * "Next change". Owner and local only: a reviewer's bundle has no `previous`, so nothing is asked.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ChangeSpan, RoundChangesView } from "@core/changes";
 import { api } from "../api/client";
 import type { TimeStore } from "../hooks/useVideo";
+import { FOLDED_H } from "../lib/lanes";
+import { FoldLabel } from "./FoldLabel";
 import { changeTitle, changesSummary, nextChange } from "../lib/changes";
 import "./ChangesLane.css";
 
@@ -43,14 +45,21 @@ export function NextChange({ view, time, onSeek, compact }: { view: RoundChanges
   );
 }
 
-export function DesktopChangesLane({ view, pps, t0, t1, gutter, onSeek }: { view: RoundChangesView; pps: number; t0: number; t1: number; gutter: number; onSeek: (t: number) => void }) {
+export function DesktopChangesLane({ view, time, pps, t0, t1, gutter, onSeek, folded, onToggle }: {
+  view: RoundChangesView; time: TimeStore; pps: number; t0: number; t1: number; gutter: number; onSeek: (t: number) => void; folded: boolean; onToggle: () => void;
+}) {
+  // BL-175: folded, the change under the playhead (where "Next change" lands, give or take a frame) is marked on the strip
+  const here = useSyncExternalStore(time.subscribe, () => {
+    const t = time.get();
+    return folded ? view.spans.findIndex((s) => t >= s.start - 0.1 && t < Math.max(s.end, s.start + 0.1)) : -1;
+  });
   return (
-    <div className="lane lane-changes" data-changes>
-      <div className="lane-label" title={changesSummary(view)}>Changes<span className="lane-count">{view.spans.length}</span></div>
+    <div className={`lane lane-changes${folded ? " folded" : ""}`} data-changes style={folded ? { height: FOLDED_H } : undefined}>
+      <FoldLabel name="Changes" title={changesSummary(view)} folded={folded} onToggle={onToggle}><span className="lane-count">{view.spans.length}</span></FoldLabel>
       <div className="lane-track" style={{ left: gutter }}>
         {view.spans.filter((s) => s.end + 4 / pps >= t0 && s.start <= t1).map((s) => (
           <button
-            key={s.start} className={kindClass(s)} style={{ left: s.start * pps, width: Math.max(4, (s.end - s.start) * pps) }}
+            key={s.start} className={`${kindClass(s)}${view.spans[here] === s ? " focus" : ""}`} style={{ left: s.start * pps, width: Math.max(4, (s.end - s.start) * pps) }}
             title={changeTitle(s)} aria-label={`Change ${changeTitle(s)}`} onClick={(e) => { e.stopPropagation(); onSeek(s.start); }}
           />
         ))}
