@@ -1561,7 +1561,8 @@ opacity, so nothing is computed per pixel. The easing curve is a cubic-bezier so
 `inOut` = 0.42, 0, 0.58, 1). Cuts of one source that move forward with at most 3 s of skipped source share one input,
 split and trimmed in the graph. Continuing cuts with the same box and look are concatenated into one chain. A layer
 may set `opacity` for the whole layer when it has no keys. At most 4 video layers and 4 moving layers show at once.
-Viewers: a viewer who seeks goes first, and other viewers' read-ahead pauses until they ask again. Read-ahead
+Viewers: at most 2 at once (a reload keeps its place; with both taken, a viewer silent for 6 s gives its place up, and
+without one the answer is 503). A viewer who seeks goes first, and other viewers' read-ahead pauses until they ask again. Read-ahead
 windows are 12 s, and a graph over 100 KB is passed from a file.
 
 ### 9.14.3 Options of a live version — `group` and `options` (BL-170)
