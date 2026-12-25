@@ -61,7 +61,7 @@ Al revisar una versión en vivo, voz y música suenan juntas y se ven como carri
 - Topes: 8 pistas, 500 clips y 5000 claves en total, 8 clips sonando a la vez.
 - `group` de una pista cumple las reglas de `layers[].group`; una opción puede nombrar grupos de capas, de pistas o de ambos. Pista apagada = no se suma.
 - Todo lo del audio entra en la huella de composición (caché), no en la de montaje.
-- Sidecar del render: `"audioTracks": [{ "id", "path", "clips", "gain", "master" }]` queda por fijar: basta con ids y una huella si ambos lados la calculan igual. Pregunta abierta con video-method.
+- Sidecar del render: `"audioTracks": { "master": -2, "tracks": [{ "id", "path", "clips", "gain" }] }`, copiado del manifiesto (`path` tal como figura en él). Solo las pistas sumadas: las que las opciones pedidas dejan encendidas, en cualquier orden. Sin `gain` equivale a `[]`; sin `master`, a 0. Frameback compara valor a valor, números con tolerancia de 1e-6; si falta, sobra o difiere algo, rechaza la entrega. Normalización (-14 LUFS) y limitador (-1 dBTP) van después de la suma y no se declaran.
 
 ## Criterios de aceptación
 
@@ -80,9 +80,9 @@ Control de volumen en la página (segunda fase). Volumen final exacto en vivo.
 ## Preguntas abiertas
 
 - Confirmación directa de Guillermo: el sí llegó relatado por video-method (2026-12-25), no aquí.
-- Forma de la declaración de pistas en el sidecar del render.
 
 ## Registro
 
 - 2026-12-25 — creado (Guillermo, 2026-12-25, vía la sesión del EP03 (relatado por un par; confirmar con él alcance y prioridad)).
 - 2026-12-25 — contrato en borrador; aprobación relatada por video-method, falta confirmarla aquí.
+- 2026-12-25 — cerrada con video-method la declaración de pistas del render.
