@@ -1020,6 +1020,14 @@ describe.skipIf(!ffmpeg)("N4: what one ffmpeg run can't hold is refused when the
     expect(args[args.indexOf("-filter_complex") + 1]).toContain("loop=loop=-1:size=1,trim=end_frame=");
   });
 
+  it("warnings stop at 50 and say how many were left out (H3)", async () => {
+    const extra = Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`k${i}`, 1]));
+    const r = await parseManifest(manifest(extra), round);
+    expect(r.warnings).toHaveLength(51);
+    expect(r.warnings.at(-1)).toMatch(/^and \d+ more$/);
+    expect(Number(/\d+/.exec(r.warnings.at(-1)!)![0]) + 50).toBeGreaterThanOrEqual(300);
+  });
+
   it("the scaled picture counts in the weight of a run", async () => {
     const r = await parseManifest(manifest({ layers: [video()] }), round);
     const big: LiveRound = { ...r, layers: [{ ...r.layers[0], box: [0, 0, 3840, 2160] }] };

@@ -249,6 +249,9 @@ const ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const VIDEO_EXT: Record<string, "mov" | "matroska"> = { ".mp4": "mov", ".mov": "mov", ".m4v": "mov", ".mkv": "matroska", ".webm": "matroska" };
 const AUDIO_EXT: Record<string, string> = { ".m4a": "mov", ".mp4": "mov", ".aac": "aac", ".wav": "wav", ".mp3": "mp3" };
 
+/** A manifest can earn a warning per key: only the first ones are kept and sent to every page. */
+const capped = (warnings: string[], max = 50) => (warnings.length > max ? [...warnings.slice(0, max), `and ${warnings.length - max} more`] : warnings);
+
 function keys(obj: Record<string, unknown>, allowed: string[], where: string, warnings: string[]): void {
   for (const k of Object.keys(obj)) if (!allowed.includes(k)) warnings.push(`${where}: unknown key '${k.slice(0, 40)}' ignored`);
 }
@@ -556,7 +559,7 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
   const ordered = layers.map((l, i) => ({ l, i })).sort((a, b) => a.l.z - b.l.z || a.i - b.i).map((x) => x.l);
   problems.push(...tooDense({ duration, fps, speed, layers: ordered }));
   if (problems.length) throw new ManifestError(problems);
-  const round = { dir, duration, fps, size, speed, audio, layers: ordered, warnings, ...(options.length ? { options } : {}) };
+  const round = { dir, duration, fps, size, speed, audio, layers: ordered, warnings: capped(warnings), ...(options.length ? { options } : {}) };
   const fp = createHash("sha256").update(JSON.stringify({ compose: COMPOSE_VERSION, round, files: identities.sort() })).digest("hex").slice(0, 24);
   const out = { ...round, fp };
   filesOf.set(out, [...idOf.entries()]);
