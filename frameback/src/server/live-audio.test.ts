@@ -1,0 +1,277 @@
+/** BL-174: the audio tracks of a live version: manifest, the sum per window, the checkbox, the waveform and the render. */
+import { execFileSync } from "node:child_process";
+import { promises as fs } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { findBinary } from "../core/probe.js";
+import { deliverFullRenderAt } from "./finals.js";
+import { startServer, type RunningServer } from "./index.js";
+import { amplitude, gainAt, planAudio } from "./live-audio.js";
+import { buildArgs, montageOfRound, parseManifest, withOptions, type LiveRound } from "./live.js";
+
+const ffmpeg = await findBinary("ffmpeg");
+const STEM = "topic_talk_yt_16x9";
+const RATE = 48_000;
+
+describe.skipIf(!ffmpeg || process.platform === "win32")("audio tracks of a live version", () => {
+  let tmp: string;
+  let proj: string;
+  let dir: string;
+  let srv: RunningServer;
+  let pcmRuns = 0;
+
+  const video = { kind: "video", source: "a", start: 0, end: 12, srcStart: 0, box: [0, 0, 160, 90] };
+  // the voice jumps around its file; the music ducks and fades across the window joins
+  const voice = { id: "voice", label: "Voice", path: "voice.wav", clips: [{ start: 0, end: 4.5, srcStart: 1 }, { start: 4.5, end: 7.25, srcStart: 6.3 }, { start: 7.25, end: 12, srcStart: 0.2 }] };
+  const music = { id: "music", label: "Music", path: "music.m4a", group: "music", clips: [{ start: 0.5, end: 12, srcStart: 2.5 }], gain: [[0.5, -60], [3, -12], [4.6, -12], [5.4, -24], [11, -24], [12, -60]] };
+  const manifest = (extra: Record<string, unknown> = {}) => ({
+    version: 1, duration: 12, fps: 10, size: [160, 90], sources: { a: { path: "cam.mp4" } }, layers: [video],
+    audio: [voice, music], options: [{ id: "music", label: "Music", groups: ["music"], default: true }], ...extra,
+  });
+  const parse = (extra: Record<string, unknown> = {}) => parseManifest(manifest(extra), dir);
+
+  /** The sum of the window [first, last) of the real command, as PCM instead of AAC. */
+  async function pcm(round: LiveRound, first: number, last: number): Promise<Float32Array> {
+    const args = buildArgs(round, first, last, tmp, { encoder: "libx264" });
+    const out = path.join(tmp, `pcm-${pcmRuns++}.f32`);
+    const head = args.slice(0, args.indexOf("-filter_complex") + 2);
+    execFileSync(ffmpeg!, [...head, "-map", "[vout]", "-f", "null", "-", "-map", "[aout]", "-f", "f32le", "-c:a", "pcm_f32le", out]);
+    const buf = await fs.readFile(out);
+    await fs.rm(out);
+    return new Float32Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length));
+  }
+  const worst = (a: Float32Array, b: Float32Array) => a.reduce((m, v, i) => Math.max(m, Math.abs(v - b[i])), 0);
+  const peak = (x: Float32Array, from: number, to: number) => x.subarray(Math.round(from * RATE) * 2, Math.round(to * RATE) * 2).reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+
+  beforeAll(async () => {
+    tmp = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "fb-audio-")));
+    proj = path.join(tmp, "proj");
+    dir = path.join(proj, `${STEM}_v01.round`);
+    await fs.mkdir(dir, { recursive: true });
+    const run = (...a: string[]) => execFileSync(ffmpeg!, ["-v", "error", "-y", ...a]);
+    run("-f", "lavfi", "-i", "color=c=blue:s=160x90:r=10:d=12", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", path.join(dir, "cam.mp4"));
+    // 44.1 kHz mono and 48 kHz AAC stereo: the two ways a window has to resample and seek
+    run("-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=14", "-c:a", "pcm_s16le", path.join(dir, "voice.wav"));
+    run("-f", "lavfi", "-i", "sine=frequency=330:sample_rate=48000:duration=15", "-ac", "2", "-c:a", "aac", "-b:a", "128k", path.join(dir, "music.m4a"));
+    await fs.writeFile(path.join(dir, "manifest.json"), JSON.stringify(manifest()));
+    srv = await startServer({ port: 0, serveWeb: false, root: tmp, liveTrial: true });
+  }, 60_000);
+  afterAll(async () => {
+    await srv?.close();
+    await fs.rm(tmp, { recursive: true, force: true });
+  });
+
+  it("reads the list, and refuses what is out of the rules", async () => {
+    const round = await parse({ master: -2 });
+    expect(round.audio).toBeNull();
+    expect(round.master).toBe(-2);
+    expect(round.tracks!.map((t) => [t.id, t.group, t.clips.length, t.gain.length])).toEqual([["voice", undefined, 3, 0], ["music", "music", 1, 6]]);
+    const clips = (n: number) => Array.from({ length: n }, (_, i) => ({ start: i * 0.01, end: i * 0.01 + 0.005, srcStart: 0 }));
+    await fs.symlink(path.join(tmp, "outside.wav"), path.join(dir, "link.wav")).catch(() => undefined);
+    await fs.copyFile(path.join(dir, "voice.wav"), path.join(tmp, "outside.wav"));
+    const bad: [Record<string, unknown>, RegExp][] = [
+      [{ audio: [] }, /1 to 8 tracks/],
+      [{ audio: Array.from({ length: 9 }, (_, i) => ({ ...voice, id: `t${i}` })) }, /1 to 8 tracks/],
+      [{ audio: [voice, { ...music, id: "voice" }] }, /unique/],
+      [{ audio: [{ ...voice, id: "a b" }, music] }, /id is required/],
+      [{ audio: [{ ...voice, label: "" }, music] }, /label/],
+      [{ audio: [{ ...voice, label: "x".repeat(81) }, music] }, /label/],
+      [{ audio: [{ ...voice, path: "../outside.wav" }, music] }, /audio\[0\]/],
+      [{ audio: [{ ...voice, path: path.join(tmp, "outside.wav") }, music] }, /audio\[0\]/],
+      [{ audio: [{ ...voice, path: "link.wav" }, music] }, /audio\[0\]/],
+      [{ audio: [{ ...voice, path: "cam.mkv" }, music] }, /audio\[0\]/],
+      [{ audio: [{ ...voice, clips: [{ start: 0, end: 5, srcStart: 0 }, { start: 4, end: 6, srcStart: 0 }] }, music] }, /overlap/],
+      [{ audio: [{ ...voice, clips: [{ start: 2, end: 2, srcStart: 0 }] }, music] }, /start < end/],
+      [{ audio: [{ ...voice, clips: [{ start: 0, end: 2, srcStart: -1 }] }, music] }, /srcStart/],
+      [{ audio: [{ ...voice, clips: clips(501) }, music] }, /at most 500 audio clips/],
+      [{ audio: [voice, { ...music, gain: Array.from({ length: 5001 }, (_, i) => [i / 1000, 0]) }] }, /at most 5000 gain keys/],
+      [{ audio: [voice, { ...music, gain: [[2, 0], [2, -3]] }] }, /strictly forward/],
+      [{ audio: [voice, { ...music, gain: [[2, 13]] }] }, /dB from -60 to 12/],
+      [{ audio: [voice, { ...music, gain: [[2, -61]] }] }, /dB from -60 to 12/],
+      [{ master: -61 }, /master/],
+      [{ audio: [voice, { ...music, group: "other" }] }, /no layer or track carries/],
+    ];
+    for (const [extra, why] of bad) await expect(parse(extra), JSON.stringify(extra).slice(0, 200)).rejects.toThrow(why);
+    await fs.rm(path.join(dir, "link.wav"));
+    // ids every object inherits are ids like any other
+    const inherited = await parse({ audio: [{ ...voice, id: "constructor", group: "toString" }], options: [{ id: "toString", label: "T", groups: ["toString"], default: true }] });
+    expect(withOptions(inherited, {}).tracks).toHaveLength(1);
+    expect(withOptions(inherited, { toString: false }).tracks).toHaveLength(0);
+  });
+
+  it("leaves a single mixed audio as it was", async () => {
+    const round = await parse({ audio: { path: "voice.wav", start: 1 }, options: undefined });
+    expect(round.tracks).toBeUndefined();
+    expect("master" in round).toBe(false);
+    const args = buildArgs(round, 0, 4, tmp, { encoder: "libx264" });
+    expect(args[args.indexOf("-filter_complex") + 1]).toContain("[1:a:0]aresample=48000,aformat=channel_layouts=stereo,adelay=1000:all=1[aud];[aud][sil]amix=inputs=2:duration=longest:normalize=0,atrim=duration=4.000[aout]");
+    expect((await parse({ audio: { path: "voice.wav" }, master: -3, options: undefined })).warnings.join()).toContain("master");
+  });
+
+  it("keeps the audio out of the montage and in the fingerprint", async () => {
+    const round = await parse();
+    const other = await parse({ audio: [voice, { ...music, gain: [[0, -6]] }], master: -3 });
+    expect(other.fp).not.toBe(round.fp);
+    expect(montageOfRound(other)).toBe(montageOfRound(round));
+    expect(montageOfRound(await parse({ audio: undefined, options: undefined }))).toBe(montageOfRound(round));
+  });
+
+  it("sums the same window by window as in one pass", async () => {
+    const round = await parse({ master: -2 });
+    const whole = await pcm(round, 0, 12);
+    expect(whole.length).toBe(12 * RATE * 2);
+    expect(peak(whole, 0, 12)).toBeGreaterThan(0.05);
+    const parts: number[] = [];
+    for (const [a, b] of [[0, 4], [4, 5], [5, 8], [8, 12]]) for (const v of await pcm(round, a, b)) parts.push(v);
+    expect(parts.length).toBe(whole.length);
+    expect(worst(Float32Array.from(parts), whole)).toBeLessThan(2e-4);
+  }, 60_000);
+
+  it("encodes each window so that the two sides of a join are the one-pass sum", async () => {
+    const round = await parse({ master: -2 });
+    const whole = await pcm(round, 0, 12);
+    for (const [first, last] of [[0, 4], [4, 12]] as const) {
+      const out = path.join(tmp, `seg-${first}`);
+      await fs.mkdir(out);
+      execFileSync(ffmpeg!, buildArgs(round, first, last, out, { encoder: "libx264" }), { stdio: "ignore" });
+      const all = path.join(out, "all.ts");
+      await fs.writeFile(all, Buffer.concat(await Promise.all(Array.from({ length: last - first }, (_, i) => fs.readFile(path.join(out, `${first + i}.ts`))))));
+      const raw = path.join(out, "all.f32");
+      execFileSync(ffmpeg!, ["-v", "error", "-i", all, "-map", "0:a", "-f", "f32le", raw]);
+      const buf = await fs.readFile(raw);
+      // past the encoder's priming (1024 samples) is the window's own audio
+      const got = new Float32Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length)).subarray(1024 * 2);
+      const want = whole.subarray(first * RATE * 2, last * RATE * 2);
+      expect(got.length).toBeGreaterThanOrEqual(want.length);
+      // 50 ms at each edge of the window, then all of it: AAC is lossy, a step or a shift of one period is far larger
+      const edge = 0.05 * RATE * 2;
+      for (const [a, b] of [[0, edge], [want.length - edge, want.length], [0, want.length]] as const) {
+        expect(worst(want.subarray(a, b), got.subarray(a, b)), `window ${first}-${last}, samples ${a}-${b}`).toBeLessThan(0.03);
+      }
+      await fs.rm(out, { recursive: true });
+    }
+  }, 60_000);
+
+  it("follows the gain curve, and an option that is off is silence of that track", async () => {
+    const only = await parse({ audio: [music], options: undefined });
+    const flat = await pcm(await parse({ audio: [{ ...music, gain: undefined }], options: undefined }), 0, 12);
+    const curve = await pcm(only, 0, 12);
+    const unit = peak(flat, 6, 7);
+    expect(peak(curve, 0, 0.49)).toBe(0); // before its clip
+    for (const t of [1, 1.75, 2.6, 3.5, 5, 6, 11.5]) {
+      const got = peak(curve, t - 0.005, t + 0.005) / unit;
+      const want = amplitude(gainAt(only.tracks![0]!.gain, t));
+      expect(Math.abs(20 * Math.log10(got / want)), `at ${t} s: ${got} for ${want}`).toBeLessThan(1);
+    }
+    const round = await parse();
+    const off = await pcm(withOptions(round, { music: false }), 0, 12);
+    expect(worst(off, await pcm(await parse({ audio: [voice], options: undefined }), 0, 12))).toBe(0);
+    expect(worst(off, await pcm(round, 0, 12))).toBeGreaterThan(0.01);
+    // a clip that runs past its file is silence there, and the next one stays in place
+    const short = await pcm(await parse({ audio: [{ ...voice, clips: [{ start: 0, end: 3, srcStart: 13 }, { start: 3, end: 4, srcStart: 13.5 }, { start: 6, end: 7, srcStart: 40 }, { start: 8, end: 9, srcStart: 1 }] }], options: undefined }), 0, 12);
+    expect(short.length).toBe(12 * RATE * 2);
+    expect(peak(short, 1.01, 3)).toBe(0);
+    expect(peak(short, 3.1, 3.4)).toBeGreaterThan(0.05);
+    expect(peak(short, 6, 7.99)).toBe(0);
+    expect(peak(short, 8.01, 8.1)).toBeGreaterThan(0.05);
+  }, 60_000);
+
+  it("bounds the inputs and the graph of a window", async () => {
+    // forward cuts share an input; jumps back open their own
+    const forward = Array.from({ length: 200 }, (_, i) => ({ start: i * 0.05, end: i * 0.05 + 0.05, srcStart: i * 0.06 }));
+    const round = await parse({ audio: [{ ...voice, clips: forward }], options: undefined });
+    expect(planAudio(round.tracks!, 0, 0, 12)).toHaveLength(1);
+    expect((await pcm(round, 0, 12)).length).toBe(12 * RATE * 2);
+    const back = forward.map((c, i) => ({ ...c, srcStart: (200 - i) * 0.05 }));
+    await expect(parse({ audio: [{ ...voice, clips: back }, music] })).resolves.toBeTruthy();
+    const dense = Array.from({ length: 40 }, (_, i) => ({ start: i * 0.02, end: i * 0.02 + 0.02, srcStart: (40 - i) * 0.1 }));
+    await expect(parse({ audio: [{ ...voice, clips: dense }, music] })).rejects.toThrow(/audio inputs in one second, at most 32/);
+    // every key of the limit inside one window
+    const keys = Array.from({ length: 5000 }, (_, i) => [i * 0.002, i % 2 ? -6 : -18]);
+    const many = await parse({ audio: [{ ...music, group: undefined, gain: keys }], options: undefined });
+    expect((await pcm(many, 0, 12)).length).toBe(12 * RATE * 2);
+  }, 60_000);
+
+  const api = async (url: string, body?: unknown) => {
+    const res = await fetch(`${srv.url}${url}`, body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    return { status: res.status, body: (await res.json().catch(() => null)) as any };
+  };
+
+  it("lists the tracks, toggles them and draws the waveform of each", async () => {
+    const opened = await api(`/api/live/review?dir=${encodeURIComponent(`proj/${STEM}_v01.round`)}`, {});
+    expect(opened.body.tracks, JSON.stringify(opened.body)).toEqual([
+      { id: "voice", label: "Voice", on: true, waveform: true, clips: voice.clips.map((c) => ({ start: c.start, end: c.end })) },
+      { id: "music", label: "Music", on: true, waveform: true, clips: [{ start: 0.5, end: 12 }] },
+    ]);
+    const rid = opened.body.rid as string;
+    const off = await api(`/api/reviews/${rid}/options`, { id: "music", value: false });
+    expect(off.body.tracks.map((t: any) => t.on)).toEqual([true, false]);
+    expect(off.body.fp).not.toBe(opened.body.fp);
+    const seg = await fetch(`${srv.url}${off.body.playlist.replace("VIEWER", "ab".repeat(8)).replace("index.m3u8", "0.ts")}`);
+    expect(seg.status).toBe(200);
+    await api(`/api/reviews/${rid}/options`, { id: "music", value: true });
+    expect((await api(`/api/reviews/${rid}`)).body.live.tracks).toHaveLength(2);
+
+    const wave = await api(`/api/reviews/${rid}/tracks/music/waveform?buckets=120`);
+    expect(wave.status, JSON.stringify(wave.body)).toBe(200);
+    expect(wave.body.duration).toBe(12);
+    // 10 buckets a second: silent before the clip, louder at -12 than at -24
+    expect(wave.body.peaks.slice(0, 5)).toEqual([0, 0, 0, 0, 0]);
+    expect(wave.body.peaks[40] / wave.body.peaks[80]).toBeGreaterThan(3);
+    expect((await api(`/api/reviews/${rid}/tracks/nope/waveform`)).status).toBe(404);
+    expect((await api(`/api/reviews/${rid}/tracks/constructor/waveform`)).status).toBe(404);
+    const { mayCall } = await import("./capabilities.js");
+    expect(mayCall("reviewer", "GET", `/api/reviews/${STEM}_v01/tracks/music/waveform`)).toBe(false);
+    expect(mayCall("owner", "GET", `/api/reviews/${STEM}_v01/tracks/music/waveform`)).toBe(true);
+    expect((await api("/api/health")).body.supports).toContain("live.audio-tracks");
+  }, 60_000);
+
+  it("takes only a render that declares the approved audio", async () => {
+    await fs.writeFile(path.join(proj, "proyecto.json"), JSON.stringify({ kind: "frameback.project", schemaVersion: 1, name: "Proj", pieces: [{ id: "yt" }] }));
+    const yt = path.join(proj, "entregas", "yt");
+    const round = path.join(yt, `${STEM}_v02.round`);
+    await fs.mkdir(yt, { recursive: true });
+    await fs.cp(dir, round, { recursive: true });
+    const sfx = { id: "sfx", label: "Effects", path: "voice.wav", group: "sfx", clips: [{ start: 1, end: 2, srcStart: 0 }] };
+    const approved = manifest({ master: -2, audio: [voice, music, sfx], options: [{ id: "music", label: "Music", groups: ["music"], default: true }, { id: "sfx", label: "Effects", groups: ["sfx"], default: false }] });
+    await fs.writeFile(path.join(round, "manifest.json"), JSON.stringify(approved));
+    const file = `entregas/yt/${STEM}_v02.round`;
+    const opened = await api(`/api/live/review?dir=${encodeURIComponent(`proj/${file}`)}`, {});
+    expect(opened.status, JSON.stringify(opened.body)).toBe(200);
+    const dry = await api("/api/project/final", { path: "proj", file, dryRun: true });
+    const done = await api("/api/project/final", { path: "proj", file, seen: dry.body.seen });
+    expect(done.body, JSON.stringify(done.body)).toMatchObject({ requested: true });
+    // the audio changes after the approval: what was approved is what counts
+    await fs.writeFile(path.join(round, "manifest.json"), JSON.stringify({ ...approved, audio: [voice, { ...music, gain: [[0, 0]] }, sfx] }));
+
+    const render = path.join(yt, `${STEM}_v03.mp4`);
+    execFileSync(ffmpeg!, ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=blue:s=320x180:r=10:d=12", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", render]);
+    const declared = { id: "music", path: music.path, clips: music.clips, gain: music.gain };
+    const spoken = { id: "voice", path: voice.path, clips: voice.clips };
+    const deliver = async (audioTracks?: unknown) => {
+      await fs.writeFile(render.replace(".mp4", ".timeline.json"), JSON.stringify({ schemaVersion: 1, video: path.basename(render), duration: 12, tracks: [], renderOf: `${STEM}_v02.round`, options: { music: true, sfx: false }, ...(audioTracks ? { audioTracks } : {}) }));
+      return deliverFullRenderAt(render).then(() => "delivered", (e) => `${(e as { code: string }).code}: ${(e as Error).message}`);
+    };
+    const refused: [unknown, RegExp][] = [
+      [undefined, /no audioTracks/],
+      [{ tracks: [spoken, declared] }, /master should be -2/],
+      [{ master: -2, tracks: [spoken] }, /track 'music' is missing/],
+      [{ master: -2, tracks: [spoken, declared, { ...sfx, group: undefined, label: undefined }] }, /track 'sfx' is not one/],
+      [{ master: -2, tracks: [spoken, spoken, declared] }, /track 'voice' is not one/],
+      [{ master: -2, tracks: [spoken, { ...declared, gain: [[0, 0]] }] }, /track 'music': its gain/],
+      [{ master: -2, tracks: [spoken, { ...declared, gain: undefined }] }, /track 'music': its gain/],
+      [{ master: -2, tracks: [{ ...spoken, path: "other.wav" }, declared] }, /track 'voice': path/],
+      [{ master: -2, tracks: [{ ...spoken, clips: [...voice.clips.slice(0, 2), { ...voice.clips[2], srcStart: 0.3 }] }, declared] }, /track 'voice': its clips/],
+    ];
+    for (const [audioTracks, why] of refused) {
+      const got = await deliver(audioTracks);
+      expect(got).toMatch(/^audio_tracks_differ: /);
+      expect(got).toMatch(why);
+    }
+    // any order, and within the tolerance
+    expect(await deliver({ master: -2.0000001, tracks: [{ ...declared, gain: music.gain.map(([t, db]) => [t! + 5e-7, db]) }, { ...spoken, clips: [...voice.clips].reverse(), gain: [] }] })).toBe("delivered");
+    const state = JSON.parse(await fs.readFile(path.join(proj, ".frameback", "drafts.json"), "utf8"));
+    expect(state.requests.yt.audioTracks, "kept while the request is open").toBeDefined();
+  }, 60_000);
+});

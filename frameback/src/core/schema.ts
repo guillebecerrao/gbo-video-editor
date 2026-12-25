@@ -717,6 +717,8 @@ export const Timeline = z.object({
   muted: z.array(MutedRange).max(MUTED_LIMIT).optional(),
   /** BL-170: the options of a live version this render applied (PROTOCOL §9.14.3) */
   options: z.record(z.string().max(64), z.boolean()).optional(),
+  /** BL-174: the audio tracks a render summed (PROTOCOL §9.14.5); checked on delivery, not when read */
+  audioTracks: z.unknown().optional(),
   /** BL-164: `draft` (any case) = a low-resolution render for review; it never becomes final (PROTOCOL §9.9.2) */
   quality: z.string().max(40).optional(),
   /** BL-164: the file name of the draft (same folder) this file is the full-quality render of */

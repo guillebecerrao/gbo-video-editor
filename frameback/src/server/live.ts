@@ -23,11 +23,13 @@ import {
   checkAttachment, childEnv, declareOptions, findBinary, findPreviousReviewBySeries, fromReview, optionValues, readOptionsState, readReview,
   reviewDirForVideo, reviewExists, safeResolve, setOption,
 } from "../core/index.js";
+import type { LiveTrackView } from "../core/api.js";
 import { prepareReview } from "./prepare.js";
 import type { Registry, RegistryEntry } from "./registry.js";
 import { changesView, type RoundChangesView, type RoundShape } from "../core/changes.js";
 import { SCHEMA_VERSION, type Timeline } from "../core/schema.js";
 import { LIVE_PAGE, LIVE_SCRIPT } from "./live-page.js";
+import { AUDIO_EXT, AUDIO_LIMITS, audioGraph, parseMaster, parseTracks, planAudio, type LiveTrack } from "./live-audio.js";
 
 export const LIVE_LIMITS = {
   duration: 10_800, layers: 5000, sources: 16, simultaneous: 4, width: 1920, height: 1080, files: 4000, label: 200, options: 16, optionLabel: 80,
@@ -231,6 +233,9 @@ export interface LiveRound {
   size: [number, number];
   speed: number;
   audio: { file: string; demux: string; start: number } | null;
+  /** BL-174: `audio` as a list of tracks, with their `master` (dB); absent with a single mixed audio */
+  tracks?: LiveTrack[];
+  master?: number;
   layers: LiveLayer[];
   warnings: string[];
   fp: string;
@@ -247,7 +252,6 @@ export class ManifestError extends Error {
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const VIDEO_EXT: Record<string, "mov" | "matroska"> = { ".mp4": "mov", ".mov": "mov", ".m4v": "mov", ".mkv": "matroska", ".webm": "matroska" };
-const AUDIO_EXT: Record<string, string> = { ".m4a": "mov", ".mp4": "mov", ".aac": "aac", ".wav": "wav", ".mp3": "mp3" };
 
 /** A manifest can earn a warning per key: only the first ones are kept and sent to every page. */
 const capped = (warnings: string[], max = 50) => (warnings.length > max ? [...warnings.slice(0, max), `and ${warnings.length - max} more`] : warnings);
@@ -310,13 +314,13 @@ function groupOf(L: Record<string, unknown>, where: string, problems: string[]):
 }
 
 /** BL-170: the `options` of a manifest, checked against the groups its layers carry. */
-function parseOptions(raw: unknown, layers: LiveLayer[], problems: string[], warnings: string[]): LiveOption[] {
+function parseOptions(raw: unknown, layers: LiveLayer[], tracks: LiveTrack[] | undefined, problems: string[], warnings: string[]): LiveOption[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw) || raw.length > LIVE_LIMITS.options) {
     problems.push(`options must be a list of at most ${LIVE_LIMITS.options}`);
     return [];
   }
-  const carried = new Set(layers.flatMap((l) => (l.group ? [l.group] : [])));
+  const carried = new Set([...layers, ...(tracks ?? [])].flatMap((x) => (x.group ? [x.group] : [])));
   const out: LiveOption[] = [];
   const ids = new Set<string>();
   const owned = new Set<string>();
@@ -332,7 +336,7 @@ function parseOptions(raw: unknown, layers: LiveLayer[], problems: string[], war
     const groups = Array.isArray(O.groups) && O.groups.length >= 1 && O.groups.length <= LIVE_LIMITS.options ? (O.groups as unknown[]) : null;
     if (!groups) problems.push(`${where}: groups must list 1 to ${LIVE_LIMITS.options} groups`);
     for (const g of groups ?? []) {
-      if (typeof g !== "string" || !carried.has(g)) problems.push(`${where}: no layer carries the group '${String(g).slice(0, 64)}'`);
+      if (typeof g !== "string" || !carried.has(g)) problems.push(`${where}: no layer${tracks ? " or track" : ""} carries the group '${String(g).slice(0, 64)}'`);
       else if (owned.has(g)) problems.push(`${where}: the group '${g}' already belongs to an option`);
       else owned.add(g);
     }
@@ -344,14 +348,15 @@ function parseOptions(raw: unknown, layers: LiveLayer[], problems: string[], war
 }
 
 /**
- * BL-170: the round as composed for a choice: without the layers of the options that are off. It has its own
+ * BL-170: the round as composed for a choice: without the layers and tracks of the options that are off. It has its own
  * fingerprint (so its own cached segments); with everything drawn it is the round itself.
  */
 export function withOptions(round: LiveRound, values: Record<string, boolean> | null): LiveRound {
   const off = new Set((round.options ?? []).flatMap((o) => ((values && Object.hasOwn(values, o.id) ? values[o.id] : o.default) ? [] : o.groups)));
   if (!off.size) return round;
   const fp = createHash("sha256").update(JSON.stringify([round.fp, [...off].sort()])).digest("hex").slice(0, 24);
-  return { ...round, layers: round.layers.filter((l) => !l.group || !off.has(l.group)), fp };
+  const on = (x: { group?: string }) => !x.group || !off.has(x.group);
+  return { ...round, layers: round.layers.filter(on), ...(round.tracks ? { tracks: round.tracks.filter(on) } : {}), fp };
 }
 
 export async function parseManifest(raw: unknown, dir: string): Promise<LiveRound> {
@@ -360,7 +365,7 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
   const identities: string[] = [];
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new ManifestError(["the manifest must be an object"]);
   const m = raw as Record<string, unknown>;
-  keys(m, ["version", "duration", "fps", "size", "speed", "audio", "sources", "layers", "options"], "manifest", warnings);
+  keys(m, ["version", "duration", "fps", "size", "speed", "audio", "master", "sources", "layers", "options"], "manifest", warnings);
   if (m.version !== 1) problems.push("version must be 1");
   const duration = num(m.duration) && m.duration > 0 && m.duration <= LIVE_LIMITS.duration ? m.duration : (problems.push(`duration must be > 0 and <= ${LIVE_LIMITS.duration}`), 0);
   const fps = num(m.fps) && m.fps >= 10 && m.fps <= 60 ? m.fps : (problems.push("fps must be between 10 and 60"), 30);
@@ -392,7 +397,7 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
   {
     const rels = new Set<string>();
     const add = (o: unknown) => { const p = (o as Record<string, unknown> | null)?.path; if (typeof p === "string" && p) rels.add(p); };
-    add(m.audio);
+    (Array.isArray(m.audio) ? m.audio.slice(0, AUDIO_LIMITS.tracks) : [m.audio]).forEach(add);
     if (m.sources && typeof m.sources === "object") Object.values(m.sources as Record<string, unknown>).slice(0, LIVE_LIMITS.sources).forEach(add);
     if (Array.isArray(m.layers)) m.layers.slice(0, LIVE_LIMITS.layers).forEach(add);
     const all = [...rels].slice(0, LIVE_LIMITS.files + 1);
@@ -425,7 +430,12 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
   const ext = (p: string) => path.extname(p).toLowerCase();
 
   let audio: LiveRound["audio"] = null;
-  if (m.audio !== undefined) {
+  let tracks: LiveTrack[] | undefined;
+  let master: number | undefined;
+  if (Array.isArray(m.audio)) {
+    master = parseMaster(m.master, problems);
+    tracks = await parseTracks(m.audio, { problems, warnings, file, maxTime: LIVE_LIMITS.duration * 2, maxSource: LIVE_LIMITS.srcMax });
+  } else if (m.audio !== undefined) {
     const a = m.audio as Record<string, unknown>;
     if (!a || typeof a !== "object") problems.push("audio must be an object");
     else {
@@ -552,14 +562,15 @@ export async function parseManifest(raw: unknown, dir: string): Promise<LiveRoun
     warnings.push(`${short.length} ${short.length === 1 ? "layer is" : "layers are"} shorter than one frame and may never show: ${short.length === 1 ? "layer" : "layers"} ${named}`);
   }
   if (new Set(identities).size > LIVE_LIMITS.files) problems.push(`at most ${LIVE_LIMITS.files} distinct files`);
+  if (m.master !== undefined && !tracks) warnings.push("master is for audio as a list of tracks: ignored");
   // BL-170: every limit above and below is checked with all the options on
-  const options = parseOptions(m.options, layers, problems, warnings);
+  const options = parseOptions(m.options, layers, tracks, problems, warnings);
   if (problems.length) throw new ManifestError(problems.slice(0, 50));
   // stable order: lower z first; equal z keeps the manifest order (later on top)
   const ordered = layers.map((l, i) => ({ l, i })).sort((a, b) => a.l.z - b.l.z || a.i - b.i).map((x) => x.l);
-  problems.push(...tooDense({ duration, fps, speed, layers: ordered }));
+  problems.push(...tooDense({ duration, fps, speed, layers: ordered, tracks, master }));
   if (problems.length) throw new ManifestError(problems);
-  const round = { dir, duration, fps, size, speed, audio, layers: ordered, warnings: capped(warnings), ...(options.length ? { options } : {}) };
+  const round = { dir, duration, fps, size, speed, audio, ...(tracks ? { tracks, master } : {}), layers: ordered, warnings: capped(warnings), ...(options.length ? { options } : {}) };
   const fp = createHash("sha256").update(JSON.stringify({ compose: COMPOSE_VERSION, round, files: identities.sort() })).digest("hex").slice(0, 24);
   const out = { ...round, fp };
   filesOf.set(out, [...idOf.entries()]);
@@ -601,7 +612,10 @@ export async function loadRound(dirAbs: string): Promise<LiveRound | null> {
 export function montageOfRound(round: LiveRound): string {
   const r3 = (n: number) => Math.round(n * 1000) / 1000;
   const layers = round.layers.map((l) => [l.kind, l.ref, r3(l.start), r3(l.end), l.srcStart === undefined ? null : r3(l.srcStart), ...(l.group ? [l.group] : [])]);
-  const options = round.options?.map((o) => [o.id, o.groups]);
+  // BL-174: audio is not part of the montage, so neither is what an option does to tracks alone
+  const audioOnly = new Set((round.tracks ?? []).flatMap((t) => (t.group && !round.layers.some((l) => l.group === t.group) ? [t.group] : [])));
+  const picture = round.options?.map((o) => [o.id, o.groups.filter((g) => !audioOnly.has(g))] as const).filter(([, groups]) => groups.length);
+  const options = picture?.length ? picture : undefined;
   return createHash("sha256").update(JSON.stringify({ duration: round.duration, speed: round.speed, layers, ...(options ? { options } : {}) })).digest("hex");
 }
 
@@ -797,6 +811,11 @@ export function inputCount(round: LiveRound, t0: number, t1: number): number {
   return plan(round, t0, t1).groups.length;
 }
 
+/** ffmpeg audio inputs a window [t0, t1) needs: kept under AUDIO_LIMITS.inputs. */
+export function audioInputCount(round: Pick<LiveRound, "tracks" | "master">, t0: number, t1: number): number {
+  return round.tracks ? planAudio(round.tracks, round.master ?? 0, t0, t1).length : 0;
+}
+
 /** How far past its ends a transition goes: the lowest and highest progress of its cubic-bezier (it may overshoot). */
 function easeRange(ease: Ease): [number, number] {
   if (!Array.isArray(ease)) return [0, 1];
@@ -860,7 +879,7 @@ function weigh(groups: Group[]): number {
  * The limits of one ffmpeg run, checked on every segment: the engine can shorten a window down to one segment, never
  * below. Each segment is planned with the layers that touch it only, so the work grows with layers on screen × seconds.
  */
-function tooDense(round: Pick<LiveRound, "duration" | "fps" | "speed" | "layers">, seg: number = LIVE_LIMITS.segment): string[] {
+function tooDense(round: Pick<LiveRound, "duration" | "fps" | "speed" | "layers" | "tracks" | "master">, seg: number = LIVE_LIMITS.segment): string[] {
   const count = Math.ceil(round.duration / seg - 1e-6);
   const touching: LiveLayer[][] = Array.from({ length: count }, () => []);
   for (const l of round.layers) {
@@ -874,6 +893,8 @@ function tooDense(round: Pick<LiveRound, "duration" | "fps" | "speed" | "layers"
     if (groups.length > LIVE_LIMITS.runInputs) out.push(`${at}: ${groups.length} inputs in one second, at most ${LIVE_LIMITS.runInputs} (too many layers one after another)`);
     const cost = weigh(groups);
     if (cost > LIVE_LIMITS.runCost) out.push(`${at}: its pictures weigh ${Math.round(cost * 10) / 10}, at most ${LIVE_LIMITS.runCost} (a moving 1920×1080 input weighs 1, a still one 0.5)`);
+    const heard = audioInputCount(round, t0, t1);
+    if (heard > AUDIO_LIMITS.inputs) out.push(`${at}: ${heard} audio inputs in one second, at most ${AUDIO_LIMITS.inputs} (too many clips that jump around their files)`);
   }
   return out;
 }
@@ -1066,7 +1087,11 @@ export function buildArgs(round: LiveRound, first: number, last: number, outDir:
   chains.push(`[${base}]format=yuv420p[vout]`);
   chains.push(`anullsrc=r=48000:cl=stereo,atrim=duration=${f(D)}[sil]`);
   let input = groups.length;
-  if (round.audio && t1 > round.audio.start) {
+  if (round.tracks) {
+    const mix = audioGraph(round.tracks, round.master ?? 0, t0, t1, input, "sil");
+    args.push(...mix.args);
+    chains.push(...mix.chains);
+  } else if (round.audio && t1 > round.audio.start) {
     const k = input++;
     const from = Math.max(0, t0 - round.audio.start);
     const delay = Math.max(0, round.audio.start - t0);
@@ -1354,7 +1379,7 @@ export class LiveEngine {
     // bounded inputs and decoder weight per ffmpeg run (its memory): a shorter window where the layers are dense or moving
     const heavy = (a: number, b: number) => {
       const from = a * LIVE_LIMITS.segment, to = Math.min(round.duration, b * LIVE_LIMITS.segment);
-      return inputCount(round, from, to) > LIVE_LIMITS.runInputs || runCost(round, from, to) > LIVE_LIMITS.runCost;
+      return inputCount(round, from, to) > LIVE_LIMITS.runInputs || runCost(round, from, to) > LIVE_LIMITS.runCost || audioInputCount(round, from, to) > AUDIO_LIMITS.inputs;
     };
     while (last > first + 1 && heavy(first, last)) last--;
     if (this.stats.runs >= this.maxProcs) throw new BusyError("the Mac is composing enough already");
@@ -1632,11 +1657,13 @@ export interface LiveRounds {
   open(rel: string): Promise<OpenedRound | RefusedRound>;
   /** the round's mix when it starts with the video (only then do its peaks line up), else null */
   audioOf(dirAbs: string): Promise<string | null>;
+  /** BL-174: one audio track of the round and the seconds the round lasts, else null */
+  trackOf(dirAbs: string, id: string): Promise<{ track: LiveTrack; duration: number } | null>;
 }
 export interface OpenedRound { entry: RegistryEntry; carried: number; info: LiveInfo }
 export interface RefusedRound { status: number; error: string; problems?: string[] }
 /** What the review page needs to play a round version. */
-export interface LiveInfo { fp: string; playlist: string; segment: number; warnings: string[]; options?: { id: string; label: string; value: boolean }[] }
+export interface LiveInfo { fp: string; playlist: string; segment: number; warnings: string[]; options?: { id: string; label: string; value: boolean }[]; tracks?: LiveTrackView[] }
 
 const FP = /^[a-f0-9]{24}$/;
 export const ROUND_FOLDER = /^.+_v\d{2,4}\.round$/;
@@ -1747,7 +1774,17 @@ export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngin
     const values = optionValues(state);
     const variant = withOptions(round, values);
     engine.register(variant);
-    return { ...info(variant), ...(round.options ? { options: round.options.map((o) => ({ id: o.id, label: o.label, value: values![o.id]! })) } : {}) };
+    const options = round.options ? { options: round.options.map((o) => ({ id: o.id, label: o.label, value: values![o.id]! })) } : {};
+    return { ...info(variant), ...options, ...(round.tracks ? { tracks: await trackViews(round, variant) } : {}) };
+  };
+  /** BL-174: the tracks as the page lists them: all of them, `on` when the choice sums it */
+  const trackViews = async (round: LiveRound, variant: LiveRound): Promise<LiveTrackView[]> => {
+    const waveform = (await findBinary("ffmpeg")) !== null;
+    const summed = new Set(variant.tracks!.map((t) => t.id));
+    return round.tracks!.map((t) => ({
+      id: t.id, label: t.label, on: summed.has(t.id), waveform,
+      clips: t.clips.filter((c) => c.start < round.duration).map((c) => ({ start: c.start, end: Math.min(c.end, round.duration) })),
+    }));
   };
   opts.onBundle?.(async (entry) => {
     if (!(await fs.stat(entry.videoPath).then((st) => st.isDirectory(), () => false))) return null;
@@ -1787,6 +1824,11 @@ export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngin
       audioOf: async (dirAbs) => {
         const got = await load(await relOf(dirAbs));
         return "round" in got && got.round.audio?.start === 0 ? got.round.audio.file : null;
+      },
+      trackOf: async (dirAbs, id) => {
+        const got = await load(await relOf(dirAbs));
+        const track = "round" in got ? got.round.tracks?.find((t) => t.id === id) : undefined;
+        return "round" in got && track ? { track, duration: got.round.duration } : null;
       },
     });
     // BL-170: the owner's toggle (owner and local: the capability check and `route` both refuse a reviewer)

@@ -20,6 +20,7 @@ import {
   acceptProposal,
   addThreadMessage,
   windowsToWaveform,
+  PEAK_WINDOW_RATE,
   countComments,
   createComment,
   exists,
@@ -128,6 +129,7 @@ import { mountOwnerSeenRoute } from "./owner-seen.js";
 import { mountReelUsageRoute } from "./reel-usage.js";
 import { mountChangesRoute } from "./changes.js";
 import { PeakCache } from "./peaks-cache.js";
+import { trackPeaks } from "./live-audio.js";
 import { AssetHttpError, assertFitsSubject, assetVersions, buildAssetView, isAssetReview, mountAssetRoutes } from "./assets.js";
 import { SEQ_HEADER, sendWritten } from "./seq.js";
 
@@ -142,10 +144,10 @@ function assertRequestAllowed(res: Response, request: CommentRequest | null | un
   throw new HttpError(403, "asking the agent for assets is not available for this access", "forbidden");
 }
 
-/** A reviewer's timeline does not say which live version a render comes from, nor its options: both are the owner's. */
+/** A reviewer's timeline does not say which live version a render comes from, nor its options or audio tracks: both are the owner's. */
 function timelineFor<T extends import("../core/schema.js").Timeline | null>(res: Response, timeline: T): T {
   if (res.locals.principal !== "reviewer" || !timeline) return timeline;
-  const { renderOf: _renderOf, options: _options, ...theirs } = timeline;
+  const { renderOf: _renderOf, options: _options, audioTracks: _audioTracks, ...theirs } = timeline;
   return theirs as T;
 }
 
@@ -471,7 +473,7 @@ export function createApp(opts: AppOptions): express.Express {
 
   app.get("/api/health", (_req, res) => {
     // only what is really on here (the version does not tell): never a path or anything of a project (PROTOCOL §9.14.4)
-    const supports = rounds ? ["live", "live.approve", "live.options"] : [];
+    const supports = rounds ? ["live", "live.approve", "live.options", "live.audio-tracks"] : [];
     const health: Health = { app: "frameback", version: VERSION, pid: process.pid, ...(share ? { share: true } : {}), ...(supports.length ? { supports } : {}) };
     res.json(health);
   });
@@ -643,6 +645,18 @@ export function createApp(opts: AppOptions): express.Express {
     const fine = audio ? await peaks.get(audio) : null;
     const waveform = fine ? windowsToWaveform(fine, waveformBuckets(req)) : null;
     if (!waveform) throw new HttpError(404, "waveform unavailable (ffmpeg missing or no audio track)");
+    res.json(waveform);
+  }));
+
+  // BL-174: the waveform of one audio track of a live version, in seconds of the version
+  app.get("/api/reviews/:rid/tracks/:track/waveform", route(async (req, res) => {
+    // owner and local only: the capability check already refuses reviewers, this is the second lock
+    if (res.locals.principal === "reviewer") throw new HttpError(403, "forbidden");
+    const entry = entryOf(req);
+    const got = isRound(entry) ? await rounds?.trackOf(entry.videoPath, req.params.track!) : null;
+    const fine = got ? await peaks.get(got.track.file) : null;
+    const waveform = got && fine ? windowsToWaveform(trackPeaks(fine, got.track, got.duration, PEAK_WINDOW_RATE), waveformBuckets(req)) : null;
+    if (!waveform) throw new HttpError(404, "waveform unavailable (no such audio track, or ffmpeg missing)");
     res.json(waveform);
   }));
 

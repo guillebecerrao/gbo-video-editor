@@ -56,6 +56,8 @@ const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
   [["GET"], /^\/api\/projects\/?$/, "projects.read"],
   [["GET"], /^\/api\/project\/?$/, "projects.read"],
   [["POST"], /^\/api\/project\/open-review\/?$/, "review.open"],
+  // BL-174: the waveform of an audio track of a live version is the owner's
+  [["GET"], new RegExp(`^/api/reviews/${SEG}/tracks/${SEG}/waveform/?$`), "review.open"],
   // BL-170: the checkboxes of a live version are the owner's
   [["POST"], new RegExp(`^/api/reviews/${SEG}/options/?$`), "review.open"],
   [["GET"], /^\/api\/project\/files\/?$/, "files.read"],

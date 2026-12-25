@@ -95,7 +95,8 @@ import { baseOf, pieceBaseOf } from "./piece-base.js";
 import { HashCache } from "./publish/approved.js";
 import { SEEN_HASH_MAX, seenToken, statToken } from "./seen-file.js";
 import { can, type Principal } from "./capabilities.js";
-import { ROUND_FOLDER, loadRound, montageOfRound } from "./live.js";
+import { ROUND_FOLDER, loadRound, montageOfRound, withOptions } from "./live.js";
+import { declarationDiffers, declarationOf } from "./live-audio.js";
 import { draftStateOf, isOpenRequest, readDraftsState, writeDraftsState, type DraftRequest } from "./drafts.js";
 import { resolveProject, type ProjectIndex } from "./projects.js";
 
@@ -795,9 +796,11 @@ async function settleRequest(fbDir: string, plan: Plan, at: string, seen: string
   // checked again under the lock: the render is approved only as it was opened
   if (isRender && (!seen || req.openedSeen !== seen)) throw notOpened(plan);
   const delivered = isRender;
+  // BL-174: a settled request no longer needs the frozen tracks (the state file is read whole and bounded)
+  const { audioTracks: _a, ...settled } = req;
   const next: DraftRequest = delivered
-    ? { ...req, state: "delivered", deliveredFile: plan.fromRel, deliveredAt: at }
-    : { ...req, state: "cancelled", cancelledAt: at, cancelledBy: plan.fromRel };
+    ? { ...settled, state: "delivered", deliveredFile: plan.fromRel, deliveredAt: at }
+    : { ...settled, state: "cancelled", cancelledAt: at, cancelledBy: plan.fromRel };
   state.requests[plan.piece] = next;
   await writeDraftsState(fbDir, state);
   await appendLog(fbDir, { at, actor: delivered ? "agent" : "human", action: delivered ? "final_delivered" : "final_request_cancelled", from: req.file, by: plan.fromRel });
@@ -865,7 +868,10 @@ async function approveDraft(plan: Plan, ds: Awaited<ReturnType<typeof draftState
   // BL-170: what was chosen on its page; an option never toggled has the manifest's default
   const chosen = round?.options ? (await readOptionsState(ds.reviewAbs)).chosen : {};
   const options = round?.options ? Object.fromEntries(round.options.map((o) => [o.id, optionValue(chosen, o.id, o.default)])) : null;
-  const req: DraftRequest = { piece: plan.piece, file: plan.fromRel, at, montage, ...(cuts ? { cuts } : {}), ...(options ? { options } : {}), principal: input.principal, draft: { width: m.width, height: m.height, duration: m.duration }, state: "requested" };
+  // BL-174: the montage says nothing of the audio: what was approved of it is frozen here
+  const summed = round?.tracks ? withOptions(round, options) : null;
+  const audioTracks = summed ? declarationOf(summed.tracks!, summed.master ?? 0) : null;
+  const req: DraftRequest = { piece: plan.piece, file: plan.fromRel, at, montage, ...(cuts ? { cuts } : {}), ...(options ? { options } : {}), ...(audioTracks ? { audioTracks } : {}), principal: input.principal, draft: { width: m.width, height: m.height, duration: m.duration }, state: "requested" };
   const replaced = await withProjectLock(plan.projectReal, async (fbDir) => {
     const state = await readDraftsState(plan.projectReal);
     const prev = state.requests[plan.piece];
@@ -929,6 +935,8 @@ export async function deliverFullRender(projectAbs: string, dp: DiscoveredProjec
   // BL-170: Frameback compares what the render says it applied; it does not look at the picture
   const wrong = Object.entries(req.options ?? {}).filter(([id, value]) => !Object.hasOwn(ds.live!.timeline.options ?? {}, id) || ds.live!.timeline.options![id] !== value);
   if (wrong.length) throw new FinalError(409, "options_differ", `its sidecar must declare the approved options in "options": ${wrong.map(([id, value]) => `${id}=${value}`).join(", ")}; nothing was made final`);
+  const heard = req.audioTracks ? declarationDiffers(req.audioTracks, ds.live!.timeline.audioTracks) : null;
+  if (heard) throw new FinalError(409, "audio_tracks_differ", `its sidecar must declare the approved audio in "audioTracks": ${heard}; nothing was made final`);
   const seen = await seenNow(plan.srcAbs);
   const full = await (opts.probe ?? probeVideo)(plan.srcAbs).catch(() => null);
   if (!full?.duration || !full.width || !full.height) throw new FinalError(409, "cannot_check", "cannot measure the render (is ffprobe installed?): nothing was made final");
