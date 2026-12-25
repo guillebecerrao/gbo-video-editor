@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: null
 padre: null
-estado: aprobado
+estado: en-validacion
 creado: 2026-12-25
 actualizado: 2026-12-25
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -14,7 +14,7 @@ riesgo: null          # bajo | medio | alto
 puntaje: null
 toca: ["frameback/web/src/components/Timeline.tsx", "frameback/web/src/components/MobileTimeline.tsx"]              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: []
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "sonnet", worktree: "../frameback-carriles", rama: "feat/audio-lanes"}
 lote: null
 trazabilidad: {objetivo: null, origen: "Guillermo, 2026-12-25, vía la sesión video-method (cita textual relatada por un par)", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -24,6 +24,9 @@ resultado: {senal: null, revisar: null, observado: null, experimento: null}   # 
 historial:
   - {estado: propuesto, fecha: 2026-12-25T17:16}
   - {estado: aprobado, fecha: 2026-12-25T17:19, por: "Guillermo (dueño de gbo-video, antes gbo-style)"}
+  - {estado: en-curso, fecha: 2026-12-25T17:45}
+  - {estado: en-revision, fecha: 2026-12-25T17:54}
+  - {estado: en-validacion, fecha: 2026-12-25T17:54}
 ---
 
 ## Problema / intención
@@ -62,3 +65,4 @@ Reordenar carriles; rediseñar la línea de tiempo.
 
 - 2026-12-25 — creado (Guillermo, 2026-12-25, vía la sesión video-method (cita textual relatada por un par)).
 - 2026-12-25 — Guillermo aprueba en esta sesión: «A penas terminemos eso, pasa a lo del colapsar». Se le muestra funcionando y se ajustan los grupos con él.
+- 2026-12-25 — carriles y grupos plegables construidos en feat/audio-lanes (bf6601d) y vistos en capturas. Ajuste pedido: un grupo plegado queda en una sola fila, no en una franja por carril.

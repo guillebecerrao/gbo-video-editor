@@ -27,7 +27,7 @@ revisado: 2026-11-22
 | Entorno | Refleja | Cómo se despliega | Quién | Cómo verificar |
 |---|---|---|---|---|
 | local | main | `npm run demo` | orquestador | navegador en http://localhost:4747 |
-| servicio del Mac (uso real de Guillermo) | build `../frameback-rc36` (rama paso-bc en 7b68b02, aún sin integrar en main ni publicar en npm; añade versiones en vivo, BL-168 a BL-172; rc35 queda para volver atrás). Al actualizar, reinstalar también la CLI global: `npm pack` en el build y `npm install -g <tgz>` (copia, no symlink) | `frameback service install --root …/video-creation --share tailscale --port 4749 --live-trial` desde el build | orquestador, con permiso de Guillermo | `frameback service status`; `curl http://100.64.0.10:4749/` → 401 (127.0.0.1 → 200, owner local, esperado); log en ~/Library/Logs/Frameback/service.log |
+| servicio del Mac (uso real de Guillermo) | build `../frameback-rc38` (4aa8ace, integrado en main local: añade carriles plegables y pistas de audio, sin el control de volumen en pantalla ni la corrección de las uniones de audio; sin publicar en npm; rc37 queda para volver atrás). Al actualizar, reinstalar también la CLI global: `npm pack` en el build y `npm install -g <tgz>` (copia, no symlink) | `frameback service install --root …/video-creation --share tailscale --port 4749 --live-trial` desde el build | orquestador, con permiso de Guillermo | `frameback service status`; `curl http://100.64.0.10:4749/` → 401 (127.0.0.1 → 200, owner local, esperado); log en ~/Library/Logs/Frameback/service.log |
 
 ## Entrega
 
