@@ -5,7 +5,7 @@ tipo: fix
 via: evidencia
 acepta: null
 padre: null
-estado: en-curso
+estado: en-revision
 creado: 2026-12-25
 actualizado: 2026-12-25
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,7 @@ historial:
   - {estado: propuesto, fecha: 2026-12-25T17:32}
   - {estado: aprobado, fecha: 2026-12-25T17:32, por: "Guillermo (dueño de gbo-video, antes gbo-style)"}
   - {estado: en-curso, fecha: 2026-12-25T17:32}
+  - {estado: en-revision, fecha: 2026-12-25T17:37}
 ---
 
 ## Problema / intención
@@ -55,3 +56,4 @@ Corregir los comentarios ya arrastrados en versiones abiertas.
 ## Registro
 
 - 2026-12-25 — creado (Guillermo, 2026-12-25, comentando una versión nueva (relatado por la sesión de edición; comprobado en los datos)).
+- 2026-12-25 — integrado en main local (b68c401). Comprobado con los datos reales: los tres casos caen donde deben; otro comentario de frase quitada también mejora y los demás no cambian. Quedan dos límites: si una frase se quita del cuerpo pero sigue en la cuña, el comentario va a la cuña; un comentario largo sobre un corte partido en varios conserva solo la primera parte.
