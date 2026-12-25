@@ -1628,6 +1628,8 @@ approve again. `group` of each layer and the `groups` of each option are part of
 
 A rendered video (MP4) has no instant checkboxes.
 
+The timeline a `--share` reviewer receives carries neither `renderOf` nor `options`.
+
 ### 9.14.4 What a server supports
 
 The version number does not tell what a running server can do. `GET /api/health` may carry `supports`, a list of texts

@@ -142,6 +142,13 @@ function assertRequestAllowed(res: Response, request: CommentRequest | null | un
   throw new HttpError(403, "asking the agent for assets is not available for this access", "forbidden");
 }
 
+/** A reviewer's timeline does not say which live version a render comes from, nor its options: both are the owner's. */
+function timelineFor<T extends import("../core/schema.js").Timeline | null>(res: Response, timeline: T): T {
+  if (res.locals.principal !== "reviewer" || !timeline) return timeline;
+  const { renderOf: _renderOf, options: _options, ...theirs } = timeline;
+  return theirs as T;
+}
+
 /** BL-165: the brands of the video's project, warning about a persona that is no speaker of the frozen timeline. */
 async function brandsForVideo(videoPath: string, timeline: import("../core/schema.js").Timeline | null): Promise<ProjectBrands | null> {
   const root = (await chainContext(videoPath).catch(() => null))?.root;
@@ -533,7 +540,7 @@ export function createApp(opts: AppOptions): express.Express {
     const seq = await lastSeq(entry.reviewDir); // before the data: the bundle holds at least every change up to `lastSeq`
     const [review, timeline, script, comments] = await Promise.all([
       readReview(entry.reviewDir),
-      readTimeline(entry.reviewDir).then(withoutPeakData),
+      readTimeline(entry.reviewDir).then(withoutPeakData).then((t) => timelineFor(res, t)),
       readScript(entry.reviewDir),
       listComments(entry.reviewDir).then((list) => withSourceTimes(entry.reviewDir, list)),
     ]);
@@ -607,7 +614,7 @@ export function createApp(opts: AppOptions): express.Express {
   }));
 
   app.get("/api/reviews/:rid/timeline", route(async (req, res) => {
-    res.json(withoutPeakData(await readTimeline(entryOf(req).reviewDir)));
+    res.json(timelineFor(res, withoutPeakData(await readTimeline(entryOf(req).reviewDir))));
   }));
 
   app.post("/api/reviews/:rid/submit", route(async (req, res) => {

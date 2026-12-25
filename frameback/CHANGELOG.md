@@ -20,6 +20,7 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Fixed
 
+- Sharing: the timeline a reviewer receives no longer says which live version a render comes from, nor its options.
 - Live versions: large PNG layers no longer make composing take gigabytes of memory (five 4K ones: 2.2 GB, now 0.35 GB),
   and seeking over them is faster.
 - Live versions: reloading a page no longer takes a second of the two viewer places, and a closed tab gives its place up,
