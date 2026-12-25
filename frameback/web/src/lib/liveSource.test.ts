@@ -1,11 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { parsePlaylist, segmentAt, toFetch } from "./liveSource";
+import { nativeHls, parsePlaylist, segmentAt, toFetch } from "./liveSource";
 
 const M3U = ["#EXTM3U", "#EXT-X-VERSION:3", "#EXT-X-TARGETDURATION:1", "#EXTINF:1.000,", "0.ts", "#EXTINF:1.000,", "1.ts", "#EXTINF:0.500,", "2.ts", "#EXT-X-ENDLIST", ""].join("\n");
 
 describe("live source (BL-169 C1: a round version played with MSE where HLS is not native)", () => {
   it("reads the segment starts and the total from the playlist", () => {
     expect(parsePlaylist(M3U)).toEqual({ starts: [0, 1, 2], total: 2.5 });
+  });
+
+  it("leaves HLS to the browser only on Apple's WebKit or without MSE, not in a Chrome that claims it", () => {
+    expect(nativeHls("maybe", "Apple Computer, Inc.", true)).toBe(true);
+    expect(nativeHls("maybe", "Google Inc.", true)).toBe(false);
+    expect(nativeHls("maybe", "Google Inc.", false)).toBe(true);
+    expect(nativeHls("", "Apple Computer, Inc.", true)).toBe(false);
   });
 
   it("finds the segment of a time, clamped to the round", () => {
