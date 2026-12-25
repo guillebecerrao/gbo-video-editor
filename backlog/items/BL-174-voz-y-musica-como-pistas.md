@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: null
 padre: null
-estado: propuesto
+estado: en-curso
 creado: 2026-12-25
 actualizado: 2026-12-25
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -14,7 +14,7 @@ riesgo: null          # bajo | medio | alto
 puntaje: null
 toca: ["frameback/src/server/live.ts", "frameback/docs/PROTOCOL.md", "frameback/web/src/components/Timeline.tsx", "frameback/web/src/components/MobileTimeline.tsx"]              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: []
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "sonnet", worktree: "../frameback-motor", rama: "feat/audio-tracks"}
 lote: null
 trazabilidad: {objetivo: null, origen: "Guillermo, 2026-12-25, vía la sesión del EP03 (relatado por un par; confirmar con él alcance y prioridad)", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -23,6 +23,8 @@ release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: propuesto, fecha: 2026-12-25T16:03}
+  - {estado: aprobado, fecha: 2026-12-25T17:19, por: "Guillermo (dueño de gbo-video, antes gbo-style)"}
+  - {estado: en-curso, fecha: 2026-12-25T17:19}
 ---
 
 ## Problema / intención
@@ -79,10 +81,11 @@ Control de volumen en la página (segunda fase). Volumen final exacto en vivo.
 
 ## Preguntas abiertas
 
-- Confirmación directa de Guillermo: el sí llegó relatado por video-method (2026-12-25), no aquí.
+Ninguna.
 
 ## Registro
 
 - 2026-12-25 — creado (Guillermo, 2026-12-25, vía la sesión del EP03 (relatado por un par; confirmar con él alcance y prioridad)).
 - 2026-12-25 — contrato en borrador; aprobación relatada por video-method, falta confirmarla aquí.
 - 2026-12-25 — cerrada con video-method la declaración de pistas del render.
+- 2026-12-25 — Guillermo aprueba en esta sesión: «si adelante, construyelo».

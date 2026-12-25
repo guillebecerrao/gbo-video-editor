@@ -265,6 +265,23 @@ export interface RegisterReviewResponse extends ReviewSummary {
   warnings?: string[];
 }
 
+/**
+ * BL-174: an audio track of a live version, as the page shows it. Its waveform, in seconds of the version and with the
+ * track's own gain: `GET /api/reviews/:rid/tracks/:track/waveform?buckets=N` -> Waveform | 404 (owner and local only).
+ */
+export interface LiveTrackView {
+  id: string;
+  label: string;
+  /** false when a checkbox turns it off: its lane stays, dimmed */
+  on: boolean;
+  /** where it has sound, in seconds of the version */
+  clips: { start: number; end: number }[];
+  /** the waveform can be asked for (there is ffmpeg) */
+  waveform: boolean;
+  /** BL-176: dB the owner added to the whole track (0 = as the producer left it); absent when the server cannot change it */
+  volume?: number;
+}
+
 export interface ReviewBundle {
   rid: string;
   /** BL-165: the brands of the video's project, with warnings (a persona that is no speaker of this video); null = no project manifest */
@@ -272,7 +289,7 @@ export interface ReviewBundle {
   review: Review;
   videoUrl: string; // "/media/<rid>/video"
   /** BL-169 C1: a round version, played as HLS (owner and local only; never for a reviewer) */
-  live?: { fp: string; playlist: string; segment: number; warnings: string[]; /** BL-170: the checkboxes, with their value now */ options?: { id: string; label: string; value: boolean }[] };
+  live?: { fp: string; playlist: string; segment: number; warnings: string[]; /** BL-170: the checkboxes, with their value now */ options?: { id: string; label: string; value: boolean }[]; /** BL-174: the audio tracks, in the order of the manifest; absent with a single mixed `audio` */ tracks?: LiveTrackView[] };
   videoName: string;
   timeline: Timeline | null;
   /** the frozen (resolved) script of this version; null when the review has none (the UI may derive an auto-script) */

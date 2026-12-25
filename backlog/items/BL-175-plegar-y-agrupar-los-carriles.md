@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: null
 padre: null
-estado: propuesto
+estado: aprobado
 creado: 2026-12-25
 actualizado: 2026-12-25
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -23,6 +23,7 @@ release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: propuesto, fecha: 2026-12-25T17:16}
+  - {estado: aprobado, fecha: 2026-12-25T17:19, por: "Guillermo (dueño de gbo-video, antes gbo-style)"}
 ---
 
 ## Problema / intención
@@ -60,3 +61,4 @@ Reordenar carriles; rediseñar la línea de tiempo.
 ## Registro
 
 - 2026-12-25 — creado (Guillermo, 2026-12-25, vía la sesión video-method (cita textual relatada por un par)).
+- 2026-12-25 — Guillermo aprueba en esta sesión: «A penas terminemos eso, pasa a lo del colapsar». Se le muestra funcionando y se ajustan los grupos con él.
