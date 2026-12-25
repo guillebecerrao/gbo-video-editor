@@ -93,29 +93,40 @@ export function useMulticam(rid: string | undefined, declared: object | null | u
   return view;
 }
 
-/** Waveforms per speaker at `buckets`; the previous resolution stays on screen until the new one arrives. */
-function useLaneWaves(rid: string, lanes: MulticamLaneView[], buckets: number, open: (id: string) => boolean): Map<string, Waveform> {
+/**
+ * One waveform per item at `buckets`, each fetched once (speaker lanes, audio tracks); the previous resolution stays on
+ * screen until the new one arrives. `key` says what the waveform is of: a new key never shows the old one's peaks.
+ */
+export function useWaves(items: { id: string; key: string }[], buckets: number, load: (id: string, buckets: number) => Promise<Waveform | null>): Map<string, Waveform> {
   const cache = useRef(new Map<string, Waveform | null>());
-  const [shown, setShown] = useState(new Map<string, Waveform>());
-  const wanted = lanes.filter((l) => l.waveform && open(l.id)).map((l) => l.id);
-  const key = wanted.join(",");
+  const [shown, setShown] = useState(new Map<string, { key: string; wave: Waveform }>());
+  const wanted = items.map((i) => i.key).join("\n");
   useEffect(() => {
     let cancelled = false;
-    for (const id of wanted) {
-      const k = `${id}@${buckets}`;
+    for (const { id, key } of items) {
+      const k = `${key}@${buckets}`;
+      const show = (wave: Waveform) => setShown((m) => (m.get(id)?.wave === wave ? m : new Map(m).set(id, { key, wave })));
       const hit = cache.current.get(k);
       if (hit !== undefined) {
-        if (hit) setShown((m) => (m.get(id) === hit ? m : new Map(m).set(id, hit)));
+        if (hit) show(hit);
         continue;
       }
-      void api.multicamWaveform(rid, id, buckets).then((w) => {
+      void load(id, buckets).then((w) => {
         cache.current.set(k, w);
-        if (!cancelled && w) setShown((m) => new Map(m).set(id, w));
+        if (!cancelled && w) show(w);
       });
     }
     return () => { cancelled = true; };
-  }, [rid, key, buckets]); // eslint-disable-line react-hooks/exhaustive-deps
-  return shown;
+  }, [wanted, buckets]); // eslint-disable-line react-hooks/exhaustive-deps
+  return useMemo(
+    () => new Map(items.flatMap((i) => { const s = shown.get(i.id); return s?.key === i.key ? [[i.id, s.wave] as const] : []; })),
+    [wanted, shown], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+}
+
+function useLaneWaves(rid: string, lanes: MulticamLaneView[], buckets: number, open: (id: string) => boolean): Map<string, Waveform> {
+  const wanted = lanes.filter((l) => l.waveform && open(l.id)).map((l) => ({ id: l.id, key: `${rid}/${l.id}` }));
+  return useWaves(wanted, buckets, (id, n) => api.multicamWaveform(rid, id, n));
 }
 
 function useCollapsed(): [Set<string>, (id: string) => void] {
@@ -130,7 +141,7 @@ function useCollapsed(): [Set<string>, (id: string) => void] {
 }
 
 /** Draw the peaks of `wave` for `width` px where pixel x is deliverable time `tOf(x)`. */
-function drawWave(canvas: HTMLCanvasElement, wave: Waveform, width: number, height: number, pps: number, tOf: (x: number) => number, color: string) {
+export function drawWave(canvas: HTMLCanvasElement, wave: Waveform, width: number, height: number, pps: number, tOf: (x: number) => number, color: string) {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const pw = Math.max(1, Math.round(width * dpr)), ph = Math.max(1, Math.round(height * dpr));
   if (canvas.width !== pw) canvas.width = pw;

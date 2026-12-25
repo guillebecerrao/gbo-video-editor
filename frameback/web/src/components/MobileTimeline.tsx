@@ -2,7 +2,7 @@ import {
   useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent,
 } from "react";
 import { createPortal } from "react-dom";
-import type { Waveform } from "@core/api";
+import type { LiveTrackView, Waveform } from "@core/api";
 import type { Comment, EntityRef, ScriptAnimation, Timeline, TimelineItem } from "@core/schema";
 import { api } from "../api/client";
 import { useTime, type VideoController } from "../hooks/useVideo";
@@ -17,6 +17,7 @@ import {
 import { animationCommentCounts, animationsAt, animEnd, layoutAnimRows, animTitle, knownAnimKind, readAnimRow, saveAnimRow } from "../lib/animations";
 import { AnimKindIcon, ChevronIcon } from "./icons";
 import { ThumbCache } from "../lib/thumbs";
+import { PhoneAudioRows, phoneAudioHeight } from "./AudioTrackLanes";
 import { PhoneMulticamLanes, useMulticam, type OnUnmute } from "./MulticamLanes";
 import type { ProjectBrands } from "@core/brands";
 import { PhoneReelsLane, ReelMarks, useReelUsage } from "./ReelsLane";
@@ -39,6 +40,8 @@ const BASE_ANIM_H = 30;
 const ANIM_SUB = { portrait: { pitch: 24, pad: 6, cap: 3 }, landscape: { pitch: 16, pad: 2, cap: 2 } };
 const DRAG_SLOP_PX = 6;
 const DENSE_ITEMS = 60;
+/** BL-174: strip for the speakers' marks below the audio track rows */
+const SPEAKER_MARKS_H = 12;
 const TRACK_KEY = "frameback.mobileTrack";
 const OPEN_KEY = "frameback.mobileTimelineOpen";
 
@@ -60,6 +63,8 @@ interface Props {
   landscape?: boolean;
   onSeek: (t: number) => void;
   onFocusComment: (id: string) => void;
+  /** BL-174: the audio tracks of a live version; when there are any, the Audio choice shows one row each */
+  audioTracks?: LiveTrackView[];
   /** BL-163: the owner asks not to mute a speaker (absent = muted stretches only shown) */
   onUnmute?: OnUnmute;
   /** BL-165: the project's brands */
@@ -140,11 +145,11 @@ export function MobileTimeline(p: Props) {
 
   // The waveform is only fetched once the Audio track is selected (it is optional: no ffmpeg means no waveform).
   useEffect(() => {
-    if (choice !== "audio" || wave || !duration) return;
+    if (choice !== "audio" || wave || !duration || p.audioTracks?.length) return;
     let cancelled = false;
     void api.waveform(p.rid, Math.min(20000, Math.ceil(duration * 50))).then((w) => { if (!cancelled) setWave(w); });
     return () => { cancelled = true; };
-  }, [choice, wave, duration, p.rid]);
+  }, [choice, wave, duration, p.rid, !!p.audioTracks?.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pickTrack = (c: TrackChoice) => {
     setChoice(c);
@@ -392,6 +397,10 @@ function Strip(p: StripProps) {
   const laneTrack = useMemo(() => itemsTrackFor(timeline, choice), [timeline, choice]);
   const laneIdx = useMemo(() => (laneTrack ? indexTrack(laneTrack) : null), [laneTrack]);
 
+  // BL-174: with separate audio tracks the Audio choice is a stack of rows, plus room for the speakers' marks under them
+  const audioTracks = choice === "audio" && p.audioTracks?.length ? p.audioTracks : null;
+  const laneH = choice === "none" ? 0 : audioTracks ? phoneAudioHeight(audioTracks, p.landscape) + (laneIdx?.items.length ? SPEAKER_MARKS_H : 0) : LANE_H;
+
   // ---- thumbnails
   const [, setThumbVersion] = useState(0);
   const thumbs = useRef<ThumbCache | null>(null);
@@ -424,11 +433,11 @@ function Strip(p: StripProps) {
         if (d <= 22 && (!best || d < best.d)) best = { c, d };
       }
       if (best) { p.setHighlight(null); p.onFocusComment(best.c.id); return; }
-    } else if (p.animOn && y >= TICK_H + CM_H + FILM_H + (choice === "none" ? 0 : LANE_H)) {
+    } else if (p.animOn && y >= TICK_H + CM_H + FILM_H + laneH) {
       // Animations row (BL-091): sub-rows; the block of the tapped sub-row under the finger, else the latest-start one near it.
       // The picker under the strip lists everything present at that moment, so nothing is chosen blind.
       const reach = 22 / p.ppsRef.current;
-      const rowY = y - (TICK_H + CM_H + FILM_H + (choice === "none" ? 0 : LANE_H));
+      const rowY = y - (TICK_H + CM_H + FILM_H + laneH);
       const row = Math.min(animLayout.shown - 1, Math.max(0, Math.floor((rowY - SUB.pad / 2) / SUB.pitch)));
       let hit: ScriptAnimation | undefined;
       let hitRow = false;
@@ -531,7 +540,6 @@ function Strip(p: StripProps) {
   const cutLines = cutsIdx ? visibleItems(cutsIdx, t0, t1) : [];
   const selection = p.range ? { start: rangeStart, end: rangeStop } : p.selection && p.selection.end != null ? { start: p.selection.start, end: p.selection.end } : null;
   const hl = p.highlight ? rangeFromItem(p.highlight.item) : null;
-  const laneH = choice === "none" ? 0 : LANE_H;
   const animH = p.animOn ? animLayout.shown * SUB.pitch + SUB.pad : 0;
   const animTop = TICK_H + CM_H + FILM_H + laneH;
   const height = animTop + animH;
@@ -543,7 +551,12 @@ function Strip(p: StripProps) {
         role="group" aria-label="Timeline strip: drag to move, pinch to zoom, tap a block to highlight it"
       >
         {/* waveform is drawn for the window on screen, not translated with the content */}
-        {choice === "audio" && p.wave && (
+        {audioTracks && (
+          <PhoneAudioRows
+            rid={p.rid} tracks={audioTracks} duration={duration} now={now} pps={pps} width={width} landscape={p.landscape} top={TICK_H + CM_H + FILM_H}
+          />
+        )}
+        {choice === "audio" && !audioTracks && p.wave && (
           <WaveCanvas wave={p.wave} now={now} pps={pps} width={width} top={TICK_H + CM_H + FILM_H} height={LANE_H} />
         )}
         <div className="ms-content" style={{ transform: `translate3d(${timeToX(0, now, pps, center)}px,0,0)` }}>
@@ -570,7 +583,7 @@ function Strip(p: StripProps) {
             {cutLines.map((it) => <i key={it.id} className="ms-cutline" style={{ left: xOf(it.start) }} />)}
           </div>
           {laneIdx && choice !== "none" && (
-            <div className="ms-lane" style={{ top: TICK_H + CM_H + FILM_H, height: LANE_H }}>
+            <div className="ms-lane" style={{ top: TICK_H + CM_H + FILM_H, height: laneH }}>
               <LaneItems idx={laneIdx} choice={choice} t0={t0} t1={t1} pps={pps} />
             </div>
           )}

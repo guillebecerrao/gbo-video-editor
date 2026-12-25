@@ -1,12 +1,13 @@
 import {
   memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent,
 } from "react";
-import type { Waveform } from "@core/api";
+import type { LiveTrackView, Waveform } from "@core/api";
 import type { Comment, EntityRef, Review, ScriptAnimation, Timeline as TimelineData, TimelineItem } from "@core/schema";
 import { useTime, type TimeStore } from "../hooks/useVideo";
 import { animationCommentCounts, animEnd, layoutAnimRows, animTitle, knownAnimKind, readAnimRow, saveAnimRow } from "../lib/animations";
 import { isResolved, spanOf } from "../lib/comments";
 import { AnimKindIcon } from "./icons";
+import { DesktopAudioLanes } from "./AudioTrackLanes";
 import { DesktopMulticamLanes, useMulticam, type OnUnmute } from "./MulticamLanes";
 import type { ProjectBrands } from "@core/brands";
 import { DesktopReelsLane, useReelUsage } from "./ReelsLane";
@@ -42,6 +43,8 @@ export interface TimelineProps {
   entity: EntityRef | null;
   focusId: string | null;
   waveform: Waveform | null;
+  /** BL-174: the audio tracks of a live version; when there are any, one lane each replaces the single Audio lane */
+  audioTracks?: LiveTrackView[];
   height: number;
   onHeight: (h: number) => void;
   onSeek: (t: number) => void;
@@ -249,7 +252,11 @@ export function Timeline(p: TimelineProps) {
               onComment={(a) => p.onPickAnimation?.(a)} timeAt={timeAt} onSeek={p.onSeek}
             />
           )}
-          {p.waveform && <WaveformLane wave={p.waveform} duration={duration} pps={pps} view={view} timeAt={timeAt} onSeek={p.onSeek} />}
+          {p.audioTracks?.length && p.rid ? (
+            <DesktopAudioLanes
+              rid={p.rid} tracks={p.audioTracks} duration={duration} pps={pps} t0={t0} t1={t1} viewLeft={view.left} viewWidth={view.width} gutter={GUTTER} timeAt={timeAt} onSeek={p.onSeek}
+            />
+          ) : p.waveform && <WaveformLane wave={p.waveform} duration={duration} pps={pps} view={view} timeAt={timeAt} onSeek={p.onSeek} />}
           {indexed.map((idx) => (
             <TrackLane
               key={idx.track.id} idx={idx} pps={pps} t0={t0} t1={t1} fps={p.fps} entity={p.entity} touchPick={touchPick}
