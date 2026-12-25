@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: null
 padre: null
-estado: aprobado
+estado: en-curso
 creado: 2026-12-25
 actualizado: 2026-12-25
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -14,7 +14,7 @@ riesgo: null          # bajo | medio | alto
 puntaje: null
 toca: []              # rutas o áreas reales del repo, entre comillas si llevan corchetes o paréntesis
 depende_de: [BL-174]
-asignacion: {carril: null, agente: null, worktree: null, rama: null}
+asignacion: {carril: null, agente: "sonnet", worktree: "../frameback-motor", rama: "feat/audio-tracks"}
 lote: null
 trazabilidad: {objetivo: null, origen: "Guillermo, 2026-12-25, en esta sesión", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
@@ -24,6 +24,7 @@ resultado: {senal: null, revisar: null, observado: null, experimento: null}   # 
 historial:
   - {estado: propuesto, fecha: 2026-12-25T17:19}
   - {estado: aprobado, fecha: 2026-12-25T17:19, por: "Guillermo (dueño de gbo-video, antes gbo-style)"}
+  - {estado: en-curso, fecha: 2026-12-25T17:34}
 ---
 
 ## Problema / intención
@@ -58,3 +59,4 @@ Volumen distinto por momentos (curvas dibujadas en la página).
 ## Registro
 
 - 2026-12-25 — creado (Guillermo, 2026-12-25, en esta sesión).
+- 2026-12-25 — motor construido en feat/audio-tracks (c52a764). Donde el `gain` es silencio (-60), el volumen del dueño no lo sube. Falta la pantalla.
