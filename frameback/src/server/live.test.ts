@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { findBinary } from "../core/probe.js";
 import { mayCall } from "./capabilities.js";
 import { startServer, type RunningServer } from "./index.js";
-import { BusyError, LIVE_LIMITS, LiveEngine, ManifestError, buildArgs, inputCount, liveStats, runCost, readAheadToPause, parseManifest, playlist, previousRoundDir, segmentsOf, shapeOfRound, timelineOfRound, type LiveRound } from "./live.js";
+import { BusyError, LIVE_LIMITS, LiveEngine, ManifestError, buildArgs, TS_BASE, inputCount, liveStats, runCost, readAheadToPause, parseManifest, playlist, previousRoundDir, segmentsOf, shapeOfRound, timelineOfRound, type LiveRound } from "./live.js";
 
 const ffmpeg = await findBinary("ffmpeg");
 let tmp: string;
@@ -152,7 +152,7 @@ describe.skipIf(!ffmpeg)("buildArgs — nothing from the manifest enters the com
     const args = buildArgs(r, 0, 3, path.join(tmp, "out"), { encoder: "libx264" });
     const graph = args[args.indexOf("-filter_complex") + 1];
     expect(graph).not.toMatch(/movie|evil|pill|card|\.png|\.mov|\.mp4/);
-    expect(graph).toMatch(/^[\w[\]=:;,.()'*+/@-]+$/);
+    expect(graph).toMatch(/^[\w[\]=:;,.()'*+/@|-]+$/);
     expect(args).not.toContain("-filter_complex-filter_complex");
     args.forEach((a, i) => {
       if (a.startsWith("file:")) {
@@ -176,7 +176,7 @@ describe.skipIf(!ffmpeg)("buildArgs — nothing from the manifest enters the com
     expect(ss[0]).toBeCloseTo(9 + (8 - 6) * 1.5 - 0.5); // a, second cut, opened half a second early
     expect(ss[1]).toBeCloseTo(0 + (8 - 6) * 1.5 - 0.5); // b
     expect(args).toContain("-output_ts_offset");
-    expect(args[args.indexOf("-output_ts_offset") + 1]).toBe("8.000");
+    expect(args[args.indexOf("-output_ts_offset") + 1]).toBe("9.000"); // every segment starts one second later (TS_BASE)
     expect(args[args.indexOf("-segment_start_number") + 1]).toBe("4");
   });
 
@@ -221,8 +221,8 @@ describe.skipIf(!ffmpeg)("engine", () => {
     const probe = (f: string) => execFileSync(ffmpeg!.replace(/ffmpeg$/, "ffprobe"), ["-v", "error", "-show_entries", "format=start_time:stream=codec_name", "-of", "json", f]).toString();
     const p = JSON.parse(probe(seek));
     expect(p.streams.map((s: { codec_name: string }) => s.codec_name).sort()).toEqual(["aac", "h264"]);
-    expect(Number(p.format.start_time)).toBeGreaterThan(5 * LIVE_LIMITS.segment - 0.2);
-    expect(Number(p.format.start_time)).toBeLessThan(5 * LIVE_LIMITS.segment + 0.2);
+    expect(Number(p.format.start_time)).toBeGreaterThan(TS_BASE + 5 * LIVE_LIMITS.segment - 0.2);
+    expect(Number(p.format.start_time)).toBeLessThan(TS_BASE + 5 * LIVE_LIMITS.segment + 0.2);
     // nothing written in the manifest folder
     const names = await fs.readdir(round, { recursive: true });
     expect(names.some((n) => String(n).endsWith(".ts"))).toBe(false);
@@ -347,7 +347,8 @@ describe.skipIf(!ffmpeg)("engine — resource limits", () => {
     engine.register(bad);
     engine.register(good);
     try {
-      await expect(engine.segment(bad.fp, "9".repeat(16), 0)).rejects.toThrow(/compose failed/);
+      // the reason is kept for the log: exit code and ffmpeg's last line, without folders
+      await expect(engine.segment(bad.fp, "9".repeat(16), 0)).rejects.toSatisfy((e: Error) => /^compose failed \(exit \d+\): \S/.test(e.message) && !e.message.includes(tmp));
       await expect(engine.segment(bad.fp, "a".repeat(16), 0)).rejects.toThrow(/compose failed/);
       expect(engine.stats.sessions).toBe(0);
       await expect(engine.segment(good.fp, "c".repeat(16), 0)).resolves.toMatch(/0\.ts$/);
@@ -755,7 +756,7 @@ describe.skipIf(!ffmpeg)("drawing animated boxes, one decoder per source (BL-169
     const r = await parseManifest(manifest({ audio: undefined, sources: { r: { path: "cams/red.mp4" } }, layers: [layer] }), round);
     const graph = buildArgs(r, 0, 6, "/tmp/x", { encoder: "libx264" })[buildArgs(r, 0, 6, "/tmp/x", { encoder: "libx264" }).indexOf("-filter_complex") + 1];
     expect(graph).toMatch(/eval=frame/);
-    expect(graph).toMatch(/^[\w[\]=:;,.()'*+/@-]+$/);
+    expect(graph).toMatch(/^[\w[\]=:;,.()'*+/@|-]+$/);
     const { pixel } = await compose(r, 6);
     const red = (p: number[]) => p[0] > 150 && p[1] < 90;
     const black = (p: number[]) => p[0] < 40 && p[1] < 40 && p[2] < 40;
@@ -921,7 +922,7 @@ describe.skipIf(!ffmpeg)("N1: a video and a round never share a review folder", 
 /** A stand-in ffmpeg: a shell script; `$out` is the run folder. */
 async function fakeFfmpeg(name: string, body: string): Promise<string> {
   const file = path.join(tmp, `${name}.sh`);
-  await fs.writeFile(file, `#!/bin/sh\n[ "$2" = "-encoders" ] && exit 0\nfor a; do last=$a; done\nout=$(dirname "$last")\n${body}\n`, { mode: 0o755 });
+  await fs.writeFile(file, `#!/bin/sh\ncase "$2" in -encoders|-h) exit 0;; esac\nfor a; do last=$a; done\nout=$(dirname "$last")\n${body}\n`, { mode: 0o755 });
   return file;
 }
 

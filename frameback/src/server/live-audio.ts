@@ -22,6 +22,11 @@ const REUSE_GAP = 3;
 /** How much earlier than the first wanted sample a file is opened. */
 const PREROLL = 0.3;
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
+/**
+ * Every source as stereo. Mono goes to both channels at gain 1 (a player plays it so), not at the -3 dB of ffmpeg's own
+ * upmix; more than two channels take ffmpeg's standard downmix. `pan` reads a channel the input lacks as silence.
+ */
+const STEREO = "aformat=sample_fmts=fltp:channel_layouts=mono|stereo,pan=stereo|c0=FL+FC|c1=FR+FC";
 
 export interface LiveClip { start: number; end: number; srcStart: number }
 export type GainKey = [t: number, db: number];
@@ -211,9 +216,9 @@ export function planAudio(tracks: LiveTrack[], master: number, t0: number, t1: n
 
 /**
  * The inputs and chains that sum the tracks over the window [t0, t1) into `[aout]`. `silence` is a chain's label that
- * lasts the window; `first` is the index of the first input added here.
+ * lasts the window; `first` is the index of the first input added here. The first `before` samples get negative times.
  */
-export function audioGraph(tracks: LiveTrack[], master: number, t0: number, t1: number, first: number, silence: string): { args: string[]; chains: string[] } {
+export function audioGraph(tracks: LiveTrack[], master: number, t0: number, t1: number, first: number, silence: string, before = 0): { args: string[]; chains: string[] } {
   const args: string[] = [];
   const chains: string[] = [];
   const mixed: string[] = [];
@@ -228,7 +233,7 @@ export function audioGraph(tracks: LiveTrack[], master: number, t0: number, t1: 
     const split = pieces.length > 1 ? `,asplit=${pieces.length}` : "";
     const read = pieces.map((_, j) => `[a${i}_${j}]`);
     // `first_pts`: a seek into AAC in MP4 starts at the next packet and says so in its timestamps; sample 0 here is `ss`
-    chains.push(`[${k}:a:0]aresample=${RATE}:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=N/SR/TB${split}${read.join("")}`);
+    chains.push(`[${k}:a:0]aresample=${RATE}:first_pts=0,${STEREO},asetpts=N/SR/TB${split}${read.join("")}`);
     let done = head.at;
     pieces.forEach((p, j) => {
       const skip = p.from - sample(ss);
@@ -238,7 +243,8 @@ export function audioGraph(tracks: LiveTrack[], master: number, t0: number, t1: 
       chains.push(`${chain}[p${i}_${j}]`);
       done = p.at + p.n;
     });
-    const ops = [`${pieces.map((_, j) => `[p${i}_${j}]`).join("")}concat=n=${pieces.length}:v=0:a=1`, "asetpts=N/SR/TB"];
+    const parts = pieces.map((_, j) => `[p${i}_${j}]`).join("");
+    const ops = [pieces.length > 1 ? `concat=n=${pieces.length}:v=0:a=1` : "anull", "asetpts=N/SR/TB"];
     const [a, b] = [head.at / RATE, done / RATE];
     const [lo, hi] = gainRange(track.gain, a, b);
     if (lo !== hi) {
@@ -250,13 +256,14 @@ export function audioGraph(tracks: LiveTrack[], master: number, t0: number, t1: 
     const level = (lo === hi ? amplitude(lo) : 1) * 10 ** ((track.volume ?? 0) / 20);
     if (level !== 1) ops.push(`volume=${n9(level)}:precision=float`);
     if (head.at > start) ops.push(`adelay=${head.at - start}S:all=1`);
-    chains.push(`${ops.join(",")}[m${i}]`);
+    chains.push(`${parts}${ops.join(",")}[m${i}]`);
     mixed.push(`[m${i}]`);
   });
   const out = [mixed.length ? `[${silence}]${mixed.join("")}amix=inputs=${mixed.length + 1}:duration=longest:normalize=0` : `[${silence}]anull`];
   if (master !== 0 && mixed.length) out.push(`volume=${n9(amplitude(master))}:precision=float`);
-  out.push(`atrim=end_sample=${sample(t1) - start}[aout]`);
-  chains.push(out.join(","));
+  out.push(`atrim=end_sample=${sample(t1) - start}`);
+  if (before) out.push(`asetpts=(N-${before})/SR/TB`);
+  chains.push(`${out.join(",")}[aout]`);
   return { args, chains };
 }
 

@@ -15,6 +15,26 @@ const ffmpeg = await findBinary("ffmpeg");
 const STEM = "topic_talk_yt_16x9";
 const RATE = 48_000;
 
+/** The first decode time of each track of a fragmented MP4, in seconds. */
+function tfdt(mp4: Buffer): { video: number; audio: number } {
+  const scales: number[] = [];
+  const out: number[] = [];
+  let track = 0;
+  const walk = (from: number, to: number) => {
+    for (let at = from, size = 0; at + 8 <= to; at += size) {
+      size = mp4.readUInt32BE(at);
+      if (size < 8) return;
+      const type = mp4.toString("latin1", at + 4, at + 8), body = at + 8;
+      if (type === "mdhd") scales.push(mp4.readUInt32BE(body + (mp4[body] === 1 ? 20 : 12)));
+      if (type === "tfhd") track = mp4.readUInt32BE(body + 4);
+      if (type === "tfdt") out[track - 1] ??= (mp4[body] === 1 ? Number(mp4.readBigUInt64BE(body + 4)) : mp4.readUInt32BE(body + 4)) / scales[track - 1]!;
+      if (["moov", "trak", "mdia", "moof", "traf"].includes(type)) walk(body, at + size);
+    }
+  };
+  walk(0, mp4.length);
+  return { video: out[0]!, audio: out[1]! };
+}
+
 describe.skipIf(!ffmpeg || process.platform === "win32")("audio tracks of a live version", () => {
   let tmp: string;
   let proj: string;
@@ -34,7 +54,8 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("audio tracks of a live
 
   /** The sum of the window [first, last) of the real command, as PCM instead of AAC. */
   async function pcm(round: LiveRound, first: number, last: number): Promise<Float32Array> {
-    const args = buildArgs(round, first, last, tmp, { encoder: "libx264" });
+    // without dropping packets the window is encoded as it is: its sum is exactly [first, last)
+    const args = buildArgs(round, first, last, tmp, { encoder: "libx264", dropPackets: false });
     const out = path.join(tmp, `pcm-${pcmRuns++}.f32`);
     const head = args.slice(0, args.indexOf("-filter_complex") + 2);
     execFileSync(ffmpeg!, [...head, "-map", "[vout]", "-f", "null", "-", "-map", "[aout]", "-f", "f32le", "-c:a", "pcm_f32le", out]);
@@ -54,6 +75,9 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("audio tracks of a live
     run("-f", "lavfi", "-i", "color=c=blue:s=160x90:r=10:d=12", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", path.join(dir, "cam.mp4"));
     // 44.1 kHz mono and 48 kHz AAC stereo: the two ways a window has to resample and seek
     run("-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=14", "-c:a", "pcm_s16le", path.join(dir, "voice.wav"));
+    run("-f", "lavfi", "-i", "anoisesrc=r=48000:d=14:a=0.2:seed=7:color=pink", "-ac", "2", "-c:a", "pcm_s16le", path.join(dir, "noise.wav"));
+    // without noise substitution: the decoder would invent different noise for the same packets
+    run("-i", path.join(dir, "noise.wav"), "-c:a", "aac", "-aac_pns", "0", "-b:a", "160k", path.join(dir, "noise.m4a"));
     run("-f", "lavfi", "-i", "sine=frequency=330:sample_rate=48000:duration=15", "-ac", "2", "-c:a", "aac", "-b:a", "128k", path.join(dir, "music.m4a"));
     await fs.writeFile(path.join(dir, "manifest.json"), JSON.stringify(manifest()));
     srv = await startServer({ port: 0, serveWeb: false, root: tmp, liveTrial: true });
@@ -101,14 +125,33 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("audio tracks of a live
     expect(withOptions(inherited, { toString: false }).tracks).toHaveLength(0);
   });
 
-  it("leaves a single mixed audio as it was", async () => {
+  it("sums a single mixed audio like one track, without listing it", async () => {
     const round = await parse({ audio: { path: "voice.wav", start: 1 }, options: undefined });
     expect(round.tracks).toBeUndefined();
     expect("master" in round).toBe(false);
-    const args = buildArgs(round, 0, 4, tmp, { encoder: "libx264" });
-    expect(args[args.indexOf("-filter_complex") + 1]).toContain("[1:a:0]aresample=48000,aformat=channel_layouts=stereo,adelay=1000:all=1[aud];[aud][sil]amix=inputs=2:duration=longest:normalize=0,atrim=duration=4.000[aout]");
+    const got = await pcm(round, 0, 12);
+    const track = await pcm(await parse({ audio: [{ ...voice, clips: [{ start: 1, end: 12, srcStart: 0 }] }], options: undefined }), 0, 12);
+    expect(worst(got, track)).toBe(0);
+    expect(peak(got, 0, 0.99)).toBe(0);
+    expect(peak(got, 1, 1.1)).toBeGreaterThan(0.05);
+    // the level of the file itself, on both channels
+    expect(peak(got, 2, 3) / 0.125).toBeCloseTo(1, 2);
     expect((await parse({ audio: { path: "voice.wav" }, master: -3, options: undefined })).warnings.join()).toContain("master");
   });
+
+  it("plays a mono source on both channels at its own level, like the same sound in stereo", async () => {
+    execFileSync(ffmpeg!, ["-v", "error", "-y", "-i", path.join(dir, "voice.wav"), "-af", "pan=stereo|c0=c0|c1=c0", path.join(dir, "twin.wav")]);
+    execFileSync(ffmpeg!, ["-v", "error", "-y", "-i", path.join(dir, "voice.wav"), "-af", "pan=5.1|FL=c0|FR=c0|FC=c0", path.join(dir, "six.wav")]);
+    const as = async (audio: unknown) => pcm(await parse({ audio, options: undefined }), 0, 4);
+    const track = (file: string) => [{ ...voice, path: file, clips: [{ start: 0, end: 4, srcStart: 1 }] }];
+    const [mono, stereo] = [await as(track("voice.wav")), await as(track("twin.wav"))];
+    expect(worst(mono, stereo)).toBeLessThan(1e-4);
+    expect(worst(await as({ path: "voice.wav" }), await as({ path: "twin.wav" }))).toBeLessThan(1e-4);
+    // more channels: ffmpeg's standard downmix (front left plus 0.707 of the centre, scaled)
+    const six = await as(track("six.wav"));
+    expect(six.every((v, i) => i % 2 === 1 || Math.abs(v - six[i + 1]!) < 1e-6)).toBe(true);
+    expect(peak(six, 1, 2)).toBeGreaterThan(0.05);
+  }, 60_000);
 
   it("keeps the audio out of the montage and in the fingerprint", async () => {
     const round = await parse();
@@ -129,30 +172,116 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("audio tracks of a live
     expect(worst(Float32Array.from(parts), whole)).toBeLessThan(2e-4);
   }, 60_000);
 
-  it("encodes each window so that the two sides of a join are the one-pass sum", async () => {
-    const round = await parse({ master: -2 });
-    const whole = await pcm(round, 0, 12);
-    for (const [first, last] of [[0, 4], [4, 12]] as const) {
-      const out = path.join(tmp, `seg-${first}`);
-      await fs.mkdir(out);
-      execFileSync(ffmpeg!, buildArgs(round, first, last, out, { encoder: "libx264" }), { stdio: "ignore" });
-      const all = path.join(out, "all.ts");
-      await fs.writeFile(all, Buffer.concat(await Promise.all(Array.from({ length: last - first }, (_, i) => fs.readFile(path.join(out, `${first + i}.ts`))))));
-      const raw = path.join(out, "all.f32");
-      execFileSync(ffmpeg!, ["-v", "error", "-i", all, "-map", "0:a", "-f", "f32le", raw]);
-      const buf = await fs.readFile(raw);
-      // past the encoder's priming (1024 samples) is the window's own audio
-      const got = new Float32Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length)).subarray(1024 * 2);
-      const want = whole.subarray(first * RATE * 2, last * RATE * 2);
-      expect(got.length).toBeGreaterThanOrEqual(want.length);
-      // 50 ms at each edge of the window, then all of it: AAC is lossy, a step or a shift of one period is far larger
-      const edge = 0.05 * RATE * 2;
-      for (const [a, b] of [[0, edge], [want.length - edge, want.length], [0, want.length]] as const) {
-        expect(worst(want.subarray(a, b), got.subarray(a, b)), `window ${first}-${last}, samples ${a}-${b}`).toBeLessThan(0.03);
-      }
-      await fs.rm(out, { recursive: true });
+  /** Composes the windows as the engine would (one ffmpeg run each) into a folder of segments. */
+  async function compose(round: LiveRound, windows: [number, number][], encoder: "libx264" | "h264_videotoolbox") {
+    const out = await fs.mkdtemp(path.join(tmp, "seg-"));
+    for (const [a, b] of windows) execFileSync(ffmpeg!, buildArgs(round, a, b, out, { encoder }), { stdio: "ignore" });
+    return out;
+  }
+  /** Audio packet times of a segment, in the 90 kHz ticks of MPEG-TS. */
+  const ticks = (file: string) => execFileSync(path.join(path.dirname(ffmpeg!), "ffprobe"), ["-v", "error", "-select_streams", "a", "-show_entries", "packet=pts", "-of", "csv=p=0", file], { encoding: "utf8" })
+    .split("\n").map((l) => parseInt(l, 10)).filter(Number.isFinite);
+  /** The segments [0, n) joined as a player takes them, decoded. */
+  async function joined(dir_: string, n: number): Promise<Float32Array> {
+    const all = path.join(dir_, "all.ts"), raw = path.join(dir_, "all.f32");
+    await fs.writeFile(all, Buffer.concat(await Promise.all(Array.from({ length: n }, (_, i) => fs.readFile(path.join(dir_, `${i}.ts`))))));
+    execFileSync(ffmpeg!, ["-v", "error", "-y", "-i", all, "-map", "0:a", "-f", "f32le", raw]);
+    const buf = await fs.readFile(raw);
+    // the first packet is second 0 (the priming one is left out)
+    return new Float32Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length));
+  }
+  const rms = (a: Float32Array, b: Float32Array) => Math.sqrt(a.reduce((sum, v, i) => sum + (v - b[i]!) ** 2, 0) / a.length);
+  const encoders = process.platform === "darwin" ? (["libx264", "h264_videotoolbox"] as const) : (["libx264"] as const);
+
+  it.each(encoders)("keeps one AAC packet grid across runs and after a seek, at every start and end (%s)", async (encoder) => {
+    // 17.5 s: a boundary that falls on a packet (8 s = 375 packets), a last second that is not whole
+    const round = await parse({ duration: 17.5, layers: [{ ...video, end: 17.5 }], audio: [voice, { ...music, gain: undefined }].map((t) => ({ ...t, clips: [{ start: 0, end: 17.5, srcStart: 0 }] })) });
+    const runs = await compose(round, [[0, 4], [4, 8], [8, 9], [9, 18]], encoder);
+    const seek = await compose(round, [[7, 12]], encoder);
+    const one = await compose(round, [[0, 18]], encoder);
+    const at = (t: number) => Math.ceil((t * RATE) / 1024 - 1e-6);
+    const all: number[] = [];
+    for (let n = 0; n < 18; n++) {
+      const got = ticks(path.join(runs, `${n}.ts`));
+      // the packets that start in its second; 1 s of timestamp base = 90000, a packet = 1920
+      const first = at(n), after = at(n === 17 ? 17.5 : n + 1);
+      expect([got[0], got.at(-1), got.length], `segment ${n}`).toEqual([90_000 + first * 1920, 90_000 + (after - 1) * 1920, after - first]);
+      expect(ticks(path.join(one, `${n}.ts`)), `segment ${n} of one long run`).toEqual(got);
+      if (n >= 7 && n < 12) expect(ticks(path.join(seek, `${n}.ts`)), `segment ${n} after a seek`).toEqual(got);
+      all.push(...got);
     }
+    expect(all.every((t, i) => i === 0 || t - all[i - 1]! === 1920)).toBe(true);
+    for (const d of [runs, seek, one]) await fs.rm(d, { recursive: true });
+  }, 120_000);
+
+  it.each([["a continuous tone", "voice.wav"], ["noise", "noise.wav"], ["a single m4a", "noise.m4a"]] as const)("decodes across the run joins as in one pass: %s", async (_what, file) => {
+    const single = file.endsWith(".m4a");
+    const audio = single ? { path: file } : [{ ...voice, path: file, clips: [{ start: 0, end: 12, srcStart: 0.5 }] }];
+    const round = await parse({ audio, options: undefined });
+    const reference = await pcm(round, 0, 12);
+    const runs = await compose(round, [[0, 3], [3, 7], [7, 12]], "libx264");
+    const got = await joined(runs, 12);
+    expect(got.length).toBeGreaterThanOrEqual(reference.length);
+    const whole = await compose(round, [[0, 12]], "libx264");
+    const onePass = await joined(whole, 12);
+    const around = (x: Float32Array, t: number) => x.subarray(Math.round((t - 0.05) * RATE) * 2, Math.round((t + 0.05) * RATE) * 2);
+    // codec noise is what one run of the same encoder leaves against the sum
+    const noise = rms(onePass.subarray(0, reference.length), reference);
+    for (const t of [3, 7]) expect(rms(around(got, t), around(reference, t)), `join at ${t} s, codec noise ${noise}`).toBeLessThan(noise * 2 + 1e-3);
+    // nothing lost or repeated at the start nor at the end
+    // the first packet, decoded without the priming one before it, is a 21 ms fade in: compared from there on
+    for (const [a, b] of [[0.025, 0.075], [11.95, 12]]) {
+      const cut = (x: Float32Array) => x.subarray(Math.round(a! * RATE) * 2, Math.round(b! * RATE) * 2);
+      expect(rms(cut(got), cut(reference)), `from ${a} s`).toBeLessThan(noise * 2 + 1e-3);
+    }
+    for (const d of [runs, whole]) await fs.rm(d, { recursive: true });
+  }, 120_000);
+
+  it("counts each PID of each segment from 0 to 15, so any two follow each other, and loses nothing", async () => {
+    const { evenCounters } = await import("./live-ts.js");
+    const round = await parse({ audio: [voice], options: undefined });
+    const runs = await compose(round, [[0, 4]], "libx264");
+    const packets = (file: string) => execFileSync(path.join(path.dirname(ffmpeg!), "ffprobe"), ["-v", "error", "-show_entries", "packet=codec_type,pts,dts,size,data_hash", "-show_data_hash", "md5", "-of", "csv=p=0", file]).toString();
+    for (let n = 0; n < 4; n++) {
+      const file = path.join(runs, `${n}.ts`);
+      const even = evenCounters(await fs.readFile(file));
+      const counters = new Map<number, number[]>();
+      for (let at = 0; at < even.length; at += 188) {
+        const pid = ((even[at + 1]! & 0x1f) << 8) | even[at + 2]!;
+        if (even[at + 3]! & 0x10) counters.set(pid, [...(counters.get(pid) ?? []), even[at + 3]! & 15]);
+      }
+      expect(counters.size).toBeGreaterThanOrEqual(4); // tables, picture and sound
+      for (const [pid, cc] of counters) {
+        expect(cc.length % 16, `pid ${pid} of ${n}`).toBe(0);
+        expect(cc.every((c, i) => c === i % 16), `pid ${pid} of ${n}`).toBe(true);
+      }
+      await fs.writeFile(path.join(runs, "even.ts"), even);
+      expect(packets(path.join(runs, "even.ts"))).toBe(packets(file));
+    }
+    await fs.rm(runs, { recursive: true });
   }, 60_000);
+
+  it("remuxes each segment so that the page places both tracks at their time", async () => {
+    const { LiveEngine } = await import("./live.js");
+    const round = await parse({ audio: [voice], options: undefined });
+    for (const encoder of encoders) {
+      const runs = await compose(round, [[0, 4]], encoder);
+      const engine = new LiveEngine({ cacheDir: path.join(tmp, "cache-remux") });
+      for (const n of [0, 1, 3]) {
+        const mp4 = await engine.remux(path.join(runs, `${n}.ts`));
+        const bytes = await fs.readFile(mp4);
+        // the header carries the AAC config (LC, 48 kHz, stereo): without it desktop Chrome refuses the first segment
+        expect(bytes.includes(Buffer.from([0x05, 0x80, 0x80, 0x80, 0x02, 0x11, 0x90])), `${encoder} ${n}`).toBe(true);
+        const starts = tfdt(bytes);
+        expect(starts.video, `${encoder} ${n}`).toBeCloseTo(0, 3);
+        const first = Math.ceil((n * RATE) / 1024) * 1024 - n * RATE;
+        expect(starts.audio, `${encoder} ${n}`).toBeCloseTo(first / RATE, 4);
+        await fs.rm(mp4);
+      }
+      await engine.close();
+      await fs.rm(runs, { recursive: true });
+    }
+  }, 120_000);
 
   it("follows the gain curve, and an option that is off is silence of that track", async () => {
     const only = await parse({ audio: [music], options: undefined });
