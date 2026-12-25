@@ -1626,6 +1626,18 @@ approve again. `group` of each layer and the `groups` of each option are part of
 
 A rendered video (MP4) has no instant checkboxes.
 
+### 9.14.4 What a server supports
+
+The version number does not tell what a running server can do. `GET /api/health` may carry `supports`, a list of texts
+with only what is really active; **without the field, or without a text in it, assume there is no support**. It never
+holds paths or anything of a project.
+
+| Text | The server |
+|------|------------|
+| `live` | opens live versions (§9.14.2; started with `--live-trial`) |
+| `live.approve` | lets the owner approve one and takes its full-quality render (§9.9.3) |
+| `live.options` | reads `group` and `options` and shows the checkboxes (§9.14.3) |
+
 ### 9.15 Free up the space of a finished piece (BL-146)
 
 `GET /api/project/cleanup?path=&piece=` → `CleanupPlan`; `POST` the same route `{path, piece, planHash, confirm: true}` →

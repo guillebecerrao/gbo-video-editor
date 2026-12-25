@@ -245,6 +245,8 @@ export interface Health {
   pid: number;
   /** present (true) when the server runs with `--share` */
   share?: boolean;
+  /** what is active in this server (PROTOCOL §9.14.4); absent = assume none of it */
+  supports?: string[];
 }
 
 export interface ReviewSummary {

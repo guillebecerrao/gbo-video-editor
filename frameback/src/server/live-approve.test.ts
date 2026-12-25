@@ -60,6 +60,18 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("approving a live versi
     await fs.rm(tmp, { recursive: true, force: true });
   });
 
+  it("says in /api/health what it supports, and nothing about its projects", async () => {
+    const health = (await api("/api/health")).body;
+    expect(health.supports).toEqual(["live", "live.approve"]);
+    expect(JSON.stringify(health)).not.toContain(tmp);
+    const plain = await startServer({ port: 0, serveWeb: false, root: tmp });
+    try {
+      expect(await (await fetch(`${plain.url}/api/health`)).json()).not.toHaveProperty("supports");
+    } finally {
+      await plain.close();
+    }
+  });
+
   it("asks for the render, and only an owner with open comments accepted", async () => {
     const opened = await api(`/api/live/review?dir=${encodeURIComponent(`proj/${live}`)}`, {});
     expect(opened.status, JSON.stringify(opened.body)).toBe(200);
