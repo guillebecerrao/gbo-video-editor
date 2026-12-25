@@ -4,7 +4,7 @@ titulo: "Revisar el episodio completo armado al vuelo en el Mac, dentro de Frame
 tipo: historia
 via: apuesta
 acepta: "Una ronda declarada por manifiesto se revisa en la interfaz normal (comentarios, carriles, marcas, qué cambió) reproduciendo lo que el Mac arma bajo demanda; comentarios anclados a tiempo de ronda, punto de fuente e id de gráfico, trasladados entre rondas; transiciones de caja animadas; escritorio y teléfono; aprobar en alta según BL-164 con huella de montaje compartida y sin ffprobe para la ronda; decisiones de producto preguntadas antes de construir lo que toca aprobar o publicar"
-estado: en-curso
+estado: en-validacion
 creado: 2026-12-24
 actualizado: 2026-12-25
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -23,6 +23,8 @@ resultado: {senal: "tiempo entre pedir un cambio y verlo en la revisión (hoy ~2
 historial:
   - {estado: aprobado, fecha: 2026-12-24T14:21}
   - {estado: en-curso, fecha: 2026-12-24T14:22}
+  - {estado: en-revision, fecha: 2026-12-25T16:03}
+  - {estado: en-validacion, fecha: 2026-12-25T16:03}
 ---
 
 ## Problema / intención

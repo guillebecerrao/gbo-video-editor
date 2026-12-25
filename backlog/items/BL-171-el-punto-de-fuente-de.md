@@ -5,9 +5,9 @@ tipo: fix
 via: evidencia
 acepta: "En una pieza acelerada, el punto de fuente de un comentario usa la razón del corte (fuente/video); un comentario pasa a la versión siguiente al mismo contenido aunque cambie el borde del corte, también si se guardó con la fórmula anterior; velocidad 1x sin cambios"
 padre: null
-estado: en-curso
+estado: en-validacion
 creado: 2026-12-24
-actualizado: 2026-12-24
+actualizado: 2026-12-25
 valor: {estrategico: null, urgencia: null, habilita: null}
 tamano: null          # XS | S | M | L
 riesgo: null          # bajo | medio | alto
@@ -24,6 +24,8 @@ resultado: {senal: null, revisar: null, observado: null, experimento: null}   # 
 historial:
   - {estado: aprobado, fecha: 2026-12-24T17:45}
   - {estado: en-curso, fecha: 2026-12-24T17:54}
+  - {estado: en-revision, fecha: 2026-12-25T16:03}
+  - {estado: en-validacion, fecha: 2026-12-25T16:03}
 ---
 
 ## Problema / intención

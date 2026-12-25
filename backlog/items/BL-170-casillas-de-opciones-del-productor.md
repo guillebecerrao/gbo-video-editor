@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: "El productor declara hasta 8 opciones booleanas (id, label, value) en el sidecar o el manifiesto; la revisión muestra una casilla por opción a nivel de pieza; solo el dueño la cambia y eso crea un comentario general con request kind option; un revisor la ve sin cambiarla; la casilla refleja el valor que declara la versión"
 padre: null
-estado: en-curso
+estado: en-validacion
 creado: 2026-12-24
 actualizado: 2026-12-25
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,8 @@ historial:
   - {estado: propuesto, fecha: 2026-12-24T16:26}
   - {estado: aprobado, fecha: 2026-12-24T17:10, por: "Guillermo (dueño de gbo-video, antes gbo-style)"}
   - {estado: en-curso, fecha: 2026-12-24T18:07}
+  - {estado: en-revision, fecha: 2026-12-25T16:03}
+  - {estado: en-validacion, fecha: 2026-12-25T16:03}
 ---
 
 ## Problema / intención

@@ -5,9 +5,9 @@ tipo: historia
 via: apuesta
 acepta: "Con un manifiesto de prueba (cajas, clips y audio) de un capítulo de 3 a 5 min, el Mac arma bajo demanda y el teléfono reproduce por la red privada del dueño: fluidez, salto ≤ 2 s, una ronda con un corte y un gráfico movido en menos de 1 min, y medición con otro render corriendo. Solo el dueño; solo lee dentro de la carpeta del manifiesto; nada del manifiesto entra como texto al comando; máximo 2 sesiones; caché por huella fuera del proyecto"
 padre: null
-estado: en-curso
+estado: en-validacion
 creado: 2026-12-24
-actualizado: 2026-12-24
+actualizado: 2026-12-25
 valor: {estrategico: null, urgencia: null, habilita: null}
 tamano: null          # XS | S | M | L
 riesgo: null          # bajo | medio | alto
@@ -25,6 +25,8 @@ historial:
   - {estado: propuesto, fecha: 2026-12-24T12:53}
   - {estado: aprobado, fecha: 2026-12-24T12:56, por: "Guillermo, 2026-12-24: «sí, avanza», coordinado con video-method"}
   - {estado: en-curso, fecha: 2026-12-24T12:57}
+  - {estado: en-revision, fecha: 2026-12-25T16:03}
+  - {estado: en-validacion, fecha: 2026-12-25T16:03}
 ---
 
 ## Problema / intención

@@ -4,9 +4,9 @@ titulo: "Ver qué cambió desde la ronda anterior en la línea de tiempo"
 tipo: historia
 via: evidencia
 acepta: "Al abrir una versión con anterior, una franja en la línea de tiempo marca los tramos que cambiaron (cortes, gráficos, duración) y un control salta al siguiente cambio, en escritorio y teléfono; sin cambios en comentarios ni en aprobación"
-estado: en-curso
+estado: en-validacion
 creado: 2026-12-24
-actualizado: 2026-12-24
+actualizado: 2026-12-25
 valor: {estrategico: null, urgencia: null, habilita: null}
 tamano: null          # XS | S | M | L
 riesgo: null          # bajo | medio | alto
@@ -23,6 +23,8 @@ resultado: {senal: "rondas revisadas sin buscar a mano qué cambió", revisar: n
 historial:
   - {estado: aprobado, fecha: 2026-12-24T14:21}
   - {estado: en-curso, fecha: 2026-12-24T14:22}
+  - {estado: en-revision, fecha: 2026-12-25T16:03}
+  - {estado: en-validacion, fecha: 2026-12-25T16:03}
 ---
 
 ## Problema / intención
