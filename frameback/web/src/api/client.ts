@@ -9,6 +9,7 @@ import type {
   ReviewSeenResponse, ReviewSummary, ReloadSidecarsResult, SidecarsStatus, ScriptVersionDoc, ScriptVersionList, VideoInfo, VideoStatus, Waveform, MulticamView, ReelUsageView,
 } from "@core/api";
 import type { BoardResponse } from "@core/board";
+import type { RoundChangesView } from "@core/changes";
 import type { PieceHistory } from "@core/history";
 import type { PieceTags, TagValues } from "@core/tags";
 import type { AllowDuplicates, LinkablePosts, LinkedPostView, ProjectMetrics, ProjectPublishResponse, ProviderAccounts, PublicationView, PublishCheck, PublishDraft, PublishOverview, PublishRequest } from "@core/publish";
@@ -106,6 +107,9 @@ export const api = {
   reopenFinal: (body: FinalReopenRequest) => request<FinalReopenResponse>("POST", "/api/project/final/reopen", body),
   keepFinal: (body: FinalReopenRequest) => request<FinalReopenResponse>("POST", "/api/project/final/keep", body),
   /** BL-164: approving a draft answers ApproveDraftResponse (nothing copied; the agent renders it in full quality) */
+  /** BL-170: toggle a checkbox of a live version; answers how to play it now */
+  setLiveOption: (rid: string, id: string, value: boolean) =>
+    request<NonNullable<ReviewBundle["live"]>>("POST", `/api/reviews/${encodeURIComponent(rid)}/options`, { id, value }),
   approveFinal: (body: Omit<ApproveFinalRequest, "dryRun">) => request<ApproveFinalResponse | ApproveDraftResponse>("POST", "/api/project/final", body),
   /** BL-137: the newest version of the post text, and saving the owner's next one (owner / local only: a reviewer gets 403). */
   postText: (rid: string) => request<PostTextState>("GET", `${r(rid)}/post-text`),
@@ -206,6 +210,7 @@ export const api = {
   },
   /** BL-126: stretches of this video other pieces use (owner / local only; a reviewer gets 403). */
   reelUsage: (rid: string) => request<ReelUsageView>("GET", `${r(rid)}/reel-usage`),
+  changes: (rid: string) => request<RoundChangesView>("GET", `${r(rid)}/changes`),
   /** BL-118: a speaker's waveform in deliverable time; null when there is none. */
   async multicamWaveform(rid: string, speaker: string, buckets: number): Promise<Waveform | null> {
     try {

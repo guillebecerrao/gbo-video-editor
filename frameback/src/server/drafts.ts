@@ -24,6 +24,10 @@ export interface DraftRequest {
   file: string;
   at: string;
   montage: string;
+  /** of a live version with its own sidecar: its cuts as [source, start, end, source start, source end], to compare with the render's */
+  cuts?: [string, number, number, number, number][];
+  /** BL-170: the value of every option of the live version when it was approved */
+  options?: Record<string, boolean>;
   principal: string;
   /** the draft as measured when it was approved: the render must be larger, and as long */
   draft: { width: number; height: number; duration: number };

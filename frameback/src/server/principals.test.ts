@@ -209,6 +209,25 @@ describe("AC2 · reviewer key: every project route is 403", () => {
     expect((await reviewer("/api/health")).status).toBe(403);
   });
 
+  it("the timeline a reviewer gets does not say which live version it renders, nor its options (H4)", async () => {
+    const other = path.join(tmp, "h4.mp4");
+    await fs.copyFile(video, other);
+    await fs.writeFile(path.join(tmp, "h4.timeline.json"), JSON.stringify({ schemaVersion: 1, video: "h4.mp4", duration: 2, tracks: [], renderOf: "secret_v01.round", options: { "secret-option": true } }));
+    const id = (await s.registry.register(other, {})).entry.rid;
+    // the reviewer link of that review, as the local client asks for it
+    const link = JSON.stringify(JSON.parse((await raw(s.port, `/api/share?rid=${id}`, local(s))).body));
+    const key = /[?&]key=([^"&]+)/.exec(link)![1]!;
+    const login = await raw(s.port, `/?r=${id}&key=${key}`, { Host: TS_NAME });
+    const reviewer = as(s, String(login.headers["set-cookie"]).split(";")[0]!);
+    const owner = as(s, ownerCookie(s));
+    for (const url of [`/api/reviews/${id}`, `/api/reviews/${id}/timeline`]) {
+      const theirs = await reviewer(url);
+      expect(theirs.status, url).toBe(200);
+      expect(theirs.body, url).not.toMatch(/renderOf|secret/);
+      expect((await owner(url)).body, url).toMatch(/secret_v01\.round[\s\S]*secret-option|secret-option[\s\S]*secret_v01\.round/);
+    }
+  });
+
   it("the reviewer link still answers 302 + Lax cookie (live links keep working)", async () => {
     const res = await raw(s.port, `/?r=${rid}&key=${s.share!.key}`, { Host: TS_NAME });
     expect(res.status).toBe(302);

@@ -120,7 +120,9 @@ export function mountMulticamRoutes(app: Express, opts: MulticamRouteOptions): v
     return resolved.get(key, async () => {
       const tl = await readTimeline(entry.reviewDir);
       if (!tl?.multicam) fail(404, "this review has no multicam lanes");
-      return build(key, tl as Timeline & { multicam: NonNullable<Timeline["multicam"]> }, await attachmentRoot(entry.reviewDir));
+      const r = await build(key, tl as Timeline & { multicam: NonNullable<Timeline["multicam"]> }, await attachmentRoot(entry.reviewDir));
+      if (entry.videoPath.endsWith(".round")) r.view.film = false; // BL-169: there is no video file to take it from
+      return r;
     });
   };
 
@@ -305,6 +307,7 @@ export function mountMulticamRoutes(app: Express, opts: MulticamRouteOptions): v
     let abs: string;
     if (who === "video") {
       if (isAssetReview(await readReview(entry.reviewDir))) fail(404, "an asset review has no video");
+      if (entry.videoPath.endsWith(".round")) fail(404, "a live version has no video file"); // BL-169
       abs = entry.videoPath;
     } else {
       const m = /^([a-z0-9][a-z0-9_-]{0,39})\.(\d{1,2})$/.exec(who) ?? fail(400, "invalid thumbnail address");

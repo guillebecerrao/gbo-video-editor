@@ -6,6 +6,7 @@ import {
   isStale,
   lastSeq,
   listComments,
+  withSourceTimes,
   readReview,
   videoPathOf,
 } from "./store.js";
@@ -122,7 +123,7 @@ function groupOf(c: Comment): Group {
 
 export async function exportReview(reviewDir: string, format: "md" | "json" = "md"): Promise<string> {
   const review = await readReview(reviewDir);
-  const comments = await listComments(reviewDir, { includeDeleted: true });
+  const comments = await withSourceTimes(reviewDir, await listComments(reviewDir, { includeDeleted: true }));
   const counts = await countComments(reviewDir);
   const video = await videoPathOf(reviewDir);
 

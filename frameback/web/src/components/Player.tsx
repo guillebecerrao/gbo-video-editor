@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { Comment, Region } from "@core/schema";
 import { SPEEDS, useTime, type VideoController } from "../hooks/useVideo";
 import { coversTime } from "../lib/comments";
@@ -7,6 +7,7 @@ import {
 } from "../lib/region";
 import { formatTimecode, frameIndex } from "../lib/time";
 import type { Marks } from "../lib/anchor";
+import { attachLive, viewerId } from "../lib/liveSource";
 import {
   BackIcon, CommentIcon, ExitFullscreenIcon, ForwardIcon, FullscreenIcon, FrameNextIcon, FramePrevIcon, MuteIcon, PauseIcon, PlayIcon, RegionIcon, VolumeIcon,
 } from "./icons";
@@ -15,6 +16,8 @@ interface PlayerProps {
   video: VideoController;
   /** "" = the file was removed to free space (EP-009) */
   videoUrl: string;
+  /** BL-169 C1: a round version: its HLS playlist (with VIEWER in place of the viewer id) instead of a file */
+  live?: string | null;
   fps: number;
   comments: Comment[];
   focusId: string | null;
@@ -51,21 +54,51 @@ export function Player(p: PlayerProps) {
     return () => ro.disconnect();
   }, []);
 
+  // BL-169 C1: a round version plays from its playlist (native HLS, else MSE)
+  const videoEl = useRef<HTMLVideoElement | null>(null);
+  const [viewer] = useState(viewerId);
+  const attach = video.attach;
+  const setVideoEl = useCallback((el: HTMLVideoElement | null) => { videoEl.current = el; attach(el); }, [attach]);
+  // BL-170: another picture of the same version (a checkbox) goes on from where it was, playing or not
+  const resume = useRef<{ at: number; playing: boolean } | null>(null);
+  useEffect(() => {
+    const el = videoEl.current;
+    if (!p.live || !el) return;
+    const detach = attachLive(el, p.live.replace("VIEWER", viewer));
+    const was = resume.current;
+    resume.current = null;
+    const restore = () => {
+      if (!was) return;
+      if (Math.abs(el.currentTime - was.at) > 0.25) el.currentTime = was.at;
+      if (was.playing) void el.play()?.catch(() => undefined);
+    };
+    if (was) {
+      el.currentTime = was.at; // before any metadata this is where playback starts
+      el.addEventListener("loadedmetadata", restore, { once: true });
+    }
+    return () => {
+      el.removeEventListener("loadedmetadata", restore);
+      // not loaded yet (two quick toggles): where it was going still holds
+      resume.current = el.readyState > 0 ? { at: el.currentTime, playing: !el.paused } : was;
+      detach();
+    };
+  }, [p.live, viewer]);
+
   const frame = containedRect(stage.w, stage.h, video.size.w, video.size.h);
 
   return (
     <section className="player" aria-label="Video player">
       <div className="stage" ref={stageRef}>
         <video
-          ref={video.attach}
-          src={p.videoUrl || undefined}
+          ref={setVideoEl}
+          src={p.live ? undefined : p.videoUrl || undefined}
           className="video"
           preload="auto"
           playsInline
           onClick={() => { if (p.onStageTap?.()) return; if (!p.regionTool) video.toggle(); }}
           onDoubleClick={(e) => e.preventDefault()}
         />
-        {!p.videoUrl && <p className="freed-hint">Video removed to free up space</p>}
+        {!p.videoUrl && !p.live && <p className="freed-hint">Video removed to free up space</p>}
         <FrameLayer {...p} frame={frame} />
         <MarksReadout marks={p.marks} fps={fps} />
         {p.regionBar && <RegionBar {...p.regionBar} region={p.region} />}

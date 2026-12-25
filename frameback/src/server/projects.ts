@@ -66,6 +66,7 @@ import {
 } from "../core/index.js";
 import { can } from "./capabilities.js";
 import type { Principal } from "./capabilities.js";
+import { ROUND_FOLDER, type OpenedRound, type RefusedRound } from "./live.js";
 import type { Registry, RegistryEntry } from "./registry.js";
 import { isTrustedLocal } from "./share.js";
 import { assetRequests, summarizeRequests } from "./requests.js";
@@ -174,6 +175,8 @@ interface ScanFile {
   size: number | null;
   mtimeMs: number;
   cls: Classification;
+  /** BL-169: a round folder counted as a video of the piece (its `type` then reads "file") */
+  round?: true;
 }
 
 interface ReviewDir {
@@ -272,9 +275,10 @@ async function mtimeOf(file: string): Promise<number | null> {
 /** Fresh scan of a project: classified showcase files and activity (never cached, so touching a file shows up). */
 type ShowcaseDirList = Awaited<ReturnType<typeof listShowcaseDirs>>;
 
-async function scanProject(projectAbs: string, dp: DiscoveredProject): Promise<ProjectScan & { reviewDirs: Awaited<ReturnType<typeof findReviewDirs>>; showcase: ShowcaseDirList }> {
+async function scanProject(projectAbs: string, dp: DiscoveredProject, live = false): Promise<ProjectScan & { reviewDirs: Awaited<ReturnType<typeof findReviewDirs>>; showcase: ShowcaseDirList }> {
   const showcase = await listShowcaseDirs(projectAbs, dp.layout);
-  const [files, reviewDirs] = await Promise.all([scanShowcase(projectAbs, dp, showcase), findReviewDirs(projectAbs, dp.layout, showcase)]);
+  const [scanned, reviewDirs] = await Promise.all([scanShowcase(projectAbs, dp, showcase), findReviewDirs(projectAbs, dp.layout, showcase)]);
+  const files = live ? await Promise.all(scanned.map((f) => asLiveVersion(projectAbs, f))) : scanned;
   const times: number[] = [];
   if (dp.activityMs != null) times.push(dp.activityMs);
   const manifest = dp.manifestFile ? await mtimeOf(path.join(projectAbs, dp.manifestFile)) : null;
@@ -289,6 +293,16 @@ async function scanProject(projectAbs: string, dp: DiscoveredProject): Promise<P
     if (m != null) times.push(m);
   }
   return { files, reviewDirs, showcase, activityMs: times.length ? Math.max(...times) : null };
+}
+
+/** BL-169: a `<name>_vNN.round/` folder with its manifest counts as a video of the piece (only with `--live-trial`). */
+async function asLiveVersion(projectAbs: string, f: ScanFile): Promise<ScanFile> {
+  if (f.type !== "dir" || !ROUND_FOLDER.test(f.name)) return f;
+  const manifest = await plainFile(projectAbs, `${f.rel}/manifest.json`);
+  if (!manifest) return f;
+  const cls = { ...f.cls, ...(f.cls.asset ? { asset: { ...f.cls.asset, artifact: "video" as const, mediaKind: "video" as const } } : {}) };
+  delete cls.reason;
+  return { ...f, type: "file", size: null, mtimeMs: manifest.mtimeMs, cls, round: true };
 }
 
 // ------------------------------------------------------------------ views ----
@@ -446,7 +460,7 @@ export async function pool<T, R>(items: T[], limit: number, fn: (item: T) => Pro
 }
 
 function toEntry(f: ScanFile, registry: Registry, projectAbs: string): FileEntry {
-  const media = mediaKindOf(f.name);
+  const media = f.round ? "video" : mediaKindOf(f.name);
   let rid: string | null | undefined;
   if (f.type === "file" && media === "video" && (f.cls.class === "current" || f.cls.class === "previous")) {
     rid = registry.byVideo(path.join(projectAbs, ...f.rel.split("/")))?.rid ?? null;
@@ -491,6 +505,7 @@ async function listReviewables(
   scan: Awaited<ReturnType<typeof scanProject>>,
   registry: Registry,
   facts: ReviewFactsCache,
+  live: boolean,
 ): Promise<ReviewableVideo[]> {
   const opts = { layout: dp.layout, template: dp.template };
   const rows = new Map<string, { size: number | null; mtimeMs: number | null; reviewDir: string | null; missing: boolean; subject?: "image-set" | "post" }>();
@@ -503,7 +518,7 @@ async function listReviewables(
     return stem ? `${rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : ""}/${stem}` : null;
   };
   for (const f of scan.files) {
-    if (f.type === "file" && isReviewableVideo(f.rel, opts)) rows.set(f.rel, { size: f.size, mtimeMs: f.mtimeMs, reviewDir: null, missing: false });
+    if (f.type === "file" && (f.round || isReviewableVideo(f.rel, opts))) rows.set(f.rel, { size: f.size, mtimeMs: f.mtimeMs, reviewDir: null, missing: false });
     else if (f.type === "file" && isReviewableAsset(f.rel, opts)) {
       const key = assetKey(f.rel);
       const known = key ? assetRows.get(key) : undefined;
@@ -541,6 +556,7 @@ async function listReviewables(
     const info = await facts.get(d.abs);
     if (!info) continue;
     const ext = path.posix.extname(info.videoName);
+    if (ext === ".round" && !live) continue; // BL-169: not offered without `--live-trial`
     const named = reviewableAssetName(info.videoName);
     const isAsset = !!named && assetReviewStem(named) === d.stem;
     if (!ext || (!isAsset && info.videoName !== `${d.stem}${ext}`)) continue; // review.json does not name this folder's video
@@ -645,8 +661,9 @@ async function detail(
   dp: DiscoveredProject,
   registry: Registry,
   facts: ReviewFactsCache,
+  live: boolean,
 ): Promise<ProjectDetail> {
-  const scan = await scanProject(projectAbs, dp);
+  const scan = await scanProject(projectAbs, dp, live);
   const project = await summarize(projectAbs, dp, scan, facts);
 
   const pieceIds = new Map<string, { declared: boolean; label?: string; platforms?: string[]; format: PieceSummary["format"] }>();
@@ -768,7 +785,7 @@ async function detail(
     });
   });
 
-  const reviewables = await listReviewables(projectAbs, dp, scan, registry, facts);
+  const reviewables = await listReviewables(projectAbs, dp, scan, registry, facts, live);
   // BL-107: "is the final" comes ONLY from the current pointer's `from` (the review mark is history); read-only
   // BL-127: for a video, where that version is now (the producer archives it in `anteriores/` when it delivers the next)
   const approvedFroms = new Set(pieces.flatMap((p) => p.artifacts.map((a) => a.finalState?.source ?? a.final?.from).filter((f): f is string => !!f)));
@@ -799,6 +816,8 @@ export interface ProjectRoutesOptions {
   root?: string;
   /** the same summary the review routes use */
   summary: (e: RegistryEntry) => Promise<ReviewSummary>;
+  /** BL-169: opens a round folder as a version; set only with `--live-trial` */
+  openRound?: (dirAbs: string) => Promise<OpenedRound | RefusedRound>;
 }
 
 type ProjectErrorBody = { error: string; code: string };
@@ -876,7 +895,7 @@ export function mountProjectRoutes(app: Express, opts: ProjectRoutesOptions): { 
         const rootReal = await fsp.realpath(index.root).catch(() => index.root);
         const all = await pool(matching, 16, async (dp) => {
           const abs = path.join(rootReal, ...dp.path.split("/"));
-          return summarize(abs, dp, await scanProject(abs, dp), facts);
+          return summarize(abs, dp, await scanProject(abs, dp, !!opts.openRound), facts);
         });
         all.sort((a, b) => (b.activityAt ?? "").localeCompare(a.activityAt ?? "") || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
         projects = all;
@@ -923,7 +942,7 @@ export function mountProjectRoutes(app: Express, opts: ProjectRoutesOptions): { 
       const found = await projectOf(res, req.query.path);
       if (!found) return;
       await putBackStaged(await fsp.realpath(found.abs)).catch(() => undefined); // EP-009: after a crash, or a "Put Back"
-      res.json(await detail(found.abs, found.dp, registry, facts));
+      res.json(await detail(found.abs, found.dp, registry, facts, !!opts.openRound));
     }),
   );
 
@@ -952,6 +971,14 @@ export function mountProjectRoutes(app: Express, opts: ProjectRoutesOptions): { 
         const code = file.code === "outside_root" ? "outside_root" : file.status === 404 ? "not_found" : "invalid_path";
         return sendError(res, file.status, code, file.reason);
       }
+      // BL-169: a round folder of the showcase, at the very path asked for; the live routes check the rest
+      if (opts.openRound && ROUND_FOLDER.test(path.posix.basename(lex.rel)) && toPosixRel(found.abs, file.abs) === lex.rel
+        && (await asLiveVersion(found.abs, { rel: lex.rel, name: path.posix.basename(lex.rel), type: "dir", size: null, mtimeMs: 0, cls: classify(lex.rel, { layout: found.dp.layout, template: found.dp.template }) })).round) {
+        const got = await opts.openRound(file.abs);
+        if (!("entry" in got)) return sendError(res, got.status, got.status === 404 ? "not_found" : "invalid_path", got.problems?.length ? `${got.error}: ${got.problems.join("; ")}` : got.error);
+        const { reviewDir: _dir, ...summary } = await opts.summary(got.entry);
+        return res.json({ ...summary, carried: got.carried, warnings: got.info.warnings } satisfies OpenReviewResponse);
+      }
       // the registry takes only videos the project may review (BL-044 / BL-086, `isReviewableVideo`): current or previous
       // versions by name, plus — in a legacy project — free-named videos directly in the root, edit/ or the deliveries.
       // No symlink anywhere in the path (its real location must be the very path asked for).
@@ -969,5 +996,5 @@ export function mountProjectRoutes(app: Express, opts: ProjectRoutesOptions): { 
     }),
   );
 
-  return { index, detailOf: (abs, dp) => detail(abs, dp, registry, facts) };
+  return { index, detailOf: (abs, dp) => detail(abs, dp, registry, facts, !!opts.openRound) };
 }

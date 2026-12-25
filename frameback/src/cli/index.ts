@@ -5,6 +5,8 @@ import path from "node:path";
 import { Command, InvalidArgumentError } from "commander";
 import { ZodError } from "zod";
 import {
+  optionValues,
+  readOptionsState,
   AGENT_STATUSES,
   AgentStatus,
   HumanStatus,
@@ -29,6 +31,7 @@ import {
   exportReview,
   lastSeq,
   listComments,
+  withSourceTimes,
   probeVideo,
   readComment,
   readReview,
@@ -187,7 +190,7 @@ program
 program
   .command("open")
   .argument("<video>", "video file to review, or a cover/thumb image (`<piece>_cover-9x16_b_v02.jpg`) or post text (`<piece>_post_v01.md`): its asset review opens with every variant of that version")
-  .description("start the review UI for a video (or attach to a running Frameback server)")
+  .description("start the review UI for a video (or attach to a running Frameback server); a live version folder (…_vNN.round) only attaches, to a server started with --live-trial")
   .option("--port <n>", "preferred port; the next 10 are tried if it is taken", intArg("port"), DEFAULT_PORT)
   .option("--no-open", "do not open a browser")
   .option("--edl <path>", "edl.json to build the timeline from")
@@ -220,6 +223,7 @@ program
   .option("--share [network]", "reach the projects root from your other devices: prints YOUR link (all private networks, or `tailscale` only)", shareArg)
   .option("--share-ttl <hours>", `hours YOUR link stays valid (default 12, max ${MAX_SHARE_TTL_HOURS})`, ttlArg)
   .option("--max-upload-gb <gb>", `largest file accepted by uploads to a project's raw/ (default ${DEFAULT_MAX_UPLOAD_GB}, max ${MAX_UPLOAD_GB_CAP})`, maxUploadArg)
+  .option("--live-trial", "trial (BL-167): compose a live version from <folder>/manifest.json on this Mac and stream it to your devices at /live?dir=<folder>")
   .action(
     action((o) => {
       if (o.shareTtl !== undefined && !o.share) throw new Error("--share-ttl needs --share");
@@ -235,7 +239,8 @@ service
   .requiredOption("--root <dir>", "folder that holds the projects")
   .option("--share <network>", "reach it from your other devices: `tailscale` (retries until Tailscale is up) or `lan` (all private networks)", serviceShareArg)
   .option("--port <n>", `preferred port (default ${DEFAULT_PORT}); the next 10 are tried if it is taken`, servicePortArg)
-  .action(action(async (o: { root: string; share?: "tailscale" | "lan"; port?: number }) => installService(o, await systemEnv())));
+  .option("--live-trial", "the service composes live versions (as `serve --live-trial`); installing again without it turns it off")
+  .action(action(async (o: { root: string; share?: "tailscale" | "lan"; port?: number; liveTrial?: boolean }) => installService(o, await systemEnv())));
 
 service
   .command("status")
@@ -296,7 +301,7 @@ devices
 const finalCmd = program.command("final").description("finals of a project (BL-164: the full-quality render of an approved draft)");
 finalCmd
   .command("deliver")
-  .argument("<file>", "the full-quality render: a newer version whose timeline sidecar names the approved draft in renderOf")
+  .argument("<file>", "the full-quality render: a newer version whose timeline sidecar names the approved draft (or live version folder) in renderOf")
   .description("check it against the approved draft (same montage, as long, larger) and copy it to final/; nothing is written when a check fails")
   .option("--json", "print the result as JSON")
   .action(
@@ -405,7 +410,7 @@ program
       const wanted = o.agentStatus?.split(",").map((s) => agentStatusArg(s.trim()));
       const wantedHuman = o.humanStatus?.split(",").map((s) => HumanStatus.parse(s.trim()));
       const [review, seq] = [await readReview(dir), await lastSeq(dir)];
-      const everything = await listComments(dir, { includeDeleted: true });
+      const everything = await withSourceTimes(dir, await listComments(dir, { includeDeleted: true }));
       const open = ["pending", "acknowledged", "in_progress", "needs_info"];
       const keep = (c: Comment) =>
         (!wanted || wanted.includes(c.agent.status)) &&
@@ -416,17 +421,20 @@ program
       const live = everything.filter((c) => c.human.status !== "deleted");
       const deleted = everything.filter((c) => c.human.status === "deleted");
       const comments = (showDeleted ? everything : live).filter(keep);
+      const options = optionValues(await readOptionsState(dir)); // BL-170: the checkboxes of a live version
       if (o.json) {
         await noteDelivered(dir, comments.map(givenOf));
         // `deleted` is listed (compact) so a resumed agent can undo work it staged for a comment deleted since
         return printJson({
           lastSeq: seq,
           review,
+          ...(options ? { options } : {}),
           comments: await (async () => { const root = await rootOrNull(dir); return comments.map((c) => withSnapshotPath(c, dir, root)); })(),
           deleted: showDeleted ? undefined : deleted.map((c) => ({ id: c.id, body: c.body, time: c.anchor.time, agentStatus: c.agent.status })),
         });
       }
       out(`${review.id} · ${review.state} · round ${review.round} · ${comments.length} comment(s)${!showDeleted && deleted.length ? ` · ${deleted.length} deleted (use --all)` : ""} · lastSeq ${seq}`);
+      if (options) out(`options: ${Object.entries(options).map(([id, on]) => `${id}=${on ? "on" : "off"}`).join(" ")}`);
       for (const c of comments) out(formatCommentRow(c, dir));
     }),
   );
@@ -440,10 +448,12 @@ program
   .action(
     action(async (target: string, id: string, o: { json?: boolean }) => {
       const dir = await existingReviewDir(target);
-      const comment = await readComment(dir, commentIdArg(id));
+      const [comment] = await withSourceTimes(dir, [await readComment(dir, commentIdArg(id))]);
       await noteDelivered(dir, [givenOf(comment)]);
-      if (o.json) return printJson(withSnapshotPath(comment, dir, await rootOrNull(dir)));
+      const options = optionValues(await readOptionsState(dir));
+      if (o.json) return printJson({ ...withSnapshotPath(comment, dir, await rootOrNull(dir)), ...(options ? { options } : {}) });
       out((await renderComment(dir, comment)).join("\n"));
+      if (options) out(`options of this version: ${Object.entries(options).map(([id, on]) => `${id}=${on ? "on" : "off"}`).join(" ")}`);
     }),
   );
 

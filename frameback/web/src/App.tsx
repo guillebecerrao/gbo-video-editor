@@ -17,6 +17,7 @@ import { MobileTimeline } from "./components/MobileTimeline";
 import { Player } from "./components/Player";
 import { Sheet, type SheetTab } from "./components/Sheet";
 import { Timeline } from "./components/Timeline";
+import { LiveOptions, type Live } from "./components/LiveOptions";
 import { ReopenedBanner, TopBar, UnsentOnFinal, processState, useApprovedAsFinal } from "./components/TopBar";
 import { CoverBanner } from "./components/CoverBanner";
 import { FreedNotice } from "./components/FreeSpace";
@@ -209,6 +210,10 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   const [hideResolved, setHideResolved] = useState(false);
   const [waveform, setWaveform] = useState<Waveform | null>(null);
   const [showHelp, setShowHelp] = useState(false);
+  // BL-170: what a toggled checkbox answered, until the bundle says it too
+  const [toggled, setToggled] = useState<Live | null>(null);
+  useEffect(() => setToggled(null), [bundle.live?.fp]);
+  const liveNow = toggled ?? bundle.live ?? null;
   const [showProcess, setShowProcess] = useState(false);
   const approvedAsFinal = useApprovedAsFinal(bundle);
   const carries = bundle.timeline?.cover ?? null;
@@ -621,11 +626,13 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
       <button className="icon-btn ls-send" onClick={() => setShowProcess(true)} disabled={!proc.enabled} title={proc.enabled ? undefined : proc.title} aria-label="Submit round"><SendIcon /></button>
     </>
   );
-  const videoUrl = bundle.freed ? "" : bundle.videoUrl; // EP-009: nothing to load
+  const livePlaylist = bundle.freed ? null : liveNow?.playlist ?? null; // BL-169 C1: a round version, no file
+  const videoUrl = bundle.freed || livePlaylist ? "" : bundle.videoUrl; // EP-009: nothing to load
   const player = (
     <Player
       video={video}
       videoUrl={videoUrl}
+      live={livePlaylist}
       fps={fps}
       comments={comments}
       focusId={focusId}
@@ -670,6 +677,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
       {(!mobile || landscape) && <UnsentOnFinal bundle={bundle} review={review} comments={comments} />}
       <Banner rid={rid} review={review} bundle={bundle} final={approvedAsFinal} onReopen={reopen} />
       <BrandChips brands={bundle.brands} compact />
+      {liveNow && !bundle.freed && <LiveOptions rid={rid} live={liveNow} onChanged={setToggled} />}
       </div>
       {mobile ? (
         <>
@@ -678,7 +686,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
             {player}
             <div className="m-timeline-slot">
               <MobileTimeline
-                rid={rid} video={video} videoUrl={videoUrl} fps={fps} duration={duration} timeline={bundle.timeline}
+                rid={rid} previous={bundle.previous?.name ?? null} video={video} videoUrl={videoUrl} fps={fps} duration={duration} timeline={bundle.timeline}
                 comments={timelineComments} focusId={focusId} selection={selection} editable={editable}
                 landscape={landscape}
                 onSeek={seek} onFocusComment={focusById} onUnmute={onUnmute} brands={bundle.brands}
@@ -723,6 +731,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
           <div className="tl-wrap" hidden={mode === "script"}>
           <Timeline
             rid={rid}
+            previous={bundle.previous?.name ?? null}
             timeline={bundle.timeline}
             timelineInfo={review.timeline}
             fps={fps}

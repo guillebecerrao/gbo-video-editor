@@ -17,7 +17,7 @@ export function pickStep(secondsPerThumb: number, steps: readonly number[]): num
 export function sourceAt(sources: LaneSource[], t: number): { source: LaneSource; seg: Seg; fileT: number } | null {
   for (const source of sources) {
     if (!source.ok) continue;
-    for (const seg of source.segments) if (t >= seg.outStart && t < seg.outEnd) return { source, seg, fileT: seg.srcStart + (t - seg.outStart) };
+    for (const seg of source.segments) if (t >= seg.outStart && t < seg.outEnd) return { source, seg, fileT: seg.srcStart + (t - seg.outStart) * (seg.rate ?? 1) };
   }
   return null;
 }

@@ -26,6 +26,7 @@ import {
   fromReview,
   lastSeq,
   listComments,
+  withSourceTimes,
   p,
   readComment,
   readPresence,
@@ -121,9 +122,11 @@ import { mountContextRoutes } from "./context.js";
 import { streamEvents } from "./sse.js";
 import { markSeen } from "./seen.js";
 import { mountMulticamRoutes, withoutPeakData } from "./multicam.js";
+import { mountLiveRoutes, ROUND_FOLDER, type LiveInfo, type LiveRounds } from "./live.js";
 import { mountImageThumbRoute } from "./image-thumb.js";
 import { mountOwnerSeenRoute } from "./owner-seen.js";
 import { mountReelUsageRoute } from "./reel-usage.js";
+import { mountChangesRoute } from "./changes.js";
 import { PeakCache } from "./peaks-cache.js";
 import { AssetHttpError, assertFitsSubject, assetVersions, buildAssetView, isAssetReview, mountAssetRoutes } from "./assets.js";
 import { SEQ_HEADER, sendWritten } from "./seq.js";
@@ -137,6 +140,13 @@ function assertRequestAllowed(res: Response, request: CommentRequest | null | un
   if (!request || res.locals.principal !== "reviewer") return;
   if (request.kind === "variants" && !request.artifact && !request.reviewId && !request.requestId && !request.baseVideo) return;
   throw new HttpError(403, "asking the agent for assets is not available for this access", "forbidden");
+}
+
+/** A reviewer's timeline does not say which live version a render comes from, nor its options: both are the owner's. */
+function timelineFor<T extends import("../core/schema.js").Timeline | null>(res: Response, timeline: T): T {
+  if (res.locals.principal !== "reviewer" || !timeline) return timeline;
+  const { renderOf: _renderOf, options: _options, ...theirs } = timeline;
+  return theirs as T;
 }
 
 /** BL-165: the brands of the video's project, warning about a persona that is no speaker of the frozen timeline. */
@@ -220,6 +230,8 @@ export interface AppOptions {
   history?: AbortSignal;
   /** EP-009: where freed files go (tests put a folder in place of the system's Trash) */
   space?: SpaceOptions;
+  /** BL-167 trial (`serve --live-trial`): compose a round from a manifest and stream it; off by default. Needs `root` */
+  live?: { cacheDir?: string };
 }
 
 export interface SpaceOptions {
@@ -413,12 +425,14 @@ export function createApp(opts: AppOptions): express.Express {
     for (const g of (res.locals.reviewerGrants ?? []) as ReviewerGrant[]) for (const rid of share!.grants!.scope(g)) out.add(rid);
     return out;
   };
+  const isRound = (e: RegistryEntry) => e.videoPath.endsWith(".round");
   /** The registered review of `:rid`, if this principal may reach it. Out of a reviewer's scope = unknown (404, no oracle). */
   const entryOf = (req: Request): RegistryEntry => {
     const rid = String(req.params.rid);
     const entry = registry.get(rid);
     const scope = req.res ? scopeOf(req.res) : new Set<string>();
-    if (!entry || (scope && !scope.has(rid))) throw new HttpError(404, `unknown review '${rid}'`);
+    // BL-169: live rounds are the owner's: no reviewer reaches one, nor the recordings its sidecar names
+    if (!entry || (scope && (!scope.has(rid) || isRound(entry)))) throw new HttpError(404, `unknown review '${rid}'`);
     return entry;
   };
   const commentId = (req: Request): string => {
@@ -456,7 +470,9 @@ export function createApp(opts: AppOptions): express.Express {
   // ----------------------------------------------------------------- reviews --
 
   app.get("/api/health", (_req, res) => {
-    const health: Health = { app: "frameback", version: VERSION, pid: process.pid, ...(share ? { share: true } : {}) };
+    // only what is really on here (the version does not tell): never a path or anything of a project (PROTOCOL §9.14.4)
+    const supports = rounds ? ["live", "live.approve", "live.options"] : [];
+    const health: Health = { app: "frameback", version: VERSION, pid: process.pid, ...(share ? { share: true } : {}), ...(supports.length ? { supports } : {}) };
     res.json(health);
   });
 
@@ -480,7 +496,7 @@ export function createApp(opts: AppOptions): express.Express {
   app.get("/api/reviews", route(async (_req, res) => {
     const scope = scopeOf(res);
     // BL-162: a review that cannot be read (lost review.json, broken JSON) is skipped and reported, not a 500 for all
-    const entries = registry.list().filter((e) => !scope || scope.has(e.rid));
+    const entries = registry.list().filter((e) => !scope || (scope.has(e.rid) && !isRound(e)));
     const settled = await Promise.all(entries.map((e) => summary(e).then((s) => s, (err: unknown) => ({ skipped: e.rid, err }))));
     const list = settled.filter((s): s is ReviewSummary => !("skipped" in s));
     const skipped = settled.flatMap((s) => ("skipped" in s ? [s] : []));
@@ -492,11 +508,27 @@ export function createApp(opts: AppOptions): express.Express {
 
   app.post("/api/reviews", json, route(async (req, res) => {
     const body = RegisterBody.parse(req.body);
+    // BL-169: `frameback open <…_vNN.round>` attaches here; the same guards as POST /api/live/review
+    const folder = path.resolve(body.video);
+    if (folder.endsWith(".round") && (await fs.stat(folder).then((st) => st.isDirectory(), () => false))) {
+      const real = await fs.realpath(folder);
+      const base = opts.root ? await fs.realpath(opts.root) : null;
+      if (!base || !real.startsWith(base + path.sep)) return void res.status(404).json({ error: "this server's projects folder does not hold that live version", code: "not_covered" });
+      if (!rounds) return void res.status(409).json({ error: "this server does not play live versions: it was started without --live-trial", code: "live_off" });
+      const got = await openRound(real);
+      if (!("entry" in got)) return void res.status(got.status).json({ error: [got.error, ...(got.problems ?? [])].join(": "), code: "invalid_live_version" });
+      const opened: RegisterReviewResponse = { ...(await summary(got.entry)), carried: got.carried, warnings: got.info.warnings };
+      return void res.json(opened);
+    }
     const { entry, prepared } = await registry.register(body.video, { edlPath: body.edl, timelinePath: body.timeline, scriptPath: body.script, noScript: body.noScript, carry: body.carry, force: body.force });
     const response: RegisterReviewResponse = { ...(await summary(entry)), carried: prepared.carried, warnings: redactWarnings(prepared.warnings, !!res.locals.remote) };
     res.json(response);
   }));
 
+  // BL-169 C1: set by the live routes (opt-in); adds how to play a round version, never for a reviewer
+  let liveOf: ((entry: RegistryEntry) => Promise<LiveInfo | null>) | null = null;
+  // BL-169: set once the live routes are mounted (only with `--live-trial`)
+  let rounds: LiveRounds | null = null;
   app.get("/api/reviews/:rid", route(async (req, res) => {
     const entry = entryOf(req);
     const scope = scopeOf(res);
@@ -508,9 +540,9 @@ export function createApp(opts: AppOptions): express.Express {
     const seq = await lastSeq(entry.reviewDir); // before the data: the bundle holds at least every change up to `lastSeq`
     const [review, timeline, script, comments] = await Promise.all([
       readReview(entry.reviewDir),
-      readTimeline(entry.reviewDir).then(withoutPeakData),
+      readTimeline(entry.reviewDir).then(withoutPeakData).then((t) => timelineFor(res, t)),
       readScript(entry.reviewDir),
-      listComments(entry.reviewDir),
+      listComments(entry.reviewDir).then((list) => withSourceTimes(entry.reviewDir, list)),
     ]);
     // EP-004 (BL-058): an image-set or post review carries its asset view (variants with URLs, choice, post blocks)
     const asset = isAssetReview(review) ? await buildAssetView(entry.rid, entry.reviewDir, review) : null;
@@ -522,17 +554,20 @@ export function createApp(opts: AppOptions): express.Express {
       videoName: path.basename(entry.videoPath),
       timeline,
       script,
-      scriptStatus: script ? review.script?.status ?? null : null,
+      // BL-169: a live version has no file a script could be checked against: only a duration that does not match is news
+      scriptStatus: script ? (isRound(entry) && review.script?.status === "unverified" ? "ok" : review.script?.status ?? null) : null,
       comments,
       lastSeq: seq,
       // a reviewer sees only rids in their scope, only the `next` the agent stored (L1) and no `previous` (not theirs)
-      versions: (asset ? await assetVersions(entry, registry) : await listVersions(entry, registry)).map((v) => (scope && v.rid !== null && !scope.has(v.rid) ? { ...v, rid: null } : v)),
+      versions: (asset ? await assetVersions(entry, registry) : await listVersions(entry, registry, !!rounds && res.locals.principal !== "reviewer")).map((v) => (scope && v.rid !== null && !scope.has(v.rid) ? { ...v, rid: null } : v)),
       next: await chainLink(entry, "next", !!scope),
       previous: scope ? null : await chainLink(entry, "previous"),
       videoStatus: await checkVideo(entry.reviewDir),
       ...(asset ? { asset } : {}),
       freed: await freedInfo(entry),
     };
+    const live = res.locals.principal !== "reviewer" && liveOf ? await liveOf(entry) : null;
+    if (live) bundle.live = live;
     if (bundle.freed && asset?.kind === "image-set") for (const v of asset.variants) if (v.missing) v.freed = true;
     // BL-109: name ratio vs measured ratio, and a ratio change since the previous version (warnings only)
     if (!asset) bundle.aspect = checkAspect(bundle.videoName, review.video.width, review.video.height, (await chainLink(entry, "previous"))?.name ?? null);
@@ -579,7 +614,7 @@ export function createApp(opts: AppOptions): express.Express {
   }));
 
   app.get("/api/reviews/:rid/timeline", route(async (req, res) => {
-    res.json(withoutPeakData(await readTimeline(entryOf(req).reviewDir)));
+    res.json(timelineFor(res, withoutPeakData(await readTimeline(entryOf(req).reviewDir))));
   }));
 
   app.post("/api/reviews/:rid/submit", route(async (req, res) => {
@@ -604,7 +639,8 @@ export function createApp(opts: AppOptions): express.Express {
   app.get("/api/reviews/:rid/waveform", route(async (req, res) => {
     const entry = entryOf(req);
     if (isAssetReview(await readReview(entry.reviewDir))) throw new HttpError(404, "an asset review has no waveform");
-    const fine = await peaks.get(entry.videoPath);
+    const audio = isRound(entry) ? await rounds?.audioOf(entry.videoPath) : entry.videoPath;
+    const fine = audio ? await peaks.get(audio) : null;
     const waveform = fine ? windowsToWaveform(fine, waveformBuckets(req)) : null;
     if (!waveform) throw new HttpError(404, "waveform unavailable (ffmpeg missing or no audio track)");
     res.json(waveform);
@@ -628,11 +664,12 @@ export function createApp(opts: AppOptions): express.Express {
     const { reviewDir } = entryOf(req);
     res.setHeader(SEQ_HEADER, await lastSeq(reviewDir)); // before the data, as in the bundle
     res.setHeader("Cache-Control", "no-store"); // a 304 could pair the list with the seq of an earlier answer
-    res.json(await listComments(reviewDir));
+    res.json(await withSourceTimes(reviewDir, await listComments(reviewDir)));
   }));
 
   app.get("/api/reviews/:rid/comments/:id", route(async (req, res) => {
-    res.json(await readComment(entryOf(req).reviewDir, commentId(req)));
+    const { reviewDir } = entryOf(req);
+    res.json((await withSourceTimes(reviewDir, [await readComment(reviewDir, commentId(req))]))[0]);
   }));
 
   app.post("/api/reviews/:rid/comments", json, route(async (req, res) => {
@@ -711,6 +748,8 @@ export function createApp(opts: AppOptions): express.Express {
     const entry = entryOf(req);
     // EP-004: the files of an asset review are served only by /media/:rid/asset/… (extension + magic bytes, confined)
     if (isAssetReview(await readReview(entry.reviewDir))) throw new HttpError(404, "an asset review has no video: use /media/<rid>/asset/<variant>");
+    // BL-169 C1: a round version has no file; the owner plays it from its HLS playlist (bundle.live)
+    if (await fs.stat(entry.videoPath).then((st) => st.isDirectory(), () => false)) throw new HttpError(404, "a live version has no video file");
     await sendRegisteredFile(res, entry.videoPath);
   }));
 
@@ -779,7 +818,13 @@ export function createApp(opts: AppOptions): express.Express {
       // client and the owner. A reviewer only follows the `nextVideo` the agent stored (L1): never a name-based guess.
       const found = await resolveChainVideo(entry.reviewDir, direction, { storedOnly: reviewer });
       if (!found) throw new HttpError(404, `no ${direction} version yet`);
-      const { entry: other } = await registry.register(found.abs, { carryFrom: direction === "next" ? entry.reviewDir : undefined });
+      let other: RegistryEntry;
+      if (found.abs.endsWith(".round")) {
+        // BL-169: a live version is the owner's and is opened by its own route (its comments are carried there)
+        const got = reviewer || !rounds ? null : await openRound(found.abs);
+        if (!got || !("entry" in got)) throw new HttpError(got ? got.status : 404, got ? got.error : `no ${direction} version yet`);
+        other = got.entry;
+      } else other = (await registry.register(found.abs, { carryFrom: direction === "next" ? entry.reviewDir : undefined })).entry;
       // M1: the delivered next version joins the scope of the reviewer keys that reached this review, nothing else
       if (reviewer) share!.grants!.extend(res.locals.reviewerGrants ?? [], entry.rid, other.rid);
       res.redirect(302, `/?r=${encodeURIComponent(other.rid)}`);
@@ -788,7 +833,10 @@ export function createApp(opts: AppOptions): express.Express {
 
   // ---------------------------------------------------------------- projects --
 
-  const { index, detailOf } = mountProjectRoutes(app, { registry, root: opts.root, summary });
+  const { index, detailOf } = mountProjectRoutes(app, {
+    registry, root: opts.root, summary,
+    ...(opts.live && opts.root ? { openRound: (abs: string) => openRound(abs) } : {}),
+  });
   // BL-105: a cover change queued while the video review was sent / processing becomes its ONE comment as soon as the piece's
   // current video review opens or is back to `reviewing`. It only adds a comment: it never generates or sends anything.
   registry.afterRegister = (entry) => applyQueuedFor(entry);
@@ -798,6 +846,7 @@ export function createApp(opts: AppOptions): express.Express {
   const publisher = new Publisher({ connections: new ConnectionStore(), providers: builtinProviders(), ...opts.publish });
   mountFinalRoutes(app, {
     ...opts.finals,
+    live: !!opts.live,
     index,
     // BL-105: approving a cover / thumb as final is a pending change of the piece's video too (best effort)
     afterApprove: async ({ abs, dp, piece, artifact, from }) => {
@@ -816,6 +865,7 @@ export function createApp(opts: AppOptions): express.Express {
   mountImageThumbRoute(app, { index, cacheDir: opts.thumbCacheDir ?? path.join(framebackHome(), "cache", "thumbs") });
   mountOwnerSeenRoute(app, { index });
   mountReelUsageRoute(app, { entryOf, index, registry });
+  mountChangesRoute(app, { entryOf });
   mountPackageRoutes(app, { index, registry });
   mountPublishRoutes(app, { publisher, index });
   if (index && opts.history) new HistoryTask(publisher, () => projectRefs(index), opts.publish?.now).start(opts.history);
@@ -828,6 +878,12 @@ export function createApp(opts: AppOptions): express.Express {
   mountAdoptRoutes(app, { index, registry });
   mountFolderRoutes(app, { index });
   mountRequestRoutes(app, { index, registry });
+  const openRound = async (abs: string) => rounds!.open(path.relative(await fs.realpath(opts.root!), abs).split(path.sep).join("/"));
+  if (opts.live && opts.root) {
+    const engine = mountLiveRoutes(app, { registry, onBundle: (fn) => (liveOf = fn), onRounds: (r) => (rounds = r), root: opts.root, cacheDir: opts.live.cacheDir ?? path.join(opts.thumbCacheDir ? path.dirname(opts.thumbCacheDir) : path.join(framebackHome(), "cache"), "live") });
+    // the server calls it when it stops: no encoder outlives it
+    app.locals.closeLive = () => engine.close();
+  }
 
   // --------------------------------------------------------------- static UI --
 
@@ -972,14 +1028,15 @@ async function freedInfo(entry: RegistryEntry): Promise<ReviewBundle["freed"]> {
 async function chainLink(entry: RegistryEntry, direction: "next" | "previous", storedOnly = false): Promise<{ name: string; url: string } | null> {
   try {
     const found = await resolveChainVideo(entry.reviewDir, direction, { storedOnly });
-    return found ? { name: path.basename(found.abs), url: `/media/${entry.rid}/${direction}` } : null;
+    // a reviewer never learns of a live version
+    return found && !(storedOnly && found.abs.endsWith(".round")) ? { name: path.basename(found.abs), url: `/media/${entry.rid}/${direction}` } : null;
   } catch {
     return null; // ambiguous or outside the project: the media route answers with the reason
   }
 }
 
 /** Sibling versions of the video (`<base>_v<N>.<ext>` in the same directory), oldest first. */
-async function listVersions(entry: RegistryEntry, registry: Registry): Promise<ReviewBundle["versions"]> {
+async function listVersions(entry: RegistryEntry, registry: Registry, live: boolean): Promise<ReviewBundle["versions"]> {
   const dir = path.dirname(entry.videoPath);
   const currentName = path.basename(entry.videoPath);
   const currentStem = path.basename(currentName, path.extname(currentName));
@@ -990,7 +1047,8 @@ async function listVersions(entry: RegistryEntry, registry: Registry): Promise<R
   if (!names.includes(currentName)) names.push(currentName); // EP-009: its file was freed; it is still the one open
   const found = names
     .map((name) => ({ name, stem: path.basename(name, path.extname(name)), ext: path.extname(name).toLowerCase() }))
-    .filter((f) => (VIDEO_EXTENSIONS as readonly string[]).includes(f.ext))
+    // BL-169: a round folder is one more version of the piece (the owner's, with `--live-trial`)
+    .filter((f) => (VIDEO_EXTENSIONS as readonly string[]).includes(f.ext) || (live && ROUND_FOLDER.test(f.name)))
     .map((f) => ({ ...f, n: f.stem === base ? 0 : baseOf(f.stem)?.base === base ? baseOf(f.stem)!.n : -1 }))
     .filter((f) => f.n >= 0 || f.name === currentName)
     .sort((a, b) => a.n - b.n || a.name.localeCompare(b.name));

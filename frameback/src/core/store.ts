@@ -14,7 +14,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import type { OwnerEdit, VideoStatus } from "./api.js";
 import { POST_LIMITS } from "./post.js";
-import { remapAnchor } from "./remap.js";
+import { remapAnchor, sourceAt } from "./remap.js";
 import { awaitsAnswer, coveredMessages, isOpenComment, isStale } from "./review-tally.js";
 import { resolveProposal } from "./script.js";
 import { assetReviewStem, reviewableAssetName } from "./assets.js";
@@ -75,7 +75,8 @@ export async function resolveReviewDir(arg: string): Promise<string> {
   const abs = path.resolve(arg);
   if (path.basename(abs) === REVIEW_FILE) return path.dirname(abs);
   const st = await fs.stat(abs).catch(() => null);
-  if (st?.isDirectory()) return abs;
+  // BL-169: a live version is a folder, and its review is next to it like a video's
+  if (st?.isDirectory()) return (await isLiveFolder(abs)) ? reviewDirForVideo(abs) : abs;
   if (st?.isFile()) return reviewDirForVideo(abs);
   // does not exist: a path with a video-like extension is a video, otherwise a review dir
   return path.extname(abs) ? reviewDirForVideo(abs) : abs;
@@ -451,6 +452,18 @@ export async function videoPathOf(reviewDir: string): Promise<string> {
 }
 
 /**
+ * BL-169: `piece_v02.mp4` and `piece_v02.round` share `review/piece_v02` (one version counter for both), so whoever
+ * comes second is refused. Videos against videos are not concerned. Call under the review's lock, before any write.
+ */
+async function assertNotSharedWithRound(dir: string, review: Review, arriving: string): Promise<void> {
+  const held = fromReview(dir, review.video.file);
+  if (![held, arriving].some((f) => f.endsWith(".round"))) return;
+  const real = (f: string) => fs.realpath(f).catch(() => path.resolve(f));
+  if ((await real(held)) === (await real(arriving))) return;
+  throw new StoreError("conflict", `review/${path.basename(dir)} already belongs to ${path.basename(held)}: a video and a live version cannot share a version number. Use the next version number.`);
+}
+
+/**
  * Create the review for `videoPath` if missing (emits `review.opened`), or return the existing one
  * (merging any new videoInfo). The timeline is frozen only at creation.
  */
@@ -461,6 +474,7 @@ export async function openReview(videoPath: string, opts: OpenReviewOptions = {}
     const freezeScript = (sc: FrozenScript) => freezeScriptInto(dir, sc);
     if (await exists(p.review(dir))) {
       let review = Review.parse(await readJson(p.review(dir)));
+      await assertNotSharedWithRound(dir, review, videoPath);
       if (opts.refreshScript && opts.script) {
         review = { ...review, script: await freezeScript(opts.script), updatedAt: now() };
         await atomicWriteJson(p.review(dir), review);
@@ -671,6 +685,72 @@ async function backToReviewingLocked(reviewDir: string, r: Review): Promise<Revi
   return next;
 }
 
+/** BL-169: a live version is a next version too: a `<name>_vNN.round` folder with its manifest. */
+export async function isLiveFolder(abs: string): Promise<boolean> {
+  return /_v\d{2,4}\.round$/.test(path.basename(abs)) && (await fs.stat(path.join(abs, "manifest.json")).then((s) => s.isFile(), () => false));
+}
+
+// BL-170: the checkboxes of a live version. `declared` = id and default of each, as the manifest says them now (so the
+// review dir alone tells the choice); `chosen` = what the owner toggled.
+const OPTIONS_FILE = "options.json";
+
+export interface OptionsState {
+  declared: Record<string, boolean>;
+  chosen: Record<string, boolean>;
+}
+
+const flagsOf = (v: unknown): Record<string, boolean> =>
+  v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter((e): e is [string, boolean] => typeof e[1] === "boolean").slice(0, 64)) : {};
+
+export async function readOptionsState(reviewDir: string): Promise<OptionsState> {
+  const file = path.join(reviewDir, OPTIONS_FILE);
+  const st = await fs.lstat(file).catch(() => null);
+  let raw: Record<string, unknown> = {};
+  if (st?.isFile() && st.size <= 64 * 1024) {
+    try {
+      raw = (JSON.parse(await fs.readFile(file, "utf8")) ?? {}) as Record<string, unknown>;
+    } catch {
+      /* unreadable: the defaults */
+    }
+  }
+  return { declared: flagsOf(raw.declared), chosen: flagsOf(raw.chosen) };
+}
+
+/** An option's value: what was toggled, else its default. Own keys only: `constructor` and `toString` are valid ids. */
+export function optionValue(chosen: Record<string, boolean>, id: string, fallback: boolean): boolean {
+  return Object.hasOwn(chosen, id) ? chosen[id]! : fallback;
+}
+
+/** The value of every option of the review's version; null when it has none. */
+export function optionValues(state: OptionsState): Record<string, boolean> | null {
+  const ids = Object.keys(state.declared);
+  return ids.length ? Object.fromEntries(ids.map((id) => [id, optionValue(state.chosen, id, state.declared[id]!)])) : null;
+}
+
+/** Records what the manifest declares (and, carried from the previous version, what was chosen). Writes only a change. */
+export async function declareOptions(reviewDir: string, declared: Record<string, boolean>, carried?: Record<string, boolean>): Promise<OptionsState> {
+  return withLock(reviewDir, async () => {
+    const was = await readOptionsState(reviewDir);
+    const next: OptionsState = { declared, chosen: { ...carried, ...was.chosen } };
+    if (JSON.stringify(next) !== JSON.stringify(was)) await atomicWriteJson(path.join(reviewDir, OPTIONS_FILE), next);
+    return next;
+  });
+}
+
+/** The owner's toggle of one declared option. The same value again writes nothing. */
+export async function setOption(reviewDir: string, id: string, value: boolean): Promise<OptionsState> {
+  return withLock(reviewDir, async () => {
+    const was = await readOptionsState(reviewDir);
+    if (!Object.hasOwn(was.declared, id)) throw new StoreError("invalid", "this version has no such option");
+    if (optionValues(was)![id] === value) return was;
+    const next: OptionsState = { ...was, chosen: { ...was.chosen, [id]: value } };
+    await atomicWriteJson(path.join(reviewDir, OPTIONS_FILE), next);
+    const r = Review.parse(await readJson(p.review(reviewDir)));
+    await appendEventLocked(reviewDir, { type: "review.options_changed", review: r.id, actor: "human", data: { options: optionValues(next) } });
+    return next;
+  });
+}
+
 /** Agent/system review state transitions: processing | delivered | closed. */
 export async function setReviewState(
   reviewDir: string,
@@ -694,7 +774,7 @@ export async function setReviewState(
         const target = opts.nextVideo ?? (r.nextVideo ? fromReview(reviewDir, r.nextVideo) : null);
         if (!target) throw new StoreError("invalid", "delivered needs the next version's file (--next-video)");
         const st = await fs.stat(target).catch(() => null);
-        if (!st?.isFile()) throw new StoreError("invalid", `next video not found: ${target}`);
+        if (!(st?.isFile() || (await isLiveFolder(target)))) throw new StoreError("invalid", `next video not found: ${target}`);
       }
     }
     const next: Review = {
@@ -946,6 +1026,21 @@ export async function listComments(reviewDir: string, opts: { includeDeleted?: b
   // general comments (scope "video", BL-080) go first; comments anchored only to the script (no time) go last
   const key = (c: Comment) => (c.anchor.scope === "video" ? Number.NEGATIVE_INFINITY : c.anchor.time?.start ?? Number.POSITIVE_INFINITY);
   return out.sort((a, b) => key(a) - key(b) || a.id.localeCompare(b.id));
+}
+
+/**
+ * BL-171: comments as they are told (UI, API, CLI, MCP, export): `anchor.source.time` is worked out again from the
+ * review's frozen cuts, because a stored one may have ignored the speed. Nothing is written.
+ */
+export async function withSourceTimes<T extends Comment>(reviewDir: string, comments: T[]): Promise<T[]> {
+  if (!comments.some((c) => c.anchor.source && c.anchor.time)) return comments;
+  const timeline = await readTimeline(reviewDir).catch(() => null);
+  return comments.map((c) => {
+    // a lost one keeps naming the moment of the older version it was about
+    if (!c.anchor.source || !c.anchor.time || c.carriedFrom?.remap?.status === "lost") return c;
+    const now = sourceAt(timeline, c.anchor.time.start);
+    return now && now.name === c.anchor.source.name ? { ...c, anchor: { ...c.anchor, source: now } } : c;
+  });
 }
 
 export async function readComment(reviewDir: string, id: string): Promise<Comment> {
@@ -1502,7 +1597,11 @@ export async function readOwnerEdit(reviewDir: string): Promise<OwnerEdit | null
  */
 export async function createAssetReview(reviewDir: string, review: Review): Promise<{ review: Review; created: boolean }> {
   return withLock(reviewDir, async () => {
-    if (await exists(p.review(reviewDir))) return { review: Review.parse(await readJson(p.review(reviewDir))), created: false };
+    if (await exists(p.review(reviewDir))) {
+      const held = Review.parse(await readJson(p.review(reviewDir)));
+      await assertNotSharedWithRound(reviewDir, held, fromReview(reviewDir, review.video.file));
+      return { review: held, created: false };
+    }
     const parsed = Review.parse(review);
     await fs.mkdir(p.comments(reviewDir), { recursive: true });
     await atomicWriteJson(p.review(reviewDir), parsed);

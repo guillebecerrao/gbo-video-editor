@@ -83,6 +83,9 @@ export function formatEventText(ev: Event, reviewDir: string): string {
     case "review.opened":
       detail = `video=${d.video}${d.subject && d.subject !== "video" ? ` subject=${d.subject}` : ""}${editedBy(d)}`;
       break;
+    case "review.options_changed":
+      detail = Object.entries((d.options ?? {}) as Record<string, boolean>).map(([id, on]) => `${id}=${on ? "on" : "off"}`).join(" ");
+      break;
     case "choice.set":
       // EP-004 (BL-058): the reviewer chose a variant ("go with B"), not an approval
       detail = `${d.variant ? `variant=${d.variant}` : "choice cleared"}${d.previous ? ` (was ${d.previous})` : ""}`;

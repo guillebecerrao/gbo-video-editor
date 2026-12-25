@@ -245,6 +245,8 @@ export interface Health {
   pid: number;
   /** present (true) when the server runs with `--share` */
   share?: boolean;
+  /** what is active in this server (PROTOCOL §9.14.4); absent = assume none of it */
+  supports?: string[];
 }
 
 export interface ReviewSummary {
@@ -269,6 +271,8 @@ export interface ReviewBundle {
   brands?: ProjectBrands | null;
   review: Review;
   videoUrl: string; // "/media/<rid>/video"
+  /** BL-169 C1: a round version, played as HLS (owner and local only; never for a reviewer) */
+  live?: { fp: string; playlist: string; segment: number; warnings: string[]; /** BL-170: the checkboxes, with their value now */ options?: { id: string; label: string; value: boolean }[] };
   videoName: string;
   timeline: Timeline | null;
   /** the frozen (resolved) script of this version; null when the review has none (the UI may derive an auto-script) */
@@ -421,6 +425,8 @@ export interface MulticamView {
   /** deliverable duration (seconds) the segments refer to */
   duration: number;
   speakers: MulticamLaneView[];
+  /** BL-169: false = there is no video file to take the filmstrip from (a live version) */
+  film?: false;
   /** thumbnail strips: `GET /media/:rid/thumbs/:who/:step/:n` = `perSheet` tiles of `tileW`×`tileH`, file time n·perSheet·step… */
   thumbs: { available: boolean; tileW: number; tileH: number; perSheet: number; steps: number[] };
   warnings: string[];
@@ -445,7 +451,7 @@ export interface MulticamLaneView {
     /** false when the take cannot be placed in the deliverable (no cut times on its clock, no `segments`): the lane says so */
     placed: boolean;
     duration: number | null;
-    segments: { outStart: number; outEnd: number; srcStart: number }[];
+    segments: { outStart: number; outEnd: number; srcStart: number; rate?: number }[];
   }[];
   /** `GET /api/reviews/:rid/multicam/:speaker/waveform` can answer (peaks given, or a file to decode and ffmpeg) */
   waveform: boolean;

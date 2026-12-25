@@ -109,6 +109,8 @@ export function ApproveFinalDialog({ projectPath, file, seen = null, onClose, on
   };
 
   const isVideo = preview?.artifact === "video";
+  /** BL-169 C4: a live version has no file to show: it is watched on its page */
+  const isLive = !!preview && preview.from.endsWith(".round");
   // BL-164: a full-quality render is approved only after its review was opened on this very file
   const [notOpened, setNotOpened] = useState(false);
   const mustOpen = notOpened || (!!preview?.renderReady && !preview.renderReady.opened && preview.seen !== opened.current);
@@ -141,11 +143,11 @@ export function ApproveFinalDialog({ projectPath, file, seen = null, onClose, on
   const dirOf = (rel: string) => (rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : rel);
 
   return (
-    <Modal title="Approve as final" onClose={onClose}>
+    <Modal title={preview?.draft || file.endsWith(".round") ? "Approve · request full quality" : "Approve as final"} onClose={onClose}>
       <div className="modal-body final-dialog">
         {done && "requested" in done ? (
           <p className="ok-box" role="status" data-final-requested>
-            Approved ✓ The agent now renders this draft in full quality. Frameback copies that render to the final folder once it checks it is the same edit.
+            Approved ✓ The agent now renders this edit in full quality. Frameback copies that render to the final folder once it checks it is the same edit.
           </p>
         ) : done ? (
           <p className="ok-box" role="status">
@@ -155,11 +157,13 @@ export function ApproveFinalDialog({ projectPath, file, seen = null, onClose, on
         ) : (
           <>
             {changed && <p className="warn-box" role="alert" data-file-changed>{CHANGED}</p>}
-            {preview && (!isVideo || changed || !opened.current) && <Content key={preview.seen} projectPath={projectPath} preview={preview} onShown={() => setShown(preview.seen)} onGone={() => void gone()} />}
+            {preview && !isLive && (!isVideo || changed || !opened.current) && <Content key={preview.seen} projectPath={projectPath} preview={preview} onShown={() => setShown(preview.seen)} onGone={() => void gone()} />}
             {otherChosen && <p className="warn-box" data-other-chosen>You chose cover <strong>{preview!.choice!.toUpperCase()}</strong>, and this is <strong>{preview!.variant?.toUpperCase()}</strong>.</p>}
             {changed && preview?.seen.startsWith("stat:") && <p className="muted small">Large video: compared by its size, date and file, without reading it whole.</p>}
             {preview?.changedSinceFinal && <p className="warn-box" data-changed-since-final>The file of this version changed after it was approved. The final still is the earlier one. Approve to make this one the final.</p>}
-            <p>{preview?.draft
+            <p>{isLive
+              ? "This is a live version. Approving it asks the agent for the full-quality render of the same edit; only that render can go to the final folder, after Frameback checks it and you watch it."
+              : preview?.draft
               ? "This version is a low-resolution draft. Approving it asks the agent for the full-quality render of the same edit; only that render goes to the final folder, after Frameback checks it."
               : preview?.alreadyFinal
               ? "This version already is the final. Approving it again closes the reopening; the final file does not change."
@@ -182,7 +186,7 @@ export function ApproveFinalDialog({ projectPath, file, seen = null, onClose, on
             {preview?.qualityWarning && <p className="warn-box" data-quality-warning>{preview.qualityWarning}</p>}
             {mustOpen && (
               <p className="warn-box" role="alert" data-must-open>
-                This is the full-quality render of an approved draft. Open its review and watch it before approving it as final.
+                This is the full-quality render of an approved version. Open its review and watch it before approving it as final.
                 {openHref && <> <a className="btn small" href={openHref} data-open-render>Open its review</a></>}
               </p>
             )}
@@ -200,7 +204,7 @@ export function ApproveFinalDialog({ projectPath, file, seen = null, onClose, on
           <>
             <button className="btn" onClick={onClose}>Cancel</button>
             <button className="btn primary" onClick={() => void confirm()} disabled={!preview || !ready || busy || mustOpen} autoFocus>
-              {busy ? (preview?.draft ? "Approving…" : "Copying…") : open > 0 || otherChosen ? "Approve anyway" : preview?.draft ? "Approve draft" : "Approve as final"}
+              {busy ? (preview?.draft ? "Requesting…" : "Copying…") : preview?.draft ? (open > 0 ? "Approve anyway · request full quality" : "Request full quality") : open > 0 || otherChosen ? "Approve anyway" : "Approve as final"}
             </button>
           </>
         )}

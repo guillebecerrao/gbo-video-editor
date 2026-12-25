@@ -109,6 +109,26 @@ export class Registry {
     return { entry, prepared };
   }
 
+  /**
+   * BL-169 C1: a round folder (`<piece>_vNN.round`) as a version; `open` creates or refreshes its review. It runs in
+   * the same queue as the videos, so the check for a shared review folder (openReview) and the entry never interleave.
+   */
+  registerRound(dirAbs: string, open: () => Promise<unknown>): Promise<RegistryEntry> {
+    const run = this.queue.then(async () => {
+      await open();
+      const known = this.byVideo(dirAbs);
+      if (known) return known;
+      const stem = path.basename(dirAbs, path.extname(dirAbs));
+      let rid = stem;
+      for (let n = 2; this.entries.has(rid); n++) rid = `${stem}-${n}`;
+      const entry: RegistryEntry = { rid, videoPath: dirAbs, reviewDir: reviewDirForVideo(dirAbs) };
+      this.entries.set(rid, entry);
+      return entry;
+    });
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
   /** EP-004 (BL-058): a cover/thumb image or post text opens the review of its artifact + version; rid = that review's id. */
   private async registerAsset(file: string, opts: PrepareOptions) {
     const prepared = await prepareAssetReview(file, opts);

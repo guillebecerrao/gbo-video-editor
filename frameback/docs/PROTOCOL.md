@@ -251,6 +251,7 @@ Every line: `{ "seq": 12, "at": "ISO", "type": "<type>", "review": "<stem>", "co
 | `comment.deleted` | human | soft delete | `{ status, body, time, agentStatus }` |
 | `comment.human_status` | human | verified / reopened / resolved_by_human | `{ status, body, time, agentStatus }` |
 | `comment.agent_status` | agent | status / plan / reply / proposal change | `{ status, plan, reply, appliedIn, proposal, proposalChanged? }` |
+| `review.options_changed` | human | a checkbox of a live version was toggled (§9.14.3) | `{ options }` (every option's value) |
 | `comment.proposal_accepted` | human | the reviewer accepted the agent's script change proposal (§8.7) | `{ revision, target, before, after, body, time }` |
 | `thread.message` | human\|agent | message appended | `{ message, author, text, asks?, attachments?, about?, opened?, scope? }` (`asks` on agent messages: true = question; `attachments` / `about` §3.2; `opened: true, scope: "video"` when the agent opened its own message with `reply --general`) |
 | `review.submitted` | human | **Process review** pressed | `{ counts: { total, open, … } }` |
@@ -555,20 +556,29 @@ While `reviewing`, a comment of the human that the agent `applied` in this same 
 
 **Carry-over remap** (`src/core/remap.ts`): a re-cut moves content in output time, so carried anchors are remapped through
 source time using the two frozen timelines. The primary track is the `cuts` track (every item of it that carries `source`, whatever its
-`type`: `range`, `cut`…; else the first track with `range` items that carry `source`). Output time `t` → the old cut containing `t` → `(source, srcT)` (or `anchor.source` when
-stored) → the new cut with the same source name whose source range contains `srcT` (nearest in cut order if several)
+`type`: `range`, `cut`…; else the first track with `range` items that carry `source`). Output time `t` → the old cut containing `t` → `(source, srcT)`, where `srcT` follows the cut's own speed,
+`(source.end − source.start) / (end − start)` (BL-171; `anchor.source` is used only when the cuts cannot say) → the new cut with the same source name whose source range contains `srcT` (nearest in cut order if several)
 → new output time. Spans map both ends; a partly surviving span is clamped to the surviving part.
 `carriedFrom.remap.method` is `source`, or `identity` (times kept as-is) when either timeline has no cuts with source info
 or the anchor has no time (including general comments, `scope: "video"`, §3.1: always `identity`/`exact`), or `target` when the anchor was moved through its script target (§8.8).
 `status` is `exact`; `clamped` (part of the span was cut or reordered); or `lost` (the content was removed: `anchor.time`
 then holds the nearest surviving neighbour position and `anchor.entity` is dropped). `carriedFrom.time` keeps the original
-anchor time. `anchor.frame` is recomputed from the review's fps when known, else dropped; `region` is untouched; `entity` is
+anchor time. `anchor.source.time` is told (UI, API, CLI, MCP, export) as the frozen cuts give it for `anchor.time`,
+whatever was stored; files are not rewritten. Speaker lanes place a sped-up cut at the same speed. `anchor.frame` is recomputed from the review's fps when known, else dropped; `region` is untouched; `entity` is
 re-pointed to the new item at the mapped time (same track and type), or dropped. Remap never changes agent fields.
+**By graphic id first (BL-169).** A comment whose `entity` is a graphic (any item type but `range`, `cut`, `word`, `speaker`
+and `transition`, whose ids are positions) follows the item of the new version with the same track, id, type and label:
+same distance from its start, clamped to it, `method: "target"`, `status: "exact"`. Without such an item (gone, or the id
+now names another text) the time is carried through source as above. Producers keep a graphic's id across versions.
 **Cover frames (BL-105).** Sidecar times are file times with the cover frames included, so comments stay anchored in file time
 as always. When the remap goes through source time the cut items already sit after the cover and nothing extra is applied.
 When it is `identity` (no cuts with source info) and the two timelines declare a different `coverFrames` (none → 1, 1 → none, 1 → 3),
 the anchor `time` is shifted by `(new.coverFrames − old.coverFrames) / fps` (fps of the new video; no shift without it; never
 below 0) so the comment keeps pointing at the same content. When the cuts carry source time, the shift is **already absorbed by the source-time mapping** (sidecars are in file time), so it is never applied twice.
+
+A comment on a stretch no cut covers (a title card) has no source to go through. Unless it follows a graphic by id, it
+keeps its distance to the nearer edge of the neighbouring cuts, inside the gap the new version has there (`clamped` when
+that distance does not fit). It is never `lost`.
 
 ## 8. Script sidecar — `<video stem>.script.json` (optional)
 
@@ -1347,6 +1357,52 @@ The agent may deliver review rounds in low resolution and render in full quality
   thisHeight}` when the version has fewer pixels than the newest earlier version of the piece or than its current final
   (multicam sources are not compared).
 
+### 9.9.3 Approve a live version, render it once (BL-169)
+
+A live version (`<base>_vNN.round/`, only with `--live-trial`) is a draft by nature: it never goes to `final/`. The owner
+approves it from its page (reviewers cannot see it), and from there on it is §9.9.2 with the differences below.
+
+**Delivery by the editing session.**
+
+1. Write `<base>_vNN.round/` (manifest.json and its media) and, beside it, its sidecars `<base>_vNN.timeline.json` and
+   `<base>_vNN.script.json`.
+2. `frameback open <…_vNN.round> --no-open [--port <n>]`. It attaches to a running server whose `--root` holds the folder
+   and that was started with `--live-trial` (ports `--port` to `--port`+10, default 4747), prints the address and the
+   review dir, and exits 0. It never starts a server: without one that covers the folder, or with one without
+   `--live-trial`, it exits 1 and says which is missing. The guards are those of `POST /api/live/review`; `--edl`,
+   `--timeline`, `--script`, `--no-script`, `--no-carry`, `--force`, `--share` and `--webhook` are refused.
+3. `frameback watch`, `list`, `show`, `update`, `reply` and `state` take the folder or its review dir, as with a video.
+
+**One version counter.** Videos and live versions share `_vNN`. `…_v04.round` is reviewed in `review/…_v04/`, so no
+video may be named `…_v04.mp4`: its full-quality render takes the next free number (`…_v05.mp4`), else `not_newer`.
+
+**What the rendering session does.**
+
+1. It receives `review.final_requested` `{file, montage, at}` on the live version's review (`frameback wait` /
+   `frameback_wait_for_events`). `file` is the `…_vNN.round` folder, relative to the project.
+2. It renders that montage, unchanged, in full quality as the next `_vNN`.
+3. Beside the render it writes `<stem>.timeline.json` with `"renderOf": "<…_vNN.round>"` (the folder's name, no path),
+   without `quality: "draft"`, and with the same `cuts` track (source names and times) as the sidecar of the live version.
+4. `frameback final deliver <render>.mp4` (MCP `frameback_deliver_final`).
+
+The session computes and copies **no hash**: `montage` in the event is informative. Frameback computes it from the
+manifest (`duration`, `speed` and each layer's kind, source or graphic id, start, end and `srcStart`; boxes, crops,
+keys, files, proxies and audio are not part of it), when the owner approves and again on delivery.
+
+**Checks on delivery** (the codes of §9.9.2; nothing is written and the request stays open):
+
+| Code | Live version |
+|------|--------------|
+| `montage_differs` | the folder's manifest changed (or is gone) since it was approved; or, when the live version had its own sidecar, the render's cuts differ from it by more than 0.1 s |
+| `duration_differs` | more than 0.1 s from the manifest's `duration` |
+| `not_higher` | no more pixels than the manifest's `size` |
+
+A render that passes opens as the next review with the comments in the state they had; the owner opens it and approves
+it as final. Graphics, boxes and grading cannot be compared: that is what watching the render is for.
+
+**A newer version** while the owner looks at one: `frameback state <video or folder> --state delivered --next-video
+<…_vNN.round>` shows "New version ready" on that page; the owner taps to go.
+
 ### 9.10 Adopt the template (N10/N11)
 
 `frameback adopt <dir> [--json]` prints the plan (dry-run, nothing written); `--apply <planHash>` applies it, `--undo
@@ -1434,6 +1490,157 @@ client. The answer names other pieces, so **a reviewer link gets 403** (the rout
 
 In the UI, `?t=<seconds>` on a review URL opens the video at that moment; `from`, `fp` and `ft` on a reel's URL carry the
 long video's rid, piece and moment for "Back to …".
+
+### 9.14.1 What changed since the previous version (BL-168)
+
+`GET /api/reviews/:rid/changes` → `RoundChangesView { previous, reason?, before?, after?, spans: [{ start, end, kinds,
+notes }] }`, in seconds of this version. Additive; producers write nothing new. Capability `review.open`: the owner and
+the local client (it reads the previous version, which **a reviewer link never sees**: 403).
+
+- **With a live version:** between a video and a live version only the cuts are compared (no graphics), from their
+  timeline sidecars; a live version without its own sidecar, or no shared source name: `reason: "no_timeline"`.
+- **Previous version:** the previous review of the chain (its frozen timeline) or, when it was never reviewed, the previous
+  video's `<stem>.timeline.json`. None: `previous: null, reason: "no_previous"`; no timeline on either side:
+  `reason: "no_timeline"`. Both answer `spans: []`.
+- **Edge (`cut`):** a cut starting or ending where what is on screen just before and just after it matches no moment of
+  the previous version (a trim, a reorder, a moved start, a trimmed end): ±0.5 s around it. **New material (`cut`):**
+  source the previous version did not use. A cut only carried later by an earlier change is not marked.
+- **Graphic (`graphic`):** items of the tracks other than the cuts, except `word`, `speaker` and `transition` items and the
+  `words` and `speaker-*` tracks. Matched by id, else by type + label at the position carried through the source. Marked
+  when new, moved beyond what its cut moved it, longer or shorter, or with another label or `meta`; a removed one is
+  marked where its material is now.
+- **Layout (`layout`, live versions):** the same source in another box.
+- Spans closer than 0.25 s are one; `notes` says why in plain words (at most 4).
+- **Bounded:** more than 5000 cuts or 5000 graphics in either version, more than 4 cuts on screen at one moment, or one
+  source moment used more than 32 times: `reason: "too_large"`, `spans: []`, without comparing. Answers are cached per
+  pair of inputs. A never-reviewed previous version's sidecar (or `edl.json`) is read only when it resolves inside the
+  project.
+
+With `serve --live-trial`, `GET /api/live/changes?dir=<folder>` answers the same for a live version: the previous
+live version is the highest lower version of the same series that holds a `manifest.json`, in the same folder, in its
+`anteriores/`, or above it when it is in `anteriores/` (`<series>_vNN.round`, and the trial's `vNN`). Every candidate
+passes the manifest's guard (no symlink out of the root).
+
+### 9.14.2 A live version from a round folder (BL-169)
+
+With `serve --live-trial`, `POST /api/live/review?dir=<folder under the root>` (owner and local only) opens a
+`<piece>_vNN.round/` folder as a version: its review lives where a video's would (`review/<piece>_vNN/`), and duration, fps and size come from the
+manifest. It is prepared like a video: `<piece>_vNN.timeline.json`, `<piece>_vNN.script.json` and `edl.json` beside the
+folder are read the same way (a link that leaves the folder they are in is ignored). The sidecar timeline rules; the
+`cuts` and `graphics` tracks it does not bring come from the manifest (`cuts` = the video layers in the source clock,
+`graphics` = clips and images by `id`, with their `label`). Comments carry from the previous version of the series,
+video or live version, `anteriores/` included. Sidecars that arrive after the first opening are read the next time it opens.
+A live version is not offered for approval (`quality` does not matter). With the
+flag, the folder is one more version of its piece: in the project page, its review list and the versions menu, and
+`POST /api/project/open-review` opens it. The review bundle carries
+`live: { fp, playlist, segment, warnings }` for the owner and local only (a reviewer link does not reach a live version
+at all: 404); `/media/<rid>/video`
+answers 404. The page plays the playlist natively (Safari) or through Media Source Extensions with the same segments as
+fragmented MP4 (`/media/live/<fp>/<viewer>/<n>.mp4`, a stream copy of `<n>.ts`). Comments and approval are unchanged.
+
+A video and a live version share one version counter. `piece_v02.mp4` and `piece_v02.round` cannot both have a review: the
+second one is refused with 409, whichever comes first; use the next number. The folder's real name (not a link's) must
+be `<name>_vNN.round`, and its review folder must not lead out of the root (403).
+
+**Picture.** Each output frame shows the source frame on screen at its moment (the last one that started by then, as a
+final render does). A `box` may leave the canvas (a zoom): only the part inside is drawn, at the box's own scale.
+
+**Refused when validated (422).** A second of the live version that one ffmpeg run cannot hold (more than 40 inputs, or
+pictures weighing more than 8: a moving 1920×1080 video input weighs 1, a still one 0.5, an image of that size 0.4 while
+it moves and 0.2 while still, plus the pixels scaled past 1080p),
+and a layer whose picture would be scaled past 3840×2160 pixels or 8192 per side. A layer shorter than one frame is a
+warning.
+
+**Running it.** A time-out answers 503 with `Retry-After`, like a busy computer. The segment cache is kept under 4 GiB,
+least recently used first, never what a viewer is on.
+
+**Drawing (BL-169).** Each layer is cut into still stretches and moving stretches at its keys. A still stretch is
+scaled once. A moving stretch is scaled every frame on a fixed canvas: the union of its two boxes. `fit` (`cover`,
+`contain` with `focus`), round corners (`radius`) and opacity on video go through a mask: a white rectangle with the
+opacity in it, plus four corner pieces drawn once. Graphics fade by multiplying their own alpha by a 16×16 gray of the
+opacity, so nothing is computed per pixel. The easing curve is a cubic-bezier solved per frame (Newton, 8 steps;
+`inOut` = 0.42, 0, 0.58, 1). Cuts of one source that move forward with at most 3 s of skipped source share one input,
+split and trimmed in the graph. Continuing cuts with the same box and look are concatenated into one chain. A layer
+may set `opacity` for the whole layer when it has no keys. At most 4 video layers and 4 moving layers show at once.
+Viewers: at most 2 at once (a reload keeps its place; with both taken, a viewer silent for 6 s gives its place up, and
+without one the answer is 503). A viewer who seeks goes first, and other viewers' read-ahead pauses until they ask again. Read-ahead
+windows are 12 s, and a graph over 100 KB is passed from a file.
+
+### 9.14.3 Options of a live version — `group` and `options` (BL-170)
+
+The producer marks which layers the owner may turn on and off (the chapter pill, the subtitles…). Because the Mac
+composes a live version, the change is seen at once, without the agent.
+
+```jsonc
+{
+  "version": 1,
+  // …as before…
+  "layers": [
+    { "kind": "image", "id": "pildora-03", "path": "g/pill-03.png", "start": 12, "end": 18, "box": [60, 40, 420, 90],
+      "group": "chapter-pill" },
+    { "kind": "image", "id": "sub-0042", "path": "s/0042.png", "start": 41.2, "end": 43, "box": [120, 640, 1040, 110],
+      "group": "subtitles" }
+  ],
+  "options": [
+    { "id": "chapter-pill", "label": "Chapter pill", "groups": ["chapter-pill"], "default": true },
+    { "id": "subtitles", "label": "Subtitles", "groups": ["subtitles"], "default": false }
+  ]
+}
+```
+
+**Manifest.** Both keys are optional; a manifest without `options` behaves as before (`version` stays 1, and a reader
+that predates them ignores both, with a warning, and draws every layer).
+
+| Key | Rule |
+|-----|------|
+| `layers[].group` | any layer kind. 1 to 64 of letters, digits, `_ . -`, starting with a letter or digit. A group no option names is always drawn (a warning) |
+| `options` | at most 16 |
+| `options[].id` | same format as `group`; unique |
+| `options[].label` | the text of the checkbox: 1 to 80 characters, plain text |
+| `options[].groups` | 1 to 16 groups, no repeats, each carried by at least one layer; **a group belongs to one option only** |
+| `options[].default` | `true` or `false`, required |
+
+A layer is drawn when it has no group, when no option names its group, or when its option is on. An option turns
+pictures on and off only: the audio mix does not change. Every limit (layers, files, how dense a second may be) is
+checked **with all options on**, whatever the defaults are. Anything else wrong in these keys refuses the manifest (422).
+
+**The choice.** One checkbox per option on the version's page, desktop and phone. Only the owner (and local) sees and
+changes it. It is stored with the review of that version (`review/<stem>/options.json`), never in the manifest; only
+what the owner toggled is stored, the rest follows `default`. The next version of the series keeps the stored values of
+the options whose `id` it still has; new ones take their `default`. The choice is part of the composition fingerprint,
+so each combination has its own cached segments.
+
+**For the editing session.** `frameback show` and `list` give `options: {"<id>": true|false}` (every option of the
+version, as it is now), and each change is the event `review.options_changed` `{ options }` (actor `human`). Start the
+next version from that choice; the `default` you write for an existing `id` does not override what the owner chose.
+
+**Approval and the full-quality render (§9.9.3).** `review.final_requested` carries `options` with the value of every
+option at that moment (absent when the manifest has none). The sidecar of the render declares what it applied:
+
+```json
+{ "renderOf": "talk_yt_v04.round", "options": { "chapter-pill": true, "subtitles": false } }
+```
+
+`frameback final deliver` refuses it (`options_differ`, naming the options) when a requested value is missing or
+different; nothing is written and the request stays open. **Frameback does not check the picture**: it compares the
+declaration, and the owner watches the render. A checkbox changed after approving does not change the open request:
+approve again. `group` of each layer and the `groups` of each option are part of the montage (`montage_differs`).
+
+A rendered video (MP4) has no instant checkboxes.
+
+The timeline a `--share` reviewer receives carries neither `renderOf` nor `options`.
+
+### 9.14.4 What a server supports
+
+The version number does not tell what a running server can do. `GET /api/health` may carry `supports`, a list of texts
+with only what is really active; **without the field, or without a text in it, assume there is no support**. It never
+holds paths or anything of a project.
+
+| Text | The server |
+|------|------------|
+| `live` | opens live versions (§9.14.2; started with `--live-trial`) |
+| `live.approve` | lets the owner approve one and takes its full-quality render (§9.9.3) |
+| `live.options` | reads `group` and `options` and shows the checkboxes (§9.14.3) |
 
 ### 9.15 Free up the space of a finished piece (BL-146)
 

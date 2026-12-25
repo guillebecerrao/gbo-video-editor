@@ -5,8 +5,62 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `frameback service install --live-trial`: the service composes live versions; `service status` says so.
+- Live versions (BL-170): the producer can mark layers with a `group` and declare `options`; the page shows a checkbox
+  for each and the picture changes at once, keeping the moment. The owner's choice is kept with that version and carried
+  to the next one.
+- Live versions (BL-169): the owner can approve one. It asks the agent for the full-quality render of the same edit
+  (`review.final_requested`, then `frameback final deliver`); the render is checked (same montage, same length, larger)
+  and opened with the comments, and becomes final only when the owner approves it. A newer live version can be announced
+  on the page of the previous one.
+- Live versions (BL-169): `frameback open <…_vNN.round>` opens one on the running server that covers it, and `watch`,
+  `update` and the other commands take the folder. It never starts a server.
+
+### Fixed
+
+- Live versions: a manifest with many problems of the harmless kind lists 50 warnings and how many more there are.
+- Sharing: the timeline a reviewer receives no longer says which live version a render comes from, nor its options.
+- Live versions: large PNG layers no longer make composing take gigabytes of memory (five 4K ones: 2.2 GB, now 0.35 GB),
+  and seeking over them is faster.
+- Live versions: reloading a page no longer takes a second of the two viewer places, and a closed tab gives its place up,
+  so the next page does not stay black for half a minute.
+- Approving a live version or a draft no longer reads as "Approve as final": the button and its confirmation say
+  "Approve · request full quality", which is what it does.
+- Carried comments (BL-171): a comment on a stretch with no recording (a title card) stays on the card, at its distance
+  from the neighbouring cut, instead of being marked lost at the start of that cut.
+- Live versions (BL-169): a jump on an iPhone or in Safari is about twice as fast. The player was asked to start a few
+  seconds before the moment; the playlist now says each segment stands on its own.
+- Live versions (BL-172): no line of video left outside a rounded camera. Odd positions, sizes and corner radii were
+  moved by a pixel while composing; the mask and the video now land on the pixel asked for.
+- A piece delivered faster or slower than its recording (BL-171): the source time of a comment, its carry-over to the next
+  version and the speaker lanes (waveforms, thumbnails) now follow the speed of each cut; they assumed 1×. Comments
+  already written are told with the right source time and are not rewritten.
+- Live versions (BL-169): a live version is reviewed with what a video has: the timeline and script beside its folder (lanes,
+  multicam, Script tab) and the comments of the previous version, also from `anteriores/`. It shows as one more
+  version in the project page, the review list and the versions menu, and opens from there. It has no filmstrip
+  row (there is no video file to take it from).
+- Live versions (BL-169): "what changed" against a video compares the cuts of both timeline sidecars only; without a
+  common source there is no band and no "Next change" (it marked the whole episode). A video that follows a live version
+  takes the live version's comments. A live version is the owner's only and is not offered for approval.
+
+- Live versions (BL-169): each frame shows the source frame on screen at that moment, not the next one (the preview ran one
+  frame ahead of the final render). A box that leaves the canvas (a zoom) is drawn at its own scale and cut at the edge,
+  no longer squeezed into the canvas. A layer shorter than one frame is named in a warning.
+- Live versions (BL-169): a video and a live version with the same version number can no longer share a review, in either order
+  (409). A live version with a second too dense to compose, or a picture scaled past 3840×2160, is refused when opened. A segment
+  cut short by a killed ffmpeg is never served; an ffmpeg that cannot start no longer stops the server, and none is left
+  running when it stops. Opacity curves that overshoot no longer wrap around. Time-outs answer 503 and the segment cache
+  is kept under 4 GiB.
+
 ### Security
 
+- Live versions (BL-169 review): opening a live version folder only takes folders named `<name>_vNN.round` and refuses (409) when a video
+  already holds the same review folder, so a live version no longer replaces that video's frozen timeline. One ffmpeg run no longer
+  splits a decoder across time: a layer with keys is one chain, an ffmpeg run weighs at most about 600 MB (it was 2-3 GB), and
+  its window shrinks where animated inputs are many. A graphic that moves and fades at once no longer fails the run. A run stuck
+  past 3 times its window is killed; `srcStart` is checked against the source's duration; MP4 remuxes count in the process cap.
 - Publishing (BL-135), before its first release: the publication records of a project are signed with a secret of this computer. One that was
   forged, changed, copied or made on another computer is shown as "Not made by this Frameback" and does nothing; it only counts as a possible
   duplicate. Retry shows the text, options, connection and account before the button that sends them. The Zernio adapter cancels or repeats a post only when Zernio confirms it is
@@ -16,6 +70,21 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- Animated boxes drawn in live versions (BL-169): boxes move and fade with their easing curve; `fit` cover and contain
+  (with `focus`) and round corners apply on video. Cuts of one source share a single decoder, and a viewer who seeks
+  goes first.
+- A live version from a `.round` folder (BL-169): with `--live-trial`, a `.round` folder opens in the normal review page; the
+  owner plays it as HLS (natively in Safari, through Media Source Extensions in Chrome) with its cuts and graphics
+  lanes. Reviewers get nothing of it.
+- What changed since the previous version (BL-168): a Changes lane on the timeline marks the trimmed joins, new
+  material and graphics that are new, moved or changed against the previous version, and "Next change" jumps to each
+  one (desktop; on the phone, marks on the mini-map and the same button). Also for live versions of the trial.
+  Owner and local only (PROTOCOL §9.14.1).
+- Trial, off by default (BL-167): `frameback serve --live-trial` composes a live version on this computer from `<folder>/manifest.json`
+  (camera boxes with crop, clips with alpha, PNGs, one mixed audio track, a global speed) and streams it as HLS to the owner's devices
+  at `/live?dir=<folder>`. Composed on demand in 1 s segments, cached by live version fingerprint under the Frameback cache, never in the
+  project; at most 2 viewers; an encoder stops when nobody watches. Paths stay inside the manifest's folder and nothing from the
+  manifest enters the ffmpeg command as text. Reviewers get nothing. Measure with `scripts/browser-live.mjs`.
 - Review a draft, approve in full quality (BL-164): a version whose timeline sidecar says `quality: "draft"` is approved without
   copying it; the agent renders the same montage in full quality and delivers it with `frameback final deliver` (MCP
   `frameback_deliver_final`). Frameback checks montage, duration and size and opens it as the next review; the owner approves it
