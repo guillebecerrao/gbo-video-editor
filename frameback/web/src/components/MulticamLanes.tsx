@@ -12,7 +12,7 @@ import type { MulticamLaneView, MulticamView, Waveform } from "@core/api";
 import { api } from "../api/client";
 import { useTime, type VideoController } from "../hooks/useVideo";
 import {
-  coverage, deliverableSources, laneTiles, unplacedNotice, orderedLanes, pickStep, readCollapsed, saveCollapsed, waveBuckets, type LaneSource,
+  coverage, deliverableSources, laneTiles, unplacedNotice, orderedLanes, pickStep, waveBuckets, type LaneSource,
 } from "../lib/multicam";
 import { timeToX, xToTime } from "../lib/mobileTimeline";
 import { speakerStyles, type SpeakerStyle } from "../lib/speakers";
@@ -20,6 +20,8 @@ import type { Timeline } from "@core/schema";
 import { mutedOf } from "../lib/muted";
 import { brandOfSpeaker, ROLE_LABEL } from "../lib/brands";
 import type { ProjectBrands } from "@core/brands";
+import type { Folds } from "../hooks/useFolds";
+import { FOLDED_H } from "../lib/lanes";
 
 /** BL-165: the brand of the speaker, as a small chip after the lane's name. */
 function BrandTag({ brands, speaker }: { brands?: ProjectBrands | null; speaker: string | null }) {
@@ -75,7 +77,7 @@ function MutedMarks({ ranges, pps, label, speaker, onUnmute, marks }: { ranges: 
 const styleOf = (styles: Map<string, SpeakerStyle>, lane: MulticamLaneView): SpeakerStyle =>
   styles.get(lane.id) ?? { key: lane.id, label: lane.label, color: "#5cc8ff" };
 
-const FILM_KEY = "__film";
+export const FILM_KEY = "__film";
 
 /**
  * The resolved lanes of a review that declares `multicam` (null while loading or when there are none). `declared` is the
@@ -93,44 +95,44 @@ export function useMulticam(rid: string | undefined, declared: object | null | u
   return view;
 }
 
-/** Waveforms per speaker at `buckets`; the previous resolution stays on screen until the new one arrives. */
-function useLaneWaves(rid: string, lanes: MulticamLaneView[], buckets: number, open: (id: string) => boolean): Map<string, Waveform> {
+/**
+ * One waveform per item at `buckets`, each fetched once (speaker lanes, audio tracks); the previous resolution stays on
+ * screen until the new one arrives. `key` says what the waveform is of: a new key never shows the old one's peaks.
+ */
+export function useWaves(items: { id: string; key: string }[], buckets: number, load: (id: string, buckets: number) => Promise<Waveform | null>): Map<string, Waveform> {
   const cache = useRef(new Map<string, Waveform | null>());
-  const [shown, setShown] = useState(new Map<string, Waveform>());
-  const wanted = lanes.filter((l) => l.waveform && open(l.id)).map((l) => l.id);
-  const key = wanted.join(",");
+  const [shown, setShown] = useState(new Map<string, { key: string; wave: Waveform }>());
+  const wanted = items.map((i) => i.key).join("\n");
   useEffect(() => {
     let cancelled = false;
-    for (const id of wanted) {
-      const k = `${id}@${buckets}`;
+    for (const { id, key } of items) {
+      const k = `${key}@${buckets}`;
+      const show = (wave: Waveform) => setShown((m) => (m.get(id)?.wave === wave ? m : new Map(m).set(id, { key, wave })));
       const hit = cache.current.get(k);
       if (hit !== undefined) {
-        if (hit) setShown((m) => (m.get(id) === hit ? m : new Map(m).set(id, hit)));
+        if (hit) show(hit);
         continue;
       }
-      void api.multicamWaveform(rid, id, buckets).then((w) => {
+      void load(id, buckets).then((w) => {
         cache.current.set(k, w);
-        if (!cancelled && w) setShown((m) => new Map(m).set(id, w));
+        if (!cancelled && w) show(w);
       });
     }
     return () => { cancelled = true; };
-  }, [rid, key, buckets]); // eslint-disable-line react-hooks/exhaustive-deps
-  return shown;
+  }, [wanted, buckets]); // eslint-disable-line react-hooks/exhaustive-deps
+  return useMemo(
+    () => new Map(items.flatMap((i) => { const s = shown.get(i.id); return s?.key === i.key ? [[i.id, s.wave] as const] : []; })),
+    [wanted, shown], // eslint-disable-line react-hooks/exhaustive-deps
+  );
 }
 
-function useCollapsed(): [Set<string>, (id: string) => void] {
-  const [collapsed, setCollapsed] = useState(readCollapsed);
-  const toggle = (id: string) => setCollapsed((c) => {
-    const next = new Set(c);
-    if (next.has(id)) next.delete(id); else next.add(id);
-    saveCollapsed(next);
-    return next;
-  });
-  return [collapsed, toggle];
+function useLaneWaves(rid: string, lanes: MulticamLaneView[], buckets: number, open: (id: string) => boolean): Map<string, Waveform> {
+  const wanted = lanes.filter((l) => l.waveform && open(l.id)).map((l) => ({ id: l.id, key: `${rid}/${l.id}` }));
+  return useWaves(wanted, buckets, (id, n) => api.multicamWaveform(rid, id, n));
 }
 
 /** Draw the peaks of `wave` for `width` px where pixel x is deliverable time `tOf(x)`. */
-function drawWave(canvas: HTMLCanvasElement, wave: Waveform, width: number, height: number, pps: number, tOf: (x: number) => number, color: string) {
+export function drawWave(canvas: HTMLCanvasElement, wave: Waveform, width: number, height: number, pps: number, tOf: (x: number) => number, color: string) {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const pw = Math.max(1, Math.round(width * dpr)), ph = Math.max(1, Math.round(height * dpr));
   if (canvas.width !== pw) canvas.width = pw;
@@ -193,29 +195,32 @@ interface DesktopProps {
   onUnmute?: OnUnmute;
   /** BL-165: the project's brands */
   brands?: ProjectBrands | null;
+  folds: Folds;
+  /** BL-175: its group is folded: nothing drawn or fetched, the waveforms it has are kept */
+  hidden?: boolean;
 }
 
 const FILM_H = 40;
 const VIDEO_H = 36;
 const WAVE_H = 28;
-const FOLDED_H = 14;
 
 export function DesktopMulticamLanes(p: DesktopProps) {
   const lanes = useMemo(() => orderedLanes(p.view), [p.view]);
   const styles = useMemo(() => speakerStyles(p.timeline), [p.timeline]);
-  const [collapsed, toggle] = useCollapsed();
+  const { folded, toggle } = p.folds;
   const buckets = waveBuckets(p.view.duration, p.pps);
-  const waves = useLaneWaves(p.rid, lanes, buckets, (id) => !collapsed.has(id));
+  const waves = useLaneWaves(p.rid, lanes, buckets, (id) => !p.hidden && !folded(id));
   const film = useMemo(() => deliverableSources(p.view.duration), [p.view.duration]);
   const visibleW = Math.max(0, Math.min(p.viewWidth - p.gutter, p.view.duration * p.pps - p.viewLeft));
   const common = { ...p, visibleW };
+  if (p.hidden) return null;
   return (
     <div className="mc-desktop" data-multicam>
-      {p.view.film !== false && <DesktopLane {...common} id={FILM_KEY} label="Filmstrip" color={null} speaker={null} sources={film} collapsed={collapsed.has(FILM_KEY)} onToggle={toggle} wave={null} hasWave={false} />}
+      {p.view.film !== false && <DesktopLane {...common} id={FILM_KEY} label="Filmstrip" color={null} speaker={null} sources={film} collapsed={folded(FILM_KEY)} onToggle={toggle} wave={null} hasWave={false} />}
       {lanes.map((l) => (
         <DesktopLane
           key={l.id} {...common} id={l.id} label={styleOf(styles, l).label} color={styleOf(styles, l).color} speaker={l.id} sources={l.sources} kind={l.kind}
-          collapsed={collapsed.has(l.id)} onToggle={toggle} wave={waves.get(l.id) ?? null} hasWave={l.waveform} notice={unplacedNotice(l)}
+          collapsed={folded(l.id)} onToggle={toggle} wave={waves.get(l.id) ?? null} hasWave={l.waveform} notice={unplacedNotice(l)}
         />
       ))}
     </div>
@@ -278,16 +283,17 @@ interface PhoneProps {
   onSeek: (t: number) => void;
   onUnmute?: OnUnmute;
   brands?: ProjectBrands | null;
+  folds: Folds;
 }
 
 /** Phone lanes under the strip: same centered playhead and zoom as the strip; tap seeks. */
 export function PhoneMulticamLanes(p: PhoneProps) {
   const lanes = useMemo(() => orderedLanes(p.view), [p.view]);
   const styles = useMemo(() => speakerStyles(p.timeline), [p.timeline]);
-  const [collapsed, toggle] = useCollapsed();
+  const { folded, toggle } = p.folds;
   const now = useTime(p.video.time);
   const buckets = waveBuckets(p.view.duration, p.pps, 16_384);
-  const waves = useLaneWaves(p.rid, lanes, buckets, (id) => !collapsed.has(id));
+  const waves = useLaneWaves(p.rid, lanes, buckets, (id) => !folded(id));
   const center = p.width / 2;
   const half = center + 40;
   const t0 = now - half / p.pps, t1 = now + half / p.pps;
@@ -298,7 +304,7 @@ export function PhoneMulticamLanes(p: PhoneProps) {
       {lanes.map((l) => (
         <PhoneLane
           key={l.id} {...p} lane={l} style={styleOf(styles, l)} now={now} t0={t0} t1={t1} center={center} rowH={rowH} waveH={waveH}
-          collapsed={collapsed.has(l.id)} onToggle={toggle} wave={waves.get(l.id) ?? null}
+          collapsed={folded(l.id)} onToggle={toggle} wave={waves.get(l.id) ?? null}
         />
       ))}
     </div>

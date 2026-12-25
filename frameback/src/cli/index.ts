@@ -7,6 +7,8 @@ import { ZodError } from "zod";
 import {
   optionValues,
   readOptionsState,
+  readVolumesState,
+  volumeValues,
   AGENT_STATUSES,
   AgentStatus,
   HumanStatus,
@@ -422,6 +424,7 @@ program
       const deleted = everything.filter((c) => c.human.status === "deleted");
       const comments = (showDeleted ? everything : live).filter(keep);
       const options = optionValues(await readOptionsState(dir)); // BL-170: the checkboxes of a live version
+      const volumes = volumeValues(await readVolumesState(dir)); // BL-176: and the volume of its tracks
       if (o.json) {
         await noteDelivered(dir, comments.map(givenOf));
         // `deleted` is listed (compact) so a resumed agent can undo work it staged for a comment deleted since
@@ -429,12 +432,14 @@ program
           lastSeq: seq,
           review,
           ...(options ? { options } : {}),
+          ...(volumes ? { volumes } : {}),
           comments: await (async () => { const root = await rootOrNull(dir); return comments.map((c) => withSnapshotPath(c, dir, root)); })(),
           deleted: showDeleted ? undefined : deleted.map((c) => ({ id: c.id, body: c.body, time: c.anchor.time, agentStatus: c.agent.status })),
         });
       }
       out(`${review.id} · ${review.state} · round ${review.round} · ${comments.length} comment(s)${!showDeleted && deleted.length ? ` · ${deleted.length} deleted (use --all)` : ""} · lastSeq ${seq}`);
       if (options) out(`options: ${Object.entries(options).map(([id, on]) => `${id}=${on ? "on" : "off"}`).join(" ")}`);
+      if (volumes) out(`volumes: ${Object.entries(volumes).map(([id, db]) => `${id}=${db}dB`).join(" ")}`);
       for (const c of comments) out(formatCommentRow(c, dir));
     }),
   );
@@ -451,9 +456,11 @@ program
       const [comment] = await withSourceTimes(dir, [await readComment(dir, commentIdArg(id))]);
       await noteDelivered(dir, [givenOf(comment)]);
       const options = optionValues(await readOptionsState(dir));
-      if (o.json) return printJson({ ...withSnapshotPath(comment, dir, await rootOrNull(dir)), ...(options ? { options } : {}) });
+      const volumes = volumeValues(await readVolumesState(dir));
+      if (o.json) return printJson({ ...withSnapshotPath(comment, dir, await rootOrNull(dir)), ...(options ? { options } : {}), ...(volumes ? { volumes } : {}) });
       out((await renderComment(dir, comment)).join("\n"));
       if (options) out(`options of this version: ${Object.entries(options).map(([id, on]) => `${id}=${on ? "on" : "off"}`).join(" ")}`);
+      if (volumes) out(`volumes of this version: ${Object.entries(volumes).map(([id, db]) => `${id}=${db}dB`).join(" ")}`);
     }),
   );
 

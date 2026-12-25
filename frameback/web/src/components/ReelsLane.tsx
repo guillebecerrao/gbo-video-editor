@@ -18,6 +18,7 @@ import { navigate, onLinkClick, useLocation } from "../lib/routes";
 import { formatClock } from "../lib/time";
 import { isCoarsePointer } from "../lib/touch";
 import { useFrame } from "./AppShell";
+import { FoldedLane, FoldLabel } from "./FoldLabel";
 
 /** New versions of a reel show up without reloading the page. */
 const REFRESH_MS = 30_000;
@@ -116,12 +117,13 @@ export function DesktopReelsLane(p: {
   /** scroll position of the timeline (px) */
   viewLeft: number;
   timeAt: (clientX: number) => number; onSeek: (t: number) => void;
+  folded: boolean; onToggle: () => void;
 }) {
   const { runs, rows } = useMemo(() => reelRuns(p.uses, p.pps, MIN_W), [p.uses, p.pps]);
   const open = useOpenReel(p.rid, p.time);
   /** the block under the mouse (or tapped, on a touch screen: `pinned`, with its Open button) */
   const [card, setCard] = useState<{ run: ReelRun; x: number; y: number; pinned: boolean } | null>(null);
-  useEffect(() => setCard(null), [p.t0, p.pps, p.uses]); // the block moved away from under its card
+  useEffect(() => setCard(null), [p.t0, p.pps, p.uses, p.folded]); // the block moved away from under its card
   useEffect(() => {
     if (!card?.pinned) return;
     const close = (e: PointerEvent) => { if (!(e.target as HTMLElement).closest?.(".reel-card, .reel-block")) setCard(null); };
@@ -132,11 +134,19 @@ export function DesktopReelsLane(p: {
     const b = el.getBoundingClientRect();
     setCard({ run, pinned, x: Math.min(Math.max(8, b.left), window.innerWidth - 288), y: window.innerHeight - b.top + 6 });
   };
+  const onScreen = runs.filter((r) => Math.max(r.end, r.start + MIN_W / p.pps) >= p.t0 && r.start <= p.t1);
+  if (p.folded) {
+    return (
+      <FoldedLane name="Reels" className="lane-reels" gutter={p.gutter} onToggle={p.onToggle} onClick={(x) => p.onSeek(p.timeAt(x))}>
+        {onScreen.map((r) => <i key={runKey(r)} className="fold-mark" style={{ left: r.start * p.pps, width: Math.max(3, (r.end - r.start) * p.pps), "--hue": reelHue(p.uses, r.use.piece) } as CSSProperties} />)}
+      </FoldedLane>
+    );
+  }
   return (
     <div className="lane lane-reels" style={{ height: rows * ROW_H + 5 }} data-reels>
-      <div className="lane-label" title="Stretches of this video already used in reels">Reels<span className="lane-count">{p.uses.length}</span></div>
+      <FoldLabel name="Reels" title="Stretches of this video already used in reels" folded={false} onToggle={p.onToggle}><span className="lane-count">{p.uses.length}</span></FoldLabel>
       <div className="lane-track" style={{ left: p.gutter }} onClick={(e) => p.onSeek(p.timeAt(e.clientX))}>
-        {runs.filter((r) => Math.max(r.end, r.start + MIN_W / p.pps) >= p.t0 && r.start <= p.t1).map((r) => (
+        {onScreen.map((r) => (
           <ReelBlock
             key={runKey(r)} run={r} hue={reelHue(p.uses, r.use.piece)} pps={p.pps} minW={MIN_W} rowH={ROW_H} from={p.viewLeft / p.pps} selected={!!card && card.run.use.piece === r.use.piece}
             onClick={(el) => (isCoarsePointer() ? show(r, true)(el) : void open(r))}

@@ -219,6 +219,14 @@ export const api = {
       return null;
     }
   },
+  /** BL-174: an audio track's waveform in seconds of the live version (owner / local only); null when there is none. */
+  async trackWaveform(rid: string, track: string, buckets: number): Promise<Waveform | null> {
+    try {
+      return await request<Waveform>("GET", `${r(rid)}/tracks/${encodeURIComponent(track)}/waveform?buckets=${buckets}`);
+    } catch {
+      return null;
+    }
+  },
   /** BL-125: the waveform of an audio file the agent attached (by position); null when there is none. */
   async attachmentWaveform(rid: string, commentId: string, at: { message: number; index: number }, buckets: number): Promise<Waveform | null> {
     try {

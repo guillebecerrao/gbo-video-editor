@@ -252,6 +252,7 @@ Every line: `{ "seq": 12, "at": "ISO", "type": "<type>", "review": "<stem>", "co
 | `comment.human_status` | human | verified / reopened / resolved_by_human | `{ status, body, time, agentStatus }` |
 | `comment.agent_status` | agent | status / plan / reply / proposal change | `{ status, plan, reply, appliedIn, proposal, proposalChanged? }` |
 | `review.options_changed` | human | a checkbox of a live version was toggled (§9.14.3) | `{ options }` (every option's value) |
+| `review.volumes_changed` | human | the volume of an audio track of a live version was set (§9.14.5) | `{ volumes }` (every track's value, dB) |
 | `comment.proposal_accepted` | human | the reviewer accepted the agent's script change proposal (§8.7) | `{ revision, target, before, after, body, time }` |
 | `thread.message` | human\|agent | message appended | `{ message, author, text, asks?, attachments?, about?, opened?, scope? }` (`asks` on agent messages: true = question; `attachments` / `about` §3.2; `opened: true, scope: "video"` when the agent opened its own message with `reply --general`) |
 | `review.submitted` | human | **Process review** pressed | `{ counts: { total, open, … } }` |
@@ -1404,7 +1405,8 @@ video may be named `…_v04.mp4`: its full-quality render takes the next free nu
 
 The session computes and copies **no hash**: `montage` in the event is informative. Frameback computes it from the
 manifest (`duration`, `speed` and each layer's kind, source or graphic id, start, end and `srcStart`; boxes, crops,
-keys, files, proxies and audio are not part of it), when the owner approves and again on delivery.
+keys, files, proxies and audio are not part of it), when the owner approves and again on delivery. Audio tracks are
+frozen apart, when the owner approves (§9.14.5).
 
 **Checks on delivery** (the codes of §9.9.2; nothing is written and the request stays open):
 
@@ -1413,6 +1415,7 @@ keys, files, proxies and audio are not part of it), when the owner approves and 
 | `montage_differs` | the folder's manifest changed (or is gone) since it was approved; or, when the live version had its own sidecar, the render's cuts differ from it by more than 0.1 s |
 | `duration_differs` | more than 0.1 s from the manifest's `duration` |
 | `not_higher` | no more pixels than the manifest's `size` |
+| `audio_tracks_differ` | the live version had audio tracks (§9.14.5) and the render's `audioTracks` is missing, lacks a track, adds one or differs in a value; the message names the track |
 
 A render that passes opens as the next review with the comments in the state they had; the owner opens it and approves
 it as final. Graphics, boxes and grading cannot be compared: that is what watching the render is for.
@@ -1614,11 +1617,12 @@ that predates them ignores both, with a warning, and draws every layer).
 | `options` | at most 16 |
 | `options[].id` | same format as `group`; unique |
 | `options[].label` | the text of the checkbox: 1 to 80 characters, plain text |
-| `options[].groups` | 1 to 16 groups, no repeats, each carried by at least one layer; **a group belongs to one option only** |
+| `options[].groups` | 1 to 16 groups, no repeats, each carried by at least one layer or audio track; **a group belongs to one option only** |
 | `options[].default` | `true` or `false`, required |
 
 A layer is drawn when it has no group, when no option names its group, or when its option is on. An option turns
-pictures on and off only: the audio mix does not change. Every limit (layers, files, how dense a second may be) is
+pictures on and off; with audio as a list of tracks (§9.14.5) it can also name groups of tracks, and a track that is
+off is not summed. A single mixed `audio` does not change. Every limit (layers, files, how dense a second may be) is
 checked **with all options on**, whatever the defaults are. Anything else wrong in these keys refuses the manifest (422).
 
 **The choice.** One checkbox per option on the version's page, desktop and phone. Only the owner (and local) sees and
@@ -1645,7 +1649,7 @@ approve again. `group` of each layer and the `groups` of each option are part of
 
 A rendered video (MP4) has no instant checkboxes.
 
-The timeline a `--share` reviewer receives carries neither `renderOf` nor `options`.
+The timeline a `--share` reviewer receives carries no `renderOf`, `options` nor `audioTracks`.
 
 ### 9.14.4 What a server supports
 
@@ -1658,6 +1662,80 @@ holds paths or anything of a project.
 | `live` | opens live versions (§9.14.2; started with `--live-trial`) |
 | `live.approve` | lets the owner approve one and takes its full-quality render (§9.9.3) |
 | `live.options` | reads `group` and `options` and shows the checkboxes (§9.14.3) |
+| `live.audio-tracks` | reads `audio` as a list of tracks, sums them while composing and checks the render's `audioTracks` (§9.14.5) |
+| `live.track-volume` | lets the owner set the volume of each track (§9.14.5) |
+
+### 9.14.5 Audio tracks of a live version (BL-174)
+
+`audio` may be a list of tracks (voice, music…) that the Mac sums while it composes, so changing the music needs no new
+mix. The object form `{ path, start }` behaves as before. A server without `live.audio-tracks` refuses a list (422):
+ask first, and send one mixed `audio` when it is missing.
+
+```jsonc
+"audio": [
+  { "id": "voice", "label": "Voice", "path": "a/voice.wav",
+    "clips": [{ "start": 0, "end": 2880, "srcStart": 0 }] },
+  { "id": "music", "label": "Music", "path": "a/music.m4a", "group": "music",
+    "clips": [{ "start": 12, "end": 95.5, "srcStart": 30 }],
+    "gain": [[12, -60], [14, -18], [93, -18], [95.5, -60]] }
+],
+"master": -2,
+"options": [{ "id": "music", "label": "Music", "groups": ["music"], "default": true }]
+```
+
+| Key | Rule |
+|-----|------|
+| `audio` (list) | 1 to 8 tracks |
+| `id` | same format as `group`; unique |
+| `label` | 1 to 80 characters, plain text |
+| `path` | `.m4a`, `.mp4`, `.aac`, `.wav` or `.mp3`, inside the folder, with the guard of every file of the manifest |
+| `group` | as `layers[].group`; an option may name groups of layers, of tracks or both |
+| `clips` | `{ start, end, srcStart }` in seconds: `start` and `end` in the clock of the layers (`speed` does not apply to audio), `srcStart` in the file's. 0 <= `start` < `end`, `srcStart` >= 0. Clips of one track do not overlap (to cross them, use two tracks) |
+| `gain` | `[t, dB]`, `t` in the clock of the layers and strictly increasing, dB from -60 to +12. Linear in dB between keys, ends held, -60 is silence. Without `gain`: 0 dB |
+| `master` | dB from -60 to +12, default 0; only with a list (ignored, with a warning, beside an object) |
+
+At most 500 clips and 5000 gain keys in all. One second of the live version may need at most 32 audio inputs of
+ffmpeg: clips of one track that move forward through their file (skipping at most 3 s) share one, so only hundreds of
+clips that jump around get there (422). Live, there is no loudness normalisation and no limiter. A clip that runs past
+the end of its file is silence there. All of the audio is part of the composition fingerprint, none of it of the
+montage (§9.9.3).
+
+**The page.** The review bundle carries `live.tracks`, in the order of the manifest, absent with a single `audio`:
+`{ id, label, on, clips: [{ start, end }], waveform }`; `on` is false when a checkbox turns the track off. The waveform
+of one track, in seconds of the version and with its own `gain` and clips:
+`GET /api/reviews/:rid/tracks/:track/waveform?buckets=N` -> `{ buckets, duration, peaks }`, 404 without that track or
+without ffmpeg. Owner and local only: a reviewer does not reach it.
+
+**The render.** The session that renders sums the same tracks with the same gain rule, and writes what it applied in the
+sidecar, copied from the manifest (`path` as it appears there):
+
+```json
+"audioTracks": { "master": -2, "tracks": [ { "id": "voice", "path": "a/voice.wav", "clips": [ { "start": 0, "end": 2880, "srcStart": 0 } ], "gain": [] } ] }
+```
+
+Only the tracks the approved options leave on, in any order. A missing `gain` is `[]`, a missing `master` is 0. Loudness
+normalisation (-14 LUFS) and the limiter (-1 dBTP) come after the sum and are not declared. When the owner approves,
+Frameback freezes the tracks, `master` and volumes of that moment; `frameback final deliver` compares the declaration with them,
+value by value (numbers within 1e-6), and refuses it with `audio_tracks_differ`. A change of the manifest after the
+approval does not change what is asked: approve again. Frameback compares the declaration, not the sound.
+
+**Volume per track (BL-176).** The owner can turn a whole track up or down: whole dB from -24 to +12, default 0, added to
+the producer's `gain` (where the gain is -60, silence, it stays silence). Muting is the checkbox's job.
+`POST /api/reviews/:rid/volumes {"id":"music","db":-6}` (owner and local only; never a reviewer) answers the new `live`,
+whose tracks carry `volume`; 400 without that track, so also with a single `audio`. It is stored in
+`review/<stem>/volumes.json`, never in the manifest, and is part of the composition fingerprint. The waveform of a track
+shows its own `gain`, not the volume.
+
+A new live version takes the volumes of the nearest earlier version of its series that stored any, so a version with a
+single `audio` or a rendered video in between does not lose them. Values of ids a version does not have are kept and
+carried on (at most 64 ids).
+
+**For the editing session: do not fold the owner's volume into your `gain`.** It stays set on the next version and would
+be applied twice. `frameback show` and `list` give `volumes: {"<id>": dB}`: one per track of the version; with a single
+`audio`, the carried ones, so you can bake them into that one mix (the page cannot change them there and they do not
+change its sound). Each change is the event `review.volumes_changed` `{ volumes }` (actor `human`), and
+`review.final_requested` carries `volumes` for a version with tracks. The render sums `gain` plus the volume and
+declares it as `audioTracks.tracks[].volume` (missing = 0); a different value is `audio_tracks_differ`.
 
 ### 9.15 Free up the space of a finished piece (BL-146)
 

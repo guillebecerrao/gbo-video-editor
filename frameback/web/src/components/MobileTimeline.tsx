@@ -2,7 +2,7 @@ import {
   useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent,
 } from "react";
 import { createPortal } from "react-dom";
-import type { Waveform } from "@core/api";
+import type { LiveTrackView, Waveform } from "@core/api";
 import type { Comment, EntityRef, ScriptAnimation, Timeline, TimelineItem } from "@core/schema";
 import { api } from "../api/client";
 import { useTime, type VideoController } from "../hooks/useVideo";
@@ -17,6 +17,8 @@ import {
 import { animationCommentCounts, animationsAt, animEnd, layoutAnimRows, animTitle, knownAnimKind, readAnimRow, saveAnimRow } from "../lib/animations";
 import { AnimKindIcon, ChevronIcon } from "./icons";
 import { ThumbCache } from "../lib/thumbs";
+import { PhoneAudioRows, phoneAudioHeight } from "./AudioTrackLanes";
+import { useFolds, type Folds } from "../hooks/useFolds";
 import { PhoneMulticamLanes, useMulticam, type OnUnmute } from "./MulticamLanes";
 import type { ProjectBrands } from "@core/brands";
 import { PhoneReelsLane, ReelMarks, useReelUsage } from "./ReelsLane";
@@ -39,6 +41,8 @@ const BASE_ANIM_H = 30;
 const ANIM_SUB = { portrait: { pitch: 24, pad: 6, cap: 3 }, landscape: { pitch: 16, pad: 2, cap: 2 } };
 const DRAG_SLOP_PX = 6;
 const DENSE_ITEMS = 60;
+/** BL-174: strip for the speakers' marks below the audio track rows */
+const SPEAKER_MARKS_H = 12;
 const TRACK_KEY = "frameback.mobileTrack";
 const OPEN_KEY = "frameback.mobileTimelineOpen";
 
@@ -60,6 +64,8 @@ interface Props {
   landscape?: boolean;
   onSeek: (t: number) => void;
   onFocusComment: (id: string) => void;
+  /** BL-174: the audio tracks of a live version; when there are any, the Audio choice shows one row each */
+  audioTracks?: LiveTrackView[];
   /** BL-163: the owner asks not to mute a speaker (absent = muted stretches only shown) */
   onUnmute?: OnUnmute;
   /** BL-165: the project's brands */
@@ -135,16 +141,17 @@ export function MobileTimeline(p: Props) {
   const multicam = useMulticam(p.rid, timeline?.multicam);
   const reels = useReelUsage(p.rid, timeline);
   const changes = useChanges(p.rid, p.previous);
+  const folds = useFolds(); // BL-175: the speaker lanes and the audio track rows fold
 
   useEffect(() => { if (video.playing) { setHighlight(null); setAnimSel(null); } }, [video.playing]);
 
   // The waveform is only fetched once the Audio track is selected (it is optional: no ffmpeg means no waveform).
   useEffect(() => {
-    if (choice !== "audio" || wave || !duration) return;
+    if (choice !== "audio" || wave || !duration || p.audioTracks?.length) return;
     let cancelled = false;
     void api.waveform(p.rid, Math.min(20000, Math.ceil(duration * 50))).then((w) => { if (!cancelled) setWave(w); });
     return () => { cancelled = true; };
-  }, [choice, wave, duration, p.rid]);
+  }, [choice, wave, duration, p.rid, !!p.audioTracks?.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pickTrack = (c: TrackChoice) => {
     setChoice(c);
@@ -204,10 +211,10 @@ export function MobileTimeline(p: Props) {
       {open && <Strip
         {...p} width={width} pps={pps} choice={choice} wave={wave} highlight={highlight} range={range} setRange={setRange}
         setHighlight={clearHighlight} animOn={animOn && hasAnim} animSel={animSel} setAnimSel={setAnimSel} setAnimPickT={setAnimPickT} onGrow={scrollSlotDown}
-        onZoom={(next) => setUserPps(next)} ppsRef={ppsRef}
+        onZoom={(next) => setUserPps(next)} ppsRef={ppsRef} folds={folds}
       />}
       {open && reels.length > 0 && <PhoneReelsLane rid={p.rid} uses={reels} time={video.time} pps={pps} width={width} duration={duration} onSeek={p.onSeek} />}
-      {open && multicam && <PhoneMulticamLanes rid={p.rid} view={multicam} timeline={timeline} video={video} pps={pps} width={width} landscape={landscape} onSeek={p.onSeek} onUnmute={p.onUnmute} brands={p.brands} />}
+      {open && multicam && <PhoneMulticamLanes rid={p.rid} view={multicam} timeline={timeline} video={video} pps={pps} width={width} landscape={landscape} onSeek={p.onSeek} onUnmute={p.onUnmute} brands={p.brands} folds={folds} />}
       {open && animOn && hasAnim && animSel && animPickT != null && (() => {
         const present = animationsAt(animations, animPickT, 22 / Math.max(pps, 1));
         if (present.length < 2) return null;
@@ -356,6 +363,7 @@ type StripProps = Props & {
   width: number; pps: number; choice: TrackChoice; wave: Waveform | null; highlight: Highlight | null;
   range: RangeDraft | null; setRange: (r: RangeDraft | null) => void; setHighlight: (h: Highlight | null) => void;
   onZoom: (pps: number) => void; ppsRef: React.MutableRefObject<number>;
+  folds: Folds;
   animOn: boolean; animSel: string | null; setAnimSel: (id: string | null) => void; setAnimPickT: (t: number | null) => void; onGrow: () => void;
 };
 
@@ -392,6 +400,10 @@ function Strip(p: StripProps) {
   const laneTrack = useMemo(() => itemsTrackFor(timeline, choice), [timeline, choice]);
   const laneIdx = useMemo(() => (laneTrack ? indexTrack(laneTrack) : null), [laneTrack]);
 
+  // BL-174: with separate audio tracks the Audio choice is a stack of rows, plus room for the speakers' marks under them
+  const audioTracks = choice === "audio" && p.audioTracks?.length ? p.audioTracks : null;
+  const laneH = choice === "none" ? 0 : audioTracks ? phoneAudioHeight(audioTracks, p.folds, p.landscape) + (laneIdx?.items.length ? SPEAKER_MARKS_H : 0) : LANE_H;
+
   // ---- thumbnails
   const [, setThumbVersion] = useState(0);
   const thumbs = useRef<ThumbCache | null>(null);
@@ -424,11 +436,11 @@ function Strip(p: StripProps) {
         if (d <= 22 && (!best || d < best.d)) best = { c, d };
       }
       if (best) { p.setHighlight(null); p.onFocusComment(best.c.id); return; }
-    } else if (p.animOn && y >= TICK_H + CM_H + FILM_H + (choice === "none" ? 0 : LANE_H)) {
+    } else if (p.animOn && y >= TICK_H + CM_H + FILM_H + laneH) {
       // Animations row (BL-091): sub-rows; the block of the tapped sub-row under the finger, else the latest-start one near it.
       // The picker under the strip lists everything present at that moment, so nothing is chosen blind.
       const reach = 22 / p.ppsRef.current;
-      const rowY = y - (TICK_H + CM_H + FILM_H + (choice === "none" ? 0 : LANE_H));
+      const rowY = y - (TICK_H + CM_H + FILM_H + laneH);
       const row = Math.min(animLayout.shown - 1, Math.max(0, Math.floor((rowY - SUB.pad / 2) / SUB.pitch)));
       let hit: ScriptAnimation | undefined;
       let hitRow = false;
@@ -531,7 +543,6 @@ function Strip(p: StripProps) {
   const cutLines = cutsIdx ? visibleItems(cutsIdx, t0, t1) : [];
   const selection = p.range ? { start: rangeStart, end: rangeStop } : p.selection && p.selection.end != null ? { start: p.selection.start, end: p.selection.end } : null;
   const hl = p.highlight ? rangeFromItem(p.highlight.item) : null;
-  const laneH = choice === "none" ? 0 : LANE_H;
   const animH = p.animOn ? animLayout.shown * SUB.pitch + SUB.pad : 0;
   const animTop = TICK_H + CM_H + FILM_H + laneH;
   const height = animTop + animH;
@@ -543,7 +554,12 @@ function Strip(p: StripProps) {
         role="group" aria-label="Timeline strip: drag to move, pinch to zoom, tap a block to highlight it"
       >
         {/* waveform is drawn for the window on screen, not translated with the content */}
-        {choice === "audio" && p.wave && (
+        {audioTracks && (
+          <PhoneAudioRows
+            rid={p.rid} tracks={audioTracks} duration={duration} now={now} pps={pps} width={width} landscape={p.landscape} top={TICK_H + CM_H + FILM_H} folds={p.folds}
+          />
+        )}
+        {choice === "audio" && !audioTracks && p.wave && (
           <WaveCanvas wave={p.wave} now={now} pps={pps} width={width} top={TICK_H + CM_H + FILM_H} height={LANE_H} />
         )}
         <div className="ms-content" style={{ transform: `translate3d(${timeToX(0, now, pps, center)}px,0,0)` }}>
@@ -570,7 +586,7 @@ function Strip(p: StripProps) {
             {cutLines.map((it) => <i key={it.id} className="ms-cutline" style={{ left: xOf(it.start) }} />)}
           </div>
           {laneIdx && choice !== "none" && (
-            <div className="ms-lane" style={{ top: TICK_H + CM_H + FILM_H, height: LANE_H }}>
+            <div className="ms-lane" style={{ top: TICK_H + CM_H + FILM_H, height: laneH }}>
               <LaneItems idx={laneIdx} choice={choice} t0={t0} t1={t1} pps={pps} />
             </div>
           )}

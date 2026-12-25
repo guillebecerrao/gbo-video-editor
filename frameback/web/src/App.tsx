@@ -236,12 +236,13 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   }, []);
 
   // Waveform is optional: no ffmpeg on the server means no lane.
+  const audioTracks = bundle.freed ? undefined : liveNow?.tracks; // BL-174: their lanes replace the single waveform
   useEffect(() => {
-    if (!duration || mobile) return; // the phone layout has no waveform lane
+    if (!duration || mobile || audioTracks?.length) return; // the phone layout has no waveform lane
     let cancelled = false;
     void api.waveform(rid, Math.min(20000, Math.ceil(duration * 50))).then((w) => { if (!cancelled) setWaveform(w); });
     return () => { cancelled = true; };
-  }, [rid, Math.round(duration), mobile]);
+  }, [rid, Math.round(duration), mobile, !!audioTracks?.length]);
 
   // Report what the browser learned about the video when the server could not probe it.
   const reported = useRef(false);
@@ -688,6 +689,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
               <MobileTimeline
                 rid={rid} previous={bundle.previous?.name ?? null} video={video} videoUrl={videoUrl} fps={fps} duration={duration} timeline={bundle.timeline}
                 comments={timelineComments} focusId={focusId} selection={selection} editable={editable}
+                audioTracks={audioTracks}
                 landscape={landscape}
                 onSeek={seek} onFocusComment={focusById} onUnmute={onUnmute} brands={bundle.brands}
                 onComposeRange={(start, end, entity) => startComposing({ start, end, ...(entity ? { entity } : {}) })}
@@ -742,6 +744,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
             entity={draft?.entity ?? null}
             focusId={focusId}
             waveform={waveform}
+            audioTracks={audioTracks}
             height={tlHeight}
             onHeight={resizeTimeline}
             onSeek={seek}

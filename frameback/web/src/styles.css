@@ -2094,3 +2094,45 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .final-requests { padding: 6px 16px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
 .final-request { margin: 2px 0; color: var(--text-2); }
 .final-request.requested, .final-request.ready { color: var(--warn); }
+
+/* BL-174: one lane per audio track of a live version; the label column keeps its right side free */
+.lane-audio { --mc-color: #5a78d6; background: rgba(0, 0, 0, 0.12); }
+.at-clips .mc-cover { top: 3px; bottom: 3px; border-radius: 2px; }
+.at-clips canvas { position: absolute; top: 0; pointer-events: none; }
+.lane-audio.off .at-clips, .lane-audio.off .mc-name, .at-row.off .at-clips, .at-row.off .at-name { opacity: 0.35; }
+.at-row { --mc-color: #5a78d6; position: absolute; left: 0; right: 0; overflow: hidden; border-top: 1px solid var(--line); }
+.at-row .at-clips { position: absolute; inset: 0; }
+/* the button takes the row's whole height (a finger's target); only the chip in it is painted */
+.at-label { position: absolute; left: 0; top: 0; bottom: 0; z-index: 5; display: flex; align-items: flex-start; max-width: 55%; padding: 2px 8px 0 4px; border: 0; background: none; color: var(--text); font: 11px/14px var(--font); white-space: nowrap; cursor: pointer; }
+.at-chip { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 1px 6px 1px 4px; border-radius: 4px; background: rgba(0, 0, 0, 0.66); }
+.at-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* BL-175: lanes and groups of lanes fold from their name; a folded lane is a thin strip that still shows where there is something */
+.fold-label { justify-content: flex-start; padding-left: 2px; }
+.fold-label .mc-fold { flex: 1 1 0; }
+.mc-fold:focus-visible, .at-label:focus-visible, .mc-phead:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.lane-group { height: 18px; background: var(--bg-2); }
+.lane-group .lane-label { border-right-color: transparent; color: var(--text-3); font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+.lane.folded .lane-label { font-size: 10.5px; line-height: 13px; }
+.lane-comments.folded .cm { height: 8px; }
+.lane-comments.folded .cm.focus, .chg.focus, .fold-mark.focus { outline: 2px solid #ffd166; outline-offset: 0; }
+.fold-mark { position: absolute; top: 4px; bottom: 4px; border-radius: 2px; background: #5c6fae; pointer-events: none; }
+.fold-mark.focus { top: 2px; bottom: 2px; z-index: 1; }
+.lane-reels .fold-mark { background: hsl(var(--hue, 200) 45% 45%); }
+.chg.focus { opacity: 1; z-index: 1; }
+.lane-audio.folded .mc-cover, .at-row.folded .mc-cover { top: 4px; bottom: 4px; background: color-mix(in srgb, var(--mc-color) 55%, #10131a); }
+/* a folded group is its header row: the marks of its lanes on one strip. Review keeps three bands apart: comments, changes, reels */
+.lane-group.folded-group { height: 20px; }
+.lane-group .fold-mark { --mark-color: #5c6fae; background: var(--mark-color); }
+.lane-group .fold-mark.gm-reel { top: 16px; bottom: 1px; background: hsl(var(--hue, 200) 45% 45%); }
+.lane-group .fold-mark.gm-audio { background: #5a78d6; }
+.lane-group .fold-mark.gm-anim { top: 6px; bottom: 6px; background: var(--ak, var(--accent-2)); }
+.lane-group .fold-mark.gm-speaker { background: hsl(var(--hue, 200) 36% 42%); }
+.lane-group .fold-mark.gm-caption { background: hsl(270 32% 46%); }
+.lane-group .fold-mark.gm-word { background: hsl(215 14% 40%); }
+.lane-group .fold-mark.gm-broll { background: hsl(168 42% 34%); }
+.lane-group .fold-mark.focus { top: 2px; bottom: 2px; }
+.lane-group .cm { top: 2px; height: 8px; }
+.lane-group .cm.focus { outline: 2px solid #ffd166; outline-offset: 0; }
+.lane-group .chg { top: 11px; bottom: auto; height: 4px; }
+.lane-group .chg.focus { top: 10px; height: 6px; outline: 2px solid #ffd166; outline-offset: 0; }

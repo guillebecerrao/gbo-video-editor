@@ -7,6 +7,11 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Added
 
+- Live versions (BL-174): `audio` can be a list of tracks (voice, music…) with their clips and volume curves, summed
+  while composing, so changing the music needs no new mix. An option can turn a track off, the page gets each track and
+  its waveform, and the full-quality render declares the tracks it applied (`audioTracks`, checked on delivery).
+- Live versions (BL-176): the owner can set the volume of each audio track. It is heard at once, kept for the next
+  versions, told to the producer (`volumes`) and checked on the full-quality render.
 - `frameback service install --live-trial`: the service composes live versions; `service status` says so.
 - Live versions (BL-170): the producer can mark layers with a `group` and declare `options`; the page shows a checkbox
   for each and the picture changes at once, keeping the moment. The owner's choice is kept with that version and carried
