@@ -427,7 +427,13 @@ invalid `multicam` is dropped with a warning in `review.timeline.warnings`, the 
 that do not know the field ignore it. The field is frozen with the timeline (§7), file paths included; the files
 themselves are read when served.
 
-**HTTP (read-only, reviewers included).** `GET /api/reviews/:rid/multicam` → the resolved lanes (`speakers[].sources[]`
+**Media files.** A take (`video`) and an audio master (`audio.file`) must be audio or video files by extension (the name
+and, through a link, what it leads to); anything else is refused like a missing file, for every principal.
+
+**HTTP (read-only).** The owner and the local client reach all of these. A `--share` reviewer never reaches the source
+recordings: of these routes only the first, which answers them with `speakers: []` and no warnings, and the strips of
+`who = video`; the rest is 403. Their timeline carries no `muted`, and of `multicam` only each speaker's `id`, `label`,
+`color` and `track`. `GET /api/reviews/:rid/multicam` → the resolved lanes (`speakers[].sources[]`
 with their `segments` in deliverable time, sizes, a waveform flag, and the thumbnail grid), 404 without `multicam`;
 `GET /api/reviews/:rid/multicam/:speaker/waveform?buckets=N` → a Waveform in deliverable time;
 `GET /media/:rid/multicam/:speaker/:source` and `/media/:rid/multicam/:speaker/audio` → the file (Range requests);
@@ -953,7 +959,7 @@ Rules:
 - `marcas` (BL-165, written by the producer, e.g. the editing skill): `id` (slug `[a-z0-9][a-z0-9_-]*`, ≤ 60),
   `papel` (`principal`: the brand that leads; `presenta`: "presented by"; `apoyo`: support) and optional `persona`
   (a speaker id: `multicam.speakers[].id` / `meta.speaker`, §6). Frameback shows them in the project (`ProjectDetail.brands`)
-  and in the review (`ReviewBundle.brands`, also to reviewers), with the role, and a brand with `persona` on that
+  and in the review (`ReviewBundle.brands`, not to reviewers), with the role, and a brand with `persona` on that
   speaker's lane. It only **warns**, never refuses: no brand or more than one is `principal`, an entry that does not
   parse or repeats an id (left out), more than 20 brands, a `persona` that is no speaker of the video (review only).
   `marcas` never makes the manifest invalid; Frameback never rewrites it, and keeps unknown keys of each brand in the file

@@ -32,7 +32,8 @@ another computer on the network, another computer far away over Tailscale), so t
 - **YOUR link**, the owner link (printed first, on the stderr of the terminal that started the server, and nowhere
   else): for your own devices;
 - the optional **reviewer link** (stdout, also returned by `/api/share?rid=` to the local client): only for sharing a
-  review with someone else. It is issued **for one review** and unlocks only that review (see "Reviewer scope" below).
+  review with someone else. **A reviewer sees the delivered cut and never the source recordings** it was made from (the
+  only other files that reach them are those the agent attaches to a comment thread). It is issued **for one review** and unlocks only that review (see "Reviewer scope" below).
   `--no-reviewer-link` does not print it at all. `frameback serve --share` has no single review, so it prints only YOUR
   link.
 
@@ -54,6 +55,9 @@ The server knows three principals (EP-006 §9; the matrix is `CAPABILITY_MATRIX`
 | Pair, list or revoke devices | CLI on this Mac only (`frameback devices`); no HTTP route | no | no | no |
 | Delete, move, rename files, run processes | no | no | no | no |
 
+With `serve --live-trial`, opening or playing a live version starts ffmpeg on this computer for the owner (also from a
+paired device); see "Live versions" below.
+
 A paired device is the owner principal (same column on purpose): it differs only in how it authenticates (a
 persistent, revocable cookie instead of a per-process key), see "Paired devices" below.
 
@@ -70,8 +74,16 @@ allowlist and scope when it carries only a reviewer key.
 | `POST /api/reviews/:rid/comments`, `GET/PATCH/DELETE …/comments/:id`, `POST …/comments/:id/{status,thread,accept-proposal}`, `PUT …/comments/:id/snapshot`, `GET …/comments/:id/attachments/:message/:index/waveform`, `POST /api/reviews/:rid/{submit,reopen}` | `review` | yes | yes | in scope |
 | `GET /media/:rid/video`, `/media/:rid/next`, `/media/:rid/snapshots/:file`, `/media/:rid/attachments/…` | `review` | yes | yes | in scope (`next`: stored `nextVideo` only) |
 | `GET /media/:rid/asset/<a-z>`, `GET /media/:rid/asset/post`, `POST /api/reviews/:rid/choice` (EP-004) | `review` | yes | yes | in scope |
+| `GET /api/reviews/:rid/multicam` (BL-118, PROTOCOL §6.1) | `review` | yes | yes | in scope: the view with no speaker lanes (filmstrip of the cut only) |
+| `GET /media/:rid/thumbs/video/:step/:n` (strips of the delivered cut) | `review` | yes | yes | in scope |
+| `GET /api/reviews/:rid/multicam/:speaker/waveform`, `GET /media/:rid/multicam/:speaker/(:take\|audio)`, `GET /media/:rid/thumbs/<speaker>.<take>/…` (the source recordings; audio and video files only, for everyone) | `review` (not in the reviewer allowlist) | yes | yes | no |
 | `GET /media/:rid/previous`, `GET /api/me` | `review` (not in the reviewer allowlist) | yes | yes | no |
 | `GET /api/reviews/:rid/sidecars`, `POST /api/reviews/:rid/sidecars/reload` (BL-119: re-freeze late sidecars, PROTOCOL §8.10) | `review.sidecars` (not in the reviewer allowlist) | yes | yes | no |
+| `GET /api/reviews/:rid/changes` (BL-168: reads the previous version) | `review.open` | yes | yes | no |
+| `POST /api/reviews/:rid/seen` (BL-123: the owner's first open) | `review.open` | yes | yes | no |
+| `POST /api/project/seen` (what the owner saw or settled in the Review list) | `review.open` | yes | yes | no |
+| `GET /media/project/thumb` (small pictures of covers) | `files.read` | yes | yes | no |
+| `POST /api/project/cover` (BL-105: the video should carry this cover) | `request.create` | yes | yes | no |
 | `GET /api/reviews/:rid/reel-usage` (BL-126: names other pieces, PROTOCOL §9.14) | `projects.read` (not in the reviewer allowlist) | yes | yes | no |
 | `GET /api/projects`, `GET /api/project`, `GET /api/folders` | `projects.read` | yes | yes | no |
 | `POST /api/project/open-review` | `review.open` | yes | yes | no |
@@ -83,7 +95,7 @@ allowlist and scope when it carries only a reviewer key.
 | `GET /api/project/archive`, `…/archive/parts`, `…/archive/copies`; `POST …/archive/{start,resume,cancel}`; `GET`, `POST …/archive/release` (same) | `space.manage` | yes | yes | no |
 | `GET /api/archive/disks`; `GET`, `POST /api/archive/folders` (same) | `space.manage` | yes | yes | no |
 | `GET /api/project/package`, `GET /media/project/package` (zip of `final/<piece>/`, sanitized names, no symlinks) | `publish.package` | yes | yes | no |
-| `GET /api/publish`, `GET /api/publish/accounts`, `GET/POST /api/project/publish`, `PUT /api/project/publish/settings`, `POST /api/project/publish/{validate,refresh,cancel,retry,close,metrics,link,unlink}`, `GET /api/project/publish/posts` | `publish.social` | yes | yes | no |
+| `GET /api/publish`, `GET /api/publish/accounts`, `GET /api/publish/history.csv`, `GET /api/project/publish/history`, `GET/POST /api/project/publish`, `PUT /api/project/publish/settings`, `POST /api/project/publish/{validate,refresh,cancel,retry,close,metrics,link,unlink}`, `GET /api/project/publish/posts` | `publish.social` | yes | yes | no |
 | `POST /api/project/tags` (EP-010: the tags the owner settles; writes only `.frameback/tags.json`) | `review.open` | yes | yes | no |
 | `GET /api/board` (EP-010: every project's videos and what they have published), `POST /api/board/metrics` (asks for their numbers) | `publish.social` | yes | yes | no |
 | `POST /api/project/context` (notes, links) | `context.write` | yes | yes | no |
@@ -92,10 +104,13 @@ allowlist and scope when it carries only a reviewer key.
 | `POST /api/project/adopt/apply`, `POST /api/project/adopt/undo` | `adopt.apply`, `adopt.undo` | yes | no | no |
 | `POST /api/folders` | `folder.create` | yes | yes | no |
 | `POST /api/projects` | `project.create` | yes | yes | no |
+| `GET /api/live`, `GET /api/live/changes`, `POST /api/live/review`, `GET /media/live/:fp/:viewer/:file` (live versions, only with `serve --live-trial`) | `files.read` | yes | yes | no |
+| `GET /live`, `GET /live/app.js` (the live trial page) | `files.read` | yes | yes | no |
+| `POST /api/reviews/:rid/options`, `POST /api/reviews/:rid/volumes`, `GET /api/reviews/:rid/tracks/:track/waveform` (live versions) | `review.open` | yes | yes | no |
 | `POST /api/reviews`, `POST /api/reviews/:rid/video-info`, `GET /api/share`, `GET /api/health` | local-only functions | yes | no | no |
 | `GET /pair?code=` | (pairing link, before any key) | n/a | redeems a code once | n/a |
 | Icons and web manifest (below) | public | yes | yes | yes, also without a key |
-| The web UI (`GET /`, `/p/…`, `/assets/…`) | `review` | yes | yes | yes (the reviewer UI then calls only its allowlist) |
+| The web UI (`GET /`, `/p/…`, `/assets/…`; not `/live`) | `review` | yes | yes | yes (the reviewer UI then calls only its allowlist) |
 
 App icons and the web manifest (`/favicon.svg`, `/favicon-32.png`, `/apple-touch-icon.png`, `/icon-192.png`,
 `/icon-512.png`, `/icon.svg`, `/manifest.webmanifest`) are public: answered without a key and never counted as a failed
@@ -135,6 +150,16 @@ owner is not explicitly allowed to call (including unknown ones) is 403.
   above a video; with a root configured it never climbs above the root (BL-054), so a `proyecto.json` planted above
   the root cannot pull in a video from outside it.
 - Without a root nothing of this applies: no project route answers (404 `no_root`) and Frameback behaves as before.
+
+### Live versions (`serve --root … --live-trial`, BL-167/BL-169)
+
+A live version is a folder of the project that the Mac composes while it plays, running ffmpeg on the files that the
+folder's `manifest.json` names. The manifest is treated as data: every path must stay inside its folder (no absolute
+paths, `..`, hidden files or symlinks that leave it). Of the manifest's text, only those file paths reach ffmpeg, each
+as one argument of a command run without a shell; everything else it contributes to the command and the filter graph is
+a number or a choice between words fixed in the code. The composed segments are cached under `FRAMEBACK_HOME` (up to
+4 GiB, readable by your user only). Live versions are the owner's: a reviewer link reaches none of their routes and is
+not told that one exists.
 
 ### Publishing to social networks (EP-008, BL-132)
 
@@ -265,6 +290,7 @@ by restarting the server.
 |---|---|
 | Open the review the link was issued for and watch its video (including the "next version" the agent delivered and stored in `review.json`) | See, list or open any other review of the server, even one open in the same process (`GET /api/reviews` lists only theirs; every other `rid` answers 404, as if it did not exist) |
 | | Register a video or send any file path (`POST /api/reviews` is 403), so no other file on the disk can be read; walk to a newer version by file name (only the agent's stored `nextVideo` is followed) |
+| | Reach the source recordings (a speaker's takes, audio, waveform or thumbnails) or learn their file names, the muted stretches, the names of other versions or the project's brands; learn that a live version exists (`nextVideo` naming one is told as `null`) |
 | See the timeline, waveform and live events | Call `video-info`, `/api/share`, `/api/health` or any route not in the allowlist (403) |
 | Add, edit and delete comments, replies and snapshots; submit and reopen the review | See absolute paths of this machine (`reviewDir` is left out, error messages are redacted) |
 | Read the script of the review (sections, text, decisions, directions, animations), the frozen scripts of earlier versions of the same video and the original script, when the agent wrote them | Point Frameback at a script file (`--script`) or re-freeze a script; read a script version outside the review's own chain (404) |
@@ -282,7 +308,7 @@ set of review ids, never the whole registry:
   returns the same link. `/api/share` without a registered `rid` returns no link (404 for an unknown `rid`).
 - Every review route checks the `rid` against the scope of the reviewer cookies the request carries; a review outside
   it answers `404 unknown review` (the same answer as a review that does not exist). `GET /api/reviews` is filtered; in
-  the review bundle, `versions[].rid` of reviews outside the scope is `null`, and `previous` is `null`.
+  the review bundle, `versions` lists only the current one and those in the scope, and `previous` is `null`.
 - `GET /media/:rid/next` by a reviewer follows only a `nextVideo` the local agent stored and that exists (no name-based
   search, nothing written by the request), and only from a review in their scope; the next review then joins the scope
   of the reviewer keys that reached it, and of no other key. Name-based repair (BL-074) stays for the local client and

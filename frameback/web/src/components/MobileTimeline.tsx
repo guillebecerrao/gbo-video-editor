@@ -217,7 +217,7 @@ export function MobileTimeline(p: Props) {
         onZoom={(next) => setUserPps(next)} ppsRef={ppsRef} folds={folds}
       />}
       {open && reels.length > 0 && <PhoneReelsLane rid={p.rid} uses={reels} time={video.time} pps={pps} width={width} duration={duration} onSeek={p.onSeek} />}
-      {open && multicam && <PhoneMulticamLanes rid={p.rid} view={multicam} timeline={timeline} video={video} pps={pps} width={width} landscape={landscape} onSeek={p.onSeek} onUnmute={p.onUnmute} brands={p.brands} folds={folds} />}
+      {open && !!multicam?.speakers.length && <PhoneMulticamLanes rid={p.rid} view={multicam} timeline={timeline} video={video} pps={pps} width={width} landscape={landscape} onSeek={p.onSeek} onUnmute={p.onUnmute} brands={p.brands} folds={folds} />}
       {open && animOn && hasAnim && animSel && animPickT != null && (() => {
         const present = animationsAt(animations, animPickT, 22 / Math.max(pps, 1));
         if (present.length < 2) return null;

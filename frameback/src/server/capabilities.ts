@@ -50,6 +50,10 @@ const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
   // name; `/api/me` answers who is calling (a reviewer gets 403: their allowlist is unchanged, the UI reads it as such)
   [["GET"], new RegExp(`^/media/${SEG}/previous/?$`), "review"],
   [["GET"], /^\/api\/me\/?$/, "review"],
+  // BL-118: the source recordings of the multicam lanes (files, waveforms, thumbnail strips): never a reviewer
+  [["GET"], new RegExp(`^/api/reviews/${SEG}/multicam/${SEG}/waveform/?$`), "review"],
+  [["GET"], new RegExp(`^/media/${SEG}/multicam/${SEG}/${SEG}/?$`), "review"],
+  [["GET"], new RegExp(`^/media/${SEG}/thumbs/${SEG}/${SEG}/${SEG}/?$`), "review"],
   // BL-168: what changed since the previous version (it reads the previous version, which a reviewer never sees)
   [["GET"], new RegExp(`^/api/reviews/${SEG}/changes/?$`), "review.open"],
   // projects and files (EP-006 N2/N6)
@@ -121,6 +125,7 @@ const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
   [["GET"], new RegExp(`^/api/reviews/${SEG}/reel-usage/?$`), "projects.read"],
   // BL-167 trial: a live round composed on this Mac (only with `serve --live-trial`); owner and local only
   [["GET"], /^\/api\/live(\/changes)?\/?$/, "files.read"],
+  [["GET"], /^\/live(\/app\.js)?\/?$/i, "files.read"],
   // BL-169 C1: a round folder opened as a version of the normal review page (owner and local only)
   [["POST"], /^\/api\/live\/review\/?$/, "files.read"],
   [["GET"], /^\/media\/live\/[a-f0-9]{24}\/[a-f0-9]{16}\/(index\.m3u8|\d{1,5}\.(ts|mp4))$/, "files.read"],

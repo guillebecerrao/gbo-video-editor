@@ -23,7 +23,8 @@
     "README.md",
     "CHANGELOG.md",
     "SECURITY.md",
-    "LICENSE"
+    "LICENSE",
+    "THIRD-PARTY-NOTICES.md"
   ],
   "engines": {
     "node": ">=20"
@@ -43,6 +44,7 @@
     "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && npm run build:web && npm run build:node",
     "build:web": "vite build --config web/vite.config.ts",
     "build:node": "tsup",
+    "notices": "node scripts/third-party-notices.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p web/tsconfig.json",
     "test": "vitest run",
     "demo:make": "node examples/make-demo.mjs",

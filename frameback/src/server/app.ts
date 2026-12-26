@@ -132,6 +132,7 @@ import { PeakCache } from "./peaks-cache.js";
 import { trackPeaks } from "./live-audio.js";
 import { AssetHttpError, assertFitsSubject, assetVersions, buildAssetView, isAssetReview, mountAssetRoutes } from "./assets.js";
 import { SEQ_HEADER, sendWritten } from "./seq.js";
+import { eventForReviewer, isReviewer, reviewForReviewer } from "./reviewer-view.js";
 
 /**
  * BL-101: asking the agent for assets (generate, redo, any request that names an artifact or a review) is an owner /
@@ -144,11 +145,16 @@ function assertRequestAllowed(res: Response, request: CommentRequest | null | un
   throw new HttpError(403, "asking the agent for assets is not available for this access", "forbidden");
 }
 
-/** A reviewer's timeline does not say which live version a render comes from, nor its options or audio tracks: both are the owner's. */
+/**
+ * A reviewer's timeline does not say which live version a render comes from, nor its options or audio tracks: both are
+ * the owner's. Nor anything of the source recordings: no muted stretches, and of multicam only what names and colours the
+ * speakers in the transcript (no files, clock or times).
+ */
 function timelineFor<T extends import("../core/schema.js").Timeline | null>(res: Response, timeline: T): T {
   if (res.locals.principal !== "reviewer" || !timeline) return timeline;
-  const { renderOf: _renderOf, options: _options, audioTracks: _audioTracks, ...theirs } = timeline;
-  return theirs as T;
+  const { renderOf: _renderOf, options: _options, audioTracks: _audioTracks, muted: _muted, multicam, ...theirs } = timeline;
+  const speakers = multicam?.speakers.map(({ id, label, color, track }) => ({ id, label, color, track }));
+  return (speakers ? { ...theirs, multicam: { speakers } } : theirs) as T;
 }
 
 /** BL-165: the brands of the video's project, warning about a persona that is no speaker of the frozen timeline. */
@@ -550,8 +556,9 @@ export function createApp(opts: AppOptions): express.Express {
     const asset = isAssetReview(review) ? await buildAssetView(entry.rid, entry.reviewDir, review) : null;
     const bundle: ReviewBundle = {
       rid: entry.rid,
-      brands: asset ? null : await brandsForVideo(entry.videoPath, timeline),
-      review,
+      // the project's brands are not a reviewer's business (they name sponsors and partners)
+      brands: asset || scope ? null : await brandsForVideo(entry.videoPath, timeline),
+      review: scope ? reviewForReviewer(review) : review,
       videoUrl: `/media/${entry.rid}/video`,
       videoName: path.basename(entry.videoPath),
       timeline,
@@ -560,8 +567,9 @@ export function createApp(opts: AppOptions): express.Express {
       scriptStatus: script ? (isRound(entry) && review.script?.status === "unverified" ? "ok" : review.script?.status ?? null) : null,
       comments,
       lastSeq: seq,
-      // a reviewer sees only rids in their scope, only the `next` the agent stored (L1) and no `previous` (not theirs)
-      versions: (asset ? await assetVersions(entry, registry) : await listVersions(entry, registry, !!rounds && res.locals.principal !== "reviewer")).map((v) => (scope && v.rid !== null && !scope.has(v.rid) ? { ...v, rid: null } : v)),
+      // a reviewer sees only the versions in their scope (not even the names of the others), only the `next` the agent
+      // stored (L1) and no `previous` (not theirs)
+      versions: (asset ? await assetVersions(entry, registry) : await listVersions(entry, registry, !!rounds && res.locals.principal !== "reviewer")).filter((v) => !scope || v.isCurrent || (v.rid !== null && scope.has(v.rid))),
       next: await chainLink(entry, "next", !!scope),
       previous: scope ? null : await chainLink(entry, "previous"),
       videoStatus: await checkVideo(entry.reviewDir),
@@ -666,7 +674,7 @@ export function createApp(opts: AppOptions): express.Express {
       const fromHeader = parseInt(String(req.headers["last-event-id"] ?? ""), 10);
       const fromQuery = parseInt(String(req.query.since ?? ""), 10);
       const since = Math.max(0, Number.isFinite(fromQuery) ? fromQuery : 0, Number.isFinite(fromHeader) ? fromHeader : 0);
-      streamEvents(req, res, entry.reviewDir, since);
+      streamEvents(req, res, entry.reviewDir, since, isReviewer(res) ? eventForReviewer : undefined);
     } catch (e) {
       next(e);
     }
