@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: null
 padre: null
-estado: en-curso
+estado: en-validacion
 creado: 2026-12-25
 actualizado: 2026-12-25
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,8 @@ historial:
   - {estado: propuesto, fecha: 2026-12-25T17:19}
   - {estado: aprobado, fecha: 2026-12-25T17:19, por: "Guillermo (dueño de gbo-video, antes gbo-style)"}
   - {estado: en-curso, fecha: 2026-12-25T17:34}
+  - {estado: en-revision, fecha: 2026-12-25T21:00}
+  - {estado: en-validacion, fecha: 2026-12-25T21:00}
 ---
 
 ## Problema / intención
@@ -61,3 +63,4 @@ Volumen distinto por momentos (curvas dibujadas en la página).
 - 2026-12-25 — creado (Guillermo, 2026-12-25, en esta sesión).
 - 2026-12-25 — motor construido en feat/audio-tracks (c52a764). Donde el `gain` es silencio (-60), el volumen del dueño no lo sube. Falta la pantalla.
 - 2026-12-25 — control en pantalla construido en feat/audio-lanes (2a40a3b), leído y visto en capturas, probado en Chromium y WebKit con sonido real: la reproducción se retoma en el mismo momento en 0,3 a 0,6 s (una vez 1,2 s). En curso: que mover el volumen no cuente como comentario sin leer, y acortar la pausa en Chrome lejos del inicio.
+- 2026-12-25 — integrado en main local (bcc2360) y preparado en ../frameback-rc39, sin instalar. Probado de punta a punta con el caso de prueba en Chromium y WebKit: al cambiar el volumen la reproducción sigue sola desde el mismo momento. Suite completa en verde; dos archivos (discos y métricas) fallaron con el Mac cargado y pasan solos. Falta oírlo en un iPhone real.

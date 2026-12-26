@@ -5,7 +5,7 @@ tipo: fix
 via: mantenimiento
 acepta: null
 padre: null
-estado: en-curso
+estado: en-validacion
 creado: 2026-12-25
 actualizado: 2026-12-25
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,8 @@ historial:
   - {estado: propuesto, fecha: 2026-12-25T17:34}
   - {estado: aprobado, fecha: 2026-12-25T17:40, por: "Guillermo (dueño de gbo-video, antes gbo-style)"}
   - {estado: en-curso, fecha: 2026-12-25T17:40}
+  - {estado: en-revision, fecha: 2026-12-25T21:00}
+  - {estado: en-validacion, fecha: 2026-12-25T21:00}
 ---
 
 ## Problema / intención
@@ -52,3 +54,4 @@ El render final: no pasa por este motor.
 - 2026-12-25 — creado (Hallazgo del agente del motor al construir BL-174, 2026-12-25).
 - 2026-12-25 — medido en una versión de prueba de 90 s con música continua: en cada unión entre corridas (4, 16, 28… s) hay 32 ms de audio repetido (53 ms en la primera). Se corrige antes de entregar las pistas.
 - 2026-12-25 — corregido en feat/audio-tracks (a322c2b): 90 s sin solapes ni huecos, también empezando en el segundo 50. Mismo video y misma velocidad. En curso: una pista mono sonaba 3 dB más baja que en la mezcla de referencia, y comprobar que Safari muestra el cuadro exacto. Falta escucharlo en un iPhone real.
+- 2026-12-25 — mono a ambos canales sin perder 3 dB, y de paso corregidos cuadros corridos 1 a 2 en las versiones en vivo: 27 de 27 posiciones exactas en WebKit y Chrome (la build instalada daba 9 y 11 de 27). Integrado en main local (bcc2360), sin instalar. Falta escucharlo en Safari e iPhone reales.

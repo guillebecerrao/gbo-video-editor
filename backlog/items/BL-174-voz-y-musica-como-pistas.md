@@ -5,7 +5,7 @@ tipo: historia
 via: evidencia
 acepta: null
 padre: null
-estado: en-curso
+estado: en-validacion
 creado: 2026-12-25
 actualizado: 2026-12-25
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -25,6 +25,8 @@ historial:
   - {estado: propuesto, fecha: 2026-12-25T16:03}
   - {estado: aprobado, fecha: 2026-12-25T17:19, por: "Guillermo (dueño de gbo-video, antes gbo-style)"}
   - {estado: en-curso, fecha: 2026-12-25T17:19}
+  - {estado: en-revision, fecha: 2026-12-25T21:00}
+  - {estado: en-validacion, fecha: 2026-12-25T21:00}
 ---
 
 ## Problema / intención
@@ -90,3 +92,4 @@ Ninguna.
 - 2026-12-25 — cerrada con video-method la declaración de pistas del render.
 - 2026-12-25 — Guillermo aprueba en esta sesión: «si adelante, construyelo».
 - 2026-12-25 — motor construido en feat/audio-tracks (108acff), leído y con pruebas repetidas. Tope añadido: 32 lecturas de audio por corrida; si un solo segundo pide más, se rechaza. Falta la pantalla.
+- 2026-12-25 — integrado con el volumen y las uniones corregidas (bcc2360), sin instalar.
