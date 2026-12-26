@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { planAdopt } from "./adopt.js";
 import { AdoptError, CrashSim, applyAdopt, listAdoptLogs, resumeAdopt, undoAdopt, type LogHeader } from "./adopt-apply.js";
-import { buildHelloWorldLike, buildMinistraLike, buildPreviewMadre, put } from "./__fixtures__/adopt-legacy.js";
+import { buildHelloWorldLike, buildInterviewLike, buildPreviewMadre, put } from "./__fixtures__/adopt-legacy.js";
 import { resolveChainVideo, resolvePreviousReviewDir } from "./chain.js";
 import { writeCursorFile } from "./presence.js";
 import { listComments, openReview, readReview, reviewDirForVideo } from "./store.js";
@@ -59,7 +59,7 @@ function expectedAfter(before: Map<string, string>, plan: Awaited<ReturnType<typ
 const actualAfter = (root: string, plan: Awaited<ReturnType<typeof planAdopt>>) =>
   [...fileMap(root)].map(([rel, sha]) => `${rel}|${rel === "proyecto.json" ? "manifest" : plan.ops.some((o) => o.op === "rewrite-review" && o.to === rel) ? "rewritten" : sha}`).sort();
 
-const FIXTURES = { "ministra-like": buildMinistraLike, "helloworld-like": buildHelloWorldLike } as const;
+const FIXTURES = { "interview-like": buildInterviewLike, "helloworld-like": buildHelloWorldLike } as const;
 const header = (root: string, log: string) => JSON.parse(readFileSync(path.join(root, log), "utf8")) as LogHeader;
 const journal = (root: string, log: string) =>
   readFileSync(path.join(root, log.replace(/\.json$/, ".journal.ndjson")), "utf8").trim().split("\n").map((l) => JSON.parse(l) as { ev: string; i?: number });
@@ -129,8 +129,8 @@ describe("apply → undo restores the tree byte-exact (both in-progress layouts)
 });
 
 describe("after apply, `frameback open` of a moved video resumes its review (comments, next, previous)", () => {
-  it("ministra-like: reel_v1..v4 across entregas/reel/ and entregas/reel/anteriores/", async () => {
-    const root = await buildMinistraLike(tmp);
+  it("interview-like: reel_v1..v4 across entregas/reel/ and entregas/reel/anteriores/", async () => {
+    const root = await buildInterviewLike(tmp);
     const plan = await planAdopt(root);
     const beforeOpen = {
       v2: (await listComments(reviewDirForVideo(path.join(root, "edit/reel_v2.mp4")))).map((c) => c.body),
@@ -230,7 +230,7 @@ describe("refusals write nothing", () => {
   });
 
   it("conflicts: refused by default; onlyClean applies the clean bases only", async () => {
-    const root = await buildMinistraLike(tmp);
+    const root = await buildInterviewLike(tmp);
     put(root, "entregas/reel/anteriores/cover_reel_v1.png", "taken"); // the cover base collides
     const plan = await planAdopt(root);
     expect(plan.status).toBe("partial");
@@ -265,7 +265,7 @@ describe("crash mid-apply (simulated), then undo or resume", () => {
 
   for (const point of ["before", "mid", "after"] as const) {
     it(`crash ${point} op N (after several moves) → undo restores byte-exact; then plan+apply works`, async () => {
-      const root = await buildMinistraLike(tmp);
+      const root = await buildInterviewLike(tmp);
       const before = snapshot(root);
       const plan = await planAdopt(root);
       const n = plan.ops.findIndex((o) => o.op === "move") + 4; // 4 moves done
@@ -282,7 +282,7 @@ describe("crash mid-apply (simulated), then undo or resume", () => {
     });
 
     it(`crash ${point} op N → resume completes exactly the planned tree`, async () => {
-      const a = await buildMinistraLike(tmp);
+      const a = await buildInterviewLike(tmp);
       const before = snapshot(a);
       const beforeFiles = fileMap(a);
       const pa = await planAdopt(a);
@@ -321,7 +321,7 @@ describe("crash mid-apply (simulated), then undo or resume", () => {
   });
 
   it("a review.json rewrite caught half-done (backup linked) is handled both ways", async () => {
-    const root = await buildMinistraLike(tmp);
+    const root = await buildInterviewLike(tmp);
     const before = snapshot(root);
     const plan = await planAdopt(root);
     const n = plan.ops.findIndex((o) => o.op === "rewrite-review");
@@ -360,7 +360,7 @@ describe("undo stops at the first conflict and says which", () => {
   });
 
   it("an edited proyecto.json or review.json stops the undo before touching it", async () => {
-    const root = await buildMinistraLike(tmp);
+    const root = await buildInterviewLike(tmp);
     const r = await applyAdopt(root, { planHash: (await planAdopt(root)).planHash, quietMs: 0 });
     const h = header(root, r.log);
     const rw = h.ops.find((o) => o.op === "rewrite-review")!;
@@ -404,7 +404,7 @@ describe("CLI: a real SIGKILL mid-apply, then --undo / --resume", () => {
     spawnSync(process.execPath, ["--import", "tsx", path.join(pkgRoot, "src/cli/index.ts"), "adopt", ...args], { cwd: pkgRoot, encoding: "utf8", timeout: 60_000, env: { ...process.env, ...env } });
 
   it("kill after N moves → the lock of the dead process is stolen, --undo restores byte-exact, --resume completes", async () => {
-    const root = await buildMinistraLike(tmp);
+    const root = await buildInterviewLike(tmp);
     const before = snapshot(root);
     const plan = JSON.parse(cli([root, "--json"]).stdout);
     const n = plan.ops.findIndex((o: { op: string }) => o.op === "move") + 5;

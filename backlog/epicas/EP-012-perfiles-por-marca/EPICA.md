@@ -16,7 +16,7 @@ toca: []              # rutas o áreas reales del repo, entre comillas si llevan
 depende_de: []
 asignacion: {carril: null, agente: null, worktree: null, rama: null}
 lote: null
-trazabilidad: {objetivo: null, origen: "Guillermo, 2026-12-24: urgente para editar el episodio de Doble Contexto", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
+trazabilidad: {objetivo: null, origen: "Guillermo, 2026-12-24: urgente para editar el episodio de Marca A", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
 prs: []
 release: null
@@ -39,14 +39,14 @@ historial:
 
 ## Registro
 
-- 2026-12-24 — creado (Guillermo, 2026-12-24: urgente para editar el episodio de Doble Contexto).
+- 2026-12-24 — creado (Guillermo, 2026-12-24: urgente para editar el episodio de Marca A).
 
 ## Pedido (Guillermo, 2026-12-24)
 
-Perfiles por marca: /gbo, Builderia, Doble Contexto y segunrob, cada uno con su perfil, más reglas de trabajo en conjunto y por formato. Las marcas personales de Guillermo y Rob y Builderia se refuerzan en ambos sentidos, con jerarquía según el contexto:
-- Episodio largo de Doble Contexto: manda Doble Contexto o Builderia (por decidir); las personales aparecen como apoyo.
+Perfiles por marca: /gbo, Builderia, Marca A y marca-b, cada uno con su perfil, más reglas de trabajo en conjunto y por formato. Las marcas personales de Guillermo y Rob y Builderia se refuerzan en ambos sentidos, con jerarquía según el contexto:
+- Episodio largo de Marca A: manda Marca A o Builderia (por decidir); las personales aparecen como apoyo.
 - Contenido personal de uno de los dos, del mismo tema: manda la marca personal; Builderia es secundaria.
-Hay que trabajar el branding para que las marcas no choquen y el conjunto sea armonioso; puede ser difícil, pero se busca resolverlo de forma sistemática. Urgente: lo necesita para editar el episodio de Doble Contexto.
+Hay que trabajar el branding para que las marcas no choquen y el conjunto sea armonioso; puede ser difícil, pero se busca resolverlo de forma sistemática. Urgente: lo necesita para editar el episodio de Marca A.
 
 ## Reparto
 
@@ -56,10 +56,10 @@ Hay que trabajar el branding para que las marcas no choquen y el conjunto sea ar
 
 ## Decisiones (Guillermo, 2026-12-24)
 
-- Episodio largo de Doble Contexto: manda Doble Contexto; Builderia como «presentado por»; las personales como apoyo.
-- No hay manuales de marca, solo algunos formatos. Referencias de Doble Contexto en la carpeta de marca del proyecto (logo en dos colores y un fondo).
+- Episodio largo de Marca A: manda Marca A; Builderia como «presentado por»; las personales como apoyo.
+- No hay manuales de marca, solo algunos formatos. Referencias de Marca A en la carpeta de marca del proyecto (logo en dos colores y un fondo).
 - Repo abierto: los perfiles concretos no quedan en Frameback ni en gbo-video. La skill sabe que puede haber varios perfiles y reglas, y los crea, mantiene y maneja excepciones (regla en PERFIL).
-- Pedido pasado a video-method para la skill, empezando por Doble Contexto.
+- Pedido pasado a video-method para la skill, empezando por Marca A.
 
 ## Forma tentativa del manifiesto (video-method, BL-028 de gbo-video; sin aprobar)
 
@@ -68,4 +68,4 @@ Hay que trabajar el branding para que las marcas no choquen y el conjunto sea ar
 ## 2026-12-24 — Forma aprobada del lado de la skill
 
 video-method informa que Guillermo aprobó `marcas: [{id, papel: principal|presenta|apoyo, persona?}]` (gbo-video 0.12.0), sin cuentas en el manifiesto; `persona` = `multicam.speakers[].id`; la valida la skill, Frameback solo avisa. Pendiente: confirmación directa de Guillermo para construir el lado de Frameback. Detectado: en el proyecto del episodio, `persona` de una marca no coincide con el id de hablante del timeline; avisado a video-method.
-- 2026-12-24 — Guillermo aprueba la propuesta de marca de Doble Contexto (hecha en la skill), en evaluación hasta ver cómo resulta en el episodio. Avisado a video-method.
+- 2026-12-24 — Guillermo aprueba la propuesta de marca de Marca A (hecha en la skill), en evaluación hasta ver cómo resulta en el episodio. Avisado a video-method.

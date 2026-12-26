@@ -1,13 +1,13 @@
 # Validación del lote — 2026-11-22
 
 > Marca cada fila con `ok`, `no` (y una línea de qué falló) o `no probé`. Lo que no puedas probar ahora lo dejamos para después.
-> Links vigentes (dueño): ministra 4747 · HelloWorld 4748 · todos los proyectos 4749 (te los pasé en el chat).
+> Links vigentes (dueño): entrevista 4747 · HelloWorld 4748 · todos los proyectos 4749 (te los pasé en el chat).
 
 ## Ya validados por ti hoy (no hace falta repetir)
 
 BL-028 giro a horizontal · BL-029 región ajustable · BL-030 teclado en el iPhone · BL-036 guion junto al video · BL-037 transcript que sigue la reproducción · BL-038 selección en el guion · BL-048 navegar y descargar archivos.
 
-## Para validar usando la revisión de la ministra (4747) o HelloWorld (4748)
+## Para validar usando la revisión de la entrevista (4747) o HelloWorld (4748)
 
 | Ítem | Qué probar | Resultado |
 |---|---|---|

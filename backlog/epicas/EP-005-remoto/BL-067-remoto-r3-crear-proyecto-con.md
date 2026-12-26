@@ -27,7 +27,7 @@ historial:
   - {estado: en-curso, fecha: 2026-11-22T20:05}
   - {estado: en-revision, fecha: 2026-11-22T20:22}
   - {estado: en-validacion, fecha: 2026-11-22T20:22, por: "orquestador: integrado 43942be, 1220 tests, smoke, Playwright; 4749 con rc11"}
-  - {estado: validado, fecha: 2026-12-17T22:43, por: "Guillermo: creó desde el iPhone Builderia/General/2026-12-17_demo_greetings, 2026-12-17 («va todo muy bien»)"}
+  - {estado: validado, fecha: 2026-12-17T22:43, por: "Guillermo: creó desde el iPhone Builderia/General/2026-01-01_demo_saludo, 2026-12-17 («va todo muy bien»)"}
 ---
 
 ## Problema / intención

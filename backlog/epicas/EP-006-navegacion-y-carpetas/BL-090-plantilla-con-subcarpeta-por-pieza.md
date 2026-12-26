@@ -75,14 +75,14 @@ verdad para resolver el layout: `core/project.ts` (`DEFAULT_LAYOUT`, `resolveLay
       bases distintas caen en la misma pieza); covers legacy sin pieza van a la única pieza del plan si hay una sola.
       Subcarpetas de `entregas/` que no son de pieza (`entregas/muestras/`) quedan intactas y sin colisión. `planHash`
       conserva su semántica (estable en el mismo disco, cambia si cambia un origen). Apply + undo byte-exacto. Test.
-- [x] C8b Adopt con `final/<pieza>/` hecho a mano (caso real ministra: `final/reel/final_reels_v11.mp4`, cover, `.srt`,
+- [x] C8b Adopt con `final/<pieza>/` hecho a mano (caso real entrevista: `final/reel/final_reels_v11.mp4`, cover, `.srt`,
       versión solo voz, fuera de convención): plan y apply lo dejan intacto (byte a byte), sin colisión, sin `mkdir final`,
       `finals: {}`; aviso `final_by_hand` (no bloquea) que explica cómo registrarlo luego (aprobar como final una versión
       con nombre convencional en `entregas/<pieza>/` —lo que ocupe el nombre final se mueve a `.previous/`— o renombrar a
       mano a `…_<pieza>_final.<ext>`, que se ve como final pero sin puntero). Test + e2e.
 - [x] C9 SPEC §4 y PROTOCOL §9 (layout, clasificación, ejemplos, punteros `finals`) actualizados.
 - [x] C10 Verificación: `npm ci && npm run typecheck && npm test && npm run build && smoke` verde; e2e con el binario en
-      fixtures temporales (multi-pieza `yt` + `reel-1-hook` + `reel-2-consejo`; copia sintética tipo ministra con
+      fixtures temporales (multi-pieza `yt` + `reel-1-hook` + `reel-2-consejo`; copia sintética tipo entrevista con
       `entregas/muestras/`): adopt dry-run → apply → undo byte-exacto.
 
 ## Fuera de alcance
@@ -100,5 +100,5 @@ verdad para resolver el layout: `core/project.ts` (`DEFAULT_LAYOUT`, `resolveLay
 - 2026-11-22 — creado (Guillermo 2026-11-22: long form con varios reels; cada uno con subcarpeta para descargar rápido).
 - 2026-11-22 — toca: SPEC §4 y PROTOCOL §9 (layout), classify/discover/reviewables (project.ts), adopt (plan+apply), finals (BL-051), chain (BL-074/075), Files accesos, y pedido externo a gbo-video (deliver.py/plantilla). Espera el detalle de Guillermo (¿subcarpeta también con una sola pieza?).
 - 2026-11-22 — Guillermo: sí, subcarpeta siempre (también con una sola pieza). Aprobado.
-- 2026-11-22 — construido en `feat/bl-090-subcarpeta-pieza`. Compatibilidad: el layout plano se sigue leyendo (no se migra; `adopt` avisa `flat_layout`). Adopt: pieza del nombre o del prefijo legacy, `no_piece`/`ambiguous_piece` retienen; `entregas/muestras/` y `final/<pieza>/` hechos a mano intactos (`final_by_hand`). Verificación: typecheck, 1073 tests, build, smoke 20/20; e2e con el binario (multi-pieza, BL-086, BL-051 adaptado, adopt tipo ministra apply+undo byte-exacto). Nota: el enlace `previous` del bundle sigue siendo por nombre convencional (los nombres legacy `reel_vN` no lo muestran; ya era así antes).
-- 2026-11-22 — decisión del orquestador: proyectos con layout plano 0.4.x quedan legibles y no se migran con adopt (no existe ninguno real; 0.4.0 estuvo viva horas y la ministra se adoptó directo a por pieza). Si aparece uno, se agrega.
+- 2026-11-22 — construido en `feat/bl-090-subcarpeta-pieza`. Compatibilidad: el layout plano se sigue leyendo (no se migra; `adopt` avisa `flat_layout`). Adopt: pieza del nombre o del prefijo legacy, `no_piece`/`ambiguous_piece` retienen; `entregas/muestras/` y `final/<pieza>/` hechos a mano intactos (`final_by_hand`). Verificación: typecheck, 1073 tests, build, smoke 20/20; e2e con el binario (multi-pieza, BL-086, BL-051 adaptado, adopt tipo entrevista apply+undo byte-exacto). Nota: el enlace `previous` del bundle sigue siendo por nombre convencional (los nombres legacy `reel_vN` no lo muestran; ya era así antes).
+- 2026-11-22 — decisión del orquestador: proyectos con layout plano 0.4.x quedan legibles y no se migran con adopt (no existe ninguno real; 0.4.0 estuvo viva horas y la entrevista se adoptó directo a por pieza). Si aparece uno, se agrega.

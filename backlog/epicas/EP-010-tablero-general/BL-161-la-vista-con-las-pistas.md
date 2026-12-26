@@ -67,7 +67,7 @@ Criterio que manda sobre el anterior: los carriles por hablante y los nombres y 
 ## Causa confirmada (2026-12-24)
 
 - En el MacBook (dispositivo vinculado) los carriles aparecieron al recargar a fondo: el navegador mostraba una versión anterior de la página. La página se sirve con `Cache-Control: public, max-age=0` y ETag; Safari puede seguir mostrando la copia vieja (caché de navegación o pestaña restaurada).
-- Desde este Mac, una carga limpia de la revisión de Doble Contexto muestra los carriles sin tocar nada.
+- Desde este Mac, una carga limpia de la revisión de Marca A muestra los carriles sin tocar nada.
 
 ## Alcance del arreglo
 

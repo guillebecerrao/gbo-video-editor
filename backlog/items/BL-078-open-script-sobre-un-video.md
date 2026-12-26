@@ -16,7 +16,7 @@ toca: []              # rutas o áreas reales del repo, entre comillas si llevan
 depende_de: []
 asignacion: {carril: null, agente: null, worktree: null, rama: null}
 lote: null
-trazabilidad: {objetivo: null, origen: "ministra-32nov26-d4 2026-11-22", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
+trazabilidad: {objetivo: null, origen: "entrevista-demo-d4 2026-11-22", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
 prs: []
 release: null
@@ -39,4 +39,4 @@ historial:
 
 ## Registro
 
-- 2026-11-22 — creado (ministra-32nov26-d4 2026-11-22).
+- 2026-11-22 — creado (entrevista-demo-d4 2026-11-22).

@@ -1,7 +1,7 @@
 # Punto de retorno — 2026-12-25 (noche): volumen por pista instalado; Guillermo quiere un release
 
-1. En uso (4749 y CLI global): `../frameback-rc39` (bcc2360), instalada con su sí. v07 del EP03 aprobada (subtítulos apagados); la otra sesión hace el render final.
-2. Al volver a instalar: `service install … --live-trial` (si falla con EIO, repetir a los 5 s), reabrir la versión vigente del EP03, CLI global, PERFIL, avisar antes y después a la sesión del EP03. Comprobar la v07 en escritorio y vista de iPhone. rc38 queda para volver atrás; quitar rc37 tras mirar procesos.
+1. En uso (4749 y CLI global): `../frameback-rc39` (bcc2360), instalada con su sí. v07 del episodio aprobada (subtítulos apagados); la otra sesión hace el render final.
+2. Al volver a instalar: `service install … --live-trial` (si falla con EIO, repetir a los 5 s), reabrir la versión vigente del episodio, CLI global, PERFIL, avisar antes y después a la sesión del episodio. Comprobar la v07 en escritorio y vista de iPhone. rc38 queda para volver atrás; quitar rc37 tras mirar procesos.
 3. Después: avisar a video-method que las pistas separadas ya se pueden usar en versiones reales. Guillermo debe oírlo en Safari e iPhone reales.
 4. Sin decidir: push a GitHub y npm. Antes, revisión de seguridad de las rutas de pistas y volumen.
 5. Limpieza: carpeta de prueba de pistas, worktrees frameback-motor y frameback-carriles, un par de discos de prueba montados (fb-space-noHTg1).
@@ -20,7 +20,7 @@ Regla del perfil: a Guillermo se le explica con contexto, no en clave. Regla nue
    - **Falta instalar esos arreglos en el servicio 4749** (corre 7b68b02): hacerlo cuando Guillermo no esté revisando y con su sí. Compilar en un worktree nuevo desde main, `--live-trial`, y la CLI global.
    - **Siguiente:** features nuevas de Guillermo. Propuestas: BL-174 pistas de audio (diseño acordado con video-method, espera su aprobación) y BL-173 limpiar versiones en vivo.
    - **Un solo Frameback:** el servicio 4749 corre desde ../frameback-rc36 (7b68b02 de paso-bc, instalado el 2026-12-24 con `--live-trial`), y la CLI global es la misma compilación. Declara live, live.approve y live.options. Para volver atrás: ../frameback-rc35 (no abre versiones en vivo). 4760 y 4761 cerrados; rc24, rc34, v168, fasea y vivo borrados.
-   - **v05 en vivo del EP03 abierta en 4749.** Desde la v06 la abre la sesión del video (`frameback open <.round> --no-open --port 4749`) y puede traer casillas. Esperando de Guillermo: comentarios o aprobación.
+   - **v05 en vivo del episodio abierta en 4749.** Desde la v06 la abre la sesión del video (`frameback open <.round> --no-open --port 4749`) y puede traer casillas. Esperando de Guillermo: comentarios o aprobación.
    - **BL-170 hecho salvo** el caso MP4 (pedido `option`). «Next change» desaparece en una versión si se borra la carpeta de la anterior: valorar que use solo los sidecars.
 3. Avisar a video-method (sesión par «video-method») cuando haya novedades; ellos esperan: aviso para implementar opciones (BL-170), y las correcciones de floor y cajas fuera del lienzo.
 

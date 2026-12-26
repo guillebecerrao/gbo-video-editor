@@ -5,7 +5,7 @@
 > BL-055 (§1), BL-056 (§2), BL-064 (§3), BL-039 (§4, ya registrado por EP-002), BL-072 (§5).
 >
 > **Invariante:** gbo-video sigue funcionando sin Frameback. Todo lo de abajo es convención de archivos; si Frameback
-> no está instalado, nada se rompe. Nada de esto aplica a la revisión en curso de la ministra (no migrar en caliente).
+> no está instalado, nada se rompe. Nada de esto aplica a la revisión en curso de la entrevista (no migrar en caliente).
 
 ## Por qué
 

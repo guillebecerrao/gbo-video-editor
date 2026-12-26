@@ -45,7 +45,7 @@ Principio: quien tiene el link puede **revisar** (ver, comentar, enviar la revis
 
 | # | Brecha | Solución |
 |---|---|---|
-| S1 | **Lectura de archivos arbitrarios:** con el link, `POST /api/reviews` registra cualquier ruta del disco y `/media/:rid/video` la sirve | Rutas administrativas **solo loopback** (registrar videos, `video-info`, `/api/share`, todo lo que reciba rutas o cambie el servidor). La lista de rutas remotas es explícita (allowlist): lo no listado → 403 para remotos |
+| S1 | **Lectura de archivos arbitrarios:** con el link, `POST /api/reviews` registra cualquier ruta del disco y `/media/:rid/video` la sirve | Rutas adentrevistativas **solo loopback** (registrar videos, `video-info`, `/api/share`, todo lo que reciba rutas o cambie el servidor). La lista de rutas remotas es explícita (allowlist): lo no listado → 403 para remotos |
 | S2 | **Bypass por proxy local** (p. ej. `tailscale serve`, reverse proxy): llega desde 127.0.0.1 y no pide clave | Sin clave solo si el socket es loopback **y** el Host es loopback (`localhost`/`127.0.0.1`/`[::1]`) **y** no hay `X-Forwarded-For`/`Forwarded`. En cualquier otro caso, clave |
 | S3 | **Escucha en 0.0.0.0** (todas las interfaces, incluida una pública si existiera) | Escuchar solo en loopback + IPs privadas de LAN (RFC1918) + Tailscale (100.64.0.0/10); además, rechazar peticiones cuyo `localAddress` no esté en ese conjunto |
 | S4 | **HTTP sin cifrar en una wifi no confiable** | El link de Tailscale se imprime primero, marcado como cifrado; los de LAN, marcados como «solo redes de confianza (casa/oficina)». `--share tailscale` publica solo por Tailscale |

@@ -12,7 +12,7 @@ const touch = async (rel: string) => { await fs.mkdir(path.dirname(path.join(dir
 const man = (finals: unknown): ProjectManifest => ({ schemaVersion: 1, kind: "frameback.project", name: "p", finals }) as unknown as ProjectManifest;
 
 describe("BL-101 rework 2 · baseVideo always carries its version", () => {
-  const S = "demo_greetings_reel";
+  const S = "demo_saludo_reel";
   const FINAL = `final/reel/${S}_final.mp4`;
 
   it("flat layout (pre BL-090, the real case): final video -> stem of finals.reel.video.from, with _v03", async () => {

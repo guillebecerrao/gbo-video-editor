@@ -11,7 +11,7 @@
 
 ## Cómo probar
 
-El orquestador levanta esta versión sobre la revisión real de la ministra (puerto 4747, `--share tailscale`) y pasa el link. Sin guion de gbo-video, la vista muestra el guion automático (cortes + transcript).
+El orquestador levanta esta versión sobre la revisión real de la entrevista (puerto 4747, `--share tailscale`) y pasa el link. Sin guion de gbo-video, la vista muestra el guion automático (cortes + transcript).
 
 | # | Qué | Dónde | Esperado | OK |
 |---|---|---|---|---|
@@ -20,8 +20,8 @@ El orquestador levanta esta versión sobre la revisión real de la ministra (pue
 | C3 | Región con el dedo | iPhone | Rectángulo dibujado y ajustable | [ ] |
 | C4 | Guion junto al video | Mac, escritorio | Abre dividido; secciones y transcript; clic en palabra salta; palabra actual resaltada | [ ] |
 | C5 | Comentar el guion | Mac y iPhone (pestaña Script) | Comentario sobre sección o fragmento; el agente lo recibe con `target` | [ ] |
-| C6 | Propuesta del agente | Pedirle al agente de la ministra que proponga un cambio a un comentario de guion | Se ve antes/después; Accept registra y el agente lo ve | [ ] |
-| C7 | Versiones | Tras la v2 de la ministra | Selector v1/v2; v1 en solo lectura | [ ] |
+| C6 | Propuesta del agente | Pedirle al agente de la entrevista que proponga un cambio a un comentario de guion | Se ve antes/después; Accept registra y el agente lo ve | [ ] |
+| C7 | Versiones | Tras la v2 de la entrevista | Selector v1/v2; v1 en solo lectura | [ ] |
 
 Decisión: ¿publicar 0.2.0 (incluye la 0.1.3), con o sin BL-039 de gbo-video?
 

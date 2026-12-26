@@ -16,7 +16,7 @@ toca: ["frameback/src/server/live.ts", "frameback/docs/PROTOCOL.md", "frameback/
 depende_de: []
 asignacion: {carril: null, agente: "sonnet", worktree: "../frameback-motor", rama: "feat/audio-tracks"}
 lote: null
-trazabilidad: {objetivo: null, origen: "Guillermo, 2026-12-25, vía la sesión del EP03 (relatado por un par; confirmar con él alcance y prioridad)", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
+trazabilidad: {objetivo: null, origen: "Guillermo, 2026-12-25, vía la sesión del episodio (relatado por un par; confirmar con él alcance y prioridad)", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
 prs: []
 release: null
@@ -87,7 +87,7 @@ Ninguna.
 
 ## Registro
 
-- 2026-12-25 — creado (Guillermo, 2026-12-25, vía la sesión del EP03 (relatado por un par; confirmar con él alcance y prioridad)).
+- 2026-12-25 — creado (Guillermo, 2026-12-25, vía la sesión del episodio (relatado por un par; confirmar con él alcance y prioridad)).
 - 2026-12-25 — contrato en borrador; aprobación relatada por video-method, falta confirmarla aquí.
 - 2026-12-25 — cerrada con video-method la declaración de pistas del render.
 - 2026-12-25 — Guillermo aprueba en esta sesión: «si adelante, construyelo».

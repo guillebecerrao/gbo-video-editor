@@ -15,8 +15,8 @@ import { Registry } from "./registry.js";
 import { checkAssetPointers } from "./requests.js";
 import { DEFAULT_LAYOUT, classify, findBinary, layoutRank, type DiscoveredProject } from "../core/index.js";
 
-const PROJECT = "2026-12-17_demo_flat-greetings";
-const B = "demo_flat-greetings_reel";
+const PROJECT = "2026-12-17_demo_flat-saludo";
+const B = "demo_flat-saludo_reel";
 const VIDEO = `entregas/${B}_v03.mp4`;
 const COVER = (l: string) => `entregas/${B}_cover-9x16_${l}_v03.png`;
 const POST = `entregas/${B}_post_v01.md`;
@@ -51,14 +51,14 @@ beforeEach(async () => {
   for (const l of ["a", "b", "c", "d", "e"]) await put(COVER(l), PNG);
   await put(POST, "## Instagram\nhello\n");
   await put("raw/clip.mov", "x");
-  await put("final/reel/demo_flat-greetings_reel_final.mp4", "v"); // the approved final video
+  await put("final/reel/demo_flat-saludo_reel_final.mp4", "v"); // the approved final video
   await put(
     "proyecto.json",
     JSON.stringify({
       schemaVersion: 1,
       kind: "frameback.project",
       pieces: [{ id: "reel" }, { id: "feed" }],
-      finals: { reel: { video: { file: "final/reel/demo_flat-greetings_reel_final.mp4", from: VIDEO, at: "2026-12-17T20:00:00.000Z" } } },
+      finals: { reel: { video: { file: "final/reel/demo_flat-saludo_reel_final.mp4", from: VIDEO, at: "2026-12-17T20:00:00.000Z" } } },
     }),
   );
 });

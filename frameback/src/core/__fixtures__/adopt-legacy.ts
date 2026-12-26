@@ -108,11 +108,11 @@ async function chain(root: string, dir: string, stems: string[], comments: numbe
 }
 
 /**
- * Shape of the project "in review with RAW/" (ministra-like): uppercase RAW/ with camera subfolders, a flat edit/ with
+ * Shape of the project "in review with RAW/" (interview-like): uppercase RAW/ with camera subfolders, a flat edit/ with
  * reel_v1..v4 and their reviews (timeline frozen from edit/edl.json), covers, _reemplazados/, a thumbnail/ subfolder,
  * a final-looking render and workshop files.
  */
-export async function buildMinistraLike(parent: string, folder = "2026-11-05_gobierno_entrevista-ministra"): Promise<string> {
+export async function buildInterviewLike(parent: string, folder = "2026-11-05_oficina_entrevista-larga"): Promise<string> {
   const root = path.join(parent, folder);
   put(root, "brief.md", "# brief");
   put(root, "guion.md", "# guion");

@@ -1,7 +1,7 @@
-# Adopción de plantilla — MInistra-32Nov26 (2026-11-22)
+# Adopción de plantilla — entrevista-demo (2026-11-22)
 
 **Resultado: APLICADA.** `applied: 45/45 op(s) · state: complete`. Binario: Frameback main 2a4a355 (frameback-rc9).
-Proyecto: `~/claude-work/video-creation/Builderia/General/MInistra-32Nov26`
+Proyecto: `~/claude-work/video-creation/Builderia/General/entrevista-demo`
 
 - planHash: `30d6809c2f26c847c8095a234f40a437d696e66fa4f2c5b376f6fd8600fc9dcd`
 - Plan: status `ready` · 4 mkdir · 40 movimientos · 0 reescrituras de review.json · proyecto.json creado · 0 retenidos · 0 conflictos · 4 sin tocar

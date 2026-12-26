@@ -32,7 +32,7 @@ historial:
 Guillermo (2026-12-17): «reel» y «feed» se asocian a un formato (reel = 9:16, feed = 4:5), pero son piezas funcionales. El formato tiene que ser explícito para usar el cover que corresponde. Hoy el nombre del video es `<topico>_<situacion>_<pieza>_vNN.mp4`, sin formato; los covers sí lo llevan (`cover-9x16`, `cover-4x5`, `thumb-16x9`).
 
 ## Resultado esperado (propuesta, a cerrar con gbo-video)
-El nombre del video lleva su relación de aspecto: `<topico>_<situacion>_<pieza>_<ratio>_vNN.mp4`, con ratio en {9x16, 4x5, 16x9, 1x1}; por ejemplo `demo_greetings_reel_9x16_v03.mp4` y `demo_greetings_feed_4x5_v01.mp4`. La portada se elige por esa relación (9x16 → cover-9x16, 4x5 → cover-4x5, 16x9 → thumb-16x9).
+El nombre del video lleva su relación de aspecto: `<topico>_<situacion>_<pieza>_<ratio>_vNN.mp4`, con ratio en {9x16, 4x5, 16x9, 1x1}; por ejemplo `demo_saludo_reel_9x16_v03.mp4` y `demo_saludo_feed_4x5_v01.mp4`. La portada se elige por esa relación (9x16 → cover-9x16, 4x5 → cover-4x5, 16x9 → thumb-16x9).
 
 ## Criterios de aceptación
 

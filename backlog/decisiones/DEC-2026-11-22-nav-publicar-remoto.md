@@ -9,7 +9,7 @@ Pediste que la migración la haga un subagente, nunca el hilo principal. La duda
 
 **Recomendación:** Frameback trae un comando fijo ("Adoptar plantilla") que arma el plan, lo muestra sin aplicar (dry-run), lo aplica con registro de cada movimiento y permite deshacer. El subagente invoca ese comando proyecto por proyecto; no mueve archivos a mano. Así cada migración es repetible, auditable y reversible.
 
-R.- Bueno. La verdad los proyectos antiguos tampoco me preocupan mucho, si ya están publiados. Si es importante ser rigurosos con los que están en curso (ministra, sharing frameback).
+R.- Bueno. La verdad los proyectos antiguos tampoco me preocupan mucho, si ya están publiados. Si es importante ser rigurosos con los que están en curso (entrevista, sharing frameback).
 
 ## 2. Nombre del archivo de proyecto
 
@@ -23,7 +23,7 @@ R.-  ok
 
 La convención que decidiste: carpeta `AAAA-MM-DD_topico_situacion`; archivos `topico_situacion_formato_vNN` (o `_final`). Faltan dos casos:
 
-- **Opciones de un mismo asset** (p. ej. 3 covers para elegir): sufijo `_a`, `_b`, `_c` antes de la versión → `ia_ministra-ciencia-evento_reel_cover-9x16_a_v01.jpg`.
+- **Opciones de un mismo asset** (p. ej. 3 covers para elegir): sufijo `_a`, `_b`, `_c` antes de la versión → `ia_entrevista-evento_reel_cover-9x16_a_v01.jpg`.
 - **Dos piezas del mismo formato en un proyecto** (p. ej. dos reels de un mismo evento): número tras el formato → `…_reel-2_v01.mp4`.
 
 **Recomendación:** sí a ambas.

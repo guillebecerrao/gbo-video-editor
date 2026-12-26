@@ -16,7 +16,7 @@ toca: []              # rutas o áreas reales del repo, entre comillas si llevan
 depende_de: []
 asignacion: {carril: null, agente: "product-builder", worktree: ".", rama: "main"}
 lote: null
-trazabilidad: {objetivo: null, origen: "Guillermo vía la sesión del episodio de Doble Contexto, 2026-12-24: «¿cómo lo hacen los editores reales?»; pide investigar y proponer una solución de fondo", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
+trazabilidad: {objetivo: null, origen: "Guillermo vía la sesión del episodio de Marca A, 2026-12-24: «¿cómo lo hacen los editores reales?»; pide investigar y proponer una solución de fondo", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
 prs: []
 release: null
@@ -42,7 +42,7 @@ historial:
 
 ## Registro
 
-- 2026-12-24 — creado (Guillermo vía la sesión del episodio de Doble Contexto, 2026-12-24: «¿cómo lo hacen los editores reales?»; pide investigar y proponer una solución de fondo).
+- 2026-12-24 — creado (Guillermo vía la sesión del episodio de Marca A, 2026-12-24: «¿cómo lo hacen los editores reales?»; pide investigar y proponer una solución de fondo).
 
 ## Datos del caso (episodio largo, 48 min, revisión en 1440×810)
 

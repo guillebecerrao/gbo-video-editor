@@ -1,6 +1,6 @@
-# Plan de adopción — MInistra-32Nov26 (solo plan, nada aplicado)
+# Plan de adopción — entrevista-demo (solo plan, nada aplicado)
 
-Binario: frameback-rc7 (main da51f98). Comandos: `adopt "<proyecto>"` y `adopt "<proyecto>" --json` (el JSON está en `adopt-ministra-plan.json`, en esta misma carpeta).
+Binario: frameback-rc7 (main da51f98). Comandos: `adopt "<proyecto>"` y `adopt "<proyecto>" --json` (el JSON está en `adopt-entrevista-plan.json`, en esta misma carpeta).
 
 ## Estado
 
@@ -41,7 +41,7 @@ No hay `.srt` en `edit/`, así que no aparece ninguno en el plan. Es correcto, n
 
 ## Avisos (códigos)
 
-- `folder_name` (1): el nombre `MInistra-32Nov26` no sigue `YYYY-MM-DD_<tema>_<situación>` (tiene mayúsculas). Solo informativo, adopt no renombra.
+- `folder_name` (1): el nombre `entrevista-demo` no sigue `YYYY-MM-DD_<tema>_<situación>` (tiene mayúsculas). Solo informativo, adopt no renombra.
 - `legacy_name` (9): `reel_v1…reel_v9.mp4` no siguen la convención de nombres. Se mueven igual, con el mismo nombre, y aparecerán como "sin clasificar" en entregas/ y entregas/anteriores/ hasta que alguien los renombre. Es lo esperado: los nombres legacy no se renombran.
 - No hay nombres tipo final retenidos (`held: 0`), porque ningún archivo parece final.
 
@@ -65,4 +65,4 @@ No hay `.srt` en `edit/`, así que no aparece ninguno en el plan. Es correcto, n
 
 Primero cerrar los procesos de 4747 y los watchers de v9, y esperar más de 2 minutos sin escrituras. Después re-planificar: si cambió algo, el hash cambia. Recién entonces correr:
 `frameback adopt "<proyecto>" --apply bed9bff377205c7c0c0bb214a93ed215df9b8e422f5955246767208ee54d71b4`.
-- 2026-11-22 — Guillermo eligió reel_v10 como versión final de la ministra. Lo resuelve él con su agente por terminal; aprobar como final en Frameback se probará con otro video después de BL-090.
+- 2026-11-22 — Guillermo eligió reel_v10 como versión final de la entrevista. Lo resuelve él con su agente por terminal; aprobar como final en Frameback se probará con otro video después de BL-090.

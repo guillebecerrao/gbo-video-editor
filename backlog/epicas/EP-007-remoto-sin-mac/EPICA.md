@@ -5,7 +5,7 @@ estado: aclarando (falta el spike del cómo; Guillermo no está disponible para 
 via: apuesta
 acepta: "Guillermo"
 creado: 2026-12-17
-origen: "pedido de Guillermo, 2026-12-17, tras la primera prueba real desde el iPhone (Builderia/General/2026-12-17_demo_greetings)"
+origen: "pedido de Guillermo, 2026-12-17, tras la primera prueba real desde el iPhone (Builderia/General/2026-01-01_demo_saludo)"
 spec: null
 items: "BL-099 servicio (primer ítem); el resto se corta cuando la épica esté clara"
 resultado: ""

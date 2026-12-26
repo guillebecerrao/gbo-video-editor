@@ -16,7 +16,7 @@ toca: ["frameback/src/server/app.ts", "frameback/src/server/share.ts"]          
 depende_de: []
 asignacion: {carril: null, agente: "bl084", worktree: "../gbo-video-editor-bl084", rama: "fix/bl-084-cookies-por-servidor"}
 lote: null
-trazabilidad: {objetivo: null, origen: "Guillermo 2026-11-22: 'unauthorized' revisando la ministra desde otro computador por Tailscale", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
+trazabilidad: {objetivo: null, origen: "Guillermo 2026-11-22: 'unauthorized' revisando la entrevista desde otro computador por Tailscale", evidencia: [], spec: null}   # objetivo: nodo OST u objetivo; spec: Iteration PRD (ciclo completo)
 retrabajos: 0
 prs: []
 release: null
@@ -48,4 +48,4 @@ Las cookies no distinguen puerto. `frameback_owner` y `frameback_share` son las 
 
 ## Registro
 
-- 2026-11-22 — creado (Guillermo 2026-11-22: 'unauthorized' revisando la ministra desde otro computador por Tailscale).
+- 2026-11-22 — creado (Guillermo 2026-11-22: 'unauthorized' revisando la entrevista desde otro computador por Tailscale).
