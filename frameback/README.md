@@ -232,6 +232,9 @@ FRAMEBACK_VIDEOS=/path/to/videos docker compose up -d --build
 - The container runs as the non-root `node` user (uid 1000), so the mounted folder must be writable by it
   (on Linux: `chown -R 1000:1000 /path/to/videos`, or set `user:` in the compose file).
 - Register a video added later: `docker exec frameback frameback open /videos/new.mp4 --no-open`.
+- To work with projects and [live versions](#live-versions-trial), start the server over the folder instead:
+  `docker run -d --name frameback -p 127.0.0.1:4747:4747 -v /path/to/videos:/videos --entrypoint tini <image> -g --
+  frameback serve --root /videos --live-trial --no-open`, then `docker exec frameback frameback open <…_vNN.round>`.
 - Inside the container the server binds `0.0.0.0` (set by `FRAMEBACK_BIND`; the default stays `127.0.0.1`), because a
   published port cannot reach a loopback-only listener. The compose file publishes it on `127.0.0.1` only. Keep it
   that way: there is no authentication, and the Host/Origin guard stops DNS rebinding, not a client that sends
