@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { computeWaveform, findBinary, pickVideoStream, probeVideo } from "./probe.js";
+import { computeWaveform, findBinary, peakWindows, pickVideoStream, probeVideo } from "./probe.js";
 
 const ffmpeg = await findBinary("ffmpeg");
 const hasFfmpeg = ffmpeg !== null && (await findBinary("ffprobe")) !== null;
@@ -77,4 +77,22 @@ describe("cover art (attached_pic)", () => {
       });
     }
   });
+});
+
+describe.skipIf(!hasFfmpeg)("a file read with a forced demuxer", () => {
+  let dir: string;
+  beforeAll(async () => {
+    dir = await fs.mkdtemp(path.join(os.tmpdir(), "fb-demux-"));
+    execFileSync(ffmpeg!, ["-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=440:d=1", "-c:a", "pcm_s16le", path.join(dir, "other.wav")]);
+    // named like audio, but a list that sends ffmpeg to open another file
+    await fs.writeFile(path.join(dir, "track.wav"), "ffconcat version 1.0\nfile other.wav\n");
+  }, 30_000);
+  afterAll(async () => {
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  it("is only that format: what its content claims to be is not followed", async () => {
+    expect((await peakWindows(path.join(dir, "other.wav"), "wav"))?.length).toBeGreaterThan(0);
+    expect(await peakWindows(path.join(dir, "track.wav"), "wav")).toBeNull();
+  }, 30_000);
 });

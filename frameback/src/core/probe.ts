@@ -73,12 +73,18 @@ export function pickVideoStream<T extends ProbedStream>(streams: readonly T[] | 
   return streams?.find((s) => s.disposition?.attached_pic !== 1);
 }
 
-export async function probeVideo(videoPath: string): Promise<Partial<Omit<VideoInfo, "file">> | null> {
+/**
+ * How ffmpeg and ffprobe may read an input: local files only (nothing a file names is fetched), and with the demuxer
+ * `demux` instead of a guess from its content, when the caller knows what kind of file it must be.
+ */
+const inputArgs = (demux?: string) => ["-protocol_whitelist", "file", ...(demux ? ["-f", demux] : [])];
+
+export async function probeVideo(videoPath: string, demux?: string): Promise<Partial<Omit<VideoInfo, "file">> | null> {
   const ffprobe = await findBinary("ffprobe");
   if (!ffprobe) return null;
   const args = [
     // every video stream (BL-105: the first one may be cover art, `attached_pic`), then `pickVideoStream`
-    "-v", "error", "-select_streams", "v",
+    "-v", "error", ...inputArgs(demux), "-select_streams", "v",
     "-show_entries", "stream=width,height,avg_frame_rate,r_frame_rate:stream_disposition=attached_pic:stream_side_data=rotation:stream_tags=rotate:format=duration",
     "-of", "json", videoPath,
   ];
@@ -140,11 +146,11 @@ export const PEAK_WINDOW_RATE = WAVEFORM_RATE / WINDOW_SAMPLES;
  * `decodePeaks`, so the concurrency limit and the timeout below hold for all callers; servers should also cache the
  * result per file (src/server/peaks-cache.ts) so that a file is decoded once.
  */
-export async function peakWindows(file: string): Promise<number[] | null> {
+export async function peakWindows(file: string, demux?: string): Promise<number[] | null> {
   const ffmpeg = await findBinary("ffmpeg");
   if (!ffmpeg) return null;
-  const duration = (await probeVideo(file))?.duration ?? null;
-  const fine = await decodePeaks(ffmpeg, file, decodeTimeoutMs(duration));
+  const duration = (await probeVideo(file, demux))?.duration ?? null;
+  const fine = await decodePeaks(ffmpeg, file, decodeTimeoutMs(duration), demux);
   return fine && fine.length ? fine : null;
 }
 
@@ -183,11 +189,11 @@ async function withDecodeSlot<T>(job: () => Promise<T>): Promise<T> {
 }
 
 /** Streams ffmpeg's PCM output and keeps only the absolute peak of each 10 ms window. Limited and killed on timeout. */
-function decodePeaks(ffmpeg: string, videoPath: string, timeoutMs: number): Promise<number[] | null> {
+function decodePeaks(ffmpeg: string, videoPath: string, timeoutMs: number, demux?: string): Promise<number[] | null> {
   return withDecodeSlot(() => new Promise((resolve) => {
     const child = spawn(
       ffmpeg,
-      ["-v", "error", "-nostdin", "-i", videoPath, "-vn", "-ac", "1", "-ar", String(WAVEFORM_RATE), "-f", "s16le", "-"],
+      ["-v", "error", "-nostdin", ...inputArgs(demux), "-i", videoPath, "-vn", "-ac", "1", "-ar", String(WAVEFORM_RATE), "-f", "s16le", "-"],
       { stdio: ["ignore", "pipe", "ignore"], env: childEnv() },
     );
     decodeStatsState.started++;
