@@ -1,5 +1,6 @@
 /**
- * BL-118 — multicam lanes over HTTP (docs/PROTOCOL.md §6.1). Read-only routes, reviewers included:
+ * BL-118 — multicam lanes over HTTP (docs/PROTOCOL.md §6.1). Read-only routes. A reviewer link never reaches the source
+ * recordings: it gets the view without speakers and the strips of the delivered cut (`video`), nothing else.
  *
  *   GET /api/reviews/:rid/multicam                      -> MulticamView (lanes, segments in deliverable time) | 404
  *   GET /api/reviews/:rid/multicam/:speaker/waveform    -> Waveform in deliverable time (?buckets=N)
@@ -8,7 +9,8 @@
  *
  * Files are named by position (speaker id + index), never by a path from the client. The stored relative path is checked
  * when served with the rules of files in agent replies (`checkAttachment`: inside the project root, never hidden, no
- * symlink escape). Thumbnails are made with ffmpeg (one process per strip, keyframe seeks: cost does not grow with the
+ * symlink escape), and a take or an audio master must also be an audio or video file by extension (`mediaKindOf`, of the
+ * name and of what a link leads to), for every principal: a sidecar cannot turn another project file into a lane. Thumbnails are made with ffmpeg (one process per strip, keyframe seeks: cost does not grow with the
  * step), cached on disk by file identity, and generated at most THUMB_CONCURRENCY at a time.
  */
 import { execFile } from "node:child_process";
@@ -17,7 +19,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { Express, Request, RequestHandler, Response } from "express";
 import {
-  MULTICAM_COLORS, MULTICAM_LIMITS, attachmentRoot, checkAttachment, childEnv, fallbackDurations, findBinary, multicamContext,
+  MULTICAM_COLORS, MULTICAM_LIMITS, attachmentRoot, checkAttachment, childEnv, fallbackDurations, findBinary, mediaKindOf, multicamContext,
   peaksToOutput, placeable, probeVideo, readReview, readTimeline, refSegments, PEAK_WINDOW_RATE,
   type MulticamAudioRef, type MulticamSpeaker, type MulticamView, type PeakPart, type Timeline, type Waveform,
 } from "../core/index.js";
@@ -132,11 +134,13 @@ export function mountMulticamRoutes(app: Express, opts: MulticamRouteOptions): v
     const files = new Map<string, string>();
     const trackIds = new Set(tl.tracks.map((t) => t.id));
     const ffmpeg = await findBinary("ffmpeg");
-    const check = async (speaker: string, what: string, rel: string | undefined): Promise<string | null> => {
+    const isMedia = (name: string) => ["video", "audio"].includes(mediaKindOf(path.basename(name)));
+    const check = async (speaker: string, what: string, rel: string | undefined, media = true): Promise<string | null> => {
       if (!rel) return null;
       const c = await checkAttachment(root, rel);
-      if (!c.ok) {
-        warnings.push(`${speaker} ${what}: ${path.posix.basename(rel)}: ${c.reason}`);
+      const reason = !c.ok ? c.reason : media && !(isMedia(rel) && isMedia(c.abs)) ? "not an audio or video file" : null;
+      if (reason || !c.ok) {
+        warnings.push(`${speaker} ${what}: ${path.posix.basename(rel)}: ${reason}`);
         return null;
       }
       return c.abs;
@@ -162,7 +166,7 @@ export function mountMulticamRoutes(app: Express, opts: MulticamRouteOptions): v
       if (!audioPlaced) warnings.push(`${s.id} audio: can't place it: no cut with source times on its clock and no segments`);
       const audioAbs = await check(s.id, "audio", s.audio?.file);
       if (audioAbs) files.set(`${s.id}/audio`, audioAbs);
-      const peaksAbs = await check(s.id, "peaks", s.audio?.peaks?.file);
+      const peaksAbs = await check(s.id, "peaks", s.audio?.peaks?.file, false); // numbers (JSON), never served
       if (peaksAbs) files.set(`${s.id}/peaks`, peaksAbs);
       const waveform = audioPlaced && (s.audio?.peaks?.data != null || !!peaksAbs || (!!ffmpeg && (!!audioAbs || (!s.audio && s.kind !== "screen" && sources.some((x) => x.ok && x.placed)))));
       speakers.push({
@@ -271,12 +275,19 @@ export function mountMulticamRoutes(app: Express, opts: MulticamRouteOptions): v
 
   // ----------------------------------------------------------------- routes --
 
+  /** The second lock behind the reviewer allowlist: nothing of the source recordings leaves for a reviewer. */
+  const refuseReviewer = (res: Response) => {
+    if (res.locals.principal === "reviewer") fail(403, "not available with a review link", "forbidden");
+  };
+
   app.get("/api/reviews/:rid/multicam", route(async (req, res) => {
     const r = await resolve(opts.entryOf(req));
-    res.json(r.view);
+    // a reviewer draws the filmstrip of the cut only: no speaker lanes, file names, muted stretches nor warnings
+    res.json(res.locals.principal === "reviewer" ? { ...r.view, speakers: [], warnings: [] } : r.view);
   }));
 
   app.get("/api/reviews/:rid/multicam/:speaker/waveform", route(async (req, res) => {
+    refuseReviewer(res);
     const r = await resolve(opts.entryOf(req));
     const s = speakerOf(r, String(req.params.speaker));
     const buckets = Math.min(MAX_WAVE_BUCKETS, Math.max(50, parseInt(String(req.query.buckets ?? "2000"), 10) || 2000));
@@ -290,6 +301,7 @@ export function mountMulticamRoutes(app: Express, opts: MulticamRouteOptions): v
   }));
 
   app.get("/media/:rid/multicam/:speaker/:what", route(async (req, res) => {
+    refuseReviewer(res);
     const r = await resolve(opts.entryOf(req));
     const s = speakerOf(r, String(req.params.speaker));
     const what = String(req.params.what);
@@ -301,6 +313,7 @@ export function mountMulticamRoutes(app: Express, opts: MulticamRouteOptions): v
   app.get("/media/:rid/thumbs/:who/:step/:n", route(async (req, res) => {
     const entry = opts.entryOf(req);
     const who = String(req.params.who);
+    if (who !== "video") refuseReviewer(res);
     const step = Number(req.params.step);
     const n = Number(req.params.n);
     if (!(THUMB_STEPS as readonly number[]).includes(step) || !/^\d{1,6}$/.test(String(req.params.n))) fail(400, "invalid thumbnail address");

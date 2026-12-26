@@ -50,6 +50,10 @@ const ROUTES: [methods: string[], path: RegExp, action: CapabilityAction][] = [
   // name; `/api/me` answers who is calling (a reviewer gets 403: their allowlist is unchanged, the UI reads it as such)
   [["GET"], new RegExp(`^/media/${SEG}/previous/?$`), "review"],
   [["GET"], /^\/api\/me\/?$/, "review"],
+  // BL-118: the source recordings of the multicam lanes (files, waveforms, thumbnail strips): never a reviewer
+  [["GET"], new RegExp(`^/api/reviews/${SEG}/multicam/${SEG}/waveform/?$`), "review"],
+  [["GET"], new RegExp(`^/media/${SEG}/multicam/${SEG}/${SEG}/?$`), "review"],
+  [["GET"], new RegExp(`^/media/${SEG}/thumbs/${SEG}/${SEG}/${SEG}/?$`), "review"],
   // BL-168: what changed since the previous version (it reads the previous version, which a reviewer never sees)
   [["GET"], new RegExp(`^/api/reviews/${SEG}/changes/?$`), "review.open"],
   // projects and files (EP-006 N2/N6)
