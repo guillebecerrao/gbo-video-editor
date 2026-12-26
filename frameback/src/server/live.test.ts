@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { findBinary } from "../core/probe.js";
 import { mayCall } from "./capabilities.js";
 import { startServer, type RunningServer } from "./index.js";
-import { BusyError, LIVE_LIMITS, LiveEngine, ManifestError, buildArgs, TS_BASE, inputCount, liveStats, maxDecodedPixels, runCost, readAheadToPause, parseManifest, playlist, previousRoundDir, segmentsOf, shapeOfRound, timelineOfRound, type LiveRound, graphFileFlag } from "./live.js";
+import { BusyError, LIVE_LIMITS, LiveEngine, ManifestError, buildArgs, canDropPackets, TS_BASE, inputCount, liveStats, maxDecodedPixels, runCost, readAheadToPause, parseManifest, playlist, previousRoundDir, segmentsOf, shapeOfRound, timelineOfRound, type LiveRound, graphFileFlag } from "./live.js";
 
 const ffmpeg = await findBinary("ffmpeg");
 let tmp: string;
@@ -359,6 +359,13 @@ describe.skipIf(!ffmpeg)("engine — resource limits", () => {
 });
 
 describe("the filter graph from a file", () => {
+  it("drops packets by time only where it works", () => {
+    const has = "  -drop              <string>     ...VA...B..\n", v = (n: string) => `ffmpeg version ${n} Copyright`;
+    expect(canDropPackets(v("5.1.9-0+deb12u1"), has)).toBe(false);
+    for (const n of ["6.1.1-3ubuntu5", "9.0.2", "N-118000-g0123456"]) expect(canDropPackets(v(n), has), n).toBe(true);
+    expect(canDropPackets(v("6.1.1"), "  -amount <string>\n")).toBe(false);
+  });
+
   it("uses the option this ffmpeg release knows", () => {
     const flag = (v: string) => graphFileFlag(`ffmpeg version ${v} Copyright (c) 2000-2026 the FFmpeg developers`);
     for (const old of ["5.1.9-0+deb12u1", "6.1.1-3ubuntu5", "n4.4.2"]) expect(flag(old), old).toBe("-filter_complex_script");
@@ -930,7 +937,7 @@ describe.skipIf(!ffmpeg)("N1: a video and a round never share a review folder", 
 /** A stand-in ffmpeg: a shell script; `$out` is the run folder. */
 async function fakeFfmpeg(name: string, body: string): Promise<string> {
   const file = path.join(tmp, `${name}.sh`);
-  await fs.writeFile(file, `#!/bin/sh\ncase "$2" in -encoders|-h) exit 0;; esac\nfor a; do last=$a; done\nout=$(dirname "$last")\n${body}\n`, { mode: 0o755 });
+  await fs.writeFile(file, `#!/bin/sh\ncase "$2" in -encoders|-h|-version) exit 0;; esac\nfor a; do last=$a; done\nout=$(dirname "$last")\n${body}\n`, { mode: 0o755 });
   return file;
 }
 

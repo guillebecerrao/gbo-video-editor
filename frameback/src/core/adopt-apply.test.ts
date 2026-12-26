@@ -41,6 +41,18 @@ function snapshot(root: string): string[] {
   walk(root);
   return out;
 }
+/** Times to whole seconds, so that a restored one is exact: Node sets times with less precision than some disks keep. */
+function settled(root: string): string {
+  const walk = (dir: string) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) if (e.isDirectory()) walk(path.join(dir, e.name));
+    for (const abs of [...readdirSync(dir).map((n) => path.join(dir, n)), dir]) {
+      const st = lstatSync(abs);
+      if (!st.isSymbolicLink()) utimesSync(abs, Math.floor(st.atimeMs / 1000), Math.floor(st.mtimeMs / 1000));
+    }
+  };
+  walk(root);
+  return root;
+}
 /** files only: path → sha1 */
 const fileMap = (root: string) => new Map(snapshot(root).filter((l) => l.includes("|file|")).map((l) => [l.split("|")[0], l.split("|").at(-1)!] as const));
 /** what a complete apply must leave: every file moved as planned with its bytes, + manifest, + .bak of each rewrite */
@@ -90,7 +102,7 @@ describe("apply → undo restores the tree byte-exact (both in-progress layouts)
   for (const [name, build] of Object.entries(FIXTURES)) {
     it(name, async () => {
       const root = await build(tmp);
-      const before = snapshot(root);
+      const before = snapshot(settled(root));
       const plan = await planAdopt(root);
       expect(plan.status).toBe("ready");
       const r = await applyAdopt(root, { planHash: plan.planHash, quietMs: 0 });
@@ -232,6 +244,7 @@ describe("refusals write nothing", () => {
   it("conflicts: refused by default; onlyClean applies the clean bases only", async () => {
     const root = await buildInterviewLike(tmp);
     put(root, "entregas/reel/anteriores/cover_reel_v1.png", "taken"); // the cover base collides
+    settled(root);
     const plan = await planAdopt(root);
     expect(plan.status).toBe("partial");
     await expectAdoptError(applyAdopt(root, { planHash: plan.planHash, quietMs: 0 }), "conflicts");
@@ -266,7 +279,7 @@ describe("crash mid-apply (simulated), then undo or resume", () => {
   for (const point of ["before", "mid", "after"] as const) {
     it(`crash ${point} op N (after several moves) → undo restores byte-exact; then plan+apply works`, async () => {
       const root = await buildInterviewLike(tmp);
-      const before = snapshot(root);
+      const before = snapshot(settled(root));
       const plan = await planAdopt(root);
       const n = plan.ops.findIndex((o) => o.op === "move") + 4; // 4 moves done
       await expect(applyAdopt(root, { planHash: plan.planHash, quietMs: 0, crash: crashAt(n, point) })).rejects.toBeInstanceOf(CrashSim);
@@ -283,7 +296,7 @@ describe("crash mid-apply (simulated), then undo or resume", () => {
 
     it(`crash ${point} op N → resume completes exactly the planned tree`, async () => {
       const a = await buildInterviewLike(tmp);
-      const before = snapshot(a);
+      const before = snapshot(settled(a));
       const beforeFiles = fileMap(a);
       const pa = await planAdopt(a);
       const n = pa.ops.findIndex((o) => o.op === "move") + 4;
@@ -302,7 +315,7 @@ describe("crash mid-apply (simulated), then undo or resume", () => {
 
   it("a file move caught half-done (linked, not unlinked) is finished by resume and dropped by undo", async () => {
     const root = await buildHelloWorldLike(tmp);
-    const before = snapshot(root);
+    const before = snapshot(settled(root));
     const plan = await planAdopt(root);
     const n = plan.ops.findIndex((o) => o.op === "move" && o.role === "asset");
     await expect(applyAdopt(root, { planHash: plan.planHash, quietMs: 0, crash: crashAt(n, "mid") })).rejects.toBeInstanceOf(CrashSim);
@@ -322,7 +335,7 @@ describe("crash mid-apply (simulated), then undo or resume", () => {
 
   it("a review.json rewrite caught half-done (backup linked) is handled both ways", async () => {
     const root = await buildInterviewLike(tmp);
-    const before = snapshot(root);
+    const before = snapshot(settled(root));
     const plan = await planAdopt(root);
     const n = plan.ops.findIndex((o) => o.op === "rewrite-review");
     await expect(applyAdopt(root, { planHash: plan.planHash, quietMs: 0, crash: crashAt(n, "mid") })).rejects.toBeInstanceOf(CrashSim);
@@ -335,7 +348,7 @@ describe("crash mid-apply (simulated), then undo or resume", () => {
 
   it("a crashed undo is resumed by running undo again", async () => {
     const root = await buildHelloWorldLike(tmp);
-    const before = snapshot(root);
+    const before = snapshot(settled(root));
     const r = await applyAdopt(root, { planHash: (await planAdopt(root)).planHash, quietMs: 0 });
     await expect(undoAdopt(root, r.log, { crash: (ph, i, p) => { if (ph === "undo" && i === 5 && p === "after") throw new CrashSim("x"); } })).rejects.toBeInstanceOf(CrashSim);
     expect((await listAdoptLogs(root))[0].state).toBe("undoing");
@@ -347,7 +360,7 @@ describe("crash mid-apply (simulated), then undo or resume", () => {
 describe("undo stops at the first conflict and says which", () => {
   it("a file added to a created folder stops the undo there; removing it lets undo finish byte-exact", async () => {
     const root = await buildHelloWorldLike(tmp);
-    const before = snapshot(root);
+    const before = snapshot(settled(root));
     const r = await applyAdopt(root, { planHash: (await planAdopt(root)).planHash, quietMs: 0 });
     put(root, "contexto/nota.md", "added after adopt");
     const e = await expectAdoptError(undoAdopt(root, r.log), "stopped");
@@ -374,7 +387,7 @@ describe("undo stops at the first conflict and says which", () => {
 
   it("Finder's .DS_Store in a created folder does not block the undo", async () => {
     const root = await buildHelloWorldLike(tmp);
-    const before = snapshot(root);
+    const before = snapshot(settled(root));
     const r = await applyAdopt(root, { planHash: (await planAdopt(root)).planHash, quietMs: 0 });
     writeFileSync(path.join(root, "final/.DS_Store"), "x");
     await undoAdopt(root, r.log);
@@ -405,7 +418,7 @@ describe("CLI: a real SIGKILL mid-apply, then --undo / --resume", () => {
 
   it("kill after N moves → the lock of the dead process is stolen, --undo restores byte-exact, --resume completes", async () => {
     const root = await buildInterviewLike(tmp);
-    const before = snapshot(root);
+    const before = snapshot(settled(root));
     const plan = JSON.parse(cli([root, "--json"]).stdout);
     const n = plan.ops.findIndex((o: { op: string }) => o.op === "move") + 5;
     const killed = cli([root, "--apply", plan.planHash, "--quiet-seconds", "0"], { FRAMEBACK_TEST_ADOPT_CRASH: `apply:${n}:after` });
@@ -438,7 +451,7 @@ describe("CLI: a real SIGKILL mid-apply, then --undo / --resume", () => {
 
   it("stale hash exits 3 with plan_stale and writes nothing", async () => {
     const root = await buildHelloWorldLike(tmp);
-    const before = snapshot(root);
+    const before = snapshot(settled(root));
     const r = cli([root, "--apply", "0".repeat(64), "--quiet-seconds", "0"]);
     expect(r.status).toBe(3);
     expect(r.stderr).toMatch(/plan_stale/);

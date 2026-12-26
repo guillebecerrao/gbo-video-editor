@@ -139,7 +139,7 @@ describe("GET /api/projects", () => {
     for (const f2 of ["entregas/ia_entrevista-calle_reel_v07.mp4", "entregas/ia_entrevista-calle_yt_thumb-16x9_v03.jpg", "entregas/Video Final.mp4"]) utimesSync(path.join(root, TEMPLATE, f2), old, old);
     const before = (await list()).projects.find((p) => p.path === TEMPLATE)!.activityAt;
     // the fixture has several files in entregas/; bring all of them to the past, then touch one
-    const later = new Date(Date.now() + 5000);
+    const later = new Date(Math.floor(Date.now() / 1000) * 1000 + 5000); // whole seconds: exact on every disk
     utimesSync(f, later, later);
     const after = await list();
     const t = after.projects.find((p) => p.path === TEMPLATE)!;

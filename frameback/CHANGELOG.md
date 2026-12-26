@@ -3,7 +3,7 @@
 All notable changes are documented here. Format based on [Keep a Changelog](https://keepachangelog.com/),
 versioning follows [SemVer](https://semver.org/).
 
-## [0.3.0] - Unreleased
+## [0.3.0] - 2026-12-26
 
 Reviews no longer need a render for every round: with **live versions** your computer composes the edit while you watch,
 you turn pieces and audio tracks on and off, and you ask for the full-quality render once you approve. Around it, a
@@ -75,6 +75,7 @@ that shows what changed. The contract stays at schema version 1 and the addition
 
 ### Fixed
 
+- Docker: the image is now Debian 13 (Node 22, ffmpeg 7.1).
 - A comment could vanish from the screen, with Process review disabled, although the server had it.
 - What you write in a comment while the agent works on it is no longer lost when the agent marks it applied.
 - Messages the agent opens by itself no longer count as open comments for ever; each has a Close button.

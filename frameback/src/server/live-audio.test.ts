@@ -9,7 +9,7 @@ import { readEvents, readVolumesState, volumeValues } from "../core/store.js";
 import { deliverFullRenderAt } from "./finals.js";
 import { startServer, type RunningServer } from "./index.js";
 import { amplitude, gainAt, planAudio } from "./live-audio.js";
-import { buildArgs, montageOfRound, parseManifest, withOptions, withVolumes, type LiveRound } from "./live.js";
+import { buildArgs, canDropPackets, graphFileFlag, montageOfRound, parseManifest, withOptions, withVolumes, type LiveRound } from "./live.js";
 
 const ffmpeg = await findBinary("ffmpeg");
 const STEM = "topic_talk_yt_16x9";
@@ -35,9 +35,11 @@ function tfdt(mp4: Buffer): { video: number; audio: number } {
   return { video: out[0]!, audio: out[1]! };
 }
 
-// `noise=drop` (BL-178) is what lets runs meet without overlapping; ffmpeg 5.1 (Debian bookworm) does not have it. The
+// `noise=drop` (BL-178) is what lets runs meet without overlapping; it does not work in ffmpeg 5.1 (Debian bookworm). The
 // tests of that seamless join are skipped there, and the engine remuxes and composes its older way.
-const canDrop = !!ffmpeg && /^\s*-drop\s/m.test(execFileSync(ffmpeg, ["-hide_banner", "-h", "bsf=noise"], { encoding: "utf8" }));
+const says = (...args: string[]) => (ffmpeg ? execFileSync(ffmpeg, ["-hide_banner", ...args], { encoding: "utf8" }) : "");
+const graphFlag = graphFileFlag(says("-version"));
+const canDrop = canDropPackets(says("-version"), says("-h", "bsf=noise"));
 
 describe.skipIf(!ffmpeg || process.platform === "win32")("audio tracks of a live version", () => {
   let tmp: string;
@@ -61,7 +63,11 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("audio tracks of a live
     // without dropping packets the window is encoded as it is: its sum is exactly [first, last)
     const args = buildArgs(round, first, last, tmp, { encoder: "libx264", dropPackets: false });
     const out = path.join(tmp, `pcm-${pcmRuns++}.f32`);
-    const head = args.slice(0, args.indexOf("-filter_complex") + 2);
+    const at = args.indexOf("-filter_complex");
+    // in a file, like the engine does with a long one: Linux takes 128 KB per argument
+    const graph = path.join(tmp, "graph.txt");
+    await fs.writeFile(graph, args[at + 1]);
+    const head = [...args.slice(0, at), graphFlag, graph];
     execFileSync(ffmpeg!, [...head, "-map", "[vout]", "-f", "null", "-", "-map", "[aout]", "-f", "f32le", "-c:a", "pcm_f32le", out]);
     const buf = await fs.readFile(out);
     await fs.rm(out);

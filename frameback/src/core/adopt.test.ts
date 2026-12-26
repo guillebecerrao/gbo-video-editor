@@ -47,7 +47,11 @@ function caseInsensitiveFs(): boolean {
   }
 }
 
-const moves = (p: AdoptPlanX) => p.ops.filter((o) => o.op === "move").map((o) => `${o.from} -> ${o.to}`);
+/** The fixtures have a `RAW/` folder. Where the disk tells it from `raw/` (Linux) its files move; where it does not (macOS)
+ *  they already are in place. The lists below leave them out. */
+const rawMoves = !caseInsensitiveFs();
+const allMoves = (p: AdoptPlanX) => p.ops.filter((o) => o.op === "move").map((o) => `${o.from} -> ${o.to}`);
+const moves = (p: AdoptPlanX) => p.ops.filter((o) => o.op === "move" && !(rawMoves && o.from!.startsWith("RAW/"))).map((o) => `${o.from} -> ${o.to}`);
 
 /** invariants that must hold for EVERY plan */
 function assertInvariants(root: string, p: AdoptPlanX) {
@@ -449,13 +453,13 @@ describe("RAW/ -> raw/", () => {
     const root = buildFlatReel(tmp);
     const p = await planAdopt(root, { caseInsensitive: true });
     expect(p.untouched.find((u) => u.path === "RAW")?.reason).toMatch(/case-insensitive/);
-    expect(moves(p).some((m) => m.startsWith("RAW/"))).toBe(false);
+    expect(allMoves(p).some((m) => m.startsWith("RAW/"))).toBe(false);
   });
 
   it("treated as case-sensitive, RAW/ moves file by file into raw/ (hidden files stay)", async () => {
     const root = buildFlatReel(tmp);
     const p = await planAdopt(root, { caseInsensitive: false });
-    expect(moves(p).filter((m) => m.startsWith("RAW/"))).toEqual([
+    expect(allMoves(p).filter((m) => m.startsWith("RAW/"))).toEqual([
       "RAW/audio/voz-001.wav -> raw/audio/voz-001.wav",
       "RAW/cam-a-001.mp4 -> raw/cam-a-001.mp4",
       "RAW/cam-b-001.mp4 -> raw/cam-b-001.mp4",
@@ -468,8 +472,8 @@ describe("RAW/ -> raw/", () => {
     const root = buildFlatReel(tmp);
     put(root, "raw/cam-a-001.mp4", "already here");
     const p = await planAdopt(root);
-    expect(moves(p)).toContain("RAW/cam-b-001.mp4 -> raw/cam-b-001.mp4");
-    expect(moves(p)).toContain("RAW/audio/voz-001.wav -> raw/audio/voz-001.wav");
+    expect(allMoves(p)).toContain("RAW/cam-b-001.mp4 -> raw/cam-b-001.mp4");
+    expect(allMoves(p)).toContain("RAW/audio/voz-001.wav -> raw/audio/voz-001.wav");
     expect(p.conflicts.map((c) => `${c.path}:${c.code}`)).toEqual(["RAW/cam-a-001.mp4:collision"]);
     expect(p.untouched.find((u) => u.path === "RAW/.DS_Store")).toBeTruthy();
     assertInvariants(root, p);

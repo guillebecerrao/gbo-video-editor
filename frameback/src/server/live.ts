@@ -1330,8 +1330,18 @@ function lastLine(stderr: string): string {
  * not say a release number is taken for a new one.
  */
 export function graphFileFlag(version: string): string {
-  const major = Number(/^ffmpeg version n?(\d+)\./.exec(version)?.[1]);
-  return major < 7 ? "-filter_complex_script" : "-/filter_complex";
+  return ffmpegMajor(version) < 7 ? "-filter_complex_script" : "-/filter_complex";
+}
+
+/** The release number of `ffmpeg -version`, or NaN when the build does not say one (a development build). */
+const ffmpegMajor = (version: string) => Number(/^ffmpeg version n?(\d+)\./.exec(version)?.[1]);
+
+/**
+ * Can this ffmpeg drop packets by their time (BL-178)? `noise=drop` must be there, and from release 6 on: 5.1 (Debian
+ * bookworm) lists the option but the runs do not come out right with it.
+ */
+export function canDropPackets(version: string, noiseHelp: string): boolean {
+  return /^\s*-drop\s/m.test(noiseHelp) && !(ffmpegMajor(version) < 6);
 }
 
 export class LiveEngine {
@@ -1524,11 +1534,11 @@ export class LiveEngine {
           resolve(String(out ?? ""));
         });
       }).catch(() => ((this.choice = null), ""));
-      // BL-178: `noise=drop` is not in every ffmpeg (and before it the filter damaged packets): ask
-      const noise = await new Promise<string>((resolve) => {
-        execFile(ffmpeg, ["-hide_banner", "-h", "bsf=noise"], { env: childEnv() }, (_e, out) => resolve(String(out ?? "")));
-      }).catch(() => "");
-      return { encoder: /h264_videotoolbox/.test(list) && os.platform() === "darwin" ? "h264_videotoolbox" : "libx264", dropPackets: /^\s*-drop\s/m.test(noise) };
+      const ask = (...args: string[]) => new Promise<string>((resolve) => {
+        execFile(ffmpeg, ["-hide_banner", ...args], { env: childEnv() }, (_e, out) => resolve(String(out ?? "")));
+      });
+      const [version, noise] = await Promise.all([ask("-version"), ask("-h", "bsf=noise")]);
+      return { encoder: /h264_videotoolbox/.test(list) && os.platform() === "darwin" ? "h264_videotoolbox" : "libx264", dropPackets: canDropPackets(version, noise) };
     })();
     return this.choice;
   }

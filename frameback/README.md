@@ -157,7 +157,8 @@ frameback open 2026-01-15_demo_talk/entregas/yt/demo_talk_yt_v01.round
 
 ### Requirements and limits
 
-- Node 20+, and `ffmpeg` and `ffprobe` on your PATH: **version [TO BE CONFIRMED]** or newer.
+- Node 20+, and `ffmpeg` and `ffprobe` on your PATH: **6.1 or newer** (tested with 6.1, 7.1 and 9.0). With 5.1 they play,
+  with a tiny overlap in the sound where two composed stretches meet.
 - Safari or a Chromium browser (Firefox is not tested).
 - At most 2 viewers at once; output up to 1920×1080 and 3 hours; 4 video layers on screen at once; 8 audio tracks;
   16 checkboxes.
