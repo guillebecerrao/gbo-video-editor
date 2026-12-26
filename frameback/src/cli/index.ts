@@ -304,7 +304,7 @@ const finalCmd = program.command("final").description("finals of a project (BL-1
 finalCmd
   .command("deliver")
   .argument("<file>", "the full-quality render: a newer version whose timeline sidecar names the approved draft (or live version folder) in renderOf")
-  .description("check it against the approved draft (same montage, as long, larger) and copy it to final/; nothing is written when a check fails")
+  .description("check it against the approved draft or live version (same montage, as long, larger) and open it for review; the owner approves it as final")
   .option("--json", "print the result as JSON")
   .action(
     action(async (file: string, o: { json?: boolean }) => {
