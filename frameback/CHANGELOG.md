@@ -94,6 +94,10 @@ that shows what changed. The contract stays at schema version 1 and the addition
 
 ### Security
 
+- A reviewer link shows the delivered cut and nothing of what is new around it: no source recordings, speaker lanes, muted
+  stretches, other versions, brands, live versions or publishing.
+- `hono` (from the MCP SDK) updated to 4.13.28. `THIRD-PARTY-NOTICES.md` carries the licences of the code bundled in the
+  web interface.
 - `cross-spawn` (from the MCP SDK) 7.0.6 → 7.1.2: command injection on Windows (GHSA-ghv9-86vm-4v8m,
   GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f).
 
