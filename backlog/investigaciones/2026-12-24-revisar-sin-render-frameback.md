@@ -268,7 +268,7 @@ Cómo leerlo:
   la reproducción. Con dos espectadores a la vez también.
 - **La espera al saltar es de ~1–2 s.** La mayor parte es arrancar ffmpeg (abrir cada fuente). La estimación de la
   otra sesión se confirma.
-- **No medí la GPU** (requiere permisos de adentrevistador). Lo indirecto es que dos armados a la vez no se frenaron entre
+- **No medí la GPU** (requiere permisos de administrador). Lo indirecto es que dos armados a la vez no se frenaron entre
   sí más de un 10 %.
 - **Límites de la prueba:** contenido sintético (el costo de decodificar depende sobre todo del bitrate, que sí es
   realista), sin cortes entre fuentes (que se arman igual), y sin mirar desde el teléfono real. Eso queda para F2.
