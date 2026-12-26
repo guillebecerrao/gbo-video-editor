@@ -5,12 +5,13 @@
  */
 import { execFileSync } from "node:child_process";
 import { promises as fs } from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { MulticamView, ReviewBundle, Waveform } from "../core/api.js";
 import { findBinary } from "../core/probe.js";
-import { remoteAllowed } from "./share.js";
+import { ownerCookieName, remoteAllowed } from "./share.js";
 import { startServer, type RunningServer } from "./index.js";
 
 const ffmpeg = await findBinary("ffmpeg");
@@ -253,15 +254,113 @@ describe.skipIf(!ffmpeg)("multicam that appears later", () => {
 });
 
 describe("share allowlist", () => {
-  it("lets reviewers read the lanes, waveforms, files and strips, nothing else", () => {
+  it("lets reviewers read the lanes view and the strips of the cut, nothing of the source recordings", () => {
     expect(remoteAllowed("GET", "/api/reviews/talk_v1/multicam")).toBe(true);
-    expect(remoteAllowed("GET", "/api/reviews/talk_v1/multicam/host/waveform")).toBe(true);
-    expect(remoteAllowed("GET", "/media/talk_v1/multicam/host/0")).toBe(true);
-    expect(remoteAllowed("GET", "/media/talk_v1/multicam/host/audio")).toBe(true);
     expect(remoteAllowed("GET", "/media/talk_v1/thumbs/video/10/3")).toBe(true);
-    expect(remoteAllowed("GET", "/media/talk_v1/thumbs/host.1/10/3")).toBe(true);
+    expect(remoteAllowed("GET", "/api/reviews/talk_v1/multicam/host/waveform")).toBe(false);
+    expect(remoteAllowed("GET", "/media/talk_v1/multicam/host/0")).toBe(false);
+    expect(remoteAllowed("GET", "/media/talk_v1/multicam/host/audio")).toBe(false);
+    expect(remoteAllowed("GET", "/media/talk_v1/thumbs/host.1/10/3")).toBe(false);
     expect(remoteAllowed("POST", "/api/reviews/talk_v1/multicam")).toBe(false);
     expect(remoteAllowed("GET", "/media/talk_v1/multicam/host/../../x")).toBe(false);
     expect(remoteAllowed("GET", "/media/talk_v1/thumbs/raw%2Fx.mp4/10/3")).toBe(false);
+  });
+});
+
+const TS_NAME = "review-mac.example.ts.net";
+
+/** A request as another computer sends it (loopback socket, foreign Host). */
+function remote(port: number, p: string, cookie?: string): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }> {
+  return new Promise((resolve, reject) => {
+    http.get({ host: "127.0.0.1", port, path: p, headers: { Host: TS_NAME, ...(cookie ? { Cookie: cookie } : {}) } }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (c) => chunks.push(c));
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString() }));
+    }).on("error", reject);
+  });
+}
+
+describe.skipIf(!ffmpeg)("source recordings and share links", () => {
+  let shared: RunningServer;
+  let reviewer: string;
+  let owner: string;
+  const RID = "talk_v2";
+
+  beforeAll(async () => {
+    const proj = path.join(tmp, "shared-project");
+    for (const d of ["raw", "contexto", "out"]) await fs.mkdir(path.join(proj, d), { recursive: true });
+    await fs.writeFile(path.join(proj, "proyecto.json"), JSON.stringify({ schemaVersion: 1, kind: "frameback.project", marcas: [{ id: "sponsor-x", papel: "apoyo" }] }));
+    await fs.writeFile(path.join(proj, "contexto", "notes.md"), "private notes");
+    await fs.symlink(path.join(proj, "contexto", "notes.md"), path.join(proj, "raw", "sneaky.mp4"));
+    for (const f of ["out/talk_v1.mp4", "out/talk_v2.mp4", "raw/host_full.mp4"]) await fs.copyFile(path.join(tmp, "talk_v1.mp4"), path.join(proj, f));
+    await fs.writeFile(path.join(proj, "out", "talk_v2.timeline.json"), JSON.stringify({
+      schemaVersion: 1, duration: 12, tracks: [cutsTrack, speakerTrack("host")],
+      muted: [{ speaker: "host", start: 1, end: 2 }],
+      multicam: { clock: "session", speakers: [
+        { id: "host", label: "Host", color: "blue", video: [{ file: "raw/host_full.mp4", at: 0 }], audio: { file: "raw/host_full.mp4", at: 0 } },
+        { id: "notes", label: "Notes", video: [{ file: "contexto/notes.md", at: 0 }, { file: "proyecto.json", at: 0 }, { file: "raw/sneaky.mp4", at: 0 }], audio: { file: "proyecto.json", at: 0 } },
+      ] },
+    }));
+    shared = await startServer({ port: 0, serveWeb: false, share: "tailscale", shareNetwork: { links: [{ host: TS_NAME, kind: "tailscale" }], accepted: [TS_NAME], listen: [] } });
+    const post = await fetch(`${shared.url}/api/reviews`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ video: path.join(proj, "out", "talk_v2.mp4") }) });
+    expect(post.status).toBe(200);
+    const link = await remote(shared.port, `/?key=${shared.share!.key}`);
+    reviewer = String(link.headers["set-cookie"]![0]).split(";")[0];
+    owner = `${ownerCookieName(shared.share!)}=${shared.share!.ownerKey}`;
+  }, 60_000);
+
+  afterAll(async () => {
+    await shared?.close();
+  });
+
+  const sources = [
+    `/api/reviews/${RID}/multicam/host/waveform`,
+    `/media/${RID}/multicam/host/0`,
+    `/media/${RID}/multicam/host/audio`,
+    `/media/${RID}/thumbs/host.0/1/0`,
+  ];
+  const cut = [`/api/reviews/${RID}`, `/api/reviews/${RID}/multicam`, `/api/reviews/${RID}/timeline`, `/media/${RID}/video`, `/media/${RID}/thumbs/video/2/0`];
+
+  it("anonymous reaches nothing, the owner everything, a reviewer the cut and never the recordings", async () => {
+    for (const p of [...sources, ...cut]) {
+      expect((await remote(shared.port, p)).status, `anonymous ${p}`).toBe(401);
+      expect((await remote(shared.port, p, owner)).status, `owner ${p}`).toBe(200);
+    }
+    for (const p of cut) expect((await remote(shared.port, p, reviewer)).status, `reviewer ${p}`).toBe(200);
+    for (const p of sources) {
+      expect((await remote(shared.port, p, reviewer)).status, `reviewer ${p}`).toBe(403);
+      expect((await remote(shared.port, p.replace("/media/", "/MEDIA/"), reviewer)).status).toBe(403);
+    }
+  });
+
+  it("tells a reviewer no source file, muted stretch, other version nor brand", async () => {
+    const bundle = JSON.parse((await remote(shared.port, `/api/reviews/${RID}`, reviewer)).body) as ReviewBundle;
+    expect(bundle.brands).toBeNull();
+    expect(bundle.versions.map((v) => v.name)).toEqual(["talk_v2.mp4"]);
+    expect(bundle.timeline?.muted).toBeUndefined();
+    expect(bundle.timeline?.multicam).toEqual({ speakers: [{ id: "host", label: "Host", color: "blue" }, { id: "notes", label: "Notes" }] });
+    const view = JSON.parse((await remote(shared.port, `/api/reviews/${RID}/multicam`, reviewer)).body) as MulticamView;
+    expect(view).toMatchObject({ duration: 12, speakers: [], warnings: [] });
+    for (const p of [`/api/reviews/${RID}`, `/api/reviews/${RID}/timeline`, `/api/reviews/${RID}/multicam`, `/api/reviews/${RID}/comments`]) {
+      expect((await remote(shared.port, p, reviewer)).body, p).not.toMatch(/host_full|notes\.md|sneaky|sponsor-x|"muted"|talk_v1/);
+    }
+    const theirs = JSON.parse((await remote(shared.port, `/api/reviews/${RID}`, owner)).body) as ReviewBundle;
+    expect(theirs.brands?.brands.map((b) => b.id)).toEqual(["sponsor-x"]);
+    expect(theirs.versions.map((v) => v.name)).toEqual(["talk_v1.mp4", "talk_v2.mp4"]);
+    expect(theirs.timeline?.muted).toHaveLength(1);
+    expect(theirs.timeline?.multicam?.speakers[0].video?.[0].file).toBe("raw/host_full.mp4");
+  });
+
+  it("serves only audio and video files as a speaker's media, whoever asks", async () => {
+    const local = (p: string) => fetch(`${shared.url}${p}`);
+    for (const p of [`/media/${RID}/multicam/notes/0`, `/media/${RID}/multicam/notes/1`, `/media/${RID}/multicam/notes/2`, `/media/${RID}/multicam/notes/audio`, `/media/${RID}/thumbs/notes.2/1/0`, `/api/reviews/${RID}/multicam/notes/waveform`]) {
+      expect((await local(p)).status, `local ${p}`).toBe(404);
+      expect((await remote(shared.port, p, owner)).status, `owner ${p}`).toBe(404);
+    }
+    const view = (await (await local(`/api/reviews/${RID}/multicam`)).json()) as MulticamView;
+    expect(view.speakers[1]).toMatchObject({ audio: false, waveform: false });
+    expect(view.speakers[1].sources.map((x) => x.ok)).toEqual([false, false, false]);
+    expect(view.warnings.filter((w) => w.startsWith("notes "))).toHaveLength(4);
+    expect(view.warnings.join("\n")).toMatch(/notes video 0: notes\.md: not an audio or video file/);
   });
 });

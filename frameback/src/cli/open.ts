@@ -3,7 +3,7 @@ import { checkWebhookConfig } from "../core/webhook.js";
 import path from "node:path";
 import { openBrowser } from "./browser.js";
 import { devicesNotice } from "./devices.js";
-import { describeAsset, readReview, reviewableAssetName, type Health, type RegisterReviewRequest, type RegisterReviewResponse } from "../core/index.js";
+import { describeAsset, readReview, reviewableAssetName, terminalSafe, type Health, type RegisterReviewRequest, type RegisterReviewResponse } from "../core/index.js";
 import { promises as fsp } from "node:fs";
 import { DEV_UI_PORT } from "../server/app.js";
 import { assertVideoFile, startServer } from "../server/index.js";
@@ -139,7 +139,7 @@ function printOwnerShare(links: ShareLink[]): void {
 
 function announce(port: number, rid: string, reviewDir: string, shared = false): void {
   console.log(`${shared ? "Frameback (this Mac only, no key)" : "Frameback"}: http://${HOST}:${port}/?r=${encodeURIComponent(rid)}`);
-  console.log(`Review dir: ${reviewDir}`);
+  console.log(terminalSafe(`Review dir: ${reviewDir}`));
 }
 
 /** EP-004: tell the agent what it opened (a cover set or a post text), the chain and how to follow it. Stderr only. */
@@ -148,7 +148,7 @@ async function reportAsset(reviewDir: string): Promise<void> {
     const review = await readReview(reviewDir);
     const asset = describeAsset(review);
     if (!asset) return;
-    console.error(`frameback: asset review: ${asset}${review.previous ? ` · previous ${review.previous}` : ""}`);
+    console.error(terminalSafe(`frameback: asset review: ${asset}${review.previous ? ` · previous ${review.previous}` : ""}`));
     const pick = review.subject?.kind === "image-set" ? "; choice.set = the reviewer's pick" : "";
     console.error(`frameback: follow it with \`frameback watch <review dir> --json\` (comments carry target, region and request${pick}); deliver the next round as the next vNN and open it again`);
   } catch {
@@ -158,7 +158,7 @@ async function reportAsset(reviewDir: string): Promise<void> {
 
 function report(carried: number | undefined, warnings: string[] | undefined): void {
   if (carried) console.error(`frameback: carried ${carried} comment(s) from the previous version for verification`);
-  for (const warning of warnings ?? []) console.error(`frameback: warning: ${warning}`);
+  for (const warning of warnings ?? []) console.error(terminalSafe(`frameback: warning: ${warning}`)); // they quote project files
 }
 
 async function assertAssetFile(file: string): Promise<string> {

@@ -683,7 +683,8 @@ describe("AC5 · one PUT at a time (a new one supersedes it, BL-111); idle sessi
     const id = (await a.create(file("silent.mp4", 1000))).json.uploadId;
     const first = silentPut(s.port, id, 0, 1000, 300);
     expect(await first.outcome).not.toBe(200);
-    expect((await a.get(id)).json.offset).toBe(300);
+    // the client sees the cut a moment before the server has noted how many bytes stayed
+    await expect.poll(async () => (await a.get(id)).json.offset, { timeout: 5000 }).toBe(300);
     const r = await a.put(id, 300, Buffer.alloc(700, 4));
     expect(r.json).toMatchObject({ offset: 1000, done: true });
   });

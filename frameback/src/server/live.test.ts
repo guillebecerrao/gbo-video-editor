@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { findBinary } from "../core/probe.js";
 import { mayCall } from "./capabilities.js";
 import { startServer, type RunningServer } from "./index.js";
-import { BusyError, LIVE_LIMITS, LiveEngine, ManifestError, buildArgs, TS_BASE, inputCount, liveStats, runCost, readAheadToPause, parseManifest, playlist, previousRoundDir, segmentsOf, shapeOfRound, timelineOfRound, type LiveRound } from "./live.js";
+import { BusyError, LIVE_LIMITS, LiveEngine, ManifestError, buildArgs, canDropPackets, TS_BASE, inputCount, liveStats, maxDecodedPixels, runCost, readAheadToPause, parseManifest, playlist, previousRoundDir, segmentsOf, shapeOfRound, timelineOfRound, type LiveRound, graphFileFlag } from "./live.js";
 
 const ffmpeg = await findBinary("ffmpeg");
 let tmp: string;
@@ -356,6 +356,21 @@ describe.skipIf(!ffmpeg)("engine — resource limits", () => {
       engine.close();
     }
   }, 60_000);
+});
+
+describe("the filter graph from a file", () => {
+  it("drops packets by time only where it works", () => {
+    const has = "  -drop              <string>     ...VA...B..\n", v = (n: string) => `ffmpeg version ${n} Copyright`;
+    expect(canDropPackets(v("5.1.9-0+deb12u1"), has)).toBe(false);
+    for (const n of ["6.1.1-3ubuntu5", "9.0.2", "N-118000-g0123456"]) expect(canDropPackets(v(n), has), n).toBe(true);
+    expect(canDropPackets(v("6.1.1"), "  -amount <string>\n")).toBe(false);
+  });
+
+  it("uses the option this ffmpeg release knows", () => {
+    const flag = (v: string) => graphFileFlag(`ffmpeg version ${v} Copyright (c) 2000-2026 the FFmpeg developers`);
+    for (const old of ["5.1.9-0+deb12u1", "6.1.1-3ubuntu5", "n4.4.2"]) expect(flag(old), old).toBe("-filter_complex_script");
+    for (const recent of ["7.0", "7.1.3-0+deb13u1", "9.0.2", "N-118000-g0123456"]) expect(flag(recent), recent).toBe("-/filter_complex");
+  });
 });
 
 describe.skipIf(!ffmpeg)("HTTP (opt-in)", () => {
@@ -922,7 +937,7 @@ describe.skipIf(!ffmpeg)("N1: a video and a round never share a review folder", 
 /** A stand-in ffmpeg: a shell script; `$out` is the run folder. */
 async function fakeFfmpeg(name: string, body: string): Promise<string> {
   const file = path.join(tmp, `${name}.sh`);
-  await fs.writeFile(file, `#!/bin/sh\ncase "$2" in -encoders|-h) exit 0;; esac\nfor a; do last=$a; done\nout=$(dirname "$last")\n${body}\n`, { mode: 0o755 });
+  await fs.writeFile(file, `#!/bin/sh\ncase "$2" in -encoders|-h|-version) exit 0;; esac\nfor a; do last=$a; done\nout=$(dirname "$last")\n${body}\n`, { mode: 0o755 });
   return file;
 }
 
@@ -1361,5 +1376,155 @@ describe.skipIf(!ffmpeg)("layers shorter than one frame", () => {
     expect(said).toEqual(["8 layers are shorter than one frame and may never show: layers 1, 2, 3, 4, 5 and 3 more"]);
     const one = await parseManifest(manifest({ layers: [whole, short[0]] }), round);
     expect(one.warnings).toContain("1 layer is shorter than one frame and may never show: layer 1");
+  });
+});
+
+describe("a segment refused while its wait is still looking at the disk", () => {
+  it("is answered, never left unheard (an unhandled rejection ends the server)", async () => {
+    const engine = new LiveEngine({ cacheDir: path.join(tmp, "cache-gap") });
+    const inner = engine as unknown as {
+      wait(fp: string, n: number): Promise<string>;
+      settle(fp: string, n: number, file: string | Error): void;
+      exists(p: string): Promise<boolean>;
+    };
+    let looked!: (there: boolean) => void;
+    inner.exists = () => new Promise<boolean>((resolve) => (looked = resolve));
+    const unheard: unknown[] = [];
+    const hear = (reason: unknown) => void unheard.push(reason);
+    process.on("unhandledRejection", hear);
+    try {
+      const got = inner.wait("f".repeat(24), 0);
+      inner.settle("f".repeat(24), 0, new BusyError("superseded"));
+      await new Promise((r) => setTimeout(r, 20)); // the gap: Node reports unheard rejections here
+      looked(false);
+      await expect(got).rejects.toThrow("superseded");
+      expect(unheard).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", hear);
+      await engine.close();
+    }
+  });
+});
+
+describe.skipIf(!ffmpeg)("text of a manifest quoted in a message", () => {
+  // OSC 52 (writes the clipboard), clear screen, and a right-to-left override
+  const sent = ["\u001b]52;c;eA==\u0007", "\u001b[2Jall good", "\u202egpj.exe\u009b"];
+  const unsafe = /[\p{Cc}\p{Bidi_Control}]/u;
+
+  it("reaches warnings with control and bidi characters spelled out", async () => {
+    const r = await parseManifest(manifest(Object.fromEntries(sent.map((k) => [k, 1]))), round);
+    expect(r.warnings.join("")).not.toMatch(unsafe);
+    expect(r.warnings.join("\n")).toContain("unknown key '\\u001b]52;c;eA==\\u0007' ignored");
+  });
+
+  it("and problems", async () => {
+    const e = await parseManifest(manifest({ options: [{ id: "a", label: "a", default: true, groups: sent }] }), round).then(() => null, (x: ManifestError) => x);
+    expect(e).toBeInstanceOf(ManifestError);
+    expect(e!.problems.join("")).not.toMatch(unsafe);
+    expect(e!.message).not.toMatch(unsafe);
+    expect(e!.message).toContain("\\u202egpj.exe\\u009b");
+  });
+});
+
+describe.skipIf(!ffmpeg || process.platform === "win32")("an input replaced after the round was validated", () => {
+  it("is not read: a symlink in its place, or other content, fails the run", async () => {
+    const dir = path.join(tmp, "swap", "v1");
+    await fs.cp(round, dir, { recursive: true, filter: (from) => !from.endsWith("link.mp4") });
+    const engine = new LiveEngine({ cacheDir: path.join(tmp, "cache-swap"), idleMs: 60_000, ffmpeg: await fakeFfmpeg("never", "exit 9") });
+    const r = await parseManifest(manifest(), dir);
+    engine.register(r);
+    const changed = /changed or was replaced/;
+    try {
+      const b = path.join(dir, "cams", "b.mp4");
+      await fs.rm(b);
+      await fs.symlink(path.join(dir, "cams", "a.mp4"), b);
+      await expect(engine.segment(r.fp, "b1".repeat(8), 4)).rejects.toThrow(changed); // second 8: b is on screen
+      await fs.rm(b);
+      await fs.writeFile(b, "other bytes");
+      await expect(engine.segment(r.fp, "b2".repeat(8), 4)).rejects.toThrow(changed);
+      expect(engine.stats).toMatchObject({ started: 0, sessions: 0 });
+    } finally {
+      await engine.close();
+    }
+  }, 30_000);
+});
+
+describe.skipIf(!ffmpeg || process.platform === "win32")("a review folder that is a link into another project", () => {
+  it("is refused when the round is opened, and nothing is written there", async () => {
+    const at = path.join(tmp, "two");
+    const here = path.join(at, "here");
+    const there = path.join(at, "there", "review");
+    const dir = path.join(here, "talk_v01.round");
+    await fs.cp(round, dir, { recursive: true, filter: (from) => !from.endsWith("link.mp4") });
+    await fs.mkdir(there, { recursive: true });
+    for (const project of ["here", "there"]) await fs.writeFile(path.join(at, project, "proyecto.json"), "{}");
+    await fs.symlink(there, path.join(here, "review"));
+    const srv = await startServer({ port: 0, serveWeb: false, root: at, liveTrial: true });
+    const open = () => fetch(`${srv.url}/api/live/review?dir=${encodeURIComponent("here/talk_v01.round")}`, { method: "POST" });
+    try {
+      expect((await open()).status).toBe(403);
+      expect(await fs.readdir(there)).toEqual([]);
+      // a link that stays inside the project is the owner's own arrangement
+      await fs.rm(path.join(here, "review"));
+      await fs.mkdir(path.join(here, "notes"));
+      await fs.symlink(path.join(here, "notes"), path.join(here, "review"));
+      expect((await open()).status).toBe(200);
+    } finally {
+      await srv.close();
+    }
+  }, 60_000);
+});
+
+describe.skipIf(!ffmpeg)("what a picture input may decode to is capped, whatever its header said", () => {
+  it("-max_pixels before every picture input; a stream larger than the cap is not decoded", async () => {
+    const r = await parseManifest(manifest(), round);
+    const args = buildArgs(r, 0, 6, path.join(tmp, "out"), { encoder: "libx264" });
+    const inputs = args.flatMap((a, i) => (a === "-i" ? [i] : []));
+    const pictures = inputs.filter((i) => !args[i + 1].endsWith("mix.m4a"));
+    expect(args.filter((a) => a === "-max_pixels")).toHaveLength(pictures.length);
+    for (const i of pictures) expect(args.slice(inputs[inputs.indexOf(i) - 1] ?? 0, i)).toContain("-max_pixels");
+    // a UHD picture as decoders lay it out fits; twice that does not
+    expect(maxDecodedPixels([3840, 2160])).toBeGreaterThanOrEqual(3840 * 2176);
+    expect(maxDecodedPixels([320, 180])).toBeLessThan(2 * 3840 * 2160);
+    const big = path.join(tmp, "big.mp4");
+    execFileSync(ffmpeg!, ["-v", "error", "-y", "-f", "lavfi", "-i", "color=s=5120x2880:r=1:d=1", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", big]);
+    const read = spawnSync(ffmpeg!, ["-v", "error", "-max_pixels", String(maxDecodedPixels([320, 180])), "-i", big, "-frames:v", "1", "-f", "null", "-"]);
+    expect(read.status).not.toBe(0);
+  }, 60_000);
+});
+
+describe.skipIf(!ffmpeg || process.platform === "win32")("the segment cache is the owner's alone", () => {
+  const mode = async (p: string) => (await fs.stat(p)).mode & 0o777;
+
+  it("new folders and segments are 0700 and 0600, and what was there is put right at the start", async () => {
+    const dir = path.join(tmp, "cache-private");
+    const old = path.join(dir, "a".repeat(24));
+    await fs.mkdir(old, { recursive: true });
+    await fs.writeFile(path.join(old, "0.ts"), "x");
+    const outside = path.join(tmp, "not-ours.txt");
+    await fs.writeFile(outside, "x");
+    for (const [p, m] of [[dir, 0o755], [old, 0o755], [path.join(old, "0.ts"), 0o644], [outside, 0o644]] as const) await fs.chmod(p, m);
+    await fs.symlink(outside, path.join(old, "1.ts"));
+    const engine = new LiveEngine({ cacheDir: dir, idleMs: 60_000 });
+    try {
+      await vi.waitFor(async () => expect(await mode(path.join(old, "0.ts"))).toBe(0o600));
+      expect([await mode(dir), await mode(old), await mode(outside)]).toEqual([0o700, 0o700, 0o644]);
+      const r = await parseManifest(manifest(), round);
+      engine.register(r);
+      const ts = await engine.segment(r.fp, "d1".repeat(8), 0);
+      expect([await mode(path.dirname(ts)), await mode(ts)]).toEqual([0o700, 0o600]);
+      expect(await mode(await engine.remux(ts))).toBe(0o600);
+    } finally {
+      await engine.close();
+    }
+  }, 60_000);
+});
+
+describe.skipIf(!ffmpeg)("odd values in the groups of an option", () => {
+  it("are problems of the manifest, never a crash", async () => {
+    const deep = JSON.parse("[".repeat(100_000) + "]".repeat(100_000));
+    for (const g of [{ toString: 1, valueOf: 1 }, deep, 7, null]) {
+      await expect(parseManifest(manifest({ options: [{ id: "a", label: "a", default: true, groups: [g] }] }), round)).rejects.toThrow(ManifestError);
+    }
   });
 });

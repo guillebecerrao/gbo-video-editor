@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { findBinary } from "../core/probe.js";
 import { readEvents, readOptionsState, optionValues } from "../core/store.js";
 import { deliverFullRenderAt } from "./finals.js";
@@ -137,6 +137,44 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("options of a live vers
     expect(await deliver({ pill: true })).toBe("options_differ");
     expect(await deliver({ pill: false })).toBe("options_differ"); // the inherited ids are missing
     expect(await deliver({ pill: false, constructor: true, toString: true })).toBe("delivered");
+  }, 60_000);
+
+  it("is not approved when its manifest or a checkbox changed after the owner looked", async () => {
+    const yt = path.join(proj, "entregas", "yt");
+    const dir = path.join(yt, `${STEM}_v05.round`);
+    await fs.cp(dirOf(1), dir, { recursive: true });
+    const file = `entregas/yt/${STEM}_v05.round`;
+    const target = path.join(dir, "manifest.json");
+    const shown = JSON.stringify(manifest({ layers: [video, card], options: [option] }));
+    const other = JSON.stringify(manifest({ layers: [{ ...video, end: 3 }, card], options: [option] }));
+    await fs.writeFile(target, shown);
+    const opened = await api(`/api/live/review?dir=${encodeURIComponent(`proj/${file}`)}`, {});
+    const approve = (seen: string) => api("/api/project/final", { path: "proj", file, seen, acknowledgeOpen: true });
+    const look = async () => (await api("/api/project/final", { path: "proj", file, dryRun: true })).body.seen as string;
+
+    // a checkbox toggled after the dryRun: what would be frozen is not what was looked at
+    let seen = await look();
+    await api(`/api/reviews/${opened.body.rid}/options`, { id: "pill", value: !opened.body.options[0].value });
+    expect((await approve(seen)).body.code).toBe("file_changed");
+
+    // the manifest rewritten just as it is read for the approval
+    seen = await look();
+    const read = fs.readFile.bind(fs);
+    let swapped = false;
+    const spy = vi.spyOn(fs, "readFile").mockImplementation((async (...args: Parameters<typeof fs.readFile>) => {
+      if (!swapped && String(args[0]) === (await fs.realpath(target))) {
+        swapped = true;
+        await fs.writeFile(target, other);
+      }
+      return read(...args);
+    }) as typeof fs.readFile);
+    try {
+      expect((await approve(seen)).body.code).toBe("file_changed");
+      expect(swapped).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+    expect((await approve(await look())).body).toMatchObject({ requested: true });
   }, 60_000);
 
   it("is not for a reviewer", async () => {

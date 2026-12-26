@@ -258,8 +258,8 @@ describe("L1 · a reviewer follows only the next version the agent stored", () =
     const bundle = JSON.parse((await reviewer(`/api/reviews/${V06}`)).body) as { next: unknown; previous: unknown; versions: { name: string; rid: string | null }[] };
     expect(bundle.next).toBeNull();
     expect(bundle.previous).toBeNull();
-    // v05 is registered (by the owner) but not in this reviewer's scope: its rid is not shown
-    expect(bundle.versions.find((v) => v.name === `${V05}.mp4`)?.rid).toBeNull();
+    // v05 is registered (by the owner) but not in this reviewer's scope: not even its name is told
+    expect(bundle.versions.find((v) => v.name === `${V05}.mp4`)).toBeUndefined();
     expect((await reviewer(`/media/${V06}/previous`)).status).toBe(403);
   });
 

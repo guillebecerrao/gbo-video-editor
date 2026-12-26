@@ -66,7 +66,8 @@ const peer = (p: string, o: { method?: string; json?: unknown; key?: boolean } =
   raw(shared.port, p, {
     Host: PEER_HOST,
     ...(o.key === false ? {} : { Cookie: `${shareCookieName(shared.share!)}=${shared.share!.key}` }),
-    ...(o.json !== undefined ? { "Content-Type": "application/json" } : {}),
+    // its length too: Node 20 sends the body of a DELETE without one, and the next request on that connection breaks
+    ...(o.json !== undefined ? { "Content-Type": "application/json", "Content-Length": String(Buffer.byteLength(JSON.stringify(o.json))) } : {}),
   }, { method: o.method, body: o.json !== undefined ? JSON.stringify(o.json) : undefined });
 const api = (p: string, json?: unknown, method?: string) =>
   fetch(`${local.url}${p}`, {

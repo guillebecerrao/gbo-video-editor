@@ -9,7 +9,7 @@ import { readEvents, readVolumesState, volumeValues } from "../core/store.js";
 import { deliverFullRenderAt } from "./finals.js";
 import { startServer, type RunningServer } from "./index.js";
 import { amplitude, gainAt, planAudio } from "./live-audio.js";
-import { buildArgs, montageOfRound, parseManifest, withOptions, withVolumes, type LiveRound } from "./live.js";
+import { buildArgs, canDropPackets, graphFileFlag, montageOfRound, parseManifest, withOptions, withVolumes, type LiveRound } from "./live.js";
 
 const ffmpeg = await findBinary("ffmpeg");
 const STEM = "topic_talk_yt_16x9";
@@ -35,6 +35,12 @@ function tfdt(mp4: Buffer): { video: number; audio: number } {
   return { video: out[0]!, audio: out[1]! };
 }
 
+// `noise=drop` (BL-178) is what lets runs meet without overlapping; it does not work in ffmpeg 5.1 (Debian bookworm). The
+// tests of that seamless join are skipped there, and the engine remuxes and composes its older way.
+const says = (...args: string[]) => (ffmpeg ? execFileSync(ffmpeg, ["-hide_banner", ...args], { encoding: "utf8" }) : "");
+const graphFlag = graphFileFlag(says("-version"));
+const canDrop = canDropPackets(says("-version"), says("-h", "bsf=noise"));
+
 describe.skipIf(!ffmpeg || process.platform === "win32")("audio tracks of a live version", () => {
   let tmp: string;
   let proj: string;
@@ -57,7 +63,11 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("audio tracks of a live
     // without dropping packets the window is encoded as it is: its sum is exactly [first, last)
     const args = buildArgs(round, first, last, tmp, { encoder: "libx264", dropPackets: false });
     const out = path.join(tmp, `pcm-${pcmRuns++}.f32`);
-    const head = args.slice(0, args.indexOf("-filter_complex") + 2);
+    const at = args.indexOf("-filter_complex");
+    // in a file, like the engine does with a long one: Linux takes 128 KB per argument
+    const graph = path.join(tmp, "graph.txt");
+    await fs.writeFile(graph, args[at + 1]);
+    const head = [...args.slice(0, at), graphFlag, graph];
     execFileSync(ffmpeg!, [...head, "-map", "[vout]", "-f", "null", "-", "-map", "[aout]", "-f", "f32le", "-c:a", "pcm_f32le", out]);
     const buf = await fs.readFile(out);
     await fs.rm(out);
@@ -175,7 +185,7 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("audio tracks of a live
   /** Composes the windows as the engine would (one ffmpeg run each) into a folder of segments. */
   async function compose(round: LiveRound, windows: [number, number][], encoder: "libx264" | "h264_videotoolbox") {
     const out = await fs.mkdtemp(path.join(tmp, "seg-"));
-    for (const [a, b] of windows) execFileSync(ffmpeg!, buildArgs(round, a, b, out, { encoder }), { stdio: "ignore" });
+    for (const [a, b] of windows) execFileSync(ffmpeg!, buildArgs(round, a, b, out, { encoder, dropPackets: canDrop }), { stdio: "ignore" });
     return out;
   }
   /** Audio packet times of a segment, in the 90 kHz ticks of MPEG-TS. */
@@ -193,7 +203,7 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("audio tracks of a live
   const rms = (a: Float32Array, b: Float32Array) => Math.sqrt(a.reduce((sum, v, i) => sum + (v - b[i]!) ** 2, 0) / a.length);
   const encoders = process.platform === "darwin" ? (["libx264", "h264_videotoolbox"] as const) : (["libx264"] as const);
 
-  it.each(encoders)("keeps one AAC packet grid across runs and after a seek, at every start and end (%s)", async (encoder) => {
+  it.skipIf(!canDrop).each(encoders)("keeps one AAC packet grid across runs and after a seek, at every start and end (%s)", async (encoder) => {
     // 17.5 s: a boundary that falls on a packet (8 s = 375 packets), a last second that is not whole
     const round = await parse({ duration: 17.5, layers: [{ ...video, end: 17.5 }], audio: [voice, { ...music, gain: undefined }].map((t) => ({ ...t, clips: [{ start: 0, end: 17.5, srcStart: 0 }] })) });
     const runs = await compose(round, [[0, 4], [4, 8], [8, 9], [9, 18]], encoder);
@@ -214,7 +224,7 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("audio tracks of a live
     for (const d of [runs, seek, one]) await fs.rm(d, { recursive: true });
   }, 120_000);
 
-  it.each([["a continuous tone", "voice.wav"], ["noise", "noise.wav"], ["a single m4a", "noise.m4a"]] as const)("decodes across the run joins as in one pass: %s", async (_what, file) => {
+  it.skipIf(!canDrop).each([["a continuous tone", "voice.wav"], ["noise", "noise.wav"], ["a single m4a", "noise.m4a"]] as const)("decodes across the run joins as in one pass: %s", async (_what, file) => {
     const single = file.endsWith(".m4a");
     const audio = single ? { path: file } : [{ ...voice, path: file, clips: [{ start: 0, end: 12, srcStart: 0.5 }] }];
     const round = await parse({ audio, options: undefined });
@@ -272,10 +282,13 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("audio tracks of a live
         const bytes = await fs.readFile(mp4);
         // the header carries the AAC config (LC, 48 kHz, stereo): without it desktop Chrome refuses the first segment
         expect(bytes.includes(Buffer.from([0x05, 0x80, 0x80, 0x80, 0x02, 0x11, 0x90])), `${encoder} ${n}`).toBe(true);
-        const starts = tfdt(bytes);
-        expect(starts.video, `${encoder} ${n}`).toBeCloseTo(0, 3);
-        const first = Math.ceil((n * RATE) / 1024) * 1024 - n * RATE;
-        expect(starts.audio, `${encoder} ${n}`).toBeCloseTo(first / RATE, 4);
+        // without `noise=drop` each file counts from its own first timestamp: only the header is the same
+        const starts = canDrop ? tfdt(bytes) : null;
+        if (starts) {
+          expect(starts.video, `${encoder} ${n}`).toBeCloseTo(0, 3);
+          const first = Math.ceil((n * RATE) / 1024) * 1024 - n * RATE;
+          expect(starts.audio, `${encoder} ${n}`).toBeCloseTo(first / RATE, 4);
+        }
         await fs.rm(mp4);
       }
       await engine.close();
