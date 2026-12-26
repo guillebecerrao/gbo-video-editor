@@ -1410,3 +1410,26 @@ describe.skipIf(!ffmpeg)("text of a manifest quoted in a message", () => {
     expect(e!.message).toContain("\\u202egpj.exe\\u009b");
   });
 });
+
+describe.skipIf(!ffmpeg || process.platform === "win32")("an input replaced after the round was validated", () => {
+  it("is not read: a symlink in its place, or other content, fails the run", async () => {
+    const dir = path.join(tmp, "swap", "v1");
+    await fs.cp(round, dir, { recursive: true, filter: (from) => !from.endsWith("link.mp4") });
+    const engine = new LiveEngine({ cacheDir: path.join(tmp, "cache-swap"), idleMs: 60_000, ffmpeg: await fakeFfmpeg("never", "exit 9") });
+    const r = await parseManifest(manifest(), dir);
+    engine.register(r);
+    const changed = /changed or was replaced/;
+    try {
+      const b = path.join(dir, "cams", "b.mp4");
+      await fs.rm(b);
+      await fs.symlink(path.join(dir, "cams", "a.mp4"), b);
+      await expect(engine.segment(r.fp, "b1".repeat(8), 4)).rejects.toThrow(changed); // second 8: b is on screen
+      await fs.rm(b);
+      await fs.writeFile(b, "other bytes");
+      await expect(engine.segment(r.fp, "b2".repeat(8), 4)).rejects.toThrow(changed);
+      expect(engine.stats).toMatchObject({ started: 0, sessions: 0 });
+    } finally {
+      await engine.close();
+    }
+  }, 30_000);
+});

@@ -56,6 +56,32 @@ export const LIVE_LIMITS = {
 const COMPOSE_VERSION = 6;
 /** The files a validated round depends on, with their identity (path, size, mtime) when it was checked. */
 const filesOf = new WeakMap<LiveRound, [string, string][]>();
+/** A variant of a round (an option off, a volume) reads the same files: it keeps what they were. */
+const sameFiles = (from: LiveRound, to: LiveRound): LiveRound => {
+  const files = filesOf.get(from);
+  if (files) filesOf.set(to, files);
+  return to;
+};
+
+/**
+ * Are the files a run over [t0, t1) opens still the ones that were validated? The command names paths, and ffmpeg follows
+ * whatever is there by then: a file replaced by a symlink (itself or a folder above it) or by other content is not read.
+ */
+async function inputsAsValidated(round: LiveRound, t0: number, t1: number): Promise<boolean> {
+  const files = new Set([
+    ...round.layers.filter((l) => l.end > t0 && l.start < t1).map((l) => l.file),
+    ...(round.tracks ?? []).map((t) => t.file),
+    ...(round.audio ? [round.audio.file] : []),
+  ]);
+  const were = new Map(filesOf.get(round));
+  const same = await Promise.all([...files].map(async (abs) => {
+    const st = await fs.lstat(abs).catch(() => null);
+    if (!st?.isFile() || (await fs.realpath(abs).catch(() => null)) !== abs) return false;
+    const id = were.get(abs);
+    return id === undefined || id.endsWith(`\u0000${st.size}\u0000${Math.floor(st.mtimeMs)}`);
+  }));
+  return same.every(Boolean);
+}
 /** Counters for tests and the log: ffprobe runs and manifest validations. */
 export const liveStats = { probes: 0, parses: 0 };
 
@@ -366,7 +392,7 @@ export function withOptions(round: LiveRound, values: Record<string, boolean> | 
   if (!off.size) return round;
   const fp = createHash("sha256").update(JSON.stringify([round.fp, [...off].sort()])).digest("hex").slice(0, 24);
   const on = (x: { group?: string }) => !x.group || !off.has(x.group);
-  return { ...round, layers: round.layers.filter(on), ...(round.tracks ? { tracks: round.tracks.filter(on) } : {}), fp };
+  return sameFiles(round, { ...round, layers: round.layers.filter(on), ...(round.tracks ? { tracks: round.tracks.filter(on) } : {}), fp });
 }
 
 export async function parseManifest(raw: unknown, dir: string): Promise<LiveRound> {
@@ -596,7 +622,7 @@ export function withVolumes(round: LiveRound, volumes: Record<string, number>): 
   const set = round.tracks.flatMap((t) => { const db = volumeValue(volumes, t.id); return db ? [[t.id, db] as const] : []; }).sort(([a], [b]) => (a < b ? -1 : 1));
   if (!set.length) return round;
   const fp = createHash("sha256").update(JSON.stringify([round.fp, set])).digest("hex").slice(0, 24);
-  return { ...round, tracks: round.tracks.map((t) => { const db = volumeValue(volumes, t.id); return db ? { ...t, volume: db } : t; }), fp };
+  return sameFiles(round, { ...round, tracks: round.tracks.map((t) => { const db = volumeValue(volumes, t.id); return db ? { ...t, volume: db } : t; }), fp });
 }
 
 /**
@@ -1504,6 +1530,12 @@ export class LiveEngine {
       // a long graph (animated boxes) goes in a file: the argument list stays far under the system's limit
       await fs.writeFile(path.join(dir, "graph.txt"), args[gi + 1]);
       args.splice(gi, 2, "-/filter_complex", path.join(dir, "graph.txt"));
+    }
+    // checked for every run, right before it: the round was validated when it was opened, maybe hours ago
+    if (!(await inputsAsValidated(round, first * LIVE_LIMITS.segment, Math.min(round.duration, last * LIVE_LIMITS.segment)))) {
+      await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+      this.drop(session);
+      throw new Error("a file of this live version changed or was replaced since it was opened: open it again");
     }
     // closed, or the viewer left, while we were getting ready: start nothing
     if (this.closed || this.sessions.get(session.viewer) !== session) return void (await fs.rm(dir, { recursive: true, force: true }));
