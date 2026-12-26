@@ -1571,7 +1571,6 @@ export class LiveEngine {
     const dir = path.join(this.opts.cacheDir, "runs", `${process.pid}-${randomBytes(6).toString("hex")}`);
     await fs.mkdir(dir, { recursive: true, mode: 0o700 });
     await fs.mkdir(path.join(this.opts.cacheDir, round.fp), { recursive: true, mode: 0o700 });
-    if (this.stats.runs >= this.maxProcs) throw new BusyError("the Mac is composing enough already");
     const args = buildArgs(round, first, last, dir, choice);
     const gi = args.indexOf("-filter_complex");
     if (args[gi + 1].length > 100_000) {
@@ -1587,6 +1586,11 @@ export class LiveEngine {
     }
     // closed, or the viewer left, while we were getting ready: start nothing
     if (this.closed || this.sessions.get(session.viewer) !== session) return void (await fs.rm(dir, { recursive: true, force: true }));
+    // counted here, with nothing awaited until the run is counted too: others may have started while we got ready
+    if (this.stats.runs >= this.maxProcs) {
+      await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+      throw new BusyError("the Mac is composing enough already");
+    }
     let proc: ChildProcess;
     try {
       proc = spawn(ffmpeg, args, { env: childEnv(), stdio: ["ignore", "pipe", "pipe"] });
