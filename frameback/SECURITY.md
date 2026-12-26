@@ -419,6 +419,9 @@ How it is enforced:
   project and swaps a parent folder for a symlink and back again inside that short window is not detected (Node has no
   `openat`); uploads re-check that `raw/` is a plain folder before each chunk and before the final `link`/`rename`, with
   the same residual window. Both need local write access to the project (same family as H5).
+- **A linked `review/` folder.** The review of a video file is written to the `review/` folder next to it, and a symlink
+  there is followed, so you can keep reviews on another disk. Someone who can write inside the project can point it at
+  another folder of yours. Opening a live version refuses a link that leaves its project.
 - **Upload free space** counts every open upload on the same disk: at least 2 GiB must stay free after this upload and
   what the other open ones still have to write.
 
