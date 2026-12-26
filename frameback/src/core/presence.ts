@@ -150,7 +150,10 @@ export async function readPresence(reviewDir: string, opts: PresenceOptions = {}
   }
   // BL-158: closing a message of the agent, or opening it again, asks nothing of it; a reply, or `reopened`, does
   const messages = new Set(events.filter((e) => e.type === "thread.message" && e.actor === "agent" && e.data?.opened === true).map((e) => e.commentId));
-  const asksNothing = (e: Event) => e.type === "comment.human_status" && messages.has(e.commentId) && e.data?.status !== "reopened";
+  // BL-170, BL-176: nor does how the owner plays a live version (a checkbox, a track's volume); `watch` still tells both
+  const asksNothing = (e: Event) =>
+    e.type === "review.options_changed" || e.type === "review.volumes_changed" ||
+    (e.type === "comment.human_status" && messages.has(e.commentId) && e.data?.status !== "reopened");
   const unreadEvents = human.filter((e) => e.seq > Math.max(readSeq ?? 0, moved) && !asksNothing(e));
   const unread = {
     count: unreadEvents.length,

@@ -10,6 +10,7 @@ import { AnimKindIcon } from "./icons";
 import { DesktopAudioLanes } from "./AudioTrackLanes";
 import { FoldedLane, FoldLabel } from "./FoldLabel";
 import { useFolds } from "../hooks/useFolds";
+import type { Volumes } from "../hooks/useVolumes";
 import { broadestFirst, FOLDED_H, foldId, foldPlan, groupOfTrack, LANE_GROUPS, type GroupId } from "../lib/lanes";
 import { coverage, deliverableSources, orderedLanes } from "../lib/multicam";
 import { soundRuns } from "../lib/audioTracks";
@@ -54,6 +55,8 @@ export interface TimelineProps {
   waveform: Waveform | null;
   /** BL-174: the audio tracks of a live version; when there are any, one lane each replaces the single Audio lane */
   audioTracks?: LiveTrackView[];
+  /** BL-176: the owner's volume of each of them */
+  volumes: Volumes;
   height: number;
   onHeight: (h: number) => void;
   onSeek: (t: number) => void;
@@ -268,7 +271,7 @@ export function Timeline(p: TimelineProps) {
     add("audio", tracks.map((t) => foldId.audio(t.id)),
       (hidden) => (
         <DesktopAudioLanes
-          rid={rid} tracks={tracks} duration={duration} pps={pps} t0={t0} t1={t1} viewLeft={view.left} viewWidth={view.width} gutter={GUTTER} timeAt={timeAt} onSeek={p.onSeek} folds={folds} hidden={hidden}
+          rid={rid} tracks={tracks} duration={duration} pps={pps} t0={t0} t1={t1} viewLeft={view.left} viewWidth={view.width} gutter={GUTTER} timeAt={timeAt} onSeek={p.onSeek} folds={folds} hidden={hidden} volumes={p.volumes}
         />
       ),
       () => stretches("audio", soundRuns(tracks), { className: "fold-mark gm-audio" }), "audio");
@@ -359,7 +362,7 @@ export function Timeline(p: TimelineProps) {
         <div className="tl-content" ref={contentRef} style={{ width: contentW }}>
           <Ruler
             duration={duration} pps={pps} t0={t0} t1={t1}
-            timeAt={timeAt} onSeek={p.onSeek} onRange={p.onRange} interacting={interacting}
+            timeAt={timeAt} onSeek={p.onSeek} onRange={p.onRange} interacting={interacting} time={time}
           />
           {groups.map((g) => (
             <Fragment key={g.id}>
@@ -423,7 +426,7 @@ interface RulerProps {
   interacting: React.MutableRefObject<boolean>;
 }
 
-function Ruler({ duration, pps, t0, t1, timeAt, onSeek, onRange, interacting }: RulerProps) {
+function Ruler({ duration, pps, t0, t1, timeAt, onSeek, onRange, interacting, time }: RulerProps & { time: TimeStore }) {
   const step = tickStep(pps);
   const decimals = step >= 1 ? 0 : Math.abs(step * 10 - Math.round(step * 10)) < 1e-6 ? 1 : 2;
   const ticks: number[] = [];
@@ -477,6 +480,8 @@ function Ruler({ duration, pps, t0, t1, timeAt, onSeek, onRange, interacting }: 
         })}
         {drag && <div className="ruler-drag" style={{ left: Math.min(drag.a, drag.b) * pps, width: Math.abs(drag.b - drag.a) * pps }} />}
       </div>
+      {/* the ruler covers what scrolls under it, the lanes' playhead too: it draws its own stretch */}
+      <Playhead time={time} pps={pps} />
     </div>
   );
 }

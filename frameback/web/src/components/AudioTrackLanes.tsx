@@ -7,6 +7,8 @@ import { memo, useEffect, useRef } from "react";
 import type { LiveTrackView, Waveform } from "@core/api";
 import { api } from "../api/client";
 import type { Folds } from "../hooks/useFolds";
+import type { Volumes } from "../hooks/useVolumes";
+import { VolumeControl } from "./VolumeControl";
 import { FOLDED_H, foldId } from "../lib/lanes";
 import { FoldLabel } from "./FoldLabel";
 import { clipsIn, trackWaveKey } from "../lib/audioTracks";
@@ -31,6 +33,7 @@ interface DesktopProps {
   viewLeft: number; viewWidth: number; gutter: number;
   timeAt: (clientX: number) => number; onSeek: (t: number) => void;
   folds: Folds;
+  volumes: Volumes;
   /** its group is folded: nothing drawn or fetched, the waveforms it has are kept */
   hidden?: boolean;
 }
@@ -62,6 +65,7 @@ const DesktopLane = memo(function DesktopLane(p: DesktopProps & {
     <div className={`lane lane-audio${track.on ? "" : " off"}${p.folded ? " folded" : ""}`} style={{ height: p.folded ? FOLDED_H : LANE_H }} data-audio-track={track.id}>
       <FoldLabel name={track.label} title={track.on ? track.label : `${track.label} (off)`} folded={p.folded} onToggle={p.onToggle}>
         {!track.on && <span className="lane-count">off</span>}
+        {!p.folded && <VolumeControl track={track} volumes={p.volumes} />}
       </FoldLabel>
       <div className="lane-track at-clips mc-track" style={{ left: p.gutter }} onClick={(e) => p.onSeek(p.timeAt(e.clientX))}>
         {clipsIn(track.clips, p.t0, p.t1).map((c) => <i key={c.start} className="mc-cover" style={{ left: c.start * p.pps, width: Math.max(1, (c.end - c.start) * p.pps) }} />)}
@@ -73,8 +77,9 @@ const DesktopLane = memo(function DesktopLane(p: DesktopProps & {
 
 // -------------------------------------------------------------------- phone ----
 
-const ROW_H = 32;
-const LS_ROW_H = 22;
+/** tall enough for the volume button of the row under a thumb */
+const ROW_H = 40;
+const LS_ROW_H = 32;
 /** a folded row on the phone keeps room for its name under a finger */
 const FOLDED_ROW_H = 20;
 const LS_FOLDED_ROW_H = 18;
@@ -91,6 +96,7 @@ export function PhoneAudioRows(p: {
   /** where the first row starts inside the strip (px) */
   top: number;
   folds: Folds;
+  volumes: Volumes;
 }) {
   const { folded, toggle } = p.folds;
   const waves = useTrackWaves(p.rid, p.tracks.filter((t) => !folded(foldId.audio(t.id))), waveBuckets(p.duration, p.pps, 16_384));
@@ -113,7 +119,7 @@ export function PhoneAudioRows(p: {
 }
 
 function PhoneRow(p: {
-  track: LiveTrackView; wave: Waveform | null; now: number; pps: number; width: number; top: number; height: number; folded: boolean; onToggle: () => void;
+  track: LiveTrackView; wave: Waveform | null; now: number; pps: number; width: number; top: number; height: number; folded: boolean; onToggle: () => void; volumes: Volumes;
 }) {
   const { track, pps, width, height } = p;
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -142,6 +148,7 @@ function PhoneRow(p: {
           {!track.on && <span className="lane-count">off</span>}
         </span>
       </button>
+      {!p.folded && <VolumeControl track={track} volumes={p.volumes} phone />}
     </div>
   );
 }

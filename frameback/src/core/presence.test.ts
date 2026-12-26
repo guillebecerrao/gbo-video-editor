@@ -52,6 +52,28 @@ describe("readPresence (BL-077)", () => {
     expect(await read()).toEqual([3, "unread_comments"]);
   });
 
+  it("checkboxes and volumes of a live version are not unread work, and watch still tells them", async () => {
+    await S.declareOptions(dir, { music: true });
+    await S.declareVolumes(dir, ["music"]);
+    const now = LATER();
+    await cursor("watch", beat(await S.lastSeq(dir), { stoppedAt: new Date().toISOString() }), now - 100_000);
+    await S.setOption(dir, "music", false);
+    await S.setVolume(dir, "music", -6);
+    expect(await readPresence(dir, { now })).toMatchObject({ unread: { count: 0, oldestAt: null }, attention: null });
+    await S.createComment(dir, nc("a"));
+    expect(await readPresence(dir, { now })).toMatchObject({ unread: { count: 1 }, attention: "unread_comments" });
+
+    const controller = new AbortController();
+    const lines: string[] = [];
+    const done = watchReview({ target: dir, format: "json", cursor: "other", since: 0, heartbeatMs: 100, signal: controller.signal, write: async (l) => void lines.push(l), log: () => {} });
+    const deadline = Date.now() + 5_000;
+    while (!lines.join("").includes("comment.created") && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+    controller.abort();
+    await done;
+    expect(lines.join("")).toContain("review.options_changed");
+    expect(lines.join("")).toContain("review.volumes_changed");
+  });
+
   it("watcher running: listening and read up to the last human event", async () => {
     await S.createComment(dir, nc("a"));
     const now = LATER();

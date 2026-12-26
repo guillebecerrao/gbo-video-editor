@@ -18,6 +18,7 @@ import { Player } from "./components/Player";
 import { Sheet, type SheetTab } from "./components/Sheet";
 import { Timeline } from "./components/Timeline";
 import { LiveOptions, type Live } from "./components/LiveOptions";
+import { useVolumes } from "./hooks/useVolumes";
 import { ReopenedBanner, TopBar, UnsentOnFinal, processState, useApprovedAsFinal } from "./components/TopBar";
 import { CoverBanner } from "./components/CoverBanner";
 import { FreedNotice } from "./components/FreeSpace";
@@ -214,6 +215,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
   const [toggled, setToggled] = useState<Live | null>(null);
   useEffect(() => setToggled(null), [bundle.live?.fp]);
   const liveNow = toggled ?? bundle.live ?? null;
+  const volumes = useVolumes(rid, setToggled); // BL-176
   const [showProcess, setShowProcess] = useState(false);
   const approvedAsFinal = useApprovedAsFinal(bundle);
   const carries = bundle.timeline?.cover ?? null;
@@ -689,7 +691,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
               <MobileTimeline
                 rid={rid} previous={bundle.previous?.name ?? null} video={video} videoUrl={videoUrl} fps={fps} duration={duration} timeline={bundle.timeline}
                 comments={timelineComments} focusId={focusId} selection={selection} editable={editable}
-                audioTracks={audioTracks}
+                audioTracks={audioTracks} volumes={volumes}
                 landscape={landscape}
                 onSeek={seek} onFocusComment={focusById} onUnmute={onUnmute} brands={bundle.brands}
                 onComposeRange={(start, end, entity) => startComposing({ start, end, ...(entity ? { entity } : {}) })}
@@ -745,6 +747,7 @@ function ReviewView({ rid, bundle, review, comments, live, api: store }: ViewPro
             focusId={focusId}
             waveform={waveform}
             audioTracks={audioTracks}
+            volumes={volumes}
             height={tlHeight}
             onHeight={resizeTimeline}
             onSeek={seek}

@@ -543,7 +543,8 @@ version (`_v(N+1)`) instead. A review without a fingerprint adopts the current f
   link may call it. The UI shows it as "Agent listening · read up to your last comment", "No agent listening" or a
   warning ("Agent hasn't read your submit"). A `review.state` written by the agent proves that it read the submit before it,
   also without a consumer (BL-141): `unread` and `attention` count from there; `readSeq` does not change. Closing a message the agent opened, or
-  opening it again (§3.2), is in the events but never in `unread` nor `attention` (BL-158). On a version
+  opening it again (§3.2), is in the events but never in `unread` nor `attention` (BL-158); the same goes for a checkbox or a track volume of a live version
+  (`review.options_changed`, `review.volumes_changed`). On a version
   approved as final with a round in flight the UI says both things in one notice and does not show this one.
 
 **Carry-over** never re-triggers work: carried comments keep their agent fields and emit `comment.carried`.
@@ -1586,6 +1587,15 @@ Viewers: at most 2 at once (a reload keeps its place; with both taken, a viewer 
 without one the answer is 503). A viewer who seeks goes first, and other viewers' read-ahead pauses until they ask again. Read-ahead
 windows are 12 s, and a graph over 100 KB is passed from a file.
 
+**One audio stream (BL-178).** The AAC packets of a version lie on one grid, packet k holding samples
+[k×1024, (k+1)×1024) at 48 kHz, whichever run made them: each run encodes a few frames before and after its window and
+keeps only its own, so joined segments neither overlap nor leave a gap. A segment holds the packets that start in its
+second (the encoder's priming packet is left out, so sound and picture both start at second 0), and no encoder reorders
+pictures (no B-frames), so video time is version time in both forms. In every `.ts` segment each PID's continuity counter
+runs from 0 to 15, so segments follow each other whatever run made them (a jump makes Safari drop a frame). Every `.ts` segment counts its time from 1 s,
+and each `<n>.mp4` from second n, for the page to place it there. This needs an ffmpeg whose `noise` bitstream filter has
+`drop`; without it the runs are encoded as they are and overlap by about 20 ms where they meet.
+
 ### 9.14.3 Options of a live version — `group` and `options` (BL-170)
 
 The producer marks which layers the owner may turn on and off (the chapter pill, the subtitles…). Because the Mac
@@ -1668,7 +1678,7 @@ holds paths or anything of a project.
 ### 9.14.5 Audio tracks of a live version (BL-174)
 
 `audio` may be a list of tracks (voice, music…) that the Mac sums while it composes, so changing the music needs no new
-mix. The object form `{ path, start }` behaves as before. A server without `live.audio-tracks` refuses a list (422):
+mix. The object form `{ path, start }` means what it did. A server without `live.audio-tracks` refuses a list (422):
 ask first, and send one mixed `audio` when it is missing.
 
 ```jsonc
@@ -1693,6 +1703,10 @@ ask first, and send one mixed `audio` when it is missing.
 | `clips` | `{ start, end, srcStart }` in seconds: `start` and `end` in the clock of the layers (`speed` does not apply to audio), `srcStart` in the file's. 0 <= `start` < `end`, `srcStart` >= 0. Clips of one track do not overlap (to cross them, use two tracks) |
 | `gain` | `[t, dB]`, `t` in the clock of the layers and strictly increasing, dB from -60 to +12. Linear in dB between keys, ends held, -60 is silence. Without `gain`: 0 dB |
 | `master` | dB from -60 to +12, default 0; only with a list (ignored, with a warning, beside an object) |
+
+**Channels.** The sum is stereo at 48 kHz. A mono file goes to both channels at gain 1 (not at -3 dB): **the render must
+do the same**, for tracks and for a single `audio`. A stereo file is taken as it is; a file with more than two channels
+takes ffmpeg's standard downmix.
 
 At most 500 clips and 5000 gain keys in all. One second of the live version may need at most 32 audio inputs of
 ffmpeg: clips of one track that move forward through their file (skipping at most 3 s) share one, so only hundreds of

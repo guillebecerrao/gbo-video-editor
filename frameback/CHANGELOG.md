@@ -11,7 +11,14 @@ versioning follows [SemVer](https://semver.org/).
   while composing, so changing the music needs no new mix. An option can turn a track off, the page gets each track and
   its waveform, and the full-quality render declares the tracks it applied (`audioTracks`, checked on delivery).
 - Live versions (BL-176): the owner can set the volume of each audio track. It is heard at once, kept for the next
-  versions, told to the producer (`volumes`) and checked on the full-quality render.
+  versions, told to the producer (`volumes`) and checked on the full-quality render. On the page, a slider in whole dB
+  on each track, added to the producer's own levels.
+- Live versions with separate audio tracks (BL-174): the timeline shows one lane per track, with its waveform and the
+  gaps where it has no sound, in place of the single Audio lane; on the phone, one row per track. A track turned off by
+  its checkbox stays, dimmed.
+- Timeline lanes fold from their name, one by one or by group (Review, Picture, Audio, Text), or all at once (BL-175).
+  A folded lane is a thin strip and a folded group a single row, both still showing where there is something; it is
+  remembered on the device. The Animations button now folds its lane instead of hiding it on the desktop.
 - `frameback service install --live-trial`: the service composes live versions; `service status` says so.
 - Live versions (BL-170): the producer can mark layers with a `group` and declare `options`; the page shows a checkbox
   for each and the picture changes at once, keeping the moment. The owner's choice is kept with that version and carried
@@ -25,10 +32,21 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Fixed
 
+- On a narrow phone, the time no longer overlaps the playback speed button.
+- Toggling a checkbox or changing a track's volume no longer warns that the agent has unread comments.
+- Lane labels no longer paint over the timeline ruler when scrolling.
+- In Chrome, a live version starts loading at the playhead, so the pause after a change is shorter.
 - A carried comment no longer follows a reused animation or graphic id to another moment: it follows the one that is where
   the commented content is.
 - A comment on a removed sentence lands on the join it left, not on a neighbouring cut tens of seconds away.
 - A moment on screen twice (an excerpt at the start and its place in the conversation) is told apart by what surrounds it.
+- Live versions (BL-178): the audio no longer overlaps by 20-50 ms where one stretch of composing meets the next, and a
+  single mixed `audio` read from the middle of an m4a, mp3 or aac file no longer starts up to 21 ms off.
+- Live versions: Safari did not show the last frame of every second, and Chrome showed the first second one frame late.
+- Live versions: the segments for browsers without native HLS had no audio configuration and were refused. With libx264
+  they also showed the picture two frames late; live versions are now composed without B-frames.
+- Live versions: when composing a segment fails, the server logs one line with the reason.
+- Live versions: a mono audio file plays on both channels at its own level; it sounded 3 dB lower.
 - Live versions: a manifest with many problems of the harmless kind lists 50 warnings and how many more there are.
 - Sharing: the timeline a reviewer receives no longer says which live version a render comes from, nor its options.
 - Live versions: large PNG layers no longer make composing take gigabytes of memory (five 4K ones: 2.2 GB, now 0.35 GB),

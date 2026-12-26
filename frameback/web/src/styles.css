@@ -430,7 +430,8 @@ select { background: var(--bg); border: 1px solid var(--line-2); border-radius: 
 .tl-scroll { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .tl-content { position: relative; min-width: 100%; }
 
-.tl-ruler { position: sticky; top: 0; z-index: 8; background: var(--bg-2); border-bottom: 1px solid var(--line-2); }
+/* above the lane labels (10), which would otherwise paint over it when the lanes scroll up */
+.tl-ruler { position: sticky; top: 0; z-index: 11; background: var(--bg-2); border-bottom: 1px solid var(--line-2); }
 .tl-corner { position: sticky; left: 0; z-index: 10; width: 128px; height: 100%; padding: 5px 10px; background: var(--bg-2); border-right: 1px solid var(--line-2); color: var(--text-3); font-size: 11px; }
 .ruler-track { position: absolute; top: 0; bottom: 0; cursor: pointer; user-select: none; touch-action: none; }
 .tick { position: absolute; bottom: 0; width: 1px; height: 6px; background: var(--line-2); pointer-events: none; }
@@ -2136,3 +2137,31 @@ html.fb-composing .shell[data-nav="bottom"] .action-bar { padding-bottom: calc(8
 .lane-group .cm.focus { outline: 2px solid #ffd166; outline-offset: 0; }
 .lane-group .chg { top: 11px; bottom: auto; height: 4px; }
 .lane-group .chg.focus { top: 10px; height: 6px; outline: 2px solid #ffd166; outline-offset: 0; }
+
+/* BL-176: the volume of an audio track: its value on the lane, a slider in a popover (docked at the bottom on the phone) */
+.vol-btn { flex: none; min-width: 46px; height: 20px; padding: 0 4px; border-radius: 4px; border: 1px solid var(--line-2); background: var(--bg-3); color: var(--text-2); font: 10.5px var(--mono); cursor: pointer; white-space: nowrap; }
+.vol-btn.set { color: var(--accent-2); border-color: var(--accent); }
+.vol-btn:disabled { opacity: 0.4; cursor: default; }
+/* the whole height of the row is the target; the painted box stays small */
+.vol-btn.phone { position: absolute; right: 0; top: 0; bottom: 0; z-index: 5; height: auto; min-width: 64px; border: solid transparent; border-width: 8px 6px; border-radius: 12px; background: rgba(0, 0, 0, 0.72) padding-box; font-size: 12px; color: var(--text); }
+.vol-btn.phone.set { color: var(--accent-2); }
+.vol-pop { position: fixed; z-index: 60; width: 232px; display: grid; gap: 6px; padding: 10px 12px; background: var(--bg-3); border: 1px solid var(--line-2); border-radius: 8px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55); font-size: 12px; }
+.vol-head, .vol-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.vol-head strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vol-head output { flex: none; font: 600 14px var(--mono); }
+.vol-foot span { color: var(--text-3); font-size: 11px; }
+.vol-pop input { width: 100%; margin: 0; accent-color: var(--accent); }
+.vol-pop.phone { left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); width: auto; gap: 10px; padding: 14px 16px; font-size: 14px; }
+.vol-pop.phone input { height: 44px; touch-action: none; }
+.vol-pop.phone .btn { min-height: 44px; min-width: 72px; }
+
+/* phone, portrait: where the transport row has no room for the time, it takes a line of its own instead of running under
+   the speed button. With the full screen button the row is one target longer. */
+@media (max-width: 389px) {
+  .app:not(.is-landscape) .controls.compact { flex-wrap: wrap; }
+  .app:not(.is-landscape) .controls.compact .timecode { order: -1; flex-basis: 100%; justify-content: center; margin: 0; }
+}
+@media (max-width: 440px) {
+  .app:not(.is-landscape) .controls.compact:has(.fs) { flex-wrap: wrap; }
+  .app:not(.is-landscape) .controls.compact:has(.fs) .timecode { order: -1; flex-basis: 100%; justify-content: center; margin: 0; }
+}
