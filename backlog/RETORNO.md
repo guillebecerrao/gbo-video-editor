@@ -1,13 +1,13 @@
-# Punto de retorno — 2026-12-25 (noche): release 0.3.0 de Frameback, pruebas a la espera del render
+# Punto de retorno — 2026-12-26 (madrugada): Frameback 0.3.0 lista, espera a Guillermo
 
-**Encargo de Guillermo (antes de dormir):** al terminar la v08 (o con luz verde), hacer las pruebas que faltan y dejar todo listo para que mañana publique el par (editor y skill). Lo que sea suyo lo espera en la mañana: resumen breve, consideraciones y accionables. **Sin permiso para:** instalar o reiniciar 4749, subir a GitHub, publicar en npm.
+Probada y unida en main local (detalle en BL-181). **Nada subido, publicado ni instalado.** Cada paso necesita su sí:
 
-1. **Nada pesado hasta que la sesión del episodio avise** que la v08 no necesita el Mac.
-2. **Código:** todo unido en `release/0.3.0` (worktree `../frameback-030`). Leído, **sin probar**.
-3. **Pruebas sobre ese commit:** typecheck, build, smoke, suite en dos mitades (`--minWorkers=1 --maxWorkers=3`), confirmar cli.test y server.test; repetir los ataques de las dos revisiones; `scripts/browser-reviewer.mjs`; `final deliver` de una versión en vivo a mano; Linux (node 20 y 22, ffmpeg 5.1, 6.1 y 7.1) y Docker (solo `fb030-*`, sin prune ni volume rm); npm audit; contenido del paquete e instalación desde cero en un prefijo temporal.
-4. **Llenar después:** versión mínima de ffmpeg en el README, fecha en el CHANGELOG, imagen de Docker.
-5. **Orden acordado con video-method:** Frameback prueba primero y le avisa al terminar; luego su sesión hace su armado (unos 30 min). Frameback se publica primero en npm; después el tag de la skill.
-6. **Mañana, a Guillermo:** instalar en 4749, subir a GitHub, `npm publish` (lo corre él). Oír pistas y volumen en Safari e iPhone.
+1. **Instalar en 4749** desde `../frameback-030` (avisar antes y después a la sesión del episodio: vigila la v08; `--live-trial`; si da EIO, repetir a los 5 s). Actualizar también la CLI global con `../frameback-0.3.0.tgz`, y PERFIL.
+2. **GitHub:** `../frameback-publico` (rama release/0.3.0, un commit sobre su main) a `guillebecerrao/frameback`, y main de este repo a origin. Esperar el CI en verde y poner el tag v0.3.0 en ambos.
+3. **npm:** lo corre él: `npm publish` de `../frameback-0.3.0.tgz`. Comprobar después con `npm view frameback version` e instalación limpia.
+4. **Avisar a video-method** el número publicado; después va el tag v0.20.0 de la skill.
+5. Pendiente suyo: aprobar la v08 y oír pistas y volumen en Safari e iPhone.
+6. Limpieza después: worktrees frameback-motor, -carriles, -seguridad, -vivo030 y rc37; discos de prueba fb-space-noHTg1; carpeta de prueba de pistas.
 
 ---
 
