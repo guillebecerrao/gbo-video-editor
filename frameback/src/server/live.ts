@@ -372,7 +372,9 @@ function parseOptions(raw: unknown, layers: LiveLayer[], tracks: LiveTrack[] | u
     const groups = Array.isArray(O.groups) && O.groups.length >= 1 && O.groups.length <= LIVE_LIMITS.options ? (O.groups as unknown[]) : null;
     if (!groups) problems.push(`${where}: groups must list 1 to ${LIVE_LIMITS.options} groups`);
     for (const g of groups ?? []) {
-      if (typeof g !== "string" || !carried.has(g)) problems.push(`${where}: no layer${tracks ? " or track" : ""} carries the group '${String(g).slice(0, 64)}'`);
+      // only text is quoted: turning any JSON value into text can throw (`{"toString":1}`, very deep arrays)
+      if (typeof g !== "string") problems.push(`${where}: a group is text`);
+      else if (!carried.has(g)) problems.push(`${where}: no layer${tracks ? " or track" : ""} carries the group '${g.slice(0, 64)}'`);
       else if (owned.has(g)) problems.push(`${where}: the group '${g}' already belongs to an option`);
       else owned.add(g);
     }

@@ -1504,3 +1504,12 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("the segment cache is t
     }
   }, 60_000);
 });
+
+describe.skipIf(!ffmpeg)("odd values in the groups of an option", () => {
+  it("are problems of the manifest, never a crash", async () => {
+    const deep = JSON.parse("[".repeat(100_000) + "]".repeat(100_000));
+    for (const g of [{ toString: 1, valueOf: 1 }, deep, 7, null]) {
+      await expect(parseManifest(manifest({ options: [{ id: "a", label: "a", default: true, groups: [g] }] }), round)).rejects.toThrow(ManifestError);
+    }
+  });
+});
