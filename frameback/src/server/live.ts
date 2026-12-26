@@ -625,15 +625,26 @@ async function chosenBefore(roundDir: string): Promise<Record<string, boolean> |
 
 // ------------------------------------------------------------ approval (C4) --
 
+/**
+ * The validated round of a folder (null when it does not validate) and the SHA-256 of the very bytes of manifest.json it
+ * was made from (null when they were not read): what an approval freezes and what it says was looked at come from one read.
+ */
+export async function readRound(dirAbs: string): Promise<{ round: LiveRound | null; sha256: string | null }> {
+  const c = await checkAttachment(dirAbs, "manifest.json");
+  if (!c.ok || (await fs.stat(c.abs)).size > LIVE_LIMITS.manifestBytes) return { round: null, sha256: null };
+  let sha256: string | null = null;
+  try {
+    const bytes = await fs.readFile(c.abs);
+    sha256 = createHash("sha256").update(bytes).digest("hex");
+    return { round: await parseManifest(JSON.parse(bytes.toString("utf8")), dirAbs), sha256 };
+  } catch {
+    return { round: null, sha256 };
+  }
+}
+
 /** The validated round of a folder, or null: the same guard on the manifest as when it is played. */
 export async function loadRound(dirAbs: string): Promise<LiveRound | null> {
-  const c = await checkAttachment(dirAbs, "manifest.json");
-  if (!c.ok || (await fs.stat(c.abs)).size > LIVE_LIMITS.manifestBytes) return null;
-  try {
-    return await parseManifest(JSON.parse(await fs.readFile(c.abs, "utf8")), dirAbs);
-  } catch {
-    return null;
-  }
+  return (await readRound(dirAbs)).round;
 }
 
 /**
