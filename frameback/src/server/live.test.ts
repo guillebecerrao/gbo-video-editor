@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { findBinary } from "../core/probe.js";
 import { mayCall } from "./capabilities.js";
 import { startServer, type RunningServer } from "./index.js";
-import { BusyError, LIVE_LIMITS, LiveEngine, ManifestError, buildArgs, TS_BASE, inputCount, liveStats, runCost, readAheadToPause, parseManifest, playlist, previousRoundDir, segmentsOf, shapeOfRound, timelineOfRound, type LiveRound } from "./live.js";
+import { BusyError, LIVE_LIMITS, LiveEngine, ManifestError, buildArgs, TS_BASE, inputCount, liveStats, maxDecodedPixels, runCost, readAheadToPause, parseManifest, playlist, previousRoundDir, segmentsOf, shapeOfRound, timelineOfRound, type LiveRound } from "./live.js";
 
 const ffmpeg = await findBinary("ffmpeg");
 let tmp: string;
@@ -1457,5 +1457,23 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("a review folder that i
     } finally {
       await srv.close();
     }
+  }, 60_000);
+});
+
+describe.skipIf(!ffmpeg)("what a picture input may decode to is capped, whatever its header said", () => {
+  it("-max_pixels before every picture input; a stream larger than the cap is not decoded", async () => {
+    const r = await parseManifest(manifest(), round);
+    const args = buildArgs(r, 0, 6, path.join(tmp, "out"), { encoder: "libx264" });
+    const inputs = args.flatMap((a, i) => (a === "-i" ? [i] : []));
+    const pictures = inputs.filter((i) => !args[i + 1].endsWith("mix.m4a"));
+    expect(args.filter((a) => a === "-max_pixels")).toHaveLength(pictures.length);
+    for (const i of pictures) expect(args.slice(inputs[inputs.indexOf(i) - 1] ?? 0, i)).toContain("-max_pixels");
+    // a UHD picture as decoders lay it out fits; twice that does not
+    expect(maxDecodedPixels([3840, 2160])).toBeGreaterThanOrEqual(3840 * 2176);
+    expect(maxDecodedPixels([320, 180])).toBeLessThan(2 * 3840 * 2160);
+    const big = path.join(tmp, "big.mp4");
+    execFileSync(ffmpeg!, ["-v", "error", "-y", "-f", "lavfi", "-i", "color=s=5120x2880:r=1:d=1", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", big]);
+    const read = spawnSync(ffmpeg!, ["-v", "error", "-max_pixels", String(maxDecodedPixels([320, 180])), "-i", big, "-frames:v", "1", "-f", "null", "-"]);
+    expect(read.status).not.toBe(0);
   }, 60_000);
 });

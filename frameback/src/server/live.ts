@@ -1043,6 +1043,16 @@ function animate(p: Piece, t0: number, tv: string) {
 }
 
 /**
+ * The most pixels one picture input may decode to. The size an input was accepted with is what its container declares,
+ * which the stream inside need not obey; the decoder enforces this on what it really finds. It is the cap on inputs, with
+ * room for how decoders round a picture up (a 3840×2160 video is coded as 3840×2176).
+ */
+export function maxDecodedPixels(size?: [number, number]): number {
+  const coded = (n: number) => Math.ceil(n / 64) * 64;
+  return Math.max(coded(3840) * coded(2160), size ? coded(size[0]) * coded(size[1]) : 0);
+}
+
+/**
  * ffmpeg arguments that compose segments [first, last) of a round into `outDir/<n>.ts`, each completed segment's name
  * printed on stdout. Only numbers and resolved paths: tested in live.test.ts.
  */
@@ -1065,6 +1075,7 @@ export function buildArgs(round: LiveRound, first: number, last: number, outDir:
     // one decoder thread (two for clips and for pictures above 1080p): a threaded decoder keeps a dozen frames in flight,
     // 50-100 MB per 1080p input, and a window may open dozens of inputs
     args.push("-threads", l.kind === "clip" || (l.kind === "video" && l.size && l.size[0] * l.size[1] > 1920 * 1080) ? "2" : "1");
+    args.push("-max_pixels", String(maxDecodedPixels(l.size)));
     const read = ["-f", l.demux, "-ss", f(ss), "-t", f(g.ss + g.dur - ss + 0.1), "-i", `file:${l.file}`];
     if (l.kind === "video") args.push(...read);
     else if (l.kind === "clip") {
