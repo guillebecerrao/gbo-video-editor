@@ -106,6 +106,8 @@ export async function makeLab(): Promise<Lab> {
       await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
       closers.push(() => new Promise((r) => { server.close(() => r()); server.closeAllConnections(); }));
       const { port } = server.address() as AddressInfo;
+      // the walk the server does when it starts is over: a test that changes the project next is not answered from it
+      await call(port, "GET", "/api/projects");
       return { port, registry, get: (url) => call(port, "GET", url), post: (url, body, headers) => call(port, "POST", url, body, headers ?? { Origin: `http://127.0.0.1:${port}` }) };
     },
     async close() {
