@@ -1433,3 +1433,29 @@ describe.skipIf(!ffmpeg || process.platform === "win32")("an input replaced afte
     }
   }, 30_000);
 });
+
+describe.skipIf(!ffmpeg || process.platform === "win32")("a review folder that is a link into another project", () => {
+  it("is refused when the round is opened, and nothing is written there", async () => {
+    const at = path.join(tmp, "two");
+    const here = path.join(at, "here");
+    const there = path.join(at, "there", "review");
+    const dir = path.join(here, "talk_v01.round");
+    await fs.cp(round, dir, { recursive: true, filter: (from) => !from.endsWith("link.mp4") });
+    await fs.mkdir(there, { recursive: true });
+    for (const project of ["here", "there"]) await fs.writeFile(path.join(at, project, "proyecto.json"), "{}");
+    await fs.symlink(there, path.join(here, "review"));
+    const srv = await startServer({ port: 0, serveWeb: false, root: at, liveTrial: true });
+    const open = () => fetch(`${srv.url}/api/live/review?dir=${encodeURIComponent("here/talk_v01.round")}`, { method: "POST" });
+    try {
+      expect((await open()).status).toBe(403);
+      expect(await fs.readdir(there)).toEqual([]);
+      // a link that stays inside the project is the owner's own arrangement
+      await fs.rm(path.join(here, "review"));
+      await fs.mkdir(path.join(here, "notes"));
+      await fs.symlink(path.join(here, "notes"), path.join(here, "review"));
+      expect((await open()).status).toBe(200);
+    } finally {
+      await srv.close();
+    }
+  }, 60_000);
+});

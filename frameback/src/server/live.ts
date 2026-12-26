@@ -20,7 +20,7 @@ import os from "node:os";
 import path from "node:path";
 import express, { type Express, type Request, type RequestHandler, type Response } from "express";
 import {
-  checkAttachment, childEnv, declareOptions, declareVolumes, findBinary, findPreviousReviewBySeries, fromReview, optionValues, readOptionsState, readReview,
+  checkAttachment, childEnv, MANIFEST_FILES, declareOptions, declareVolumes, findBinary, findPreviousReviewBySeries, fromReview, optionValues, readOptionsState, readReview,
   readVolumesState, reviewDirForVideo, reviewExists, safeResolve, setOption, setVolume, volumeValue, VOLUME_MAX, VOLUME_MIN,
 } from "../core/index.js";
 import type { LiveTrackView } from "../core/api.js";
@@ -1811,6 +1811,28 @@ const FP = /^[a-f0-9]{24}$/;
 export const ROUND_FOLDER = /^.+_v\d{2,4}\.round$/;
 const VIEWER = /^[a-f0-9]{16}$/;
 
+/**
+ * Is `review/`, or the review folder in it, a symlink to outside the project of `roundDir` (the nearest folder above it
+ * with a project manifest, up to the root; without one, the folder that holds the round)? Writing through it would put
+ * this review in another project's files. A link that leads nowhere counts.
+ */
+async function leavesProject(rootReal: string, roundDir: string, reviewDir: string): Promise<boolean> {
+  const links = [];
+  for (const p of [path.dirname(reviewDir), reviewDir]) if ((await fs.lstat(p).catch(() => null))?.isSymbolicLink()) links.push(p);
+  if (!links.length) return false;
+  let project = path.dirname(roundDir);
+  for (let dir = project; ; dir = path.dirname(dir)) {
+    const found = await Promise.all(MANIFEST_FILES.map((name) => fs.stat(path.join(dir, name)).then((st) => st.isFile(), () => false)));
+    if (found.some(Boolean)) {
+      project = dir;
+      break;
+    }
+    if (dir === rootReal || path.dirname(dir) === dir) break;
+  }
+  const real = await Promise.all(links.map((p) => fs.realpath(p).catch(() => null)));
+  return real.some((to) => to === null || (to !== project && !to.startsWith(project + path.sep)));
+}
+
 export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngine {
   const engine = opts.engine ?? new LiveEngine({ cacheDir: opts.cacheDir });
   const route = (fn: (req: Request, res: Response) => Promise<unknown>): RequestHandler => (req, res, next) => {
@@ -1945,11 +1967,10 @@ export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngin
       const { round } = got;
       // the rule holds for the folder itself, not only for the name it was asked by (a link)
       if (!ROUND_FOLDER.test(path.basename(round.dir))) return { status: 400, error: "the folder must be named <name>_vNN.round" };
-      // the review is written next to it: never through a link that leaves the root (or leads nowhere)
+      // the review is written next to it: never through a link that leaves the root, the project, or leads nowhere
       const reviewDir = reviewDirForVideo(round.dir);
       const inside = await safeResolve(opts.root, await relOf(reviewDir), { mustExist: false });
-      const dangling = async (p: string) => (await fs.lstat(p).catch(() => null))?.isSymbolicLink() === true && !(await fs.stat(p).catch(() => null));
-      if (!inside.ok || (await dangling(path.dirname(reviewDir))) || (await dangling(reviewDir))) return { status: 403, error: "the review folder of this live version leads outside the project (symlink)" };
+      if (!inside.ok || (await leavesProject(await fs.realpath(opts.root), round.dir, reviewDir))) return { status: 403, error: "the review folder of this live version leads outside the project (symlink)" };
       // `piece_v02.round` and `piece_v02.mp4` share one review folder: openReview refuses the second one (409)
       // the same preparation as a video's: sidecars beside the folder, script, comments of the previous version
       let carried = 0;
