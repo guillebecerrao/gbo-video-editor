@@ -95,7 +95,11 @@ export async function makeLab(): Promise<Lab> {
       return P(rel);
     },
     has: (rel) => fs.lstat(P(rel)).then(() => true, () => false),
-    manifest: (finals) => fs.writeFile(P("proyecto.json"), JSON.stringify({ schemaVersion: 1, kind: "frameback.project", name: "Demo", finals }, null, 2)),
+    // in one step, like Frameback writes it: the walk the server does when it starts must never read it half written
+    manifest: async (finals) => {
+      await fs.writeFile(P(".proyecto.json.new"), JSON.stringify({ schemaVersion: 1, kind: "frameback.project", name: "Demo", finals }, null, 2));
+      await fs.rename(P(".proyecto.json.new"), P("proyecto.json"));
+    },
     async serve(opts = {}) {
       const registry = new Registry();
       const server = http.createServer(createApp({ registry, root, ...opts, space: { trash, ...opts.space } }));
