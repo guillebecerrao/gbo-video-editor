@@ -1,7 +1,7 @@
-# Punto de retorno — 2026-12-25 (noche): volumen por pista listo, sin instalar
+# Punto de retorno — 2026-12-25 (noche): volumen por pista instalado; Guillermo quiere un release
 
-1. En uso (4749 y CLI global): `../frameback-rc38` (4aa8ace). Lista para instalar: `../frameback-rc39` (bcc2360), **solo con el sí de Guillermo** (se le preguntó).
-2. Al instalar: `service install … --live-trial` (si falla con EIO, repetir a los 5 s), reabrir la versión vigente del EP03, CLI global, PERFIL, avisar antes y después a la sesión del EP03. Comprobar la v07 en escritorio y vista de iPhone. rc38 queda para volver atrás; quitar rc37 tras mirar procesos.
+1. En uso (4749 y CLI global): `../frameback-rc39` (bcc2360), instalada con su sí. v07 del EP03 aprobada (subtítulos apagados); la otra sesión hace el render final.
+2. Al volver a instalar: `service install … --live-trial` (si falla con EIO, repetir a los 5 s), reabrir la versión vigente del EP03, CLI global, PERFIL, avisar antes y después a la sesión del EP03. Comprobar la v07 en escritorio y vista de iPhone. rc38 queda para volver atrás; quitar rc37 tras mirar procesos.
 3. Después: avisar a video-method que las pistas separadas ya se pueden usar en versiones reales. Guillermo debe oírlo en Safari e iPhone reales.
 4. Sin decidir: push a GitHub y npm. Antes, revisión de seguridad de las rutas de pistas y volumen.
 5. Limpieza: carpeta de prueba de pistas, worktrees frameback-motor y frameback-carriles, un par de discos de prueba montados (fb-space-noHTg1).
