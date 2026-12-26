@@ -5,9 +5,9 @@ tipo: chore
 via: mantenimiento
 acepta: "Revisión de seguridad sin hallazgos altos ni medios abiertos; pruebas en Linux y Docker; README explica las versiones en vivo; paquete instalado desde cero; nada privado en el repo ni en el paquete"
 padre: null
-estado: en-curso
+estado: en-validacion
 creado: 2026-12-25
-actualizado: 2026-12-25
+actualizado: 2026-12-26
 valor: {estrategico: null, urgencia: null, habilita: null}
 tamano: null          # XS | S | M | L
 riesgo: null          # bajo | medio | alto
@@ -23,6 +23,8 @@ release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: en-curso, fecha: 2026-12-25T23:21}
+  - {estado: en-revision, fecha: 2026-12-26T01:41, por: "orquestador: ramas revisadas"}
+  - {estado: en-validacion, fecha: 2026-12-26T01:41, por: "orquestador: probada en macOS, Ubuntu y Docker; espera instalación, GitHub y npm"}
 ---
 
 ## Problema / intención
