@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { findBinary } from "../core/probe.js";
 import { mayCall } from "./capabilities.js";
 import { startServer, type RunningServer } from "./index.js";
-import { BusyError, LIVE_LIMITS, LiveEngine, ManifestError, buildArgs, TS_BASE, inputCount, liveStats, runCost, readAheadToPause, parseManifest, playlist, previousRoundDir, segmentsOf, shapeOfRound, timelineOfRound, type LiveRound } from "./live.js";
+import { BusyError, LIVE_LIMITS, LiveEngine, ManifestError, buildArgs, TS_BASE, inputCount, liveStats, runCost, readAheadToPause, parseManifest, playlist, previousRoundDir, segmentsOf, shapeOfRound, timelineOfRound, type LiveRound, graphFileFlag } from "./live.js";
 
 const ffmpeg = await findBinary("ffmpeg");
 let tmp: string;
@@ -356,6 +356,14 @@ describe.skipIf(!ffmpeg)("engine — resource limits", () => {
       engine.close();
     }
   }, 60_000);
+});
+
+describe("the filter graph from a file", () => {
+  it("uses the option this ffmpeg release knows", () => {
+    const flag = (v: string) => graphFileFlag(`ffmpeg version ${v} Copyright (c) 2000-2026 the FFmpeg developers`);
+    for (const old of ["5.1.9-0+deb12u1", "6.1.1-3ubuntu5", "n4.4.2"]) expect(flag(old), old).toBe("-filter_complex_script");
+    for (const recent of ["7.0", "7.1.3-0+deb13u1", "9.0.2", "N-118000-g0123456"]) expect(flag(recent), recent).toBe("-/filter_complex");
+  });
 });
 
 describe.skipIf(!ffmpeg)("HTTP (opt-in)", () => {

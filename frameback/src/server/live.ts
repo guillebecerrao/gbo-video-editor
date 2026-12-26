@@ -1265,6 +1265,16 @@ function lastLine(stderr: string): string {
   return line.replace(/(?:file:)?(?<![\w.])\/.*\//g, "").slice(0, 200);
 }
 
+/**
+ * The option that reads the filter graph from a file, by `ffmpeg -version`: `-/filter_complex` is ffmpeg 7.0 and later,
+ * `-filter_complex_script` the form before (5.1 in Debian bookworm, 6.1 in Ubuntu 24.04), gone in 8. A build that does
+ * not say a release number is taken for a new one.
+ */
+export function graphFileFlag(version: string): string {
+  const major = Number(/^ffmpeg version n?(\d+)\./.exec(version)?.[1]);
+  return major < 7 ? "-filter_complex_script" : "-/filter_complex";
+}
+
 export class LiveEngine {
   private rounds = new Map<string, LiveRound>();
   private sessions = new Map<string, Session>();
@@ -1417,6 +1427,16 @@ export class LiveEngine {
     return this.opts.ffmpeg ? Promise.resolve(this.opts.ffmpeg) : findBinary("ffmpeg");
   }
 
+  private graphOption: Promise<string> | null = null;
+
+  /** Asked only when a graph is that long. */
+  private graphFlag(ffmpeg: string): Promise<string> {
+    this.graphOption ??= new Promise((resolve) => {
+      execFile(ffmpeg, ["-hide_banner", "-version"], { env: childEnv() }, (_e, out) => resolve(graphFileFlag(String(out ?? ""))));
+    });
+    return this.graphOption;
+  }
+
   private encoder(): Promise<EncodeChoice | null> {
     this.choice ??= (async () => {
       const ffmpeg = await this.binary();
@@ -1480,7 +1500,7 @@ export class LiveEngine {
     if (args[gi + 1].length > 100_000) {
       // a long graph (animated boxes) goes in a file: the argument list stays far under the system's limit
       await fs.writeFile(path.join(dir, "graph.txt"), args[gi + 1]);
-      args.splice(gi, 2, "-/filter_complex", path.join(dir, "graph.txt"));
+      args.splice(gi, 2, await this.graphFlag(ffmpeg), path.join(dir, "graph.txt"));
     }
     // closed, or the viewer left, while we were getting ready: start nothing
     if (this.closed || this.sessions.get(session.viewer) !== session) return void (await fs.rm(dir, { recursive: true, force: true }));
