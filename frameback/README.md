@@ -12,6 +12,11 @@ Created by **Guillermo Becerra (GBO)** · [@guillebecerrao](https://github.com/g
 [gbo-video](https://github.com/guillebecerrao/gbo-video-method), his open-source agentic video editing skill.
 [Source](https://github.com/guillebecerrao/frameback) · [Issues](https://github.com/guillebecerrao/frameback/issues) · [Security](SECURITY.md)
 
+**New in 0.3:** [live versions](#live-versions-trial) (review an edit without rendering it, with checkboxes, audio tracks
+and volume), a timeline that folds and shows what changed since the previous version, a dashboard of all your videos,
+optional [publishing](#publish-to-social-networks-optional-in-progress) and ways to free disk space. Everything is in the
+[changelog](CHANGELOG.md).
+
 ## The problem
 
 When an LLM edits video (ffmpeg, Remotion, an EDL), the editing UI disappears, and with it the shared visual context.
@@ -79,6 +84,88 @@ node examples/fake-agent.mjs examples/demo/edit/final_demo_v1.mp4   # in another
 ```
 
 The URL is printed on start. To use another port: `node dist/cli/index.js open examples/demo/edit/final_demo_v1.mp4 --port 4880`.
+
+## Live versions (trial)
+
+A **live version** is an edit that your computer composes while you watch. Instead of rendering an MP4, the agent writes a
+folder, `<name>_vNN.round/`, with a `manifest.json` (which stretches of which recordings, which graphics, which audio
+tracks) and Frameback plays it in the same review page. Use it while the edit is still changing, and render once, when you
+approve it. Comments, regions, the timeline and the script work as with a video.
+
+It is a trial, off by default: start the server with `--live-trial`. Live versions are yours alone (this computer, your
+owner link, your paired devices); a reviewer link never reaches one.
+
+### Try it with synthetic media
+
+In an empty folder (needs ffmpeg):
+
+```sh
+# a project folder with one video piece, "yt"
+V=2026-01-15_demo_talk/entregas/yt/demo_talk_yt_v01.round
+mkdir -p frameback-live && cd frameback-live
+mkdir -p $V
+echo '{ "schemaVersion": 1, "kind": "frameback.project" }' > 2026-01-15_demo_talk/proyecto.json
+
+# a test-pattern camera, a badge and two tones
+ffmpeg -f lavfi -i testsrc2=size=1280x720:rate=30:duration=20 -pix_fmt yuv420p $V/camera.mp4
+ffmpeg -f lavfi -i color=c=orange:s=320x90 -frames:v 1 $V/badge.png
+ffmpeg -f lavfi -i sine=frequency=440:duration=20 $V/voice.wav
+ffmpeg -f lavfi -i sine=frequency=220:duration=20 $V/music.wav
+
+cat > $V/manifest.json <<'JSON'
+{
+  "version": 1, "duration": 20, "fps": 30, "size": [1280, 720],
+  "sources": { "cam": { "path": "camera.mp4" } },
+  "layers": [
+    { "kind": "video", "source": "cam", "start": 0, "end": 20, "srcStart": 0, "box": [0, 0, 1280, 720] },
+    { "kind": "image", "id": "badge", "path": "badge.png", "start": 2, "end": 18, "box": [60, 50, 320, 90], "z": 1, "group": "badge" }
+  ],
+  "audio": [
+    { "id": "voice", "label": "Voice", "path": "voice.wav", "clips": [{ "start": 0, "end": 20, "srcStart": 0 }] },
+    { "id": "music", "label": "Music", "path": "music.wav", "clips": [{ "start": 0, "end": 20, "srcStart": 0 }], "gain": [[0, -18]], "group": "music" }
+  ],
+  "options": [
+    { "id": "badge", "label": "Badge", "groups": ["badge"], "default": true },
+    { "id": "music", "label": "Music", "groups": ["music"], "default": true }
+  ]
+}
+JSON
+
+frameback serve --root . --live-trial      # leave it running; it opens the browser
+```
+
+Then, in a second terminal:
+
+```sh
+cd frameback-live
+frameback open 2026-01-15_demo_talk/entregas/yt/demo_talk_yt_v01.round
+```
+
+`open` attaches to the running server (for a live version it never starts one) and opens the review.
+
+### What you can do with one
+
+- **Checkboxes.** The producer says which layers or tracks you may turn off (here the badge and the music). The change is
+  seen and heard at once, at the same moment of the video. Your choice is kept for the next versions and told to the agent.
+- **Audio tracks and volume.** Each track has its own lane with its waveform. The button on the lane (`0 dB`) opens a
+  slider, from -24 to +12 dB, on top of the levels the producer set. On the phone, choose **Audio** under the timeline.
+- **Approve, then render once.** In a project folder, as above, **Approve · request full quality** sends the agent
+  `review.final_requested`. It renders the same edit larger, as the next version number, and runs
+  `frameback final deliver <render>.mp4` (MCP `frameback_deliver_final`). Frameback checks the montage, length, size and
+  the checkboxes, tracks and volumes the render declares, not the picture or the sound: you watch it, then
+  **Approve as final**. What the render must carry: [PROTOCOL §9.9.3](docs/PROTOCOL.md).
+
+### Requirements and limits
+
+- Node 20+, and `ffmpeg` and `ffprobe` on your PATH: **version [TO BE CONFIRMED]** or newer.
+- Safari or a Chromium browser (Firefox is not tested).
+- At most 2 viewers at once; output up to 1920×1080 and 3 hours; 4 video layers on screen at once; 8 audio tracks;
+  16 checkboxes.
+- A moment plays once it has been composed, so a jump or a change pauses briefly. A busy computer pauses longer.
+- Live audio has no loudness normalisation or limiter; those belong to the full-quality render.
+
+The manifest, the options, the audio tracks and the routes: [PROTOCOL §9.14.2 to §9.14.5](docs/PROTOCOL.md).
+
 ## Projects and navigation (optional)
 
 Point Frameback at the folder that holds your video projects and browse them, from this Mac or your phone:
@@ -353,6 +440,9 @@ is over 1 MB or points outside `icon/` is ignored.
 Each comment also has a category (cut, transition, framing, color, motion, audio, caption, b-roll, element, pacing,
 other), an optional action (remove, change, add, move, keep, question) and a priority (must, should, nit).
 
+Timeline lanes fold from their name, one by one or by group, and **Fold all** leaves one row per group. When there is a
+previous version, the **Changes** lane marks what is different and **Next change** jumps there.
+
 ## Use with Claude Code
 
 1. Install the skill (and optionally the MCP server), see below.
@@ -418,7 +508,7 @@ Everything runs on your machine. The server binds to `127.0.0.1`, serves only th
 
 - Remapping of non-cut anchors (B-roll, captions) beyond the primary cuts track, and a manual `--map` override for `carry`
 - Side-by-side comparison of two versions
-- Audio-only and multi-track review
+- Audio-only review
 - Importers for more NLE formats (FCPXML, OTIO)
 
 ## Author
@@ -447,7 +537,7 @@ Run `frameback <command> --help` for every option. Targets (`<target>`) are a vi
 
 | Command | Purpose |
 |---------|---------|
-| `open <video> [--port] [--no-open] [--share [tailscale]] [--share-ttl <h>] [--no-reviewer-link] [--edl] [--timeline] [--script <file> \| --no-script] [--no-carry] [--force]` | Start the UI (or register the video on a running instance) |
+| `open <video\|live version folder> [--port] [--no-open] [--share [tailscale]] [--share-ttl <h>] [--no-reviewer-link] [--edl] [--timeline] [--script <file> \| --no-script] [--no-carry] [--force]` | Start the UI (or register the video on a running instance) |
 | `watch <target> [--since n] [--tail] [--json\|--text] [--exit-on type]` | Stream review events, one per line |
 | `list <target> [--agent-status …] [--json]` | List comments; `--json` returns `{lastSeq, review, comments}` |
 | `show <target> <id> [--json]` | Show one comment |
@@ -461,7 +551,8 @@ Run `frameback <command> --help` for every option. Targets (`<target>`) are a vi
 | `timeline <video\|edl> [--json]` | Print the resolved timeline |
 | `script <reviewDir> [--json]` / `script --check <file>` | Print the frozen script of a review / validate a script sidecar |
 | `check-name <file>... [--json]` | Check names against the naming convention (name only, files need not exist). Exit 0 all valid, 1 some invalid (`code` + `reason` each), 2 usage error; `--json` returns `[{name, ok, parsed?, code?, reason?}]` |
-| `serve [--root dir] [--port] [--no-open] [--share [tailscale]] [--share-ttl <h>]` | Start the server over a projects root, without a video; `--share` prints only YOUR link |
+| `serve [--root dir] [--port] [--no-open] [--share [tailscale]] [--share-ttl <h>] [--live-trial]` | Start the server over a projects root, without a video; `--share` prints only YOUR link; `--live-trial` plays [live versions](#live-versions-trial) |
+| `final deliver <render> [--json]` | Check a full-quality render against the approved draft or live version and open it for review |
 | `service install --root dir [--share tailscale\|lan] [--port n] [--live-trial]` / `service status` / `service uninstall` | Run `serve` as a per-user service that starts at login and restarts (launchd / systemd --user) |
 | `devices pair [--name n] [--days n] [--port n] [--network tailscale\|lan]` | Print a one-time pairing link (stderr, 10 min) for one of your devices |
 | `devices list [--json]` / `devices revoke <id>\|--all` | List / remove paired devices (removal applies on the next request) |
