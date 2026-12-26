@@ -70,7 +70,7 @@ that shows what changed. The contract stays at schema version 1 and the addition
 - Publish an approved final to Instagram (Reels), TikTok and YouTube (Shorts), now or scheduled, from the app only (no CLI
   or MCP tool publishes), with collaborators and tags on Instagram, state per network, numbers and their history, and CSV
   export. Connections are made with `frameback publish connect`; keys stay in your user's `0600` file. The first provider
-  is Zernio, a paid third party: its adapter follows their documentation and **has not been tried with a real account**.
+  is Zernio, a paid third party: its adapter follows their documentation and **has been tried with one real scheduled post so far** (cancel and retry have not).
   Without a connection nothing changes and nothing leaves your computer. PROTOCOL §10.11.
 
 ### Fixed

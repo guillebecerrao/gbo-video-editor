@@ -289,7 +289,7 @@ function verify(headers, rawBody, secret) {
 
 Frameback is getting a way to publish a piece you approved as final to Instagram (Reels), TikTok and YouTube (Shorts) through
 a provider. The first one is [Zernio](https://zernio.com), a paid third-party service where you connect your accounts. Its
-adapter follows Zernio's documentation and **has not been tried with a real account yet**. Without a connection nothing
+adapter follows Zernio's documentation and **has been tried with one real scheduled post so far** (cancel and retry have not). Without a connection nothing
 changes: there is no button in the app and nothing leaves your computer.
 
 ```sh

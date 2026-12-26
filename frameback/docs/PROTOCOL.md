@@ -2299,7 +2299,7 @@ fields: older readers drop them.
 ### 10.11 Publishing to social networks — provider, connections and records (EP-008, BL-132)
 
 Optional and off until the user makes a connection. The contract is neutral: types and schemas in `src/core/publish.ts`,
-adapters in `src/server/publish/provider.ts`. Providers: `zernio` (BL-133, below; not tried with a real account yet) and a
+adapters in `src/server/publish/provider.ts`. Providers: `zernio` (BL-133, below; tried with one real scheduled post; cancel and retry not yet) and a
 fake one for tests and demos (`FRAMEBACK_FAKE_PROVIDER=1`; it publishes nothing). Networks: `instagram`, `tiktok`,
 `youtube`.
 
@@ -2539,7 +2539,7 @@ or `"later"` for what was already out or was linked: then the tags and the time 
 - `GET /api/project/publish/history?path=&piece=` → `{path, piece, posts: [{publication, targets: [{account, network, publishedAt, readings, marks}]}], unreadable}`.
 - `GET /api/publish/history.csv`: everything kept, of every project. One row per reading and per missed mark; empty = unknown. Text that a spreadsheet would run as a formula gets an apostrophe in front, also after a semicolon, a tab or a line break inside it.
 
-**Zernio.** `GET /metrics/posts?include=samples`, one post per question, from its publication to 35 days later. From its public specification, not yet tried with a real account; how long it keeps them
+**Zernio.** `GET /metrics/posts?include=samples`, one post per question, from its publication to 35 days later. From its public specification, read once from a real account; how long it keeps them
 is not documented. A figure that the post's own row gives as null is null in its samples too. The average watch time is kept only if the sample of the same moment agrees with the row, so it is usually missing in posts older than 35 days.
 
 ### 10.12 The owner edits the post text (BL-137)
