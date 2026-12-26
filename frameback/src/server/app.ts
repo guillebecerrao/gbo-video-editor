@@ -662,7 +662,7 @@ export function createApp(opts: AppOptions): express.Express {
     if (res.locals.principal === "reviewer") throw new HttpError(403, "forbidden");
     const entry = entryOf(req);
     const got = isRound(entry) ? await rounds?.trackOf(entry.videoPath, req.params.track!) : null;
-    const fine = got ? await peaks.get(got.track.file) : null;
+    const fine = got ? await peaks.get(got.track.file, got.track.demux) : null;
     const waveform = got && fine ? windowsToWaveform(trackPeaks(fine, got.track, got.duration, PEAK_WINDOW_RATE), waveformBuckets(req)) : null;
     if (!waveform) throw new HttpError(404, "waveform unavailable (no such audio track, or ffmpeg missing)");
     res.json(waveform);

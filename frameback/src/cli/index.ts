@@ -80,7 +80,7 @@ function action<A extends unknown[]>(fn: (...args: A) => Promise<void>): (...arg
     try {
       await fn(...args);
     } catch (e) {
-      console.error(`frameback: ${describeError(e)}`);
+      console.error(terminalSafe(`frameback: ${describeError(e)}`)); // an error may quote a project file
       process.exitCode = 1;
     }
   };

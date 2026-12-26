@@ -23,13 +23,16 @@ export class PeakCache {
   private inflight = new Map<string, Promise<Uint16Array | null>>();
   private failed = new Map<string, number>();
 
-  constructor(private dir: string | null, private maxBytes = DEFAULT_MAX_BYTES, private decode: (file: string) => Promise<ArrayLike<number> | null> = peakWindows) {}
+  constructor(private dir: string | null, private maxBytes = DEFAULT_MAX_BYTES, private decode: (file: string, demux?: string) => Promise<ArrayLike<number> | null> = peakWindows) {}
 
-  /** The peak windows of `abs` (PEAK_WINDOW_RATE per second of file time), or null (no audio, ffmpeg missing or killed). */
-  async get(abs: string): Promise<Uint16Array | null> {
+  /**
+   * The peak windows of `abs` (PEAK_WINDOW_RATE per second of file time), or null (no audio, ffmpeg missing or killed).
+   * `demux`: read it only as that format (a track of a live version, whose kind its manifest fixes).
+   */
+  async get(abs: string, demux?: string): Promise<Uint16Array | null> {
     const st = await fs.stat(abs).catch(() => null);
     if (!st?.isFile()) return null;
-    const key = `${abs}\u0000${st.size}\u0000${Math.floor(st.mtimeMs)}`;
+    const key = `${abs}\u0000${st.size}\u0000${Math.floor(st.mtimeMs)}${demux ? `\u0000${demux}` : ""}`;
     const hit = this.mem.get(key);
     if (hit) {
       this.mem.delete(key);
@@ -40,20 +43,20 @@ export class PeakCache {
     if (failedAt != null && Date.now() - failedAt < FAILURE_TTL_MS) return null;
     let pending = this.inflight.get(key);
     if (!pending) {
-      pending = this.load(key).finally(() => this.inflight.delete(key));
+      pending = this.load(key, demux).finally(() => this.inflight.delete(key));
       this.inflight.set(key, pending);
     }
     return pending;
   }
 
-  private async load(key: string): Promise<Uint16Array | null> {
+  private async load(key: string, demux?: string): Promise<Uint16Array | null> {
     const file = this.dir ? path.join(this.dir, `${createHash("sha256").update(key).digest("hex").slice(0, 40)}.u16`) : null;
     const fromDisk = file ? await fs.readFile(file).catch(() => null) : null;
     let windows: Uint16Array | null = null;
     if (fromDisk && fromDisk.length >= 2) {
       windows = new Uint16Array(fromDisk.buffer.slice(fromDisk.byteOffset, fromDisk.byteOffset + fromDisk.length - (fromDisk.length % 2)));
     } else {
-      const fine = await this.decode(key.slice(0, key.indexOf("\u0000")));
+      const fine = await this.decode(key.slice(0, key.indexOf("\u0000")), demux);
       if (fine?.length) {
         windows = Uint16Array.from(fine as ArrayLike<number>, (v) => Math.min(65535, v));
         if (file) {

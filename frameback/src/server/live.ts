@@ -20,7 +20,7 @@ import os from "node:os";
 import path from "node:path";
 import express, { type Express, type Request, type RequestHandler, type Response } from "express";
 import {
-  checkAttachment, childEnv, declareOptions, declareVolumes, findBinary, findPreviousReviewBySeries, fromReview, optionValues, readOptionsState, readReview,
+  checkAttachment, childEnv, MANIFEST_FILES, declareOptions, declareVolumes, findBinary, findPreviousReviewBySeries, fromReview, optionValues, readOptionsState, readReview,
   readVolumesState, reviewDirForVideo, reviewExists, safeResolve, setOption, setVolume, volumeValue, VOLUME_MAX, VOLUME_MIN,
 } from "../core/index.js";
 import type { LiveTrackView } from "../core/api.js";
@@ -56,6 +56,32 @@ export const LIVE_LIMITS = {
 const COMPOSE_VERSION = 6;
 /** The files a validated round depends on, with their identity (path, size, mtime) when it was checked. */
 const filesOf = new WeakMap<LiveRound, [string, string][]>();
+/** A variant of a round (an option off, a volume) reads the same files: it keeps what they were. */
+const sameFiles = (from: LiveRound, to: LiveRound): LiveRound => {
+  const files = filesOf.get(from);
+  if (files) filesOf.set(to, files);
+  return to;
+};
+
+/**
+ * Are the files a run over [t0, t1) opens still the ones that were validated? The command names paths, and ffmpeg follows
+ * whatever is there by then: a file replaced by a symlink (itself or a folder above it) or by other content is not read.
+ */
+async function inputsAsValidated(round: LiveRound, t0: number, t1: number): Promise<boolean> {
+  const files = new Set([
+    ...round.layers.filter((l) => l.end > t0 && l.start < t1).map((l) => l.file),
+    ...(round.tracks ?? []).map((t) => t.file),
+    ...(round.audio ? [round.audio.file] : []),
+  ]);
+  const were = new Map(filesOf.get(round));
+  const same = await Promise.all([...files].map(async (abs) => {
+    const st = await fs.lstat(abs).catch(() => null);
+    if (!st?.isFile() || (await fs.realpath(abs).catch(() => null)) !== abs) return false;
+    const id = were.get(abs);
+    return id === undefined || id.endsWith(`\u0000${st.size}\u0000${Math.floor(st.mtimeMs)}`);
+  }));
+  return same.every(Boolean);
+}
 /** Counters for tests and the log: ffprobe runs and manifest validations. */
 export const liveStats = { probes: 0, parses: 0 };
 
@@ -244,9 +270,18 @@ export interface LiveRound {
   options?: LiveOption[];
 }
 
+/**
+ * A message that quotes a manifest (a key, a group, a path) is printed by the CLI and read by agents: control and bidi
+ * characters are shown as `\u001b`-style text, never sent. Every problem and warning of a round goes through here.
+ */
+const plainMessage = (message: string) => message.replace(/[\p{Cc}\p{Bidi_Control}]/gu, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+
 export class ManifestError extends Error {
-  constructor(public problems: string[]) {
-    super(problems.join("; "));
+  readonly problems: string[];
+  constructor(problems: string[]) {
+    const plain = problems.map(plainMessage);
+    super(plain.join("; "));
+    this.problems = plain;
   }
 }
 
@@ -255,7 +290,7 @@ const ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const VIDEO_EXT: Record<string, "mov" | "matroska"> = { ".mp4": "mov", ".mov": "mov", ".m4v": "mov", ".mkv": "matroska", ".webm": "matroska" };
 
 /** A manifest can earn a warning per key: only the first ones are kept and sent to every page. */
-const capped = (warnings: string[], max = 50) => (warnings.length > max ? [...warnings.slice(0, max), `and ${warnings.length - max} more`] : warnings);
+const capped = (warnings: string[], max = 50) => (warnings.length > max ? [...warnings.slice(0, max), `and ${warnings.length - max} more`] : warnings).map(plainMessage);
 
 function keys(obj: Record<string, unknown>, allowed: string[], where: string, warnings: string[]): void {
   for (const k of Object.keys(obj)) if (!allowed.includes(k)) warnings.push(`${where}: unknown key '${k.slice(0, 40)}' ignored`);
@@ -337,7 +372,9 @@ function parseOptions(raw: unknown, layers: LiveLayer[], tracks: LiveTrack[] | u
     const groups = Array.isArray(O.groups) && O.groups.length >= 1 && O.groups.length <= LIVE_LIMITS.options ? (O.groups as unknown[]) : null;
     if (!groups) problems.push(`${where}: groups must list 1 to ${LIVE_LIMITS.options} groups`);
     for (const g of groups ?? []) {
-      if (typeof g !== "string" || !carried.has(g)) problems.push(`${where}: no layer${tracks ? " or track" : ""} carries the group '${String(g).slice(0, 64)}'`);
+      // only text is quoted: turning any JSON value into text can throw (`{"toString":1}`, very deep arrays)
+      if (typeof g !== "string") problems.push(`${where}: a group is text`);
+      else if (!carried.has(g)) problems.push(`${where}: no layer${tracks ? " or track" : ""} carries the group '${g.slice(0, 64)}'`);
       else if (owned.has(g)) problems.push(`${where}: the group '${g}' already belongs to an option`);
       else owned.add(g);
     }
@@ -357,7 +394,7 @@ export function withOptions(round: LiveRound, values: Record<string, boolean> | 
   if (!off.size) return round;
   const fp = createHash("sha256").update(JSON.stringify([round.fp, [...off].sort()])).digest("hex").slice(0, 24);
   const on = (x: { group?: string }) => !x.group || !off.has(x.group);
-  return { ...round, layers: round.layers.filter(on), ...(round.tracks ? { tracks: round.tracks.filter(on) } : {}), fp };
+  return sameFiles(round, { ...round, layers: round.layers.filter(on), ...(round.tracks ? { tracks: round.tracks.filter(on) } : {}), fp });
 }
 
 export async function parseManifest(raw: unknown, dir: string): Promise<LiveRound> {
@@ -587,7 +624,7 @@ export function withVolumes(round: LiveRound, volumes: Record<string, number>): 
   const set = round.tracks.flatMap((t) => { const db = volumeValue(volumes, t.id); return db ? [[t.id, db] as const] : []; }).sort(([a], [b]) => (a < b ? -1 : 1));
   if (!set.length) return round;
   const fp = createHash("sha256").update(JSON.stringify([round.fp, set])).digest("hex").slice(0, 24);
-  return { ...round, tracks: round.tracks.map((t) => { const db = volumeValue(volumes, t.id); return db ? { ...t, volume: db } : t; }), fp };
+  return sameFiles(round, { ...round, tracks: round.tracks.map((t) => { const db = volumeValue(volumes, t.id); return db ? { ...t, volume: db } : t; }), fp });
 }
 
 /**
@@ -625,15 +662,26 @@ async function chosenBefore(roundDir: string): Promise<Record<string, boolean> |
 
 // ------------------------------------------------------------ approval (C4) --
 
+/**
+ * The validated round of a folder (null when it does not validate) and the SHA-256 of the very bytes of manifest.json it
+ * was made from (null when they were not read): what an approval freezes and what it says was looked at come from one read.
+ */
+export async function readRound(dirAbs: string): Promise<{ round: LiveRound | null; sha256: string | null }> {
+  const c = await checkAttachment(dirAbs, "manifest.json");
+  if (!c.ok || (await fs.stat(c.abs)).size > LIVE_LIMITS.manifestBytes) return { round: null, sha256: null };
+  let sha256: string | null = null;
+  try {
+    const bytes = await fs.readFile(c.abs);
+    sha256 = createHash("sha256").update(bytes).digest("hex");
+    return { round: await parseManifest(JSON.parse(bytes.toString("utf8")), dirAbs), sha256 };
+  } catch {
+    return { round: null, sha256 };
+  }
+}
+
 /** The validated round of a folder, or null: the same guard on the manifest as when it is played. */
 export async function loadRound(dirAbs: string): Promise<LiveRound | null> {
-  const c = await checkAttachment(dirAbs, "manifest.json");
-  if (!c.ok || (await fs.stat(c.abs)).size > LIVE_LIMITS.manifestBytes) return null;
-  try {
-    return await parseManifest(JSON.parse(await fs.readFile(c.abs, "utf8")), dirAbs);
-  } catch {
-    return null;
-  }
+  return (await readRound(dirAbs)).round;
 }
 
 /**
@@ -997,6 +1045,16 @@ function animate(p: Piece, t0: number, tv: string) {
 }
 
 /**
+ * The most pixels one picture input may decode to. The size an input was accepted with is what its container declares,
+ * which the stream inside need not obey; the decoder enforces this on what it really finds. It is the cap on inputs, with
+ * room for how decoders round a picture up (a 3840×2160 video is coded as 3840×2176).
+ */
+export function maxDecodedPixels(size?: [number, number]): number {
+  const coded = (n: number) => Math.ceil(n / 64) * 64;
+  return Math.max(coded(3840) * coded(2160), size ? coded(size[0]) * coded(size[1]) : 0);
+}
+
+/**
  * ffmpeg arguments that compose segments [first, last) of a round into `outDir/<n>.ts`, each completed segment's name
  * printed on stdout. Only numbers and resolved paths: tested in live.test.ts.
  */
@@ -1019,6 +1077,7 @@ export function buildArgs(round: LiveRound, first: number, last: number, outDir:
     // one decoder thread (two for clips and for pictures above 1080p): a threaded decoder keeps a dozen frames in flight,
     // 50-100 MB per 1080p input, and a window may open dozens of inputs
     args.push("-threads", l.kind === "clip" || (l.kind === "video" && l.size && l.size[0] * l.size[1] > 1920 * 1080) ? "2" : "1");
+    args.push("-max_pixels", String(maxDecodedPixels(l.size)));
     const read = ["-f", l.demux, "-ss", f(ss), "-t", f(g.ss + g.dur - ss + 0.1), "-i", `file:${l.file}`];
     if (l.kind === "video") args.push(...read);
     else if (l.kind === "clip") {
@@ -1299,6 +1358,21 @@ export class LiveEngine {
     this.timer = setInterval(() => this.sweep(), Math.min(5_000, this.idle / 2));
     this.timer.unref();
     void this.sweepRuns().catch(() => undefined);
+    void this.keepPrivate(opts.cacheDir, 2).catch(() => undefined);
+  }
+
+  /**
+   * The segments are the owner's pictures and sound: folders 0700, files 0600. New ones are made so; this puts right what
+   * an earlier version left. Links are neither followed nor changed.
+   */
+  private async keepPrivate(at: string, depth: number): Promise<void> {
+    const st = await fs.lstat(at).catch(() => null);
+    if (st?.isFile()) return fs.chmod(at, 0o600).catch(() => undefined);
+    if (!st?.isDirectory()) return;
+    await fs.chmod(at, 0o700).catch(() => undefined);
+    // the cache holds round folders and `runs/`, which holds one folder per run
+    if (depth < 0) return;
+    for (const name of await fs.readdir(at).catch(() => [] as string[])) await this.keepPrivate(path.join(at, name), depth - 1);
   }
 
   /**
@@ -1327,7 +1401,7 @@ export class LiveEngine {
     if (!this.rounds.has(round.fp)) {
       this.rounds.set(round.fp, round);
       while (this.rounds.size > 16) this.rounds.delete(this.rounds.keys().next().value as string);
-      void this.prune();
+      void this.prune().catch(() => undefined); // tidying up: the next round tries again
     }
   }
 
@@ -1411,6 +1485,9 @@ export class LiveEngine {
       list.push({ resolve: (v) => (clearTimeout(timeout), resolve(v)), reject: (e) => (clearTimeout(timeout), reject(e)) });
       this.waiters.set(key, list);
     });
+    // heard from the start: `settle` may refuse it while we look at the disk below, and a rejection nobody hears ends the
+    // server. The caller still gets it from `p`.
+    p.catch(() => undefined);
     // it may have landed between the decision and now
     const file = this.segFile(fp, n);
     if (await this.exists(file)) this.settle(fp, n, file);
@@ -1492,15 +1569,21 @@ export class LiveEngine {
     const choice = await this.encoder();
     if (!ffmpeg || !choice) throw new Error("ffmpeg is not available");
     const dir = path.join(this.opts.cacheDir, "runs", `${process.pid}-${randomBytes(6).toString("hex")}`);
-    await fs.mkdir(dir, { recursive: true });
-    await fs.mkdir(path.join(this.opts.cacheDir, round.fp), { recursive: true });
+    await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+    await fs.mkdir(path.join(this.opts.cacheDir, round.fp), { recursive: true, mode: 0o700 });
     if (this.stats.runs >= this.maxProcs) throw new BusyError("the Mac is composing enough already");
     const args = buildArgs(round, first, last, dir, choice);
     const gi = args.indexOf("-filter_complex");
     if (args[gi + 1].length > 100_000) {
       // a long graph (animated boxes) goes in a file: the argument list stays far under the system's limit
-      await fs.writeFile(path.join(dir, "graph.txt"), args[gi + 1]);
+      await fs.writeFile(path.join(dir, "graph.txt"), args[gi + 1], { mode: 0o600 });
       args.splice(gi, 2, await this.graphFlag(ffmpeg), path.join(dir, "graph.txt"));
+    }
+    // checked for every run, right before it: the round was validated when it was opened, maybe hours ago
+    if (!(await inputsAsValidated(round, first * LIVE_LIMITS.segment, Math.min(round.duration, last * LIVE_LIMITS.segment)))) {
+      await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+      this.drop(session);
+      throw new Error("a file of this live version changed or was replaced since it was opened: open it again");
     }
     // closed, or the viewer left, while we were getting ready: start nothing
     if (this.closed || this.sessions.get(session.viewer) !== session) return void (await fs.rm(dir, { recursive: true, force: true }));
@@ -1544,7 +1627,7 @@ export class LiveEngine {
       const to = this.segFile(round.fp, n);
       const made = path.join(dir, `${n}.ts`);
       // written over in the run's own folder, then moved: `to` is never seen half written
-      kept = kept.then(async () => fs.writeFile(made, evenCounters(await fs.readFile(made)))).then(() => fs.rename(made, to)).then(() => {
+      kept = kept.then(async () => fs.writeFile(made, evenCounters(await fs.readFile(made)))).then(() => fs.chmod(made, 0o600)).then(() => fs.rename(made, to)).then(() => {
         this.stats.segmentsMade++;
         this.settle(round.fp, n, to);
       }, (e: Error) => this.settle(round.fp, n, e));
@@ -1661,6 +1744,7 @@ export class LiveEngine {
               });
               this.remuxers.add(proc);
             });
+            await fs.chmod(tmp, 0o600);
             await fs.rename(tmp, out);
             this.trimSoon();
           } finally {
@@ -1775,6 +1859,28 @@ export interface LiveInfo { fp: string; playlist: string; segment: number; warni
 const FP = /^[a-f0-9]{24}$/;
 export const ROUND_FOLDER = /^.+_v\d{2,4}\.round$/;
 const VIEWER = /^[a-f0-9]{16}$/;
+
+/**
+ * Is `review/`, or the review folder in it, a symlink to outside the project of `roundDir` (the nearest folder above it
+ * with a project manifest, up to the root; without one, the folder that holds the round)? Writing through it would put
+ * this review in another project's files. A link that leads nowhere counts.
+ */
+async function leavesProject(rootReal: string, roundDir: string, reviewDir: string): Promise<boolean> {
+  const links = [];
+  for (const p of [path.dirname(reviewDir), reviewDir]) if ((await fs.lstat(p).catch(() => null))?.isSymbolicLink()) links.push(p);
+  if (!links.length) return false;
+  let project = path.dirname(roundDir);
+  for (let dir = project; ; dir = path.dirname(dir)) {
+    const found = await Promise.all(MANIFEST_FILES.map((name) => fs.stat(path.join(dir, name)).then((st) => st.isFile(), () => false)));
+    if (found.some(Boolean)) {
+      project = dir;
+      break;
+    }
+    if (dir === rootReal || path.dirname(dir) === dir) break;
+  }
+  const real = await Promise.all(links.map((p) => fs.realpath(p).catch(() => null)));
+  return real.some((to) => to === null || (to !== project && !to.startsWith(project + path.sep)));
+}
 
 export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngine {
   const engine = opts.engine ?? new LiveEngine({ cacheDir: opts.cacheDir });
@@ -1910,11 +2016,10 @@ export function mountLiveRoutes(app: Express, opts: LiveRouteOptions): LiveEngin
       const { round } = got;
       // the rule holds for the folder itself, not only for the name it was asked by (a link)
       if (!ROUND_FOLDER.test(path.basename(round.dir))) return { status: 400, error: "the folder must be named <name>_vNN.round" };
-      // the review is written next to it: never through a link that leaves the root (or leads nowhere)
+      // the review is written next to it: never through a link that leaves the root, the project, or leads nowhere
       const reviewDir = reviewDirForVideo(round.dir);
       const inside = await safeResolve(opts.root, await relOf(reviewDir), { mustExist: false });
-      const dangling = async (p: string) => (await fs.lstat(p).catch(() => null))?.isSymbolicLink() === true && !(await fs.stat(p).catch(() => null));
-      if (!inside.ok || (await dangling(path.dirname(reviewDir))) || (await dangling(reviewDir))) return { status: 403, error: "the review folder of this live version leads outside the project (symlink)" };
+      if (!inside.ok || (await leavesProject(await fs.realpath(opts.root), round.dir, reviewDir))) return { status: 403, error: "the review folder of this live version leads outside the project (symlink)" };
       // `piece_v02.round` and `piece_v02.mp4` share one review folder: openReview refuses the second one (409)
       // the same preparation as a video's: sidecars beside the folder, script, comments of the previous version
       let carried = 0;

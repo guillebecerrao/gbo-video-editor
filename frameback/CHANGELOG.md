@@ -96,6 +96,10 @@ that shows what changed. The contract stays at schema version 1 and the addition
 
 - A reviewer link shows the delivered cut and nothing of what is new around it: no source recordings, speaker lanes, muted
   stretches, other versions, brands, live versions or publishing.
+- Live versions: a refused segment can no longer end the server; approving freezes exactly what you looked at (a manifest,
+  checkbox or volume changed meanwhile answers `file_changed`); a file swapped after it was checked is not read; opening
+  one does not write through a `review/` link into another project; the composed segments are readable by your user only.
+- Text that comes from project files is escaped before it reaches the terminal.
 - `hono` (from the MCP SDK) updated to 4.13.28. `THIRD-PARTY-NOTICES.md` carries the licences of the code bundled in the
   web interface.
 - `cross-spawn` (from the MCP SDK) 7.0.6 → 7.1.2: command injection on Windows (GHSA-ghv9-86vm-4v8m,

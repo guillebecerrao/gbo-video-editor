@@ -95,9 +95,9 @@ import type { Timeline } from "../core/schema.js";
 import { newestVersion, readFinalState, reviewDirOf } from "./final-state.js";
 import { baseOf, pieceBaseOf } from "./piece-base.js";
 import { HashCache } from "./publish/approved.js";
-import { SEEN_HASH_MAX, seenToken, statToken } from "./seen-file.js";
+import { SEEN_HASH_MAX, contentToken, seenToken, statToken } from "./seen-file.js";
 import { can, type Principal } from "./capabilities.js";
-import { ROUND_FOLDER, loadRound, montageOfRound, withOptions, withVolumes } from "./live.js";
+import { ROUND_FOLDER, loadRound, montageOfRound, readRound, withOptions, withVolumes } from "./live.js";
 import { declarationDiffers, declarationOf } from "./live-audio.js";
 import { draftStateOf, isOpenRequest, readDraftsState, writeDraftsState, type DraftRequest } from "./drafts.js";
 import { resolveProject, type ProjectIndex } from "./projects.js";
@@ -524,17 +524,17 @@ const noopApprovals = new WeakSet<object>();
 /** Approve `file` of the project `dp` (real dir `projectAbs`). Throws FinalError. */
 export async function approveFinal(projectAbs: string, dp: DiscoveredProject, input: ApproveInput, opts: FinalOptions = {}): Promise<ApproveFinalResponse | ApproveFinalPreview | ApproveDraftResponse> {
   const plan0 = await makePlan(projectAbs, dp, input.file, opts.live);
-  // a live version is a folder: what was looked at is its manifest
-  const seen = input.dryRun || input.seen ? await seenNow(plan0.round ? path.join(plan0.srcAbs, "manifest.json") : plan0.srcAbs) : undefined;
+  // a live version is a folder: what was looked at is read along with what gets frozen (approveDraft)
+  const seen = !plan0.round && (input.dryRun || input.seen) ? await seenNow(plan0.srcAbs) : undefined;
   if (!input.dryRun) {
-    if (input.seen && input.seen !== seen) throw fileChanged();
+    if (!plan0.round && input.seen && input.seen !== seen) throw fileChanged();
     checkChoice(plan0, input.choice);
   }
   // BL-164: a draft is never copied: approving it asks the agent for the full-quality render of the same montage
   let smaller: ApproveFinalPreview["smallerThan"] = null;
   let qualityNote: string | null = null;
   let renderReady: ApproveFinalPreview["renderReady"] = null;
-  if (plan0.round) return approveDraft(plan0, await draftStateOf(plan0.srcAbs, plan0.projectReal, plan0.fromRel), input, seen, opts);
+  if (plan0.round) return approveDraft(plan0, await draftStateOf(plan0.srcAbs, plan0.projectReal, plan0.fromRel), input, undefined, opts);
   if (plan0.artifact === "video") {
     const ds = await draftStateOf(plan0.srcAbs, plan0.projectReal, plan0.fromRel);
     if (ds.unrecorded) await recordDraft(plan0, ds.reviewAbs);
@@ -845,9 +845,28 @@ async function smallerThanBefore(plan: Plan, opts: FinalOptions): Promise<Approv
   return null;
 }
 
+/**
+ * A live version as it is now: its round, what was chosen on its page (an option never toggled has the manifest's default;
+ * the volumes set), and the token of all of it. The token is of the very values an approval freezes: a manifest, a
+ * checkbox or a volume changed since the dryRun is `file_changed`.
+ */
+async function liveVersionNow(dirAbs: string, reviewAbs: string) {
+  const { round, sha256 } = await readRound(dirAbs);
+  const chosen = round?.options ? (await readOptionsState(reviewAbs)).chosen : {};
+  const options = round?.options ? Object.fromEntries(round.options.map((o) => [o.id, optionValue(chosen, o.id, o.default)])) : null;
+  const set = round?.tracks ? (await readVolumesState(reviewAbs)).volumes : {};
+  const volumes = round?.tracks?.map((t) => [t.id, volumeValue(set, t.id)]) ?? null;
+  return { round, options, set, seen: contentToken(Buffer.from(JSON.stringify([sha256, options, volumes]))) };
+}
+
 /** BL-164: the owner approved a draft: record the request (project state + log + the draft's events). Nothing in final/. */
 async function approveDraft(plan: Plan, ds: Awaited<ReturnType<typeof draftStateOf>>, input: ApproveInput, seen: string | undefined, opts: FinalOptions): Promise<ApproveFinalPreview | ApproveDraftResponse> {
   if (!ds.reviewAbs) throw new FinalError(409, "draft_not_reviewed", "this draft has no review: open it in Frameback first");
+  const lv = plan.round ? await liveVersionNow(plan.srcAbs, ds.reviewAbs) : null;
+  if (lv) {
+    if (!input.dryRun && input.seen && input.seen !== lv.seen) throw fileChanged();
+    seen = lv.seen;
+  }
   const review = plan.round ? await readReview(ds.reviewAbs) : null;
   // `piece_v04.mp4` and `piece_v04.round` share a review folder name: it must be this one's
   if (review && path.basename(review.video.file) !== path.basename(plan.srcAbs)) throw new FinalError(409, "draft_not_reviewed", "this live version has no review: open it in Frameback first");
@@ -860,18 +879,16 @@ async function approveDraft(plan: Plan, ds: Awaited<ReturnType<typeof draftState
   if (input.dryRun)
     return { dryRun: true, draft: true, piece: plan.piece, artifact: plan.artifact, from: plan.fromRel, to: plan.toRel, srt: plan.srtRel, replaces: null, openComments: plan.openComments, seen: seen!, variant: null, choice: null };
   // a live version says its size and length in its manifest; a draft is measured
-  const round = plan.round ? await loadRound(plan.srcAbs) : null;
+  const round = lv?.round ?? null;
   if (plan.round && !round) throw new FinalError(409, "cannot_check", "the manifest of this live version does not validate: nothing was approved");
   const m = round ? { width: round.size[0], height: round.size[1], duration: round.duration } : await (opts.probe ?? probeVideo)(plan.srcAbs).catch(() => null);
   if (!m?.width || !m.height || !m.duration) throw new FinalError(409, "cannot_check", "cannot measure this draft (is ffprobe installed?): nothing was approved");
   const at = (opts.now ?? (() => new Date()))().toISOString();
   const montage = round ? montageOfRound(round) : montageOf(ds.live!.timeline);
   const cuts = round && sidecar ? cutList(ds.live!.timeline) : null;
-  // BL-170: what was chosen on its page; an option never toggled has the manifest's default
-  const chosen = round?.options ? (await readOptionsState(ds.reviewAbs)).chosen : {};
-  const options = round?.options ? Object.fromEntries(round.options.map((o) => [o.id, optionValue(chosen, o.id, o.default)])) : null;
+  const options = lv?.options ?? null;
   // BL-174: the montage says nothing of the audio: what was approved of it is frozen here
-  const set = round?.tracks ? (await readVolumesState(ds.reviewAbs)).volumes : {};
+  const set = lv?.set ?? {};
   const summed = round?.tracks ? withVolumes(withOptions(round, options), set) : null;
   const audioTracks = summed ? declarationOf(summed.tracks!, summed.master ?? 0) : null;
   // BL-176: told to the session that renders: every track of the version, on or off
