@@ -1363,3 +1363,30 @@ describe.skipIf(!ffmpeg)("layers shorter than one frame", () => {
     expect(one.warnings).toContain("1 layer is shorter than one frame and may never show: layer 1");
   });
 });
+
+describe("a segment refused while its wait is still looking at the disk", () => {
+  it("is answered, never left unheard (an unhandled rejection ends the server)", async () => {
+    const engine = new LiveEngine({ cacheDir: path.join(tmp, "cache-gap") });
+    const inner = engine as unknown as {
+      wait(fp: string, n: number): Promise<string>;
+      settle(fp: string, n: number, file: string | Error): void;
+      exists(p: string): Promise<boolean>;
+    };
+    let looked!: (there: boolean) => void;
+    inner.exists = () => new Promise<boolean>((resolve) => (looked = resolve));
+    const unheard: unknown[] = [];
+    const hear = (reason: unknown) => void unheard.push(reason);
+    process.on("unhandledRejection", hear);
+    try {
+      const got = inner.wait("f".repeat(24), 0);
+      inner.settle("f".repeat(24), 0, new BusyError("superseded"));
+      await new Promise((r) => setTimeout(r, 20)); // the gap: Node reports unheard rejections here
+      looked(false);
+      await expect(got).rejects.toThrow("superseded");
+      expect(unheard).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", hear);
+      await engine.close();
+    }
+  });
+});

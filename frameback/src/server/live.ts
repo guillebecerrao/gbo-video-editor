@@ -1317,7 +1317,7 @@ export class LiveEngine {
     if (!this.rounds.has(round.fp)) {
       this.rounds.set(round.fp, round);
       while (this.rounds.size > 16) this.rounds.delete(this.rounds.keys().next().value as string);
-      void this.prune();
+      void this.prune().catch(() => undefined); // tidying up: the next round tries again
     }
   }
 
@@ -1401,6 +1401,9 @@ export class LiveEngine {
       list.push({ resolve: (v) => (clearTimeout(timeout), resolve(v)), reject: (e) => (clearTimeout(timeout), reject(e)) });
       this.waiters.set(key, list);
     });
+    // heard from the start: `settle` may refuse it while we look at the disk below, and a rejection nobody hears ends the
+    // server. The caller still gets it from `p`.
+    p.catch(() => undefined);
     // it may have landed between the decision and now
     const file = this.segFile(fp, n);
     if (await this.exists(file)) this.settle(fp, n, file);
