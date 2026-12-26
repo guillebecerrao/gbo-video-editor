@@ -1,0 +1,44 @@
+name: CI
+
+# The product lives in frameback/; GitHub only reads workflows from the repository root.
+on:
+  push:
+    branches: [main]
+    paths: ["frameback/**", ".github/workflows/ci.yml"]
+  pull_request:
+    paths: ["frameback/**", ".github/workflows/ci.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # pinned: its ffmpeg (6.1) is what the tests run on
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: frameback
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: frameback/package-lock.json
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Generate demo media
+        run: npm run demo:make
+      - name: Smoke test
+        run: npm run smoke
