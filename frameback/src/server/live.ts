@@ -244,9 +244,18 @@ export interface LiveRound {
   options?: LiveOption[];
 }
 
+/**
+ * A message that quotes a manifest (a key, a group, a path) is printed by the CLI and read by agents: control and bidi
+ * characters are shown as `\u001b`-style text, never sent. Every problem and warning of a round goes through here.
+ */
+const plainMessage = (message: string) => message.replace(/[\p{Cc}\p{Bidi_Control}]/gu, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+
 export class ManifestError extends Error {
-  constructor(public problems: string[]) {
-    super(problems.join("; "));
+  readonly problems: string[];
+  constructor(problems: string[]) {
+    const plain = problems.map(plainMessage);
+    super(plain.join("; "));
+    this.problems = plain;
   }
 }
 
@@ -255,7 +264,7 @@ const ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const VIDEO_EXT: Record<string, "mov" | "matroska"> = { ".mp4": "mov", ".mov": "mov", ".m4v": "mov", ".mkv": "matroska", ".webm": "matroska" };
 
 /** A manifest can earn a warning per key: only the first ones are kept and sent to every page. */
-const capped = (warnings: string[], max = 50) => (warnings.length > max ? [...warnings.slice(0, max), `and ${warnings.length - max} more`] : warnings);
+const capped = (warnings: string[], max = 50) => (warnings.length > max ? [...warnings.slice(0, max), `and ${warnings.length - max} more`] : warnings).map(plainMessage);
 
 function keys(obj: Record<string, unknown>, allowed: string[], where: string, warnings: string[]): void {
   for (const k of Object.keys(obj)) if (!allowed.includes(k)) warnings.push(`${where}: unknown key '${k.slice(0, 40)}' ignored`);

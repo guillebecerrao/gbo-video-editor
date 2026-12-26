@@ -1390,3 +1390,23 @@ describe("a segment refused while its wait is still looking at the disk", () => 
     }
   });
 });
+
+describe.skipIf(!ffmpeg)("text of a manifest quoted in a message", () => {
+  // OSC 52 (writes the clipboard), clear screen, and a right-to-left override
+  const sent = ["\u001b]52;c;eA==\u0007", "\u001b[2Jall good", "\u202egpj.exe\u009b"];
+  const unsafe = /[\p{Cc}\p{Bidi_Control}]/u;
+
+  it("reaches warnings with control and bidi characters spelled out", async () => {
+    const r = await parseManifest(manifest(Object.fromEntries(sent.map((k) => [k, 1]))), round);
+    expect(r.warnings.join("")).not.toMatch(unsafe);
+    expect(r.warnings.join("\n")).toContain("unknown key '\\u001b]52;c;eA==\\u0007' ignored");
+  });
+
+  it("and problems", async () => {
+    const e = await parseManifest(manifest({ options: [{ id: "a", label: "a", default: true, groups: sent }] }), round).then(() => null, (x: ManifestError) => x);
+    expect(e).toBeInstanceOf(ManifestError);
+    expect(e!.problems.join("")).not.toMatch(unsafe);
+    expect(e!.message).not.toMatch(unsafe);
+    expect(e!.message).toContain("\\u202egpj.exe\\u009b");
+  });
+});

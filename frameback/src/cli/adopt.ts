@@ -5,6 +5,7 @@
  */
 import path from "node:path";
 import { planAdopt, type AdoptPlanX } from "../core/adopt.js";
+import { terminalSafe } from "../core/export.js";
 import {
   AdoptError,
   applyAdopt,
@@ -125,7 +126,7 @@ export async function adoptCommand(dir: string | undefined, o: AdoptCliOptions):
   if (modes > 1) throw new Error("use only one of --apply, --undo, --resume, --status");
   const quietMs = o.quietSeconds === undefined ? undefined : o.quietSeconds * 1000;
   const crash = crashFromEnv();
-  const print = (verb: string, r: AdoptResult) => console.log(o.json ? JSON.stringify(r, null, 2) : formatResult(verb, r));
+  const print = (verb: string, r: AdoptResult) => console.log(terminalSafe(o.json ? JSON.stringify(r, null, 2) : formatResult(verb, r)));
   try {
     if (o.undo !== undefined) {
       const t = await resolveLog(dir, o.undo, "undo");
@@ -138,7 +139,7 @@ export async function adoptCommand(dir: string | undefined, o: AdoptCliOptions):
     if (!dir) throw new Error("missing <dir>");
     if (o.status) {
       const logs = await listAdoptLogs(dir);
-      console.log(o.json ? JSON.stringify(logs, null, 2) : logs.length ? logs.map((l) => `${l.log}  ${l.state}  ${l.ops} op(s)  ${l.createdAt}`).join("\n") : "no adopt logs");
+      console.log(terminalSafe(o.json ? JSON.stringify(logs, null, 2) : logs.length ? logs.map((l) => `${l.log}  ${l.state}  ${l.ops} op(s)  ${l.createdAt}`).join("\n") : "no adopt logs"));
       return;
     }
     if (o.apply !== undefined || o.planHash !== undefined) {
@@ -150,11 +151,11 @@ export async function adoptCommand(dir: string | undefined, o: AdoptCliOptions):
       return print("applied", await applyAdopt(dir, { planHash: hash, onlyClean: o.onlyClean, includeFinalNamed: o.includeFinalNamed, quietMs, crash }));
     }
     const plan = await planAdopt(dir, { includeFinalNamed: o.includeFinalNamed });
-    console.log(o.json ? JSON.stringify(plan, null, 2) : formatAdoptPlan(plan));
+    console.log(terminalSafe(o.json ? JSON.stringify(plan, null, 2) : formatAdoptPlan(plan))); // file names are project data
   } catch (e) {
     if (!(e instanceof AdoptError)) throw e;
-    if (o.json) console.log(JSON.stringify({ error: e.message, code: e.code, details: e.details, log: e.log ?? null }, null, 2));
-    else console.error(`frameback: ${formatError(e)}`);
+    if (o.json) console.log(terminalSafe(JSON.stringify({ error: e.message, code: e.code, details: e.details, log: e.log ?? null }, null, 2)));
+    else console.error(terminalSafe(`frameback: ${formatError(e)}`));
     process.exitCode = e.code === "plan_stale" ? 3 : 2;
   }
 }
