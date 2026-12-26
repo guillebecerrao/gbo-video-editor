@@ -1346,6 +1346,21 @@ export class LiveEngine {
     this.timer = setInterval(() => this.sweep(), Math.min(5_000, this.idle / 2));
     this.timer.unref();
     void this.sweepRuns().catch(() => undefined);
+    void this.keepPrivate(opts.cacheDir, 2).catch(() => undefined);
+  }
+
+  /**
+   * The segments are the owner's pictures and sound: folders 0700, files 0600. New ones are made so; this puts right what
+   * an earlier version left. Links are neither followed nor changed.
+   */
+  private async keepPrivate(at: string, depth: number): Promise<void> {
+    const st = await fs.lstat(at).catch(() => null);
+    if (st?.isFile()) return fs.chmod(at, 0o600).catch(() => undefined);
+    if (!st?.isDirectory()) return;
+    await fs.chmod(at, 0o700).catch(() => undefined);
+    // the cache holds round folders and `runs/`, which holds one folder per run
+    if (depth < 0) return;
+    for (const name of await fs.readdir(at).catch(() => [] as string[])) await this.keepPrivate(path.join(at, name), depth - 1);
   }
 
   /**
@@ -1532,14 +1547,14 @@ export class LiveEngine {
     const choice = await this.encoder();
     if (!ffmpeg || !choice) throw new Error("ffmpeg is not available");
     const dir = path.join(this.opts.cacheDir, "runs", `${process.pid}-${randomBytes(6).toString("hex")}`);
-    await fs.mkdir(dir, { recursive: true });
-    await fs.mkdir(path.join(this.opts.cacheDir, round.fp), { recursive: true });
+    await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+    await fs.mkdir(path.join(this.opts.cacheDir, round.fp), { recursive: true, mode: 0o700 });
     if (this.stats.runs >= this.maxProcs) throw new BusyError("the Mac is composing enough already");
     const args = buildArgs(round, first, last, dir, choice);
     const gi = args.indexOf("-filter_complex");
     if (args[gi + 1].length > 100_000) {
       // a long graph (animated boxes) goes in a file: the argument list stays far under the system's limit
-      await fs.writeFile(path.join(dir, "graph.txt"), args[gi + 1]);
+      await fs.writeFile(path.join(dir, "graph.txt"), args[gi + 1], { mode: 0o600 });
       args.splice(gi, 2, "-/filter_complex", path.join(dir, "graph.txt"));
     }
     // checked for every run, right before it: the round was validated when it was opened, maybe hours ago
@@ -1590,7 +1605,7 @@ export class LiveEngine {
       const to = this.segFile(round.fp, n);
       const made = path.join(dir, `${n}.ts`);
       // written over in the run's own folder, then moved: `to` is never seen half written
-      kept = kept.then(async () => fs.writeFile(made, evenCounters(await fs.readFile(made)))).then(() => fs.rename(made, to)).then(() => {
+      kept = kept.then(async () => fs.writeFile(made, evenCounters(await fs.readFile(made)))).then(() => fs.chmod(made, 0o600)).then(() => fs.rename(made, to)).then(() => {
         this.stats.segmentsMade++;
         this.settle(round.fp, n, to);
       }, (e: Error) => this.settle(round.fp, n, e));
@@ -1707,6 +1722,7 @@ export class LiveEngine {
               });
               this.remuxers.add(proc);
             });
+            await fs.chmod(tmp, 0o600);
             await fs.rename(tmp, out);
             this.trimSoon();
           } finally {

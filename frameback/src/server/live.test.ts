@@ -1477,3 +1477,30 @@ describe.skipIf(!ffmpeg)("what a picture input may decode to is capped, whatever
     expect(read.status).not.toBe(0);
   }, 60_000);
 });
+
+describe.skipIf(!ffmpeg || process.platform === "win32")("the segment cache is the owner's alone", () => {
+  const mode = async (p: string) => (await fs.stat(p)).mode & 0o777;
+
+  it("new folders and segments are 0700 and 0600, and what was there is put right at the start", async () => {
+    const dir = path.join(tmp, "cache-private");
+    const old = path.join(dir, "a".repeat(24));
+    await fs.mkdir(old, { recursive: true });
+    await fs.writeFile(path.join(old, "0.ts"), "x");
+    const outside = path.join(tmp, "not-ours.txt");
+    await fs.writeFile(outside, "x");
+    for (const [p, m] of [[dir, 0o755], [old, 0o755], [path.join(old, "0.ts"), 0o644], [outside, 0o644]] as const) await fs.chmod(p, m);
+    await fs.symlink(outside, path.join(old, "1.ts"));
+    const engine = new LiveEngine({ cacheDir: dir, idleMs: 60_000 });
+    try {
+      await vi.waitFor(async () => expect(await mode(path.join(old, "0.ts"))).toBe(0o600));
+      expect([await mode(dir), await mode(old), await mode(outside)]).toEqual([0o700, 0o700, 0o644]);
+      const r = await parseManifest(manifest(), round);
+      engine.register(r);
+      const ts = await engine.segment(r.fp, "d1".repeat(8), 0);
+      expect([await mode(path.dirname(ts)), await mode(ts)]).toEqual([0o700, 0o600]);
+      expect(await mode(await engine.remux(ts))).toBe(0o600);
+    } finally {
+      await engine.close();
+    }
+  }, 60_000);
+});
