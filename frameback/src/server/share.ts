@@ -509,6 +509,8 @@ export function remoteAllowed(method: string, path: string): boolean {
   if (lower === "/api" || lower.startsWith("/api/") || lower === "/media" || lower.startsWith("/media/")) {
     return ALLOWED.some(([methods, re]) => methods.includes(m) && re.test(path));
   }
+  // BL-167: the live trial page is the owner's, like the routes it calls (capabilities.ts)
+  if (lower === "/live" || lower.startsWith("/live/")) return false;
   return m === "GET"; // the web UI: static assets and index.html
 }
 

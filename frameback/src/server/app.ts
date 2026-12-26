@@ -132,6 +132,7 @@ import { PeakCache } from "./peaks-cache.js";
 import { trackPeaks } from "./live-audio.js";
 import { AssetHttpError, assertFitsSubject, assetVersions, buildAssetView, isAssetReview, mountAssetRoutes } from "./assets.js";
 import { SEQ_HEADER, sendWritten } from "./seq.js";
+import { eventForReviewer, isReviewer, reviewForReviewer } from "./reviewer-view.js";
 
 /**
  * BL-101: asking the agent for assets (generate, redo, any request that names an artifact or a review) is an owner /
@@ -557,7 +558,7 @@ export function createApp(opts: AppOptions): express.Express {
       rid: entry.rid,
       // the project's brands are not a reviewer's business (they name sponsors and partners)
       brands: asset || scope ? null : await brandsForVideo(entry.videoPath, timeline),
-      review,
+      review: scope ? reviewForReviewer(review) : review,
       videoUrl: `/media/${entry.rid}/video`,
       videoName: path.basename(entry.videoPath),
       timeline,
@@ -673,7 +674,7 @@ export function createApp(opts: AppOptions): express.Express {
       const fromHeader = parseInt(String(req.headers["last-event-id"] ?? ""), 10);
       const fromQuery = parseInt(String(req.query.since ?? ""), 10);
       const since = Math.max(0, Number.isFinite(fromQuery) ? fromQuery : 0, Number.isFinite(fromHeader) ? fromHeader : 0);
-      streamEvents(req, res, entry.reviewDir, since);
+      streamEvents(req, res, entry.reviewDir, since, isReviewer(res) ? eventForReviewer : undefined);
     } catch (e) {
       next(e);
     }

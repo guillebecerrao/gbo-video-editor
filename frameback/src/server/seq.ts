@@ -5,11 +5,12 @@
  */
 import type { Response } from "express";
 import { lastSeq } from "../core/store.js";
+import { isReviewer, reviewForReviewer } from "./reviewer-view.js";
 
 export const SEQ_HEADER = "X-Frameback-Seq";
 
 /** Answers a mutation of a review with what it wrote and the seq that covers it. */
 export async function sendWritten(res: Response, reviewDir: string, body: unknown): Promise<void> {
   res.setHeader(SEQ_HEADER, await lastSeq(reviewDir));
-  res.json(body);
+  res.json(isReviewer(res) ? reviewForReviewer(body) : body);
 }
