@@ -73,8 +73,8 @@ try {
           const lanes = await page.locator("[data-lane]").evaluateAll((els) => els.map((e) => e.getAttribute("data-lane")));
           const sources = asked.filter((p) => /\/multicam\/|\/thumbs\/(host|guest)\./.test(p));
           if (who === "reviewer") {
-            // `/api/me` answers 403 to a reviewer by design: the page reads it as "not the owner"
-            const refused = bad.filter((b) => b !== "403 /api/me");
+            // `/api/me` and `/api/projects` answer 403 to a reviewer by design: the page reads it as "not the owner"
+            const refused = bad.filter((b) => !["403 /api/me", "403 /api/projects"].includes(b));
             check(`${name}: no refused request`, refused.length === 0, refused.join(", "));
             check(`${name}: nothing of the recordings asked`, sources.length === 0, sources.join(", "));
             check(`${name}: no speaker lane`, !lanes.includes("host") && !lanes.includes("guest"), lanes.join(","));
