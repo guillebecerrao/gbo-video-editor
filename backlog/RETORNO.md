@@ -1,4 +1,17 @@
-# Punto de retorno — 2026-12-25 (noche): volumen por pista instalado; Guillermo quiere un release
+# Punto de retorno — 2026-12-25 (noche): release 0.3.0 de Frameback, pruebas a la espera del render
+
+**Encargo de Guillermo (antes de dormir):** al terminar la v08 (o con luz verde), hacer las pruebas que faltan y dejar todo listo para que mañana publique el par (editor y skill). Lo que sea suyo lo espera en la mañana: resumen breve, consideraciones y accionables. **Sin permiso para:** instalar o reiniciar 4749, subir a GitHub, publicar en npm.
+
+1. **Nada pesado hasta que la sesión del episodio avise** que la v08 no necesita el Mac.
+2. **Código:** todo unido en `release/0.3.0` (worktree `../frameback-030`). Leído, **sin probar**.
+3. **Pruebas sobre ese commit:** typecheck, build, smoke, suite en dos mitades (`--minWorkers=1 --maxWorkers=3`), confirmar cli.test y server.test; repetir los ataques de las dos revisiones; `scripts/browser-reviewer.mjs`; `final deliver` de una versión en vivo a mano; Linux (node 20 y 22, ffmpeg 5.1, 6.1 y 7.1) y Docker (solo `fb030-*`, sin prune ni volume rm); npm audit; contenido del paquete e instalación desde cero en un prefijo temporal.
+4. **Llenar después:** versión mínima de ffmpeg en el README, fecha en el CHANGELOG, imagen de Docker.
+5. **Orden acordado con video-method:** Frameback prueba primero y le avisa al terminar; luego su sesión hace su armado (unos 30 min). Frameback se publica primero en npm; después el tag de la skill.
+6. **Mañana, a Guillermo:** instalar en 4749, subir a GitHub, `npm publish` (lo corre él). Oír pistas y volumen en Safari e iPhone.
+
+---
+
+# Retorno anterior — 2026-12-25 (noche): volumen por pista instalado; Guillermo quiere un release
 
 1. En uso (4749 y CLI global): `../frameback-rc39` (bcc2360), instalada con su sí. v07 del episodio aprobada (subtítulos apagados); la otra sesión hace el render final.
 2. Al volver a instalar: `service install … --live-trial` (si falla con EIO, repetir a los 5 s), reabrir la versión vigente del episodio, CLI global, PERFIL, avisar antes y después a la sesión del episodio. Comprobar la v07 en escritorio y vista de iPhone. rc38 queda para volver atrás; quitar rc37 tras mirar procesos.
