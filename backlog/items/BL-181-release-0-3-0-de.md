@@ -40,3 +40,5 @@ historial:
 ## Registro
 
 - 2026-12-25 — creado (Guillermo, 2026-12-25: aprobó prepararla, sin subir ni publicar hasta su confirmación).
+- 2026-12-25 — cuatro frentes: seguridad de versiones en vivo, seguridad del resto, Linux/Docker/CI, documentación. Revisión del resto entregada: publicar después de corregir. Medio: el enlace de revisor alcanzaba las grabaciones completas de un multicámara (código posterior a la 0.2.0, nunca publicado). Decisión: un revisor ve solo el corte, nunca los originales. En arreglo en release/security.
+- 2026-12-25 — historial: Guillermo acepta dejarlo como está mientras no tenga comentarios suyos sobre videos. Revisado: no los hay. Nombres de proyectos quitados de los archivos actuales.
