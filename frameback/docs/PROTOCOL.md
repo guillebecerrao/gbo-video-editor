@@ -1551,13 +1551,33 @@ folder are read the same way (a link that leaves the folder they are in is ignor
 `cuts` and `graphics` tracks it does not bring come from the manifest (`cuts` = the video layers in the source clock,
 `graphics` = clips and images by `id`, with their `label`). Comments carry from the previous version of the series,
 video or live version, `anteriores/` included. Sidecars that arrive after the first opening are read the next time it opens.
-A live version is not offered for approval (`quality` does not matter). With the
+The owner can approve a live version (§9.9.3), whatever its `quality` says. With the
 flag, the folder is one more version of its piece: in the project page, its review list and the versions menu, and
 `POST /api/project/open-review` opens it. The review bundle carries
-`live: { fp, playlist, segment, warnings }` for the owner and local only (a reviewer link does not reach a live version
+`live: { fp, playlist, segment, warnings }` (with `options` and `tracks` when it has them, §9.14.3 and §9.14.5) for the owner and local only (a reviewer link does not reach a live version
 at all: 404); `/media/<rid>/video`
-answers 404. The page plays the playlist natively (Safari) or through Media Source Extensions with the same segments as
+answers 404. The page plays the playlist natively (Apple's WebKit, or a browser without Media Source Extensions) or through
+Media Source Extensions with the same segments as
 fragmented MP4 (`/media/live/<fp>/<viewer>/<n>.mp4`, a stream copy of `<n>.ts`). Comments and approval are unchanged.
+
+**The manifest.** `<folder>/manifest.json`, at most 4 MiB. Paths are relative to the folder and may not leave it;
+times are seconds of the version; `box` is `[x, y, w, h]` in output pixels.
+
+| Key | Rule |
+|-----|------|
+| `version` | `1` |
+| `duration`, `fps`, `size` | up to 10800 s; 10 to 60; `[w, h]`, even, from 16 up to 1920×1080 |
+| `speed` | 0.25 to 4, default 1: how fast the video sources run (audio is not affected) |
+| `sources` | at most 16, `{ "<id>": { "path", "at"? } }`: `.mp4`, `.mov`, `.m4v`, `.mkv` or `.webm`; `at` = the second of the recording's clock at the file's first frame (a proxy), default 0 |
+| `layers` | at most 5000, drawn by `z` (default 0), then in order; each with `start` and `end` |
+| video layer | `kind: "video"`, `source`, `srcStart` (recording's clock), `box` (or `keys`), `crop`? or `fit`? (`cover` \| `contain`, with `focus`? `[x, y]` from 0 to 1) |
+| graphic layer | `kind: "image"` (`.png`) or `"clip"` (`.mov` ProRes 4444 or `.webm` VP9, with alpha), `id`, `path`, `box`? (default the whole frame), `label`? |
+| any layer | `opacity`? 0 to 1; `radius`? (drawn on video only); `group`? (§9.14.3); `keys`?: 1 to 8 of `{ t, box, opacity?, ease? }`, `t` from the layer's start (first 0), `ease` = `linear`, `inOut` (default) or `[x1, y1, x2, y2]`; a transition lasts at least 0.2 s |
+| `audio` | `{ "path", "start"? }` (`.m4a`, `.mp4`, `.aac`, `.wav`, `.mp3`), or a list of tracks with `master` (§9.14.5) |
+| `options` | checkboxes (§9.14.3) |
+
+At most 4 video layers and 16 layers on screen at once, and 4 moving at the same moment. A manifest that breaks a rule is
+refused (422) with the list of problems; unknown keys are warnings.
 
 A video and a live version share one version counter. `piece_v02.mp4` and `piece_v02.round` cannot both have a review: the
 second one is refused with 409, whichever comes first; use the next number. The folder's real name (not a link's) must
@@ -1640,6 +1660,9 @@ changes it. It is stored with the review of that version (`review/<stem>/options
 what the owner toggled is stored, the rest follows `default`. The next version of the series keeps the stored values of
 the options whose `id` it still has; new ones take their `default`. The choice is part of the composition fingerprint,
 so each combination has its own cached segments.
+
+The page sets one with `POST /api/reviews/:rid/options {"id":"subtitles","value":false}` (owner and local only), which
+answers the new `live`; 400 without that option.
 
 **For the editing session.** `frameback show` and `list` give `options: {"<id>": true|false}` (every option of the
 version, as it is now), and each change is the event `review.options_changed` `{ options }` (actor `human`). Start the
