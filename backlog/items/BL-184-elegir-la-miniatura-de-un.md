@@ -5,7 +5,7 @@ tipo: fix
 via: evidencia
 acepta: null
 padre: null
-estado: aclarando
+estado: descartado
 creado: 2026-12-26
 actualizado: 2026-12-26
 valor: {estrategico: null, urgencia: null, habilita: null}
@@ -23,6 +23,7 @@ release: null
 resultado: {senal: null, revisar: null, observado: null, experimento: null}   # experimento: EXP-NN (ciclo completo)
 historial:
   - {estado: aclarando, fecha: 2026-12-26T08:52}
+  - {estado: descartado, fecha: 2026-12-26T09:19, por: "Guillermo: no hacer el cambio de las miniaturas"}
 ---
 
 ## Problema / intención
@@ -51,3 +52,5 @@ Al dar «Choose» a una miniatura 16:9, Frameback crea en la revisión del video
 
 - [ ] **Recomendado:** una miniatura 16:9 no crea el pedido; queda elegida para publicarla aparte. En verticales sigue igual, salvo que el video ya sea final: ahí Frameback pregunta antes.
 - [ ] Alternativa: preguntar siempre al elegir.
+
+**Decisión de Guillermo, 2026-12-26: no se cambia.** Elegir una miniatura sigue creando el pedido en el video.
